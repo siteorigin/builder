@@ -368,7 +368,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }]) : [], capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }]) : [], capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
@@ -387,6 +387,20 @@ const HOSTING_BRIDGE = `
     : key === 'saveLocalState' ? async (patch) => void window.__local.push(patch)
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'hostingCheckLive' ? async (id) => (window.__calls.push(['checkLive', id]), window.__checkLive)
+    // The author's own web server (#2659): a folder bound with its password, which the editor never gets back.
+    : key === 'hostingSetWebServer' ? async (request) => {
+        window.__calls.push(['setWebServer', { ...request }]);
+        const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
+        window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: null } });
+        return { ok: true, binding: window.__binding };
+      }
+    : key === 'hostingTrustServer' ? async (id, fingerprint) => {
+        window.__calls.push(['trust', id, fingerprint]);
+        // Held by window.__trustHold until window.__settleTrust() is called.
+        if (window.__trustHold) await new Promise((r) => (window.__settleTrust = r));
+        window.__binding = { ...window.__binding, server: { ...window.__binding.server, trustedFingerprint: fingerprint } };
+        return { ok: true, binding: window.__binding };
+      }
     // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
     // waits for window.__envReads.shift()(); a set held by window.__setHold for window.__settleSet(answer?).
     : key === 'hostingEnv' ? async (bindingId) => {
@@ -1858,6 +1872,83 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.innerText()).toContain('Copied to the clipboard.');
   });
 
+  it('sets up the author’s own web server, accepts its host key, and replaces an old site there with a backup (#2659)', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Web server' }).click();
+    const panel = page.getByTestId('web-server-host');
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    expect(await panel.getByLabel('Folder').inputValue()).toBe('public_html');
+    await panel.getByLabel('Public URL').fill('https://books.example/');
+    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")')).toEqual([['setWebServer', { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' }]]);
+    // The website is built for where it is served: Site details › Public URL is set to the address, as an edit.
+    expect(await page.evaluate('window.__applied.map((a) => a.operations)')).toEqual([[{ type: 'site.update', baseUrl: 'https://books.example' }]]);
+    // Saved: the form closes, and the password is not kept on screen.
+    expect(await panel.locator('input[type="password"]').count()).toBe(0);
+    expect(await page.locator('body').innerHTML()).not.toContain('s3cret-password');
+    expect(await panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+
+    // The first publish asks to accept the host key, which is accepted by its fingerprint before publishing again.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const fingerprint = 'SHA256:' + 'k'.repeat(43);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    expect(await outcome.getByTestId('publish-fingerprint').innerText()).toBe(`Host key fingerprint: ${fingerprint}`);
+    await outcome.getByRole('button', { name: 'Trust this server and publish' }).click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust")')).toEqual([['trust', 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', fingerprint]]);
+
+    // An old site in the folder: tried in a subfolder first, which the form opens on to confirm.
+    const existing = `{ ok: false, code: 'existing-site', message: 'The folder public_html on the server already holds a website (index.php, wp-config.php), which looks like a WordPress site, so nothing was uploaded.', found: ['index.php', 'wp-config.php'], warnings: [] }`;
+    await page.evaluate(`window.__settlePublish(${existing})`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
+    await outcome.getByRole('button', { name: 'Try it in a subfolder' }).click();
+    await expect.poll(() => panel.getByLabel('Folder').inputValue()).toBe('public_html/new-site');
+    expect(await panel.getByLabel('Public URL').inputValue()).toBe('https://books.example/new-site');
+    expect(await panel.getByTestId('web-server-note').innerText()).toContain('subfolder');
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+
+    // Or replaced, backed up first.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(3);
+    await page.evaluate(`window.__settlePublish(${existing})`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
+    await outcome.getByRole('button', { name: 'Back up and replace the site' }).click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(4);
+    expect(await lastPublish()).toMatchObject({ bindingId: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', mode: 'static', replaceSite: true });
+    const receipt = { ...RECEIPT, url: 'https://books.example/', kind: 'folder', deployId: 'ws_0123456789abcdef' };
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, firstPublish: true, form: null, formTests: [], warnings: [], notes: [], backup: { path: '/data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef', files: 2 } })`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
+    expect(await outcome.innerText()).toContain('Your website is live on Web server.');
+    expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
+  });
+
+  it('publishes nothing when the author says Don’t publish while the server’s identity is being kept (#2659)', async () => {
+    const binding = { id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', connectionId: 'hc_5e5e5e5e5e5e5e5e5e5e5e5e', accountId: 'sftp://books@ftp.example.com:22', kind: 'folder', siteId: 'public_html', siteName: 'books.example', mode: 'static', receipt: null, replaces: null, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null } };
+    await open({ setup: `window.__binding = ${JSON.stringify(binding)}; window.__trustHold = true;` });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const fingerprint = 'SHA256:' + 'k'.repeat(43);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    // The fingerprint is part of what the button is described by.
+    const describedBy = (await outcome.getByRole('button', { name: 'Trust this server and publish' }).getAttribute('aria-describedby'))!.split(' ');
+    expect(await page.evaluate(`${JSON.stringify(describedBy)}.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')`)).toContain(fingerprint);
+    await outcome.getByRole('button', { name: 'Trust this server and publish' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "trust").length')).toBe(1);
+    await outcome.getByRole('button', { name: 'Don’t publish' }).click();
+    await page.evaluate('window.__settleTrust()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+  });
+
   const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [], ...extra });
   const settle = async (result: string) => {
     await publishButton().click();
@@ -2861,7 +2952,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
     await expect.poll(() => hosts.innerText()).toContain('Choose a host');
-    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Cloudflare', 'Netlify', 'Vercel']);
+    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Cloudflare', 'Netlify', 'Vercel', 'Web server']);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
