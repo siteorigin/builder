@@ -33,25 +33,43 @@ const refuse = (message: string, suggestion?: string): PublicUrlCheck => (sugges
  * Check a public URL with the parser browsers and the site build use (WHATWG URL), and give back the form the site
  * is built from: https, the host as browsers write it, no default port, and the sub-path with no trailing slash
  * ("https://Example.com:443/studio/" -> "https://example.com/studio"). The typed text is checked before the parser
- * repairs it ("https:///about", "/a/../b"), and a refusal names the part that is wrong.
+ * repairs it ("https:///about", "/a/../b"), and a refusal names the part that is wrong. This is the address a host
+ * serves a site at, which is always https; the site's own setting takes more (checkSiteUrl).
  */
 export function checkPublicUrl(input: string): PublicUrlCheck {
+  return checkAddress(input, false);
+}
+
+/**
+ * Check the site's own Public URL (Site details, SiteDoc.baseUrl): everything checkPublicUrl takes, and also a folder
+ * alone ("/handbook/" -> "/handbook"), for a site served under a sub-path at an address not known or not public, and
+ * an http:// address on a private network ("http://intranet.local/handbook"), which browsers open without https.
+ */
+export function checkSiteUrl(input: string): PublicUrlCheck {
+  return checkAddress(input, true);
+}
+
+function checkAddress(input: string, site: boolean): PublicUrlCheck {
   const text = input.trim();
   if (!text) return { ok: true, url: '' };
   if (text.length > PUBLIC_URL_MAX) return refuse(`The public URL can be at most ${PUBLIC_URL_MAX} characters.`);
   if (/[\s\u0000-\u001f\u007f]/.test(text)) return refuse('The public URL can’t contain spaces or control characters.');
   if (text.includes('\\')) return refuse('Use “/” rather than “\\” in the public URL.');
+  if (site && text.startsWith('/') && !text.startsWith('//')) return folderAlone(text);
   const scheme = /^([a-z][a-z\d+.-]*):/i.exec(text)?.[1];
   // "kloof.example", or "kloof.example:8443/studio", whose host reads like a scheme: a host typed without https://.
-  if (!scheme || (!text.includes('://') && /^[^/?#@]+:\d+(?:[/?#]|$)/.test(text))) return withoutScheme(text);
-  if (scheme.toLowerCase() === 'http') {
+  if (!scheme || (!text.includes('://') && /^[^/?#@]+:\d+(?:[/?#]|$)/.test(text))) return withoutScheme(text, site);
+  const http = scheme.toLowerCase() === 'http';
+  if (http && !(site && /^http:\/\//i.test(text) && privateHost(text))) {
     // A port named for plain http ("http://host:8080") is no port to offer https on.
-    const meant = /^http:\/\/[^/?#]*:\d*(?:[/?#]|$)/i.test(text) ? null : checkPublicUrl(text.replace(/^http:/i, 'https:'));
-    return refuse('Change http:// to https://, which browsers expect of a published site.', meant?.ok ? meant.url : undefined);
+    const meant = /^http:\/\/[^/?#]*:\d*(?:[/?#]|$)/i.test(text) ? null : checkAddress(text.replace(/^http:/i, 'https:'), site);
+    const message = site ? 'Change http:// to https://, which browsers expect of a published site. Only an address on a private network, such as http://intranet.local, can use http://.' : 'Change http:// to https://, which browsers expect of a published site.';
+    return refuse(message, meant?.ok ? meant.url : undefined);
   }
-  if (scheme.toLowerCase() !== 'https') return refuse(`The public URL must start with https://, not ${scheme}:.`);
-  if (!/^https:\/\//i.test(text)) return refuse('Write https:// with two slashes before the host name.');
-  const parts = /^https:\/\/([^/?#]*)([^?#]*)/i.exec(text);
+  if (!http && scheme.toLowerCase() !== 'https') return refuse(`The public URL must start with ${site ? 'https:// (or http:// on a private network)' : 'https://'}, not ${scheme}:.`);
+  const prefix = http ? 'http' : 'https';
+  if (!new RegExp(`^${prefix}://`, 'i').test(text)) return refuse(`Write ${prefix}:// with two slashes before the host name.`);
+  const parts = new RegExp(`^${prefix}://([^/?#]*)([^?#]*)`, 'i').exec(text);
   if (!parts || !parts[1]) return refuse(NEEDS_HOST);
   const [, authority, rawPath] = parts;
   if (authority.includes('@')) return refuse('Leave the user name and password out of the public URL.');
@@ -65,18 +83,13 @@ export function checkPublicUrl(input: string): PublicUrlCheck {
     if (port === '') return refuse('Add the port number after “:”, or remove the “:”.');
     if (!/^\d+$/.test(port)) return refuse(`The port “${port}” is not a number.`);
     if (Number(port) < 1 || Number(port) > 65535) return refuse(`The port ${port} is not valid. Use a port from 1 to 65535.`);
-    if (BLOCKED_PORTS.has(Number(port))) return refuse(`Browsers refuse to open web pages on port ${Number(port)}. Use another port, or leave it out for the usual 443.`);
+    if (BLOCKED_PORTS.has(Number(port))) return refuse(`Browsers refuse to open web pages on port ${Number(port)}. Use another port, or leave it out for the usual ${http ? 80 : 443}.`);
   }
-  const path = rawPath.replace(/\/+$/, '');
-  const segments = path ? path.split('/').slice(1) : [];
-  if (segments.includes('')) return refuse('The path of the public URL has an empty part (“//”).');
-  const dots = segments.find((s) => s === '.' || s === '..');
-  if (dots) return refuse(`The path of the public URL can’t have a “${dots}” part. Write the folder the site is published in.`);
-  const bad = segments.find((s) => !SEGMENT.test(s));
-  if (bad !== undefined) return refuse(`“${bad}” can’t be part of the public URL’s path. Use letters, numbers, “-”, “_” and “.”.`);
+  const path = checkPath(rawPath);
+  if (typeof path !== 'string') return path;
   let url: URL;
   try {
-    url = new URL(`https://${authority}${path}`);
+    url = new URL(`${prefix}://${authority}${path}`);
   } catch {
     return refuse(host ? `“${host}” is not a host name browsers can open.` : NEEDS_HOST);
   }
@@ -88,11 +101,62 @@ export function checkPublicUrl(input: string): PublicUrlCheck {
   return { ok: true, url: normalized };
 }
 
+/** A public URL's path as the site is built under it, without its trailing slash ("" at the root), or why it can't be. */
+function checkPath(rawPath: string): string | PublicUrlCheck {
+  const path = rawPath.replace(/\/+$/, '');
+  const segments = path ? path.split('/').slice(1) : [];
+  if (segments.includes('')) return refuse('The path of the public URL has an empty part (“//”).');
+  const dots = segments.find((s) => s === '.' || s === '..');
+  if (dots) return refuse(`The path of the public URL can’t have a “${dots}” part. Write the folder the site is published in.`);
+  const bad = segments.find((s) => !SEGMENT.test(s));
+  if (bad !== undefined) return refuse(`“${bad}” can’t be part of the public URL’s path. Use letters, numbers, “-”, “_” and “.”.`);
+  return path;
+}
+
+/** A folder typed with no address ("/handbook/"): the sub-path the site is built under, or "" for "/". */
+function folderAlone(text: string): PublicUrlCheck {
+  if (text.includes('?')) return refuse('Leave the query (the part from “?”) out of the public URL.');
+  if (text.includes('#')) return refuse('Leave the “#” part out of the public URL.');
+  const path = checkPath(text);
+  return typeof path === 'string' ? { ok: true, url: path } : path;
+}
+
+/** Top-level names and suffixes used only inside a private network (RFC 6762, RFC 8375, ICANN's .internal, and common practice). */
+const PRIVATE_SUFFIXES = ['local', 'internal', 'lan', 'home.arpa', 'intranet', 'corp', 'localhost'];
+
+/**
+ * Whether an http:// address's host is reached only on a private network, where a site can be served without https:
+ * this computer, a private or link-local IP address, a name with no dot ("wiki"), or a name under a private suffix
+ * ("intranet.local"). Read from the text alone, with no lookup.
+ */
+function privateHost(text: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host) return false;
+  if (host.startsWith('[')) {
+    const v6 = host.slice(1, -1);
+    return v6 === '::1' || /^f[cd][0-9a-f]{0,2}:/.test(v6) || /^fe[89ab][0-9a-f]:/.test(v6) || isLoopbackHost(host);
+  }
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)?.slice(1).map(Number);
+  if (v4) {
+    const [a, b] = v4;
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (!host.includes('.')) return true;
+  return PRIVATE_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+}
+
 /** Text with no https:// in front: an ordinary host name ("kloof.example") is offered with it added. */
-function withoutScheme(text: string): PublicUrlCheck {
+function withoutScheme(text: string, site: boolean): PublicUrlCheck {
   const host = /^[^/:?#]*/.exec(text)![0];
-  const meant = host.includes('.') && !text.startsWith('/') ? checkPublicUrl(`https://${text}`) : null;
-  return meant?.ok ? refuse(`Start the public URL with https://, as in ${meant.url}.`, meant.url) : refuse('Enter the full address, starting with https://, such as https://example.com.');
+  const meant = host.includes('.') && !text.startsWith('/') ? checkAddress(`https://${text}`, site) : null;
+  if (meant?.ok) return refuse(`Start the public URL with https://, as in ${meant.url}.`, meant.url);
+  return refuse(site ? 'Enter the full address, starting with https://, such as https://example.com, or only the folder the site is served from, such as /handbook.' : 'Enter the full address, starting with https://, such as https://example.com.');
 }
 
 /**
@@ -101,9 +165,26 @@ function withoutScheme(text: string): PublicUrlCheck {
  * reject.
  */
 export function publicUrl(site: Pick<SiteDoc, 'baseUrl'>): string | undefined {
-  if (typeof site.baseUrl !== 'string') return undefined;
-  const check = checkPublicUrl(site.baseUrl);
-  return check.ok && check.url ? check.url : undefined;
+  const url = siteUrl(site);
+  // A folder alone names no address to link to.
+  return url && !url.startsWith('/') ? url : undefined;
+}
+
+/** The site's Public URL as checkSiteUrl writes it ("https://example.com/handbook", "/handbook"), or "" when none is set or it can't be used. */
+export function siteUrl(site: Pick<SiteDoc, 'baseUrl'>): string {
+  if (typeof site.baseUrl !== 'string') return '';
+  const check = checkSiteUrl(site.baseUrl);
+  return check.ok ? check.url : '';
+}
+
+/**
+ * The sub-path the site is published under, from its Public URL ("https://example.com/my-site" -> "/my-site", or
+ * "/handbook" set alone), "" at the root or with none set. SvelteKit's paths.base, and the start of every link.
+ */
+export function siteMount(site: Pick<SiteDoc, 'baseUrl'>): string {
+  const url = siteUrl(site);
+  if (!url || url.startsWith('/')) return url;
+  return new URL(url).pathname.replace(/\/+$/, '');
 }
 
 /** The reserved example domains (RFC 2606, RFC 6761), each with every name under it. */
@@ -132,10 +213,16 @@ export function placeholderHost(address: string): { host: string; kind: 'placeho
   return null;
 }
 
-/** Whether a saved public URL counts as none set (#2641): none at all, or one on a stand-in host (`example.com`, `localhost`). */
+/**
+ * Whether a saved public URL counts as none set (#2641): none at all, or an https:// one on a stand-in host
+ * (`example.com`, `localhost`).
+ */
 export function publicUrlUnset(baseUrl: unknown): boolean {
   if (typeof baseUrl !== 'string' || !baseUrl.trim()) return true;
   const text = baseUrl.trim();
+  // A folder alone, or an http:// address on a private network, is set on purpose for a site served there (#2916).
+  const site = checkSiteUrl(text);
+  if (site.ok && (site.url.startsWith('/') || site.url.startsWith('http:'))) return false;
   // One written without its https:// (by hand, or by an earlier edit) is read as the address it names.
   return !!placeholderHost(text.includes('://') ? text : `https://${text}`);
 }

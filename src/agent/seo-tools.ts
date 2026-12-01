@@ -99,7 +99,7 @@ const SEARCH_ARG = z
 export const SITE_SEO_ARGS = z
   .object({
     description: text(TEXT_LIMITS.siteDescription),
-    baseUrl: text(200).describe('Public https:// address.'),
+    baseUrl: text(200).describe('Public https:// address; a path after it builds the site under that folder. "/handbook" alone sets only the folder; http:// is taken for a private-network host.'),
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
     favicon: image('Browser tab icon assetId.'),

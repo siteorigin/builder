@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrlResult } from '@shared/hosting';
-import { checkPublicUrl, hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { checkPublicUrl, hostPublicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
 import { contentMode } from '../lib/content-mode';
 
@@ -204,11 +204,8 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
 /** The control pressed goes with its note: focus moves to the first one of the note that took its place. */
 const focusSoon = (testId: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testId}"] button:not(:disabled)`)?.focus());
 
-/** The path a public URL is served under, "" at the root of its host. */
-const folderOf = (url: string) => {
-  const c = checkPublicUrl(url);
-  return c.ok && c.url ? new URL(c.url).pathname.replace(/\/$/, '') : '';
-};
+/** The path a public URL is served under ("/handbook" set alone included), "" at the root of its host. */
+const folderOf = (url: string) => siteMount({ baseUrl: url });
 
 /** The address asked for, when it can't be read or set: typed and saved, or the publish goes without it. */
 function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { address: PublicAddress; ask: Ask; saved: string; editable: boolean; disabled: boolean; onPublish: (resume: PublishResume) => void }) {

@@ -11,7 +11,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, Server, ShieldCheck } from 'lucide-react';
 import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
@@ -218,7 +218,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       }
       // The website is built for where it is served: Site details › Public URL follows the address the target was saved
       // with, as an edit. One that can't be made is said; the publish then stops until they match.
-      const own = checkPublicUrl(siteUrl);
+      const own = checkSiteUrl(siteUrl);
       if ((!own.ok || own.url !== url.url) && getState().snapshot?.workspaceKey === opening) {
         const done = await applyOps([{ type: 'site.update', baseUrl: url.url }], 'Set the Public URL');
         if (mounted.current)
