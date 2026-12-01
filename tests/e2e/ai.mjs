@@ -1,13 +1,34 @@
-// Real-provider smoke test for the agent. It uses OPENAI_API_KEY from the environment (development builds
-// only) and costs money, so it is never part of `npm run test:e2e`. ONLY=targeted or ONLY=multi runs one half.
+// Real-provider smoke test for the agent, against the built app (`npm run build` first). Both providers cost money, so
+// it is never part of `npm run test:e2e`. Each run takes its provider's key from the environment (development builds
+// only) and uses that provider's default model:
+//   OPENAI_API_KEY=... npm run test:ai                          (OpenAI)
+//   PROVIDER=anthropic ANTHROPIC_API_KEY=... npm run test:ai    (Anthropic)
+// ONLY=targeted or ONLY=multi runs one half.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { liveProvider } from './ai-provider.mjs';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
 
-if (!process.env.OPENAI_API_KEY) throw new Error('ai.mjs needs OPENAI_API_KEY in the environment; it calls the real provider.');
+const { provider, variable, key } = liveProvider(process.env);
 const ONLY = process.env.ONLY ?? 'both';
 const { WORK, SHOTS: OUT, cleanup } = scratch('ai');
-const { app, win, errors } = await launch(WORK, { OPENAI_API_KEY: process.env.OPENAI_API_KEY });
+const { app, win, errors } = await launch(WORK, { [variable]: key });
+
+// A new profile already holds each provider's default model. The reload makes the editor read the provider.
+await win.evaluate((id) => window.builder.app.setSettings({ ai: { provider: id } }), provider);
+await win.reload();
+await win.waitForSelector('.welcome');
+const ai = await win.evaluate(async () => (await window.builder.app.getSettings()).ai);
+const statuses = await win.evaluate(() => window.builder.ai.providers());
+const chosen = statuses.find((s) => s.id === provider);
+const model = chosen.models[0];
+assert.equal(ai.provider, provider, 'the app uses the provider under test');
+assert.equal(ai.models[provider], model.id, 'the app uses that provider\u2019s default model');
+assert.equal(chosen.source, 'environment', 'the key comes from the environment');
+// With no other cloud key, a completed run can only have come from this provider.
+assert.deepEqual(statuses.filter((s) => s.id !== 'local' && s.configured).map((s) => s.id), [provider], 'no other cloud provider is set up');
+console.log(`ai: ${chosen.label}, ${model.id}`);
+
 const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
 await win.waitForTimeout(1000);
 
@@ -18,6 +39,8 @@ const chipLabel = async () => ((await win.locator('.ov-chip .label').count()) ? 
 async function runChat(prompt, shot, whileRunning) {
   if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   const before = await win.locator('.result-card').count();
+  const recipient = `${model.label}, ${chosen.label}.`;
+  await eventually(async () => assert.ok((await win.locator('.composer-model').getAttribute('aria-label'))?.includes(recipient), `the composer sends to ${recipient}`));
   await win.fill('.composer textarea', prompt);
   const t0 = Date.now();
   await win.keyboard.press('Enter');
