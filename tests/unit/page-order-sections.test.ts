@@ -126,10 +126,19 @@ describe('the order every edit leaves (#2716)', () => {
     expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case']);
     // A page's title or SEO, or an edit that is not to a page, leaves the order alone.
     for (const op of [
-      { type: 'page.update', pageId: 'pg_work0001', title: 'Projects', seo: { title: 'Our projects' } },
+      { type: 'page.update', pageId: 'pg_work0001', title: 'Projects', seoTitle: 'Our projects' },
       { type: 'site.update', headerMenuOrder: 'follow' }
     ] as EditOperation[])
       expect(apply(s, [op]).site.pageOrder).toEqual(s.site.pageOrder);
+  });
+
+  it('places a new page among whole sections in a project saved with one split', () => {
+    const s = site();
+    // History listed apart from About, after Work's section (a hand edit).
+    s.site.pageOrder = [...s.site.pageOrder.filter((id) => id !== 'pg_history1'), 'pg_history1'];
+    // Made inside About with no page named to follow: after History, About's last page, not ahead of it.
+    const r = apply(s, [{ type: 'page.create', pageId: 'pg_marcus01', title: 'Marcus', route: '/about/marcus/' }]);
+    expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Marcus', 'Contact', 'Work', 'Case']);
   });
 
   it('keeps a header menu that follows the pages in the order saved', () => {

@@ -2745,6 +2745,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const later = wxr([ordered(52, 'Alice', 'alice', 999, 1, under('about/team/alice')), ordered(53, 'History', 'history', 50, 2, under('about/history'))]);
     const after = commit(apart, await read(later, apart)).after;
     expect(titles(after)).toEqual(['Home', 'Contact', 'About', 'Team', 'Alice', 'History']);
+    // A new top-level page first by menu order, then one inside About: Team, listed apart, stays ahead of the new page.
+    const mixed = wxr([ordered(55, 'News', 'news', 0, 1), ordered(56, 'Values', 'values', 50, 2, under('about/values'))]);
+    expect(titles(commit(apart, await read(mixed, apart)).after)).toEqual(['Home', 'Contact', 'About', 'Team', 'Values', 'News']);
   });
 
   it('lists a new page inside the page its address is in, not after its WordPress parent’s section (#2716)', async () => {

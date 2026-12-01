@@ -278,14 +278,14 @@ describe('where a new page is listed (#2693)', () => {
     expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'Marcus', 'History', 'Board', 'Contact']);
   });
 
-  it('lists it where its parent’s section ends, not after a page of that section listed apart from it', () => {
+  it('lists it where its parent’s section ends, a page of that section listed apart from it brought back first (#2716)', () => {
     const s = create(fresh(), [{ pageId: 'pg_detach01', title: 'Detached', route: '/about/detached/' }]);
     // Detached listed apart, after Contact.
     s.site.pageOrder = [...s.site.pageOrder.filter((id) => id !== 'pg_detach01'), 'pg_detach01'];
     // A page named to follow that is not listed counts as none named.
     const after = create(s, [{ pageId: 'pg_hannah01', title: 'Hannah', route: '/about/hannah-wells/', afterPageId: 'pg_missing1' }]);
-    // Hannah ahead of Detached, which the edit lists back in About's section after her (#2716).
-    expect(titles(after)).toEqual(['Home', 'About', 'Hannah', 'Detached', 'Contact']);
+    // Detached is listed back in About's section, and Hannah after it, ahead of Contact.
+    expect(titles(after)).toEqual(['Home', 'About', 'Detached', 'Hannah', 'Contact']);
   });
 
   it('lists a top-level page, or one whose folder has no page, last, and keeps to the page named to follow in its own section', () => {
@@ -360,17 +360,17 @@ describe('where a moved page is listed (#2294)', () => {
     expect(titles(moveTo(s, 'pg_shelf001', '/lookbook/kitchens/shelf/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Shelf', 'Winter', 'Baths', 'Gardens', 'Contact', 'Work']);
   });
 
-  it('lists a page taken out of a section drawn apart from the one it joins at the end of that one', () => {
+  it('brings a section drawn apart from the one it is in back first, then lists a page taken out of it after it (#2716)', () => {
     const s = listed();
     // Contact between Lookbook and Kitchens (a hand edit): Kitchens' section is drawn apart from Lookbook's.
     s.site.pageOrder = s.site.pageOrder.filter((id) => s.pages[id].title !== 'Contact');
     s.site.pageOrder.splice(3, 0, byTitle(s, 'Contact').id);
-    // Spring goes where Lookbook's section ends, before Contact; the edit then lists that section whole (#2716).
-    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Spring', 'Kitchens', 'Winter', 'Baths', 'Gardens', 'Contact', 'Work']);
-    // After the pages already listed in Lookbook's section.
+    // Kitchens' section rejoins Lookbook's, and Spring goes after the section it left, as from a whole order.
+    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Winter', 'Spring', 'Baths', 'Gardens', 'Contact', 'Work']);
+    // Baths listed first in Lookbook's section keeps that place among its siblings.
     s.site.pageOrder = s.site.pageOrder.filter((id) => id !== 'pg_baths');
     s.site.pageOrder.splice(3, 0, 'pg_baths');
-    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Spring', 'Kitchens', 'Winter', 'Gardens', 'Contact', 'Work']);
+    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Kitchens', 'Winter', 'Spring', 'Gardens', 'Contact', 'Work']);
   });
 
   it('brings the pages already in the folder it moves to along with it', () => {
