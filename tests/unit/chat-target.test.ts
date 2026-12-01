@@ -570,8 +570,10 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     const blankNoun: ChatContext = { ...legacyProject, post: { ...legacyProject.post!, noun: '   ' } };
     expect(targetOf(blankNoun, state)).toBe('Project · River book');
     const badNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: 7 } } as unknown as ChatContext;
+    const nullNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: null } } as unknown as ChatContext;
     expect(targetOf(badNoun, state)).toBe('Project · River book');
     expect(continueContext(user('u', badNoun), state, 1280)).toMatchObject({ ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } } });
+    expect(continueContext(user('u', nullNoun), state, 1280)).toMatchObject({ ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } } });
     expect(retryView(state, badNoun, { pageId: home, definitionMode: null })).toMatchObject({ post: { collectionId: 'projects', entryId: 'en_river' }, missing: null });
     expect(continueContext(user('u', projectCtx), state, 1280)).toEqual({ ctx: projectCtx });
     expect(retryView(state, { ...legacyProject, post: null } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The entry' });
