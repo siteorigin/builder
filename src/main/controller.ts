@@ -24,7 +24,7 @@ import { findTheme, installedThemeNote, installedThemeRequirement } from '@catal
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
-import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
+import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
@@ -64,11 +64,11 @@ import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type Gi
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
-import { HostingError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
+import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
-import { deployBuilt, hostingStageOf } from './hosting/publish';
+import { deployBuilt, hostingStageOf, siteAddress } from './hosting/publish';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
@@ -93,6 +93,7 @@ import {
   type HostingAccount,
   type HostingBinding,
   type HostingBindingResult,
+  type HostingProductionUrlResult,
   type HostingCancelResult,
   type HostingConnection,
   type HostingConnectResult,
@@ -380,6 +381,10 @@ const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 const CHECKS_END_MS = 10_000;
+/** The longest a host is given to say where a target is served (#2640). */
+const ADDRESS_MS = 20_000;
+/** Whether two bindings name the same target at the same host, published the same way. */
+const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
 const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
 
@@ -1002,6 +1007,9 @@ type LandingFailure = { stale?: boolean; rejected?: boolean };
 
 /** Each kind of library file, as "it is not …" names it. */
 const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
+/** What an adapter has to have for a target to take the author's own domains (hosting/provider.ts). */
+const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
+
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -8355,7 +8363,8 @@ export class Controller {
   /**
    * What the app can publish to at `provider`, by kind of target: what its adapter claims, less what the provider's
    * targets cannot take (a full site in a Pages project), a full site its adapter has no deployServer for or the app no
-   * builder for yet, and variables it has no listEnv and setEnv for. Variables are a full site's alone.
+   * builder for yet, variables it has no listEnv and setEnv for, and domains it has not all four domain methods for
+   * (#2644). Variables are a full site's alone; domains are any target's.
    */
   private hostingCapabilities(provider: HostingProviderId): HostingCapabilities {
     const adapter = this.hostingProviders[provider];
@@ -8367,7 +8376,11 @@ export class Controller {
       if (!c || !Array.isArray(c.modes)) continue;
       const modes = HOSTING_PUBLISH_MODES.filter((m) => c.modes.includes(m) && HOSTING_KIND_MODES[kind].includes(m) && (m === 'static' || (typeof adapter.deployServer === 'function' && !!this.hostingServerBuilder)));
       if (!modes.length) continue;
-      targets[kind] = { modes, env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function' };
+      targets[kind] = {
+        modes,
+        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function',
+        domains: c.domains === true && DOMAIN_METHODS.every((m) => typeof adapter[m] === 'function')
+      };
     }
     return { targets };
   }
@@ -8509,6 +8522,55 @@ export class Controller {
   }
 
   /**
+   * The address visitors reach the open project's bound target at (#2640), read from the host without building or
+   * publishing: its custom domain when one is verified and serving HTTPS, else its subdomain at the host; null when the
+   * host has no address for it yet. A host that does not say is a failure, never an absent address.
+   */
+  async hostingProductionUrl(signal?: AbortSignal): Promise<HostingProductionUrlResult> {
+    const s = this.session;
+    const bound = await this.hostingBinding();
+    if (!bound.ok) return bound;
+    const binding = bound.binding;
+    if (!s || !binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    const access = await this.hostingAccess(binding.provider);
+    if ('ok' in access) return access;
+    if (!access.adapter.readProductionUrl) return { ok: false, code: 'unavailable', message: 'The app cannot ask this host for the site’s address yet.' };
+    let url: string | null;
+    try {
+      url = await this.readHostAddress(access.adapter, access.token, binding, [access.token], signal);
+    } catch (e) {
+      return this.hostingFailed(e, [access.token]);
+    }
+    // Answered for the target as it was asked: another project, or another site chosen meanwhile, is not given it.
+    const now = await this.hostingBinding();
+    if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (!now.ok) return now;
+    if (!now.binding || now.binding.id !== binding.id || !sameHostingTarget(now.binding, binding)) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    return { ok: true, url };
+  }
+
+  /**
+   * What `adapter` says `binding`'s target is served at, as a public address holding none of `secrets`, or null when it
+   * has none. Throws when the host does not say, within ADDRESS_MS.
+   */
+  private async readHostAddress(adapter: NonNullable<HostingProviders[HostingProviderId]>, token: string, binding: Pick<HostingBinding, 'accountId' | 'kind' | 'siteId'>, secrets: readonly string[], signal?: AbortSignal): Promise<string | null> {
+    const limit = AbortSignal.timeout(ADDRESS_MS);
+    let said: string | null | undefined;
+    try {
+      said = await adapter.readProductionUrl?.(token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, signal ? AbortSignal.any([signal, limit]) : limit);
+    } catch (e) {
+      // Out of time is the host not answering, not something called off.
+      if (!limit.aborted || signal?.aborted) throw e;
+      const slow = new HostingError('failed', 'The host took too long to say where the site is served. Try again in a few minutes.');
+      throw e instanceof UnconfirmedAddressError ? new UnconfirmedAddressError(slow, e.hostUrl) : slow;
+    }
+    if (said === null || said === undefined) return null;
+    const url = siteAddress(said);
+    if (!url || holdsSecretValue(url, secrets)) throw new HostingError('failed', 'The host’s answer about the site’s address could not be read. Try again.');
+    return url;
+  }
+
+  /**
    * Choose the site the open project publishes to, and how (null: none). The same site again, the same kind and way,
    * keeps what is known of it, its name refreshed; another, or the same site for the other way of publishing, starts
    * afresh, under a new binding, so a publish under way never records onto it and a full site never goes to a target
@@ -8628,7 +8690,7 @@ export class Controller {
       if (signal.aborted || this.session !== s) return stopped();
       const bound = binding;
       // The same target, by its binding and by what it names: an ID kept with another site (edited by hand) is not it.
-      const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
+      const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound);
       const job: SiteExportJob = {
         signal,
         stage: (stage) => {
@@ -8678,44 +8740,53 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        const confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
-        let receipt = confirmed;
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
-        // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it (#2649).
-        const keepSent = async () => {
-          await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn);
-          await this.refreshPublishing(s);
-        };
+        const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
+        say(built ? 'smoke' : 'finalize');
+        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+        // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
+        // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
+        // closed meanwhile, keeps the address the deployment was confirmed at, kept above; one that cannot check a custom
+        // domain gives its own address, as the deployment's may be that domain, not serving yet.
+        const address = await this.readHostAddress(access.adapter, access.token, bound, secretValues, run.closed.signal).catch((e: unknown) => {
+          const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
+          return own && !holdsSecretValue(own, secretValues) ? own : null;
+        });
+        // Kept before the check, so a project closed during it keeps this address too.
+        if (address && address !== confirmed.url && !run.closed.signal.aborted) {
+          confirmed = { ...confirmed, url: address };
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+        }
+        // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it and the
+        // address visitors use (#2649).
+        await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn);
+        await this.refreshPublishing(s);
+        let receipt = confirmed;
         if (built) {
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, { ...confirmed, smoke: { status: 'interrupted', checks: [] } });
-          await keepSent();
-          say('smoke');
           const endpoints = await listEndpoints(built.within).catch(() => []);
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
           // other answer that could not be kept is said, as a receipt that could not be.
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
-        } else {
-          say('finalize');
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
-          await keepSent();
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
-        await this.notePublished(s, live, warn);
+        await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
-            : { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');
@@ -9282,7 +9353,7 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
-    warn(...overlongHostRules(live).map(overlongRuleMessage));
+    notes.push(...overlongHostRules(live).map((from): ExportNote => ({ message: overlongRuleMessage(from), destination: { kind: 'site', field: 'redirects' } })));
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
@@ -9430,7 +9501,9 @@ export class Controller {
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
     if (placeholders) warn(placeholders === 1 ? 'One image has not been chosen yet and shows a placeholder.' : `${placeholders} images have not been chosen yet and show placeholders.`);
-    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
+    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
+    notes.push(...formNameNotes(live));
+    warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
     warn(...assetSizeWarnings(state, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
@@ -9441,7 +9514,7 @@ export class Controller {
     const recorded = mediaLocationRemovedNote(media.located);
     if (recorded) warn(recorded);
     const relative = notFoundAddressWarning(notFound);
-    if (relative) warn(relative);
+    if (relative) notes.push({ message: relative, destination: { kind: 'site', field: 'notFound' } });
     const pages = live.site.pageOrder.length;
     // In the Export dialog's words: "3 pages and 3 entries from Posts".
     const exported = exportedCounts(pages, siteEntries(live));
@@ -9520,7 +9593,7 @@ export class Controller {
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
-    await this.notePublished(s, live, warn);
+    await this.notePublished(s, live, warn, (n) => void notes.push(n));
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
@@ -9826,7 +9899,7 @@ export class Controller {
    * Record the page addresses an export delivered, so pages that move from them keep them working. The export is done
    * either way: a record that cannot be written is a note, since a page moved later then leaves no old address.
    */
-  private async notePublished(s: ProjectSession, live: ProjectState, warn: (...messages: string[]) => void) {
+  private async notePublished(s: ProjectSession, live: ProjectState, warn: (...messages: string[]) => void, note: (n: ExportNote) => void = (n) => warn(n.message)) {
     const problem = this.session !== s ? 'the project was closed before the export finished' : await s.recordPublished(live).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (problem) return warn(`The exported page addresses couldn’t be recorded in the project (${problem.replace(/\.$/, '')}), so a page moved before the next export won’t keep its old address working. Export again once the project can be saved.`);
     // A page moved while the export ran left an address the export has just published, with nothing kept there.
@@ -9834,7 +9907,7 @@ export class Controller {
       const now = Object.hasOwn(s.state.pages, p.id) ? s.state.pages[p.id] : undefined;
       const at = (route: string) => route.toLowerCase() === p.route.toLowerCase();
       if (now && now.route !== p.route && !Object.values(s.state.pages).some((q) => at(q.route)) && !liveRedirects(s.state).some((r) => at(r.from)) && !collectionRouteOwner(s.state, p.route))
-        warn(`“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`);
+        note({ message: `“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`, destination: { kind: 'site', field: 'redirects', from: p.route } });
     }
   }
 

@@ -11906,16 +11906,16 @@
 				}
 			},
 			"fullListingOnly": true,
+			"id": "foundation.media.map",
 			"kind": "code",
 			"owner": "theme",
 			"source": "<script>\n\t/**\n\t * Map: one place on an OpenStreetMap or Google Maps map under an optional heading, with its address and a link to\n\t * directions.\n\t *\n\t * The map (../runtime/MapFrame.svelte) shows a drawn placeholder with a Show map button that names the place and the\n\t * provider, and loads the provider's map only when a visitor presses it. The directions link works without it.\n\t * Settings that name no place show no map.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport MapFrame from '../runtime/MapFrame.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Find us',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tprovider = 'openstreetmap',\n\t\taddress = '',\n\t\tlatitude = '',\n\t\tlongitude = '',\n\t\ttitle = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['map-section', 'so-section', `map-section--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"map-section__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"map-section__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"map-section__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"map-section__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<MapFrame {provider} {address} {latitude} {longitude} {title} />\n\t</div>\n</section>\n\n<style>\n\t.map-section {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.map-section:where(.map-section--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.map-section:where(.map-section--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.map-section__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.map-section__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.map-section__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.map-section--tone-inverse) .map-section__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.map-section__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.map-section__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.map-section--tone-inverse) .map-section__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
-			"license": "MIT-0",
-			"id": "foundation.media.map",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "media.map"
-			}
+			},
+			"license": "MIT-0"
 		},
 		{
 			"schemaVersion": 19,
@@ -12082,16 +12082,16 @@
 				}
 			},
 			"fullListingOnly": true,
+			"id": "foundation.media.embed",
 			"kind": "code",
 			"owner": "theme",
 			"source": "<script>\n\t/**\n\t * Embed: content from another site, such as a booking calendar, an audio player or a newsletter form, in a sandboxed\n\t * frame under an optional heading.\n\t *\n\t * The frame (../runtime/EmbedFrame.svelte) takes only the HTTPS address of the content, read from a pasted address\n\t * or embed code. Unless the placement turns it off, it loads only when a visitor presses Show. An empty or unusable\n\t * address shows nothing.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport EmbedFrame from '../runtime/EmbedFrame.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Book a time',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\turl = '',\n\t\ttitle = '',\n\t\tsize = '16:9',\n\t\theight = 480,\n\t\tclickToLoad = true,\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['embed-section', 'so-section', `embed-section--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"embed-section__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"embed-section__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"embed-section__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"embed-section__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<EmbedFrame {url} {title} {size} {height} {clickToLoad} />\n\t</div>\n</section>\n\n<style>\n\t.embed-section {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.embed-section:where(.embed-section--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.embed-section:where(.embed-section--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.embed-section__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.embed-section__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.embed-section__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.embed-section--tone-inverse) .embed-section__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.embed-section__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.embed-section__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.embed-section--tone-inverse) .embed-section__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
-			"license": "MIT-0",
-			"id": "foundation.media.embed",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "media.embed"
-			}
+			},
+			"license": "MIT-0"
 		},
 		{
 			"schemaVersion": 19,
@@ -15216,16 +15216,16 @@
 					}
 				}
 			},
+			"id": "foundation.block.map",
 			"kind": "code",
 			"owner": "theme",
 			"source": "<script>\n\t/**\n\t * Compact map: one place on an OpenStreetMap or Google Maps map with an optional caption, sized to its column.\n\t * Foundation theme code component (a block).\n\t *\n\t * The map (../runtime/MapFrame.svelte) loads from its provider only when a visitor presses Show map; the address and\n\t * the directions link show either way. Settings that name no place show no map.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport MapFrame from '../runtime/MapFrame.svelte';\n\n\tlet {\n\t\tprovider = 'openstreetmap',\n\t\taddress = '',\n\t\tlatitude = '',\n\t\tlongitude = '',\n\t\ttitle = '',\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-map-block', `so-map-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<MapFrame {provider} {address} {latitude} {longitude} {title} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-map-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-map-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-map-block:where(.so-map-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-map-block:where(.so-map-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-map-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
-			"license": "MIT-0",
-			"id": "foundation.block.map",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "block.map"
-			}
+			},
+			"license": "MIT-0"
 		},
 		{
 			"schemaVersion": 19,
@@ -15352,16 +15352,16 @@
 					}
 				}
 			},
+			"id": "foundation.block.embed",
 			"kind": "code",
 			"owner": "theme",
 			"source": "<script>\n\t/**\n\t * Compact embed: content from another site in a sandboxed frame with an optional caption, sized to its column.\n\t * Foundation theme code component (a block).\n\t *\n\t * The frame (../runtime/EmbedFrame.svelte) takes only the HTTPS address of the content and, unless the placement\n\t * turns it off, loads it only when a visitor presses Show. An empty or unusable address shows nothing.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport EmbedFrame from '../runtime/EmbedFrame.svelte';\n\n\tlet {\n\t\turl = '',\n\t\ttitle = '',\n\t\tsize = '16:9',\n\t\theight = 480,\n\t\tclickToLoad = true,\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-embed-block', `so-embed-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<EmbedFrame {url} {title} {size} {height} {clickToLoad} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-embed-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-embed-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-embed-block:where(.so-embed-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-embed-block:where(.so-embed-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-embed-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
-			"license": "MIT-0",
-			"id": "foundation.block.embed",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "block.embed"
-			}
+			},
+			"license": "MIT-0"
 		}
 	],
 	"previews": {
@@ -16150,16 +16150,16 @@
 			"sha256": "8895e3d49825128bfa5238e4c96e9b432d7a3dadbe5c17c6081267398305dc71"
 		},
 		"previews/block.audio--tone-card.webp": {
-			"size": 2132,
-			"sha256": "139f7f9fba9f422b03d25f68094f17ce41f7e72232b3a602ddee8679352a33c8"
+			"size": 1272,
+			"sha256": "7a03879ef9fd175627ca9fdd224c1a959138ea04a3bec7816cbb6e2a5cd0a8ac"
 		},
 		"previews/block.audio--tone-inverse.webp": {
-			"size": 2510,
-			"sha256": "5e865b0542c0e1641f4320df07c627164514a15a34d64e20a5f998ef4fdb28ad"
+			"size": 1424,
+			"sha256": "6e21db4742bd25ede01252f052b69cdfbb5bbf401217ad0a459813a14a60c451"
 		},
 		"previews/block.audio.webp": {
-			"size": 2820,
-			"sha256": "820242a1f98ecb1bbbae255fcd42f9d52a394d113e8b319f167065357f7de4c1"
+			"size": 1746,
+			"sha256": "0e083afb56d4616729e8de5b8bc9281610c3992b23c628de32e2f89c675bd6cb"
 		},
 		"previews/block.callout--tone-inverse.webp": {
 			"size": 3688,
@@ -16506,8 +16506,8 @@
 			"sha256": "a8af82e908a401ba6c308091e765a80ddd57ccca5b4f5e876d4420c5d3e644d3"
 		},
 		"previews/faq.list--tone-inverse.webp": {
-			"size": 2924,
-			"sha256": "5893f9fe147d36402d2158b0e92c3ac3208956480bbe9bfd8eca0c571ecd3f43"
+			"size": 3094,
+			"sha256": "a534ebd82a23401304a861fe80a9b4caba45539d07bd435b7cba19485f56b10d"
 		},
 		"previews/faq.list--tone-muted.webp": {
 			"size": 3050,
@@ -16746,16 +16746,16 @@
 			"sha256": "a2fdc691adc8d5066d3f6f25923708013b59dbb667b954dd52cc77654b04bd4d"
 		},
 		"previews/media.audio--tone-inverse.webp": {
-			"size": 1952,
-			"sha256": "5f294f0190e7d49e946ebb46ea4a84d90fcabb17a8678dd104936455ea018b45"
+			"size": 1488,
+			"sha256": "05d6ddc2c6bcdb7c4cf96a51653c923728e2cf82e3abd4e5f77d9e7acb545c29"
 		},
 		"previews/media.audio--tone-muted.webp": {
-			"size": 1878,
-			"sha256": "1a3968b2bea016324c911d986631286d661b775e230726f052dbb048ac67b409"
+			"size": 1488,
+			"sha256": "edf1aebedba399d66fa8fc30742004abc0c3dbd1ff2ee90060efad62cc4b28fc"
 		},
 		"previews/media.audio.webp": {
-			"size": 1832,
-			"sha256": "69f794555ba173c01e128c34aed48f6750d1d997b100ef7b40857a3a1915c3f0"
+			"size": 1410,
+			"sha256": "817b06aac64bdeb0eef821c945d0e83ad9a19067e19406828fe9ad3eab17997e"
 		},
 		"previews/media.carousel--layout-one-column.webp": {
 			"size": 2590,
@@ -16783,11 +16783,11 @@
 		},
 		"previews/media.embed--tone-muted.webp": {
 			"size": 1960,
-			"sha256": "1ae33b9214f96243ae67cc0e6af4d647bf79bceb9b23a1cb7a3b0ceb36f834d8"
+			"sha256": "9c3a6d5baa10fbcfcbb373f63932b1ede26cdb1a5e0b469215188ca79eb84a58"
 		},
 		"previews/media.embed.webp": {
 			"size": 2010,
-			"sha256": "4031e72ebcaa49cdbfd3732ba472913ed833a76a4f80c9b9330d21fde0e5c536"
+			"sha256": "f9dabe1e6e8c03369cc1fa7f82f5f31c89c45eb86915a24d39ea86e33cce612f"
 		},
 		"previews/media.gallery--tone-inverse.webp": {
 			"size": 3520,
@@ -16811,7 +16811,7 @@
 		},
 		"previews/media.map.webp": {
 			"size": 1296,
-			"sha256": "02b16919ec89850ddfee76f640fb3631a7050dabf78aaf82914a40ff997dce51"
+			"sha256": "8a4c87d5f8e36d8298b57cb2405548c9cfdfcb2d3049deb9b5843800c1d5e4d4"
 		},
 		"previews/media.video--tone-inverse.webp": {
 			"size": 2464,
@@ -16906,16 +16906,16 @@
 			"sha256": "f178a8123e7af50c7ff66bdedbe0bbf83db9617eca8aa30d51442c3ea97e78b8"
 		},
 		"previews/tabs.showcase--tone-inverse.webp": {
-			"size": 3112,
-			"sha256": "21e97d4575e2e3279509fd997b441e3ce4288014ff948cbac71a96a53bcd9ecf"
+			"size": 6526,
+			"sha256": "2f654b66d36cb2814d34581c10b46a7e524ce1ef4b12970f1359e8679aea6cf6"
 		},
 		"previews/tabs.showcase--tone-muted.webp": {
-			"size": 2948,
-			"sha256": "3f2c7275fef44f4301b7f72ccb0f56cb531aed8ffcd424c89634a77a3b2d0c3c"
+			"size": 6362,
+			"sha256": "0c62c91d2be2809c3a53c2e6f60cade771f3006641e65253e5041f4fcb61821c"
 		},
 		"previews/tabs.showcase.webp": {
-			"size": 3068,
-			"sha256": "f3969b093748aad73827be0bb5d22eec4b4397cf6a194186bb25541e490cf66b"
+			"size": 6322,
+			"sha256": "6cd02120601f8fd567d159319ea440c079e5aa6ea82a6353dea8ca63af4d3fb2"
 		},
 		"previews/team.grid--tone-inverse.webp": {
 			"size": 3082,

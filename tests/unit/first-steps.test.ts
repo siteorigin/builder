@@ -124,10 +124,13 @@ describe('Get started', () => {
     expect(firstStepsDone(added, record).page).toBe(true);
   });
 
-  it('takes Preview and an export from the record, since the site cannot show them', () => {
+  it('takes Preview and going online from the record, since the site cannot show them', () => {
     const s = fresh();
-    const done = firstStepsDone(s, { ...recordOf(s), previewed: true, exported: true });
-    expect(done.preview && done.export).toBe(true);
+    const done = firstStepsDone(s, { ...recordOf(s), previewed: true, online: true });
+    expect(done.preview && done.publish).toBe(true);
+    expect(firstStepsDone(s, { ...recordOf(s), previewed: true }).publish).toBe(false);
+    expect(firstStepsDone(s, { ...recordOf(s), online: true }).publish).toBe(true);
+    expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), online: true })))?.online).toBe(true);
   });
 
   it('reads a record back from the workspace file, and nothing that is not one', () => {
@@ -137,7 +140,7 @@ describe('Get started', () => {
     expect(back?.start).toEqual(record.start);
     expect(back?.previewed).toBe(true);
     expect(back?.hidden).toBe(true);
-    expect(back?.exported).toBe(false);
+    expect(back?.online).toBe(false);
     expect(readFirstSteps(undefined)).toBeNull();
     expect(readFirstSteps({ start: { name: 1 } })).toBeNull();
     expect(readFirstSteps('hidden')).toBeNull();

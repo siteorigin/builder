@@ -36,7 +36,7 @@ try {
         if (t !== token) throw new hook.HostingError('auth-rejected', 'Cloudflare refused the API token.');
       };
       hook.use('cloudflare', {
-        capabilities: { targets: { pages: { modes: ['static'], env: false } } },
+        capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } },
         verifyToken: async (t) => (check(t), { accounts }),
         listSites: async (t) => (check(t), { accounts, sites }),
         createSite: async (t, { accountId, name, kind }) => {

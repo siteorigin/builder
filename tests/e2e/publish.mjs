@@ -33,7 +33,7 @@ try {
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
       // A Netlify site takes a static site or a full site (#2525).
-      capabilities: { targets: { site: { modes: ['static', 'full'], env: false } } },
+      capabilities: { targets: { site: { modes: ['static', 'full'], env: false, domains: false } } },
       verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
       listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
       createSite: async (_token, { name }) => {
@@ -63,7 +63,7 @@ try {
     });
     // Cloudflare as a host that takes a static site alone, in a Pages project.
     hook.use('cloudflare', {
-      capabilities: { targets: { pages: { modes: ['static'], env: false } } },
+      capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } },
       verifyToken: async () => ({ accounts: [account] }),
       listSites: async () => ({ accounts: [account], sites: [] }),
       createSite: async () => ({ ...sites[0], kind: 'pages' }),

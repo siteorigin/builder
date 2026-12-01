@@ -38,8 +38,14 @@ const ENTRY = [
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
   // Opened on Export files unless a test asks for the dialog another way (#2497).
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ExportModal), h(ConfirmHost))));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], firstSteps: window.__steps ?? null, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
+  "const root = createRoot(document.getElementById('root'));",
+  "const draw = (open) => flushSync(() => root.render(h('div', null, open ? h(ExportModal) : null, h(ConfirmHost))));",
+  'draw(true);',
+  // The dialog closed and opened again, as a button that leads to a setting and Publish do.
+  'window.__reopen = () => { draw(false); flushSync(() => useStore.setState({ modal: { kind: "export" } })); draw(true); };',
+  // Whether Get started has ticked its last step, for a test that gives the project a list.
+  'window.__online = () => !!useStore.getState().firstSteps?.online;',
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
@@ -309,7 +315,7 @@ const HOSTING_BRIDGE = `
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
       if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
       window.__cf.token = token;
-      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
+      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, accounts: window.__cf.accounts };
     },
     hostingDisconnect: async (provider) => {
       window.__calls.push(['disconnect', provider]);
@@ -338,7 +344,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: true, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
@@ -1488,7 +1494,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('connects a Git repository to a chosen branch, says what the branch holds, and publishes after the edits land (#2289)', async () => {
     // Publishing to a Git repository sits on Publish to web, with the hosts (#2497).
-    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
+    // With a Get started list, whose last step a publish ticks (#2664).
+    await open(1100, 900, { quiet: true, bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`, ask: { kind: 'export' } });
     await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
     const section = page.getByTestId('git-publish');
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status']]);
@@ -1526,6 +1533,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.keyboard.press('Escape');
     // Free again at once, though the edits are still being saved.
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
+    expect(await page.evaluate('window.__online()'), 'a stopped publish ticks nothing').toBe(false);
     // The other tab, and the exports on it, can be chosen again (#2497).
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
     // Published again before those edits land: only this publish is asked for, never the one stopped.
@@ -1544,6 +1552,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBe('true');
     await release.evaluate((f: () => void) => f());
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main” (c0ffee1).');
+    expect(await page.evaluate('window.__online()'), 'a Git publish ticks the Get started step').toBe(true);
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]]);
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
 
@@ -1604,6 +1613,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.goto(`${SITE}/`);
     await page.getByRole('tablist', { name: 'Publish your website' }).waitFor();
   };
+  const STEPS = `window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`;
   const tab = (name: string) => page.getByRole('tab', { name });
   const banner = () => page.locator('.export-progress').innerText();
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
@@ -1682,7 +1692,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} }`);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
@@ -1695,6 +1705,59 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await outcome.getByRole('button', { name: 'Copy URL' }).click();
     await expect.poll(() => page.evaluate('window.__copied')).toBe(RECEIPT.url);
     expect(await outcome.innerText()).toContain('Copied to the clipboard.');
+  });
+
+  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [], ...extra });
+  const settle = async (result: string) => {
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__settlePublish(${result})`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+  };
+
+  it('leads each fixable note of a receipt to its setting, keeping the receipt for the next opening (#2664)', async () => {
+    const notes = [
+      { message: 'No public site URL is set.', destination: { kind: 'site', field: 'baseUrl' } },
+      { message: 'The not-found page uses relative addresses.', destination: { kind: 'site', field: 'notFound' } },
+      { message: 'One image has not been chosen yet and shows a placeholder.' }
+    ];
+    await open({ setup: STEPS });
+    expect(await page.evaluate('window.__online()')).toBe(false);
+    await settle(live({ notes, warnings: notes.map((n) => n.message) }));
+    expect(await page.evaluate('window.__online()'), 'a host publish ticks the Get started step').toBe(true);
+    const said = page.getByTestId('publish-notes');
+    expect(await said.locator('.export-note-line').count()).toBe(3);
+    expect(await said.getByRole('button').allInnerTexts()).toEqual(['Go to Public URL', 'Go to Not-found page']);
+    // Not a first publish: no next steps.
+    expect(await page.getByTestId('publish-next').count()).toBe(0);
+    await said.getByRole('button', { name: 'Go to Public URL' }).click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => page.getByTestId('publish-notes').locator('.export-note-line').count()).toBe(3);
+    // Kept for that one opening: closed any other way, the dialog opens without it.
+    await page.evaluate('window.__reopen()');
+    await page.getByTestId('publish-target').waitFor();
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+  });
+
+  it('lists what to do after a first publish, with a test enquiry only for a site with a contact form (#2664)', async () => {
+    await open();
+    await settle(live({ firstPublish: true, form: 'contact' }));
+    const next = page.getByTestId('publish-next');
+    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
+      expect.stringContaining('Open the live site'),
+      expect.stringContaining('Send a test enquiry'),
+      expect.stringContaining('Use your own domain'),
+      expect.stringContaining('Share the address')
+    ]);
+    await next.getByRole('button', { name: 'Go to Public URL' }).click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null }));
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
   it('shows the last receipt kept with the target when the dialog opens', async () => {
@@ -1722,7 +1785,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(banner).toContain('Recording the new version…');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'finalize' })`);
     await expect.poll(banner).toContain('Recording the new version…');
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
   });
 
@@ -1735,7 +1798,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
     await expect.poll(banner).toBe('');
     // Its answer, when it comes, is for a project no longer open here.
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
@@ -1752,17 +1815,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('says a publish that went live but failed its check at the host is live, with its receipt and why', async () => {
-    await open();
+    await open({ setup: STEPS });
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const message = 'The new version is live at the host, but it does not answer as it should: /about/ answered HTTP 500 instead of the page. Check the site at the host, then publish again.';
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
     expect(await outcome.getAttribute('role')).toBe('alert');
     expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
+    expect(await page.evaluate('window.__online()'), 'live at the host, so online').toBe(true);
   });
 
   it('holds Publish back while a link to a draft stops the website, saying why', async () => {

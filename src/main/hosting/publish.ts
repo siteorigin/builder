@@ -303,7 +303,7 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
 }
 
 /** `v` as a public HTTPS address without its query or fragment, or null when it is none. */
-function siteAddress(v: unknown): string | null {
+export function siteAddress(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   try {
     const u = new URL(v);
