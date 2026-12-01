@@ -18,7 +18,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { createProject, launch, scratch, step, withTimeout } from './harness.mjs';
-import { LIVE_HOSTS, checkLive, deleteTarget, liveHosts, redactor, targetName } from './live-hosts.mjs';
+import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, liveHosts, redactor, targetName } from './live-hosts.mjs';
 
 const { run: hosts, skipped } = liveHosts(process.env);
 const redact = redactor(hosts.map((h) => h.token));
@@ -26,9 +26,11 @@ for (const method of ['log', 'error', 'warn', 'info']) {
   const own = console[method].bind(console);
   console[method] = (...args) => own(...args.map((a) => redact(typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))));
 }
-// Playwright's own debug logging would print the calls it makes, the token among them.
-if (/\bpw:/.test(process.env.DEBUG ?? '')) delete process.env.DEBUG;
-delete process.env.PWDEBUG;
+// Playwright's own debug logging, set up as it is imported, would print the calls it makes, the token among them.
+if (hosts.length && (/\bpw:/.test(process.env.DEBUG ?? '') || process.env.PWDEBUG)) {
+  console.error('publish-live: Playwright debug logging (DEBUG=pw:… or PWDEBUG) would print the tokens. Run it without.');
+  process.exit(2);
+}
 
 for (const h of skipped) console.log(`${h.label}: skipped, no ${h.tokenVar} in the environment.`);
 
@@ -54,14 +56,22 @@ const failures = [];
 /** The publish under way, so an interrupt can call it off and still delete what was made. */
 let active = null;
 let stopping = false;
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    if (stopping) process.exit(130);
-    stopping = true;
-    console.log(`\n${signal}: stopping after the publish under way; the targets made are still deleted. Again to quit at once.`);
-    const now = active;
-    if (now) void now.win.evaluate((id) => window.builder.project.hostingCancel(id), now.id).catch(() => {});
-  });
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+function onSignal(signal) {
+  if (stopping) process.exit(130);
+  stopping = true;
+  console.log(`\n${signal}: stopping after the publish under way; the targets made are still deleted. Again to quit at once.`);
+  const now = active;
+  if (now) void now.win.evaluate((id) => window.builder.project.hostingCancel(id), now.id).catch(() => {});
+}
+for (const signal of SIGNALS) process.on(signal, onSignal);
+/**
+ * Playwright closes the app it launched and exits on the first Ctrl-C, before any target is deleted or the scratch
+ * profile (with the token) removed: once the app is up, this script's handler is the only one, and it closes the app
+ * itself after cleaning up.
+ */
+function ownSignals() {
+  for (const signal of SIGNALS) for (const l of process.listeners(signal)) if (l !== onSignal) process.off(signal, l);
 }
 
 /** A fixed failure for `stage`, so nothing a call threw (which may quote its arguments) is printed. */
@@ -90,11 +100,14 @@ async function makeFixture(win, run) {
   const page = snap.state.site.pageOrder.map((id) => snap.state.pages[id]).find((p) => p && p.route !== '/');
   if (!page) fail('fixture', 'the starter has no page but its home page');
   const notFound = `Nothing here (${run})`;
+  // In that page's own head alone, so the redirect is known to land on it and not on another page.
+  const moved = `Moved here (${run})`;
   await apply(win, 'fixture', [
     { type: 'site.update', visitorText: { language: snap.state.site.language || 'en', text: { notFoundHeading: notFound } } },
+    { type: 'page.update', pageId: page.id, description: moved },
     { type: 'redirect.add', from: '/old-live-check/', pageId: page.id }
   ]);
-  return { notFound, redirect: { from: '/old-live-check/', to: page.route } };
+  return { notFound, redirect: { from: '/old-live-check/', to: page.route, marker: moved } };
 }
 
 /** The full site's endpoint, reading VARIABLE, which is declared for the website. */
@@ -113,12 +126,22 @@ async function addEndpoint(win) {
   if (!saved.ok) fail('endpoint', saved.message);
 }
 
-/** Find a target named `name` the app's call to make it may have made, though it did not say so. */
-async function recover(win, host, record) {
-  const listed = await call(win, 'recover', 'hostingListSites', host.provider).catch(() => null);
-  const found = listed?.ok ? listed.sites.find((s) => s.name === record.siteName && s.kind === record.kind && s.accountId === record.accountId) : null;
-  if (found) record.siteId = found.id;
-  else if (!listed?.ok) record.unsure = true;
+/** What a host says when it refused to make a target: nothing was made. */
+const DEFINITE = new Set(['invalid', 'auth-rejected', 'not-connected', 'unsupported-target', 'unavailable', 'not-found']);
+
+/**
+ * Find the target named `record.siteName` that a call to make it may have made, though it did not say so: asked a few
+ * times, since a new target can take a moment to be listed. Not found, it is reported as perhaps left at the host.
+ */
+async function recover(win, host, record, code) {
+  if (DEFINITE.has(code)) return;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 5_000));
+    const listed = await call(win, 'recover', 'hostingListSites', host.provider).catch(() => null);
+    const found = listed?.ok ? listed.sites.find((s) => s.name === record.siteName && s.kind === record.kind && s.accountId === record.accountId) : null;
+    if (found) return void (record.siteId = found.id);
+  }
+  record.unsure = true;
 }
 
 /** Make a target for `mode`, publish the project to it, check it live, and delete it. */
@@ -130,11 +153,11 @@ async function publishTo(win, host, accountId, mode, expect) {
   console.log(`${host.label} ${mode}: creating ${kind} ${record.siteName}`);
   try {
     const made = await call(win, 'create', 'hostingCreateSite', host.provider, accountId, record.siteName, kind).catch(async (e) => {
-      await recover(win, host, record);
+      await recover(win, host, record, null);
       throw e;
     });
     if (!made.ok) {
-      await recover(win, host, record);
+      await recover(win, host, record, made.code);
       fail('create', `${made.code}: ${made.message}`);
     }
     Object.assign(record, { siteId: made.site.id, siteName: made.site.name, accountId: made.site.accountId });
@@ -151,11 +174,13 @@ async function publishTo(win, host, accountId, mode, expect) {
     const id = `live-${mode}-${randomBytes(4).toString('hex')}`;
     active = { win, id };
     const t0 = Date.now();
-    const published = await withTimeout(call(win, 'publish', 'hostingPublish', { bindingId, mode, id }), PUBLISH_MS, 'The publish').catch((e) => {
+    const publishing = call(win, 'publish', 'hostingPublish', { bindingId, mode, id });
+    const published = await withTimeout(publishing, PUBLISH_MS, 'The publish').catch(async (e) => {
       if (e instanceof StageError) throw e;
-      // Called off, so it never goes live after its target is deleted.
-      void win.evaluate((i) => window.builder.project.hostingCancel(i), id).catch(() => {});
-      return fail('publish', 'did not finish in time');
+      // Called off, and let to settle, so nothing it sent goes live after its target is deleted.
+      await win.evaluate((i) => window.builder.project.hostingCancel(i), id).catch(() => {});
+      await withTimeout(publishing, 120_000, 'Calling the publish off').catch(() => {});
+      return fail('publish', 'did not finish in time, and was called off');
     });
     active = null;
     const receipt = published.receipt;
@@ -169,6 +194,13 @@ async function publishTo(win, host, accountId, mode, expect) {
       console.log(`${host.label} ${mode}: ${c.kind} ${c.path} ${c.result === 'passed' ? 'passed' : `FAILED, it answered ${c.answer}`}${c.node ? ` (Node.js ${c.node})` : ''}`);
       if (c.result !== 'passed') failures.push(`${host.label} ${mode}: ${c.kind} ${c.path} answered ${c.answer}`);
     }
+    // Netlify runs a function on the runtime its upload names (netlify-build.ts, netlifyRuntime), not its own default.
+    const ran = checks.find((c) => c.kind === 'endpoint' && c.result === 'passed');
+    if (host.provider === 'netlify' && ran) {
+      const major = Number(ran.node?.split('.')[0]);
+      if (major !== NETLIFY_NODE_MAJOR) failures.push(`${host.label} ${mode}: the endpoint ran on Node.js ${ran.node ?? 'it did not name'}, not the nodejs${NETLIFY_NODE_MAJOR}.x its upload asked for`);
+      else console.log(`${host.label} ${mode}: the endpoint ran on the Node.js ${NETLIFY_NODE_MAJOR} its upload asked for`);
+    }
   } catch (e) {
     failures.push(`${host.label} ${mode}: ${e instanceof StageError ? e.message : 'failed'}`);
     console.error(`${host.label} ${mode}: ${e instanceof StageError ? e.message : 'failed'}`);
@@ -178,7 +210,7 @@ async function publishTo(win, host, accountId, mode, expect) {
       const done = await deleteTarget(record, host.token);
       record.result = done.result === 'failed' ? `not deleted (${done.answer})` : done.result;
       console.log(`${host.label} ${mode}: ${record.siteName} ${record.result}`);
-    } else record.result = record.unsure ? 'may have been made, and could not be looked for' : 'never made';
+    } else record.result = record.unsure ? 'may have been made, and was not found to delete' : 'never made';
   }
 }
 
@@ -191,7 +223,8 @@ async function runHost(host) {
   try {
     let win;
     try {
-      ({ app, win } = await launch(WORK, { ...blank, SITEORIGIN_HEADLESS: '1' }));
+      ({ app, win } = await launch(WORK, { ...blank, SITEORIGIN_HEADLESS: '1', SITEORIGIN_HEADED: '' }));
+      ownSignals();
     } catch {
       fail('launch', 'the built app did not start (run npm run build first)');
     }
