@@ -962,7 +962,9 @@ export function useLeaveInspectorForSeo(): void {
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
-        if (activeWorkspace(prev) !== 'seo' && activeWorkspace(s) === 'seo') leaveField(document.getElementById('dock-panel-inspect'));
+        // Site settings (#2894) takes the Inspector's place in front of the page the same way.
+        const now = activeWorkspace(s);
+        if (activeWorkspace(prev) !== now && (now === 'seo' || now === 'site')) leaveField(document.getElementById('dock-panel-inspect'));
       }),
     []
   );

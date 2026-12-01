@@ -13,7 +13,7 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
-import { activeWorkspace, canvasCovered, panelAfterSeo, workspaceFor } from './workspace';
+import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
@@ -47,6 +47,7 @@ import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
+import { openSiteSettings } from './site-settings';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1731,10 +1732,10 @@ export function openSiteStyles() {
   setState({ ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}), ...uncover, rightTab: 'styles', dockOpen: true });
 }
 
-/** The sidebar panel that leaves a covering workspace: the one the SEO view replaced, else Pages. */
+/** The sidebar panel that leaves a covering workspace: the one the SEO view or Site settings replaced, else Pages. */
 function panelShowingCanvas(s: State): State['leftTab'] {
-  if (s.workspace !== 'seo') return 'pages';
-  const back = panelAfterSeo() as State['leftTab'];
+  if (s.workspace !== 'seo' && s.workspace !== 'site') return 'pages';
+  const back = panelAfter(s.workspace) as State['leftTab'];
   return canvasCovered(activeWorkspace({ ...s, workspace: workspaceFor(back) })) ? 'pages' : back;
 }
 
@@ -1950,6 +1951,8 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
+    case 'site_settings':
+      return void openSiteSettings();
     case 'seo':
       return void openSeoView();
     case 'content':

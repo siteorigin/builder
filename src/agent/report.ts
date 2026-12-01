@@ -1,4 +1,5 @@
 import type { ChatChange, ChatChangeView, ChatCheck, SiteStylesSection } from '@shared/api';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
@@ -29,18 +30,11 @@ import { indexName, publishedEntryAt } from '@shared/inspect-target';
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
 const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
-/** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
+/**
+ * The section of Site styles each site field still there is edited in (see SiteStyles); Site details' fields are in Site
+ * settings (#2894). The header menu order is set on the shared header, so it has none.
+ */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
-  name: 'site-settings',
-  language: 'site-settings',
-  direction: 'site-settings',
-  languageSwitcher: 'site-settings',
-  languageSelector: 'site-settings',
-  description: 'site-settings',
-  baseUrl: 'site-settings',
-  favicon: 'site-settings',
-  socialImage: 'site-settings',
-  identity: 'site-settings',
   visitorText: 'site-visitor-text',
   notFoundSearch: 'site-not-found',
   notFoundLinks: 'site-not-found',
@@ -494,11 +488,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'shell.unlocalize':
         return plain(op, `Removed the ${op.part}'s own version for ${englishLanguageName(op.language)} pages`);
       case 'site.update': {
-        // One entry for each section of Site styles the fields are in, linked to it; a field with none has its own.
+        // One entry for Site details, linked to the first of its fields that changed, and one for each section of Site
+        // styles the other fields are in, linked to it; a field with neither has its own.
         const render = (d: string[]) => `Changed the site ${d.length ? joinWords(d) : 'settings'}`;
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
+          if (isSiteDetailsField(f)) return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
           const section = SITE_SECTIONS[f];
           add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteStyles', section }) : {}, SITE_FIELDS[f]);
         });

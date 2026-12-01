@@ -1142,7 +1142,6 @@ export type SiteStylesSection =
   | 'tok-buttons'
   | 'tok-layout'
   | 'tok-custom'
-  | 'site-settings'
   | 'site-visibility'
   | 'site-search'
   | 'site-agents'
@@ -1155,12 +1154,20 @@ export type SiteStylesSection =
   | 'site-visitor-text'
   | 'site-not-found';
 
+/** The groups of the Site settings workspace (#2894). */
+export type SiteSettingsGroup = 'details';
+
+/** The site settings in Site settings' Site details group, each reached by its own control there. */
+export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
- * palette) while it is still in the site; Assets at the file `assetId` while it is still in the library.
+ * palette) while it is still in the site; Site settings at its `group`, focused on `field`; Assets at the file
+ * `assetId` while it is still in the library.
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
+  | { kind: 'siteSettings'; group: SiteSettingsGroup; field?: SiteDetailsField }
   | { kind: 'assets'; assetId?: string }
   | { kind: 'brief' }
   /** The project's to-do list (#1928): there whatever the change did, a removed task included. */
@@ -1471,7 +1478,7 @@ export interface AiEvent {
  * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
  * Developer mode on.
  */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
+export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**

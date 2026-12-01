@@ -3,8 +3,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { FIRST_STEPS, firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
-import { openSection } from '../components/ui';
-import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
+import { leaveStudio, selectPage, setMode } from '../lib/actions';
+import { openSiteSettings } from '../lib/site-settings';
 import { openEditorDestination } from '../lib/open-destination';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -19,7 +19,7 @@ import { platformKeys } from './CopyPaste';
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Opens the home page heading in the Inspector, ready to type.' },
-  style: { title: 'Change name or colors', hint: 'Opens Site styles at Brand color. The site name is under Site.' },
+  style: { title: 'Change name or colors', hint: 'Opens Site settings at the site name. Colors are in Site styles.' },
   page: { title: 'Add a page', hint: 'Opens Add page at the top of this list.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
   publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
@@ -53,15 +53,8 @@ function go(id: FirstStepId) {
     backToEdit();
     return selectPage(snap.state.site.homePageId, null);
   }
-  if (id === 'style') {
-    // Basics shows, with Site details open below it, so both halves of the step are a glance apart.
-    openSiteStyles();
-    requestAnimationFrame(() => {
-      openSection('site-settings', { scroll: false });
-      openSection('tok-basics', { focus: '[data-color-pick] input' });
-    });
-    return;
-  }
+  // The site name, in Site settings (#2894). The hint says where the colors are.
+  if (id === 'style') return void openSiteSettings('name');
   if (id === 'page') {
     backToEdit();
     return void window.dispatchEvent(new Event('builder-add-page'));

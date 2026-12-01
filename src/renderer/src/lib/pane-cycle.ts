@@ -1,6 +1,6 @@
 /**
  * F6 and Shift+F6 move focus between the editor's panes (#2267), as they do between a browser's or an office app's:
- * the toolbar, the rail and sidebar, the canvas (or the post writer or SEO view over it) and the right panel. Each
+ * the toolbar, the rail and sidebar, the canvas (or the post writer, SEO view or Site settings over it) and the right panel. Each
  * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
  * hidden or inert is passed over.
  */
@@ -16,7 +16,7 @@ export function paneOf(el: Element | null): Pane | null {
   // A mode band sits under the toolbar and is part of it.
   if (el.closest('.toolbar, .mode-band')) return 'toolbar';
   if (el.closest('.rail, #editor-sidebar')) return 'sidebar';
-  if (el.closest('.canvas-holder, .post-writer-holder, .seo-view-holder')) return 'main';
+  if (el.closest('.canvas-holder, .post-writer-holder, .seo-view-holder, .site-settings-holder')) return 'main';
   if (el.closest('#editor-dock')) return 'dock';
   return null;
 }
@@ -45,7 +45,7 @@ export function notePaneFocus(el: Element | null): void {
   const pane = paneOf(el);
   // The page itself is remembered as the canvas around it: its own controls are the site's.
   // Nor a view's holder, focused only for want of a control: once it has one, F6 lands there instead.
-  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement || el.matches('.post-writer-holder, .seo-view-holder')) return;
+  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement || el.matches('.post-writer-holder, .seo-view-holder, .site-settings-holder')) return;
   const doc = el.ownerDocument;
   last.set(doc, { ...last.get(doc), [pane]: el });
 }
@@ -71,9 +71,9 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     return canFocus(stop) ? stop : firstStop(editor.querySelector('#editor-sidebar'));
   }
   if (pane === 'main') {
-    // The post writer or the SEO view covers the canvas while it shows: its first control, or the view itself when it has
-    // none (the writer with no post open).
-    for (const sel of ['.post-writer-holder', '.seo-view-holder']) {
+    // The post writer, the SEO view or Site settings covers the canvas while it shows: its first control, or the view
+    // itself when it has none (the writer with no post open).
+    for (const sel of ['.post-writer-holder', '.seo-view-holder', '.site-settings-holder']) {
       const view = editor.querySelector<HTMLElement>(sel);
       if (canFocus(view)) return firstStop(view) ?? view;
     }

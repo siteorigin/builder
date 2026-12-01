@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
+import { AppWindow, Building2, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
@@ -30,12 +30,17 @@ import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode } from '../lib/content-mode';
+import { openSiteSettings } from '../lib/site-settings';
+import type { SiteDetailsField } from '@shared/api';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteRightTabs, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
-/** Commands Content mode (#2403) leaves out: each adds to a page, makes a component or opens Site styles. */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
+/**
+ * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
+ * whose changes it refuses too.
+ */
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:site', 'settings:site']);
 
 interface Cmd {
   id: string;
@@ -181,9 +186,19 @@ const PANEL_WORDS: Record<string, string> = {
   layers: 'tree structure outline'
 };
 
+/** Site settings' Site details fields (#2894), each opened from the menu at its field by its own name and the words people use for it. */
+const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: string; icon: ReactElement }[] = [
+  { field: 'name', label: 'Site name', keywords: 'site details website title brand rename', icon: <Type /> },
+  { field: 'description', label: 'Default search description', keywords: 'site details meta description summary search results tagline', icon: <FileText /> },
+  { field: 'baseUrl', label: 'Public URL', keywords: 'site details web address domain base url canonical sitemap', icon: <Link2 /> },
+  { field: 'language', label: 'Languages', keywords: 'site details language multilingual rtl right to left direction locale', icon: <Languages /> },
+  { field: 'favicon', label: 'Favicon', keywords: 'site details browser tab icon', icon: <AppWindow /> },
+  { field: 'socialImage', label: 'Social sharing image', keywords: 'site details open graph og image link preview facebook twitter', icon: <ImageIcon /> },
+  { field: 'identity', label: 'Publisher', keywords: 'site details organization person business logo profiles contact address telephone email hours schema', icon: <Building2 /> }
+];
+
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
 const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
-  { id: 'site-languages', label: 'Languages', keywords: 'language multilingual rtl right to left direction locale site details', section: 'site-settings', focus: 'input.ss-lang', icon: <Languages /> },
   { id: 'site-visibility', label: 'Site visibility', keywords: 'hide from search engines noindex unlisted staging intranet private x-robots-tag coming soon maintenance holding page under construction launch', section: 'site-visibility', icon: <EyeOff /> },
   { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
   { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
@@ -270,6 +285,9 @@ export function CommandMenu() {
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
+      // Site settings (#2894), and each Site details field in it, focused.
+      { id: 'settings:site', label: 'Site settings', keywords: 'site details website name description address language favicon publisher', action: 'Open Site settings', group: 'View', icon: <Settings2 />, run: () => void openSiteSettings() },
+      ...SITE_DETAILS_ROWS.map((c) => ({ id: `details:${c.field}`, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(c.field) })),
       // Each of Site styles' site sections opens from here (#1858), the way Redirects does (#1809): its section opens at a
       // redirect being written, else at Add redirect, which a site with none still has.
       ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site styles`, group: 'View', icon: c.icon, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection(c.section, { focus: c.focus }))) })),
@@ -323,7 +341,7 @@ export function CommandMenu() {
     // Content mode (#2403) offers nothing that only changes the design or how the site is arranged.
     if (contentMode(snap)) {
       const sections = new Set<string>(SITE_SECTIONS.map((c) => c.id));
-      return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !DESIGN_COMMANDS.has(c.id));
+      return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !c.id.startsWith('details:') && !DESIGN_COMMANDS.has(c.id));
     }
     return all;
   }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered]);

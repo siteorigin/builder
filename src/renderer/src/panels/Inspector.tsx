@@ -41,6 +41,7 @@ import {
   Download,
   Repeat,
   SearchCheck,
+  Settings2,
   CheckCheck,
   Lock,
   LockOpen
@@ -605,6 +606,8 @@ function InspectorBody() {
   const st = snap.state;
   // The SEO view covers the canvas: what it has chosen is what is in front, never the page or selection under it (#700).
   if (workspace === 'seo') return <SeoOverview state={st} />;
+  // So does Site settings (#2894): the site's own settings are in front, and nothing here reaches the page under them.
+  if (workspace === 'site') return <SiteSettingsOverview />;
   // The post writer, or a post previewed: the post is what is in front, never the page under it (#578).
   if (workspace) return <PostOverview state={st} workspace={workspace} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
@@ -4081,6 +4084,19 @@ function SeoOverview({ state }: { state: ProjectState }) {
       <div className="insp-empty">
         <SearchCheck aria-hidden="true" />
         <p>{doc ? `The SEO view shows this ${noun} in the canvas’s place. Nothing here changes the page under it.` : 'Choose a page or entry in the SEO list. The SEO view covers the canvas, and nothing here changes the page under it.'}</p>
+      </div>
+    </div>
+  );
+}
+
+/** While Site settings covers the canvas (#2894): that the site's settings are in front, and nothing here changes the page under them. */
+function SiteSettingsOverview() {
+  return (
+    <div className="panel-body insp" key="site-settings">
+      <Header title="Site settings" kind="Whole site" icon={<Settings2 />} />
+      <div className="insp-empty">
+        <Settings2 aria-hidden="true" />
+        <p>Site settings shows the website’s own settings in the canvas’s place. Nothing here changes the page under it.</p>
       </div>
     </div>
   );
