@@ -15,7 +15,7 @@ import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared
 import { named } from './completeness';
 import type { Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
-import { POSTS_COLLECTION_ID, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, hasArchivePages, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
 import { sampleEntry } from '@shared/inspect-target';
 
 /**
@@ -537,7 +537,7 @@ interface ComponentHosts {
   pages: string[];
   /** The shared parts (the header, the footer) that place one: every page that shows the part shows it. */
   parts: Set<ShellPart>;
-  /** Whether a collection's entry or index layout places one: pages no page check lists all of. */
+  /** Whether the layout of a collection's entry pages or index places one while the website has those pages: no page check covers them. */
   layouts: boolean;
 }
 
@@ -554,7 +554,7 @@ function componentHosts(state: ProjectState, definitionIds: Iterable<string>): C
       if (!Object.values(t.tree.nodes).some((n) => n.kind === 'instance' && wanted.has(n.definitionId))) continue;
       if (t.owner.kind === 'page') pages.add(t.owner.id);
       else if (t.owner.kind === 'shell') parts.add(t.owner.id as ShellPart);
-      else if (t.owner.kind === 'template' || t.owner.kind === 'archive') layouts = true;
+      else if (t.owner.kind === 'template' || t.owner.kind === 'archive') layouts ||= layoutShown(state, t.owner.kind, t.owner.id);
       else if (t.owner.kind === 'component' && !wanted.has(t.owner.id)) {
         wanted.add(t.owner.id);
         grew = true;
@@ -581,16 +581,22 @@ export function pagesShowing(state: ProjectState, definitionIds: Iterable<string
   return [...pages, ...(parts.size && !pages.includes(home) ? [home] : [])];
 }
 
+/** Whether a collection's entry or index layout shows on the website: on a published entry's page, or its index. */
+function layoutShown(state: ProjectState, kind: 'template' | 'archive', collectionId: string): boolean {
+  const settings = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId].settings : undefined;
+  if (kind === 'archive') return hasArchivePages(settings);
+  return hasDetailPages(settings) && siteEntries(state).some((e) => e.collection.settings.id === collectionId && !isDraftEntry(e.entry));
+}
+
 /**
- * The live pages that show a change to these components, or undefined when they show beyond the pages (in a
- * collection's layout) and every page is counted.
+ * The live pages that show a change to these components, and whether it also shows beyond them, in a collection's
+ * layout, where no page check reaches all it shows.
  */
-function pagesShowingChange(state: ProjectState, definitionIds: Iterable<string>): string[] | undefined {
+function pagesShowingChange(state: ProjectState, definitionIds: Iterable<string>): { pages: string[]; beyond: boolean } {
   const hosts = componentHosts(state, definitionIds);
-  if (hosts.layouts) return undefined;
   const out = new Set(hosts.pages);
   for (const part of hosts.parts) for (const p of partPages(state, part)) out.add(p.id);
-  return state.site.pageOrder.filter((id) => out.has(id) && Object.hasOwn(state.pages, id));
+  return { pages: state.site.pageOrder.filter((id) => out.has(id) && Object.hasOwn(state.pages, id)), beyond: hosts.layouts };
 }
 
 /** A page as it was before the run reached it: measured, empty (the run created it), or not known. */
@@ -769,7 +775,7 @@ export class PreviewCheck {
     // A change every page shows is checked on a few of them; the rest are said to be unchecked. A change to placed
     // components alone shows only where they are placed: those pages are the rest (#2834).
     const showing = this.shared && !this.everywhere ? pagesShowingChange(state, this.components) : undefined;
-    if (this.shared && (showing ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
+    if (this.shared && (showing?.beyond || (showing?.pages ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id)))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
     // unchecked; only the blog's entries are posts (#2695). One with only drafts has no entry page on the website to

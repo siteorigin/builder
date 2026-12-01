@@ -64,7 +64,7 @@ describe('a changed component in the preview check', () => {
   it('checks the pages that show a design through code that imports it', () => {
     const { s: one, definitionId } = site();
     const file = defFile(one.components[definitionId]).split('/').pop();
-    const made = apply(one, { type: 'component.createCode', name: 'Wrapper', source: `<script>\n  import Promo from './${file}';\n</script>\n\n<Promo />\n` });
+    const made = apply(one, { type: 'component.createCode', name: 'Wrapper', source: `<script>\n  import Promo from '../generated/${file}';\n</script>\n\n<Promo />\n` });
     const s = place(made.state, made.results[0].definitionId as string, 'Gamma');
     expect(planned(s, [restyle(s, definitionId)])).toEqual({ pages: ['Beta', 'Gamma'], unchecked: [] });
   });
@@ -83,6 +83,16 @@ describe('a changed component in the preview check', () => {
     const { pages, unchecked } = planned(s, [restyle(s, definitionId)]);
     expect(pages).toHaveLength(4);
     expect(unchecked).toEqual([OTHERS]);
+  });
+
+  it('says the other pages were not checked when the design is in the layout of published entry pages, and not before', () => {
+    const { s: one, definitionId } = site();
+    let s = apply(one, { type: 'collection.create', collectionId: 'posts' }).state;
+    s = apply(s, { type: 'node.insert', owner: { kind: 'template', id: 'posts' }, parentId: null, index: 0, definitionId }).state;
+    const draft = apply(s, { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Coming soon', publishedAt: '2026-01-02' } as EditOperation).state;
+    expect(planned(draft, [restyle(draft, definitionId)])).toEqual({ pages: ['Beta'], unchecked: [] });
+    const published = apply(draft, { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Opening day', publishedAt: '2026-01-01', draft: false } as EditOperation).state;
+    expect(planned(published, [restyle(published, definitionId)])).toEqual({ pages: ['Beta'], unchecked: [OTHERS] });
   });
 
   it('says the other pages were not checked when the design is in the shared header', () => {
