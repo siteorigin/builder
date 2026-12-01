@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { CircleAlert, ExternalLink } from 'lucide-react';
 import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
 import { api, useStore } from '../store';
-import { NetlifyMark } from '../components/NetlifyMark';
+import { HostMark } from '../components/HostMark';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 
@@ -279,7 +279,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   return (
     <div className="publish-netlify" ref={root} data-testid="publish-netlify">
       <div className="publish-netlify-head">
-        <NetlifyMark size={22} />
+        <HostMark provider="netlify" size={22} decorative className="host-panel-mark" />
         <div className="publish-netlify-who">
           <h4>Netlify</h4>
           <span data-testid="netlify-account">{!connected ? 'Not connected' : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}</span>

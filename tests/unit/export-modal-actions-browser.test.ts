@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
+import { HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -1993,6 +1994,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
   });
+
+  it('draws every host’s mark from the one table, in its panel and its switcher option alike', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    const hosts = page.getByTestId('publish-hosts');
+    for (const provider of HOSTING_PROVIDERS) {
+      const option = hosts.getByRole('radio', { name: HOSTING_PROVIDER_LABELS[provider] });
+      await option.click();
+      await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe(provider);
+      // The switcher's mark: beside the name, so hidden from assistive technology, and the same size for every host.
+      const icon = option.locator(`svg[data-host-mark="${provider}"]`);
+      expect(await icon.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
+      expect(await icon.getAttribute('aria-hidden')).toBe('true');
+      const box = (await icon.boundingBox())!;
+      expect([box.width, box.height]).toEqual([14, 14]);
+      // The panel's own mark, drawn from the same path.
+      const mark = page.getByTestId('publish-host').locator(`svg[data-host-mark="${provider}"]`);
+      expect(await mark.count()).toBe(1);
+      expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
+    }
+  });
   describe('Cloudflare (#2499)', () => {
     const host = () => page.getByTestId('host-panel-cloudflare');
     const calls = () => page.evaluate<unknown[][]>('window.__calls');
@@ -2276,14 +2297,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('shows the Netlify mark in the text’s colour in light and dark', async () => {
     await open();
-    const mark = netlify().locator('svg.netlify-mark');
+    const mark = netlify().locator('svg[data-host-mark="netlify"]');
     expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(await mark.getAttribute('aria-hidden')).toBe('true');
+    expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.netlify);
     expect(await netlify().getByRole('heading', { name: 'Netlify' }).count()).toBe(1);
     const colours: string[] = [];
     for (const appearance of ['light', 'dark']) {
       await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
-      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('svg.netlify-mark'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
+      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('[data-testid="publish-netlify"] svg[data-host-mark="netlify"]'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
       expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(15);
       expect(fill).toBe(text);
       colours.push(fill);

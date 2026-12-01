@@ -9,20 +9,12 @@ import type { HostingAccount, HostingSite } from '@shared/hosting';
 import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
+import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
 import './VercelHost.css';
 
 /** Where a Vercel account makes its access tokens. */
 export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
-
-/** Vercel's mark, its triangle, in the text's own colour: black on light, white on dark. */
-export function VercelMark() {
-  return (
-    <svg className="vercel-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
-      <path d="m12 1.608 12 20.784H0Z" />
-    </svg>
-  );
-}
 
 type Work = 'connect' | 'use' | 'create' | 'disconnect';
 const WORKING: Record<Work, string> = { connect: 'Checking the token with Vercel…', use: 'Choosing the project…', create: 'Creating the project…', disconnect: 'Disconnecting…' };
@@ -188,7 +180,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   return (
     <div className="vercel-host" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host">
       <div className="vercel-head">
-        <VercelMark />
+        <HostMark provider="vercel" decorative className="host-panel-mark" />
         <span className="vercel-head-text">
           <strong id={`${ids}-title`}>Vercel</strong>
           <span data-testid="vercel-account">{!connected ? 'Not connected.' : listed?.accounts.length ? `Connected as ${listed.accounts[0].name}.` : 'Connected.'}</span>

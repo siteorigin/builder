@@ -58,7 +58,7 @@ try {
   await dialog.waitFor();
   const card = dialog.getByTestId('vercel-host');
   await card.waitFor();
-  assert.equal(await card.locator('svg.vercel-mark').count(), 1, 'with its mark');
+  assert.equal(await card.locator('svg[data-host-mark="vercel"]').count(), 1, 'with its mark');
   assert.match(await card.innerText(), /Not connected\./);
   const mark = await desktopCursor(app);
   await card.getByRole('button', { name: 'Open Vercel’s token settings' }).click();
