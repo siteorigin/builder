@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formDestinationNote, formName, formSendNote, formSendOf, formsOf, publishedDestination, sendSettled, shortDestination, testDestination, type PreviewForm } from '../../src/renderer/src/lib/form-practice';
+import { formDestinationNote, formName, formSendNote, formSendOf, formsOf, practiceSentNote, publishedDestination, sendSettled, shortDestination, testDestination, type PreviewForm } from '../../src/renderer/src/lib/form-practice';
 
 const FORM: PreviewForm = { id: 'a-1-x', label: 'Send us a message', place: 'page', service: 'endpoint', destination: 'https://formspree.io/f/abc123', live: true };
 
@@ -120,6 +120,19 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
         'Real test sent to formspree.io/f/abc123, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
       );
       expect(formSendNote({ ...live, result: 'unreadable' }, undefined, undefined, site)).toBe('The real test to this site’s /api/waitlist in Preview got no reply the editor could read. The message may still have arrived: check the service before you test again.');
+    });
+
+    it('says a send to one of the site’s own API endpoints is real, unless a real test is offered for that form (#2828)', () => {
+      const code: PreviewForm = { ...OWN, id: 'own', live: false };
+      expect(practiceSentNote([{ ...FORM, live: false }], PREVIEW)).toBe('Nothing is sent.');
+      expect(practiceSentNote([FORM], PREVIEW)).toBe('Only a real test is sent.');
+      // The theme's form that says it sends there (#1879) is practised and offered a real test.
+      expect(practiceSentNote([OWN], PREVIEW)).toBe('Only a real test is sent.');
+      expect(practiceSentNote([code], PREVIEW)).toBe('Only a send to the site’s own API is sent.');
+      expect(practiceSentNote([FORM, code], PREVIEW)).toBe('Only a real test, and a send to the site’s own API, is sent.');
+      // A page of the site's own, or no preview origin (Component Studio), sends nothing real.
+      expect(practiceSentNote([{ ...code, destination: `${PREVIEW}/contact/` }], PREVIEW)).toBe('Nothing is sent.');
+      expect(practiceSentNote([code], null)).toBe('Nothing is sent.');
     });
   });
 });

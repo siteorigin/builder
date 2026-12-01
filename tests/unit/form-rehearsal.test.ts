@@ -393,6 +393,59 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     );
   }, 30_000);
 
+  it('lets a form of the page’s own code reach the site’s own API endpoint, while a third-party service still practises (#2828)', async () => {
+    await withPreview(async ({ frame, service, results, preview, addCustomForm, submitCustom, customResult }) => {
+      await preview();
+      service.status = 400;
+      const reply = `const r = await REQUEST; return r.status + ' ' + (await r.text());`;
+      const json = `JSON.stringify({ email: new FormData(form).get('q'), topic: 'Builder demo' })`;
+      // By fetch, from a form that posts to the endpoint and from one with no method or action, as a code component's is.
+      await addCustomForm('own', '/api/interest', reply.replace('REQUEST', `fetch('/api/interest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${json} })`));
+      await submitCustom('own');
+      await expect.poll(() => customResult('own'), { timeout: 5000 }).toBe('400 {"ok":false}');
+      await frame.evaluate(`document.getElementById('own').remove()`);
+      // A theme form elsewhere on the page that sends to the same endpoint (#1879) claims none of another form's sends.
+      await frame.evaluate(
+        `document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/api/interest" aria-label="Theme" data-project-endpoint></form><form id="plain"><input name="q" value="ada@example.com"></form>')`
+      );
+      service.status = 201;
+      await frame.evaluate(`(() => {
+        const form = document.getElementById('plain');
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const r = await fetch('/api/interest', { method: 'POST', body: ${json} });
+          window.customResults = { ...window.customResults, plain: r.status + ' ' + (await r.text()) };
+        });
+        form.requestSubmit();
+      })()`);
+      await expect.poll(() => customResult('plain'), { timeout: 5000 }).toBe('201 {"ok":true}');
+      service.status = 400;
+      // By XMLHttpRequest.
+      await addCustomForm(
+        'xhr',
+        '/api/interest',
+        `return await new Promise((done) => { const x = new XMLHttpRequest(); x.open('POST', '/api/interest'); x.onloadend = () => done(x.status + ' ' + x.responseText); x.send(${json}); });`
+      );
+      await submitCustom('xhr');
+      await expect.poll(() => customResult('xhr'), { timeout: 5000 }).toBe('400 {"ok":false}');
+      expect(service.requests.map((r) => [r.method, r.url])).toEqual([
+        ['POST', `${SITE}/api/interest`],
+        ['POST', `${SITE}/api/interest`],
+        ['POST', `${SITE}/api/interest`]
+      ]);
+      expect(service.requests[1].body).toContain('ada@example.com');
+      // A form sending the same answers to a third-party service is practised: nothing leaves the page.
+      await addCustomForm('third', ENDPOINT, `const r = await fetch('${ENDPOINT}', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`);
+      await submitCustom('third');
+      await expect.poll(() => customResult('third'), { timeout: 5000 }).toBe('200 {"ok":true}');
+      expect(service.requests).toHaveLength(3);
+      expect(await results()).toEqual([
+        { kind: 'practice', result: 'sending' },
+        { kind: 'practice', result: 'success' }
+      ]);
+    });
+  }, 30_000);
+
   it('offers no live test of a form of the page’s own code that posts to the site itself, an API endpoint included', async () => {
     await withPreview(async ({ frame, forms }) => {
       await frame.evaluate(
