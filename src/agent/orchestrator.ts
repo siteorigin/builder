@@ -3027,7 +3027,7 @@ export class Orchestrator {
     const runTools = (): RunTools => {
       const actual = buildTools(groupOpen);
       const menu = groupMenu(actual);
-      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu)] } : actual;
+      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused)] } : actual;
     };
     let current = runTools();
     const macros = newMacroMemory();

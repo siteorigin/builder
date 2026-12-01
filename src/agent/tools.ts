@@ -2835,6 +2835,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return {
         ok: true,
         content: {
+          revision: host.revision(),
           opened: r.opened,
           tools: r.tools,
           note: `From your next step you also have ${r.tools.join(', ')}. Use them for what the author asked, and nothing else.`

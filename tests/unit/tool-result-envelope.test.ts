@@ -495,6 +495,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],
     queueReviewEdition: async (pages, widths) => ({ ok: true, pages, widths }),
+    // As the orchestrator opens a group of tools the step offered (#2342): here, a file to download.
+    requestTools: (groups) => (groups.every((g) => g === 'download') ? { ok: true, opened: groups, tools: ['create_download'] } : { ok: false, message: `${groups.join(', ')} is not offered to this request.` }),
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
     insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
