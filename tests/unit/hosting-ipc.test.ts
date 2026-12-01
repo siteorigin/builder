@@ -14,7 +14,7 @@ const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
 const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
 
 describe('the hosting IPC', () => {
-  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv'])(
+  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv', 'publishingFormer', 'publishingAdopt'])(
     'project.%s invokes its own channel, which the main process hands to the controller',
     (method) => {
       expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
@@ -27,7 +27,7 @@ describe('the hosting IPC', () => {
   );
 
   it('refuses choosing the target, publishing or setting a host variable in a project open read-only, before the controller is asked', () => {
-    for (const method of ['hostingSetBinding', 'hostingPublish', 'hostingSetEnv']) {
+    for (const method of ['hostingSetBinding', 'hostingPublish', 'hostingSetEnv', 'publishingAdopt']) {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.

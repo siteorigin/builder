@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2427,6 +2427,13 @@ export interface BuilderApi {
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    /**
+     * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
+     * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).
+     */
+    publishingFormer(): Promise<FormerPublishingResult>;
+    /** Keep publishing to the former targets the author was shown, for the project in this folder (#2654). */
+    publishingAdopt(request: AdoptPublishingRequest): Promise<AdoptPublishingResult>;
     /**
      * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
      * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,
