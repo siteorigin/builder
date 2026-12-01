@@ -36,6 +36,7 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
+  notFound: { section: 'site-not-found', focus: '#site-not-found-preview' },
   headCode: { section: 'site-code', focus: '#site-head-code' },
   verification: { section: 'site-verification', focus: '#site-verification-google' }
 };
@@ -92,7 +93,10 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     setState({ modal: null });
     openSiteStyles();
     // Site styles shows once the dock has switched to it: the field's section then opens, scrolls to the field and focuses it.
-    const { section, focus } = SITE_FIELDS[dest.field];
+    const { section, focus: control } = SITE_FIELDS[dest.field];
+    // A named old address lands on its redirect's Edit, or with none kept yet, on Add redirect.
+    const kept = dest.from !== undefined && (snap.state.site.redirects ?? []).some((r) => r.from === dest.from);
+    const focus = dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';
     requestAnimationFrame(() => openSection(section, { focus }));
     return;
   }

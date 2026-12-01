@@ -27,7 +27,11 @@ describe('the export history file', () => {
   it('keeps the exports and the last website export, without the opening’s preview or browser check', async () => {
     const path = local();
     const check = { id: 'bc1', total: 2, basePath: '', unchecked: [], failed: [] };
-    const notes = [{ message: 'Add a public URL.', destination: { kind: 'site' as const, field: 'baseUrl' as const } }];
+    const notes = [
+      { message: 'Add a public URL.', destination: { kind: 'site' as const, field: 'baseUrl' as const } },
+      // The old address that needs a redirect is part of where the fix is (#2664).
+      { message: 'A page moved.', destination: { kind: 'site' as const, field: 'redirects' as const, from: '/old-services/' } }
+    ];
     // An editable project exported after the website, which stays the last website export.
     const source = site(2, { kind: 'source', path: '/exports/source-2' });
     expect(await writeExportHistory(path, { exports: [source, site(1, { previewUrl: 'http://127.0.0.1:5000/', browserCheck: check, notes, laterEdits: true })], website })).toBe(true);

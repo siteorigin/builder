@@ -37,7 +37,7 @@ import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
-import { blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
@@ -1116,6 +1116,29 @@ export function websiteFormProblems(state: ProjectState): Diagnostic[] {
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */
 export function websiteFormNotes(state: ProjectState): ExportNote[] {
   return websiteFormProblems(state).flatMap((d): ExportNote[] => (d.owner && d.nodeId ? [{ message: d.message, destination: { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting: 'connection' } }] : []));
+}
+
+/**
+ * Forms that send to Netlify under one name, as export notes (formNameClashMessage), each leading to the Netlify form
+ * name of the first of them that has that setting.
+ */
+export function formNameNotes(state: ProjectState): ExportNote[] {
+  const trees = allTrees(state);
+  return netlifyFormClashes(state).map((clash) => {
+    const at = clash.forms.find((f) => {
+      const n = trees.find((t) => t.owner.kind === f.owner.kind && t.owner.id === f.owner.id)?.tree.nodes[f.nodeId];
+      const def = n?.kind === 'instance' ? state.components[n.definitionId] : undefined;
+      // A form nested in another component is reported at the placement around it, which has no form-name setting.
+      return !!def && isFormDefinition(def) && !!def.properties.formName;
+    });
+    return { message: formNameClashMessage(state, clash), ...(at ? { destination: { kind: 'form' as const, owner: at.owner, nodeId: at.nodeId, setting: 'formName' as const } } : {}) };
+  });
+}
+
+/** The form the website shows, wherever it is placed: a contact form before a signup form, or null with neither. */
+export function websiteForm(state: ProjectState): 'contact' | 'signup' | null {
+  const shows = (noun: string) => siteShowsCode(state, (def) => isFormDefinition(def) && formNoun(def) === noun, { throughCode: true });
+  return shows('contact form') ? 'contact' : shows('signup form') ? 'signup' : null;
 }
 
 /**

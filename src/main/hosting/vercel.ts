@@ -409,7 +409,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   return {
     id: 'vercel',
     // A project takes either: a static site's files, or a full site's build with its production variables (#2527).
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
 
     async verifyToken(token, signal) {
       try {

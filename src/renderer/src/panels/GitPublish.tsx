@@ -5,6 +5,7 @@ import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
+import { noteSiteOnline } from './FirstSteps';
 
 /** What the Git repository section is doing: connecting, asking the host, publishing, or disconnecting. */
 export type GitBusy = 'connect' | 'check' | 'publish' | 'disconnect';
@@ -165,6 +166,8 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         }
       );
       const started = await Promise.race([settled, waiting]);
+      // The host took it: the site is online, whether or not this section is still there to say so.
+      if (started !== 'stopped' && started.ok && started.value?.ok) noteSiteOnline(opening);
       if (key.current !== opening) return;
       if (started === 'stopped') {
         say({ tone: 'info', message: STOPPED_EARLY.message });
