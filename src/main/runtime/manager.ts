@@ -509,6 +509,17 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
   };
 }
 
+/** How long a process loading native modules may run (startWarmer), and how long it has to end once asked. */
+export const WARMER_LIMITS = { timeoutMs: 60_000, killMs: 2_000 };
+
+/** What kills each process loading native modules that has not gone yet. */
+const warmers = new Set<() => void>();
+
+/** Kill every process still loading native modules: the app is quitting, and one left would outlive it. */
+export function stopWarmers(): void {
+  for (const end of [...warmers]) end();
+}
+
 /** The process loading a new project's native modules once (startWarmer). */
 interface Warmer {
   /** Settles once the process has gone. */
@@ -532,19 +543,37 @@ interface Warmer {
 function startWarmer(signal: AbortSignal): Warmer | null {
   if (process.platform !== 'darwin' || signal.aborted) return null;
   const child = spawn(process.execPath, ['-e', WARM_NATIVES], { env: projectEnv({ ELECTRON_RUN_AS_NODE: '1' }), stdio: ['pipe', 'ignore', 'ignore'] });
-  const stop = () => {
-    child.kill();
+  let gone = false;
+  let kill: ReturnType<typeof setTimeout> | undefined;
+  const signalIt = (name: NodeJS.Signals) => {
+    if (gone) return;
+    try {
+      child.kill(name);
+    } catch {
+      /* already gone */
+    }
   };
+  // Asked to end, then killed outright: one waiting on macOS's check inside a load can let SIGTERM wait with it.
+  const stop = () => {
+    if (gone || kill) return;
+    signalIt('SIGTERM');
+    kill = setTimeout(() => signalIt('SIGKILL'), WARMER_LIMITS.killMs);
+  };
+  const end = () => signalIt('SIGKILL');
+  warmers.add(end);
   const exited = new Promise<void>((resolve) => {
     child.on('error', () => resolve());
     child.on('exit', () => resolve());
   });
-  // One that never got its list, or never finished it, is ended. Its input ends when the app does, and so does it.
-  const timer = setTimeout(stop, 60_000);
+  // One that never got its list, or never finished it, is ended; so is every one left when the app quits (stopWarmers).
+  const timer = setTimeout(stop, WARMER_LIMITS.timeoutMs);
   signal.addEventListener('abort', stop, { once: true });
   child.stdin?.on('error', () => undefined);
   void exited.then(() => {
+    gone = true;
     clearTimeout(timer);
+    clearTimeout(kill);
+    warmers.delete(end);
     signal.removeEventListener('abort', stop);
   });
   const send = (m: { root: string; files?: string[] }) => child.stdin?.write(`${JSON.stringify(m)}\n`);
@@ -578,16 +607,19 @@ async function nativeModules(dir: string): Promise<string[]> {
 /**
  * Reads lines of `{ root, files }` (the modules to load, relative to `root`) and then `{ root }` (they were moved there)
  * and loads each native module, as Node's require would, and nothing else. One no longer where it was waits to be told
- * where it went; once its input ends it loads what it can and stops.
+ * where it went; once its input ends it loads what it can and stops. Once the app is gone (quit or crashed, so nothing
+ * is left to kill it) it stops before its next load.
  */
 const WARM_NATIVES = `const path = require('node:path');
 const fs = require('node:fs');
+const app = process.ppid;
 let root = '';
 let files = [];
 let input = '';
 let ended = false;
 const step = () => {
   while (files.length) {
+    if (process.ppid !== app) process.exit(0);
     const file = path.join(root, files[0]);
     try {
       process.dlopen({ exports: {} }, file);
