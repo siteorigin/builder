@@ -1303,7 +1303,7 @@ describe('whether the live site is up to date (#2649)', () => {
 
     await rename(c, 'Bookshop & Café');
     expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
-    expect((await c.undo()).ok).toBe(true);
+    expect(await c.undo()).toMatchObject({ ok: true });
     expect(status(c)).toMatchObject({ state: 'live' });
 
     // The same website again is a delivery of its own, and so is the next change.
@@ -1359,7 +1359,7 @@ describe('whether the live site is up to date (#2649)', () => {
     const sent = await publish(c, 'p1');
     expect(sent).toMatchObject({ ok: true, laterEdits: true });
     expect(status(c)).toMatchObject({ state: 'changes' });
-    expect((await c.undo()).ok).toBe(true);
+    expect(await c.undo()).toMatchObject({ ok: true });
     expect(status(c)).toMatchObject({ state: 'live' });
   });
 
