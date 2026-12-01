@@ -177,12 +177,14 @@ export function EditorSkeleton({ name }: { name: string | null }) {
       </div>
       <div className="sk-workspace">
         <div className="sk-rail">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
+          {/* The rail's page tools, then its workspaces under a rule (panels/Rail). */}
+          {[0, 1, 2, 3].map((i) => (
             <span key={i} className="sk-bar sk-rail-btn" />
           ))}
-          {/* The rail's last button, Site styles, sits under its own rule (Editor.tsx). */}
           <span className="sk-rail-sep" />
-          <span className="sk-bar sk-rail-btn" />
+          {[4, 5].map((i) => (
+            <span key={i} className="sk-bar sk-rail-btn" />
+          ))}
         </div>
         {leftTab && (
           <div className="sk-side" style={{ width: shown.left }}>

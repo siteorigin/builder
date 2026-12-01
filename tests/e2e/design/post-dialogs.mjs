@@ -128,7 +128,7 @@ await pause(1200);
 const imported = await win.evaluate((paths) => window.builder.project.importAssets(paths), fixtures);
 if (imported && imported.ok === false) throw new Error(`import failed: ${JSON.stringify(imported)}`);
 await win.locator('.rail [aria-label="Content"]').click();
-await win.locator('.posts-panel [data-starter="posts"]').click();
+await win.locator('.post-writer [data-starter="posts"]').click();
 await until(async () => !!(await snapshot()).state.collections.posts, 'the blog');
 
 const BODY = [

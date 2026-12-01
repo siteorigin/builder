@@ -15,7 +15,7 @@ import { applyOperations } from '@engine/apply';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 
-const { activeWorkspace, canvasCovered, stylesShortcutCloses } = await import('../../src/renderer/src/lib/workspace');
+const { activeWorkspace, canvasCovered } = await import('../../src/renderer/src/lib/workspace');
 const { waitingPreview } = await import('../../src/renderer/src/lib/posts');
 const { keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } = await import('../../src/renderer/src/lib/seo-view');
 
@@ -507,16 +507,6 @@ describe('Site styles opened over a workspace (#1108)', () => {
     openSiteStyles();
     expect(shown()).toEqual({ covered: false, leftTab: 'posts' });
     expect(getState()).toMatchObject({ post: spring, postView: 'preview', mode: 'preview' });
-  });
-
-  it('has the rail button bring the canvas back, not close, when Site styles already show beside a workspace', () => {
-    const showing = { dockOpen: true, rightTab: 'styles', workspace: null, postView: 'write', mode: 'edit', post: null } as const;
-    expect(stylesShortcutCloses(showing)).toBe(true);
-    expect(stylesShortcutCloses({ ...showing, workspace: 'posts' })).toBe(false);
-    expect(stylesShortcutCloses({ ...showing, workspace: 'seo' })).toBe(false);
-    expect(stylesShortcutCloses({ ...showing, workspace: 'posts', postView: 'preview', mode: 'preview', post: spring })).toBe(true);
-    expect(stylesShortcutCloses({ ...showing, dockOpen: false })).toBe(false);
-    expect(stylesShortcutCloses({ ...showing, rightTab: 'inspect' })).toBe(false);
   });
 });
 

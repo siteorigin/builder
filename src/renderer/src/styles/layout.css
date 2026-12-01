@@ -9,7 +9,7 @@
   .rail .icon-btn svg { width: 18px; height: 18px; }
   .rail .icon-btn:focus-visible { outline-offset: 1px; }
   /* Pressed rail buttons are raised tiles with the neutral 3:1 ring, like every pressed toggle in the chrome. The
-     open sidebar view is the one blue one, by its icon and a faint accent wash on the tile: blue outlines stay
+     selected view or workspace is the one blue one, by its icon and a faint accent wash on the tile: blue outlines stay
      for keyboard focus, and the ringed, tinted row is the selected page beside it. */
   .rail .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 12%, var(--raised)); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
   .rail .icon-btn[aria-pressed='true']:hover { background: color-mix(in srgb, var(--accent) 17%, var(--raised)); }
@@ -17,6 +17,7 @@
     .rail .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); }
     .rail .icon-btn[aria-pressed='true']:hover { background: color-mix(in srgb, var(--accent) 20%, var(--raised)); }
   }
+  .rail-group { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .rail-sep { flex: none; height: 1px; width: 24px; background: var(--border-strong); margin: 3px 0; }
   .side-panel { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--border); position: relative; }
   .dock { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); position: relative; }
@@ -86,9 +87,9 @@
     .rail .icon-btn[aria-pressed='true'] { border: 2px solid ButtonText; }
     .dock-tab[aria-selected='true']::after { background: Highlight; forced-color-adjust: none; }
     .split-grip::before { background: ButtonText; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head) .live { background: Highlight; forced-color-adjust: none; }
+    :is(.ai-toggle, .ai-column-head) .live { background: Highlight; forced-color-adjust: none; }
     .resizer:focus-visible ~ .split-grip::before, .seam.collapsed .resizer:focus-visible::before, .seam.collapsed .resizer:focus-visible::after { background: Highlight; outline-color: Highlight; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head) .live.asking { background: Canvas; border-color: Highlight; }
+    :is(.ai-toggle, .ai-column-head) .live.asking { background: Canvas; border-color: Highlight; }
   }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
   /* The first tab's icon starts on the dock's 14px content inset, like the sidebar's title. */
@@ -105,10 +106,10 @@
   /* The AI's run mark (#2895), on the toolbar's AI toggle and in the AI column's head, sits in a corner, so nothing
      shifts while a run starts and ends. It differs by shape as well as motion: a solid dot that pulses while the AI
      works, a still ring while it waits for an answer. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
+  :is(.ai-toggle, .ai-column-head) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
   /* The ring is a real border, so it survives forced colours. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
-  .ai-toggle, .toolbar-more { position: relative; }
+  :is(.ai-toggle, .ai-column-head) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
+  .ai-toggle { position: relative; }
   /* The toggle's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .ai-toggle svg { color: var(--accent-text); }
   /* The AI column's head, level with the right panel's tabs: its name, its run mark and the way to hide it. */
@@ -187,10 +188,6 @@
   .side-panel-view[hidden] { display: none; }
   .list-item.selected.shared { background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
   /* Colour swatches keep a visible edge on both themes, even for near-black and near-white colours. */
-  /* The Site styles shortcut opens the right dock, so when on it takes the shared neutral pressed look (primitives.css),
-     never the sidebar's blue: one rail item is ever blue, the open sidebar panel. */
-  .rail .icon-btn.shortcut[aria-pressed='true'] { background: var(--raised); color: var(--text); }
-  .rail .icon-btn.shortcut[aria-pressed='true']:hover { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
   .dock-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .dock-panel[hidden] { display: none; }
   /* Tabs renders every panel; an inactive one stays hidden whatever its class sets display to. */

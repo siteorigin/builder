@@ -45,7 +45,7 @@ async function shot(state, check, themes = LIGHT, { keepPointer = false } = {}) 
     await win.screenshot({ path });
     written.push(path);
     const head = await panel.locator('.panel-head').first().innerText().catch(() => '');
-    const place = await win.locator('.project-title').innerText().catch(() => '');
+    const place = await win.locator('.toolbar-page').innerText().catch(() => '');
     console.log('wrote', path, '| head:', JSON.stringify(head.replace(/\s+/g, ' ').trim()), '| toolbar:', JSON.stringify(place.replace(/\s+/g, ' ').trim()));
   }
   await setTheme('light');

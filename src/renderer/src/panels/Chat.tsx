@@ -2932,9 +2932,9 @@ function DeveloperModeOffer({ question = false, waiting = false, onRetry }: { qu
         </span>
       ) : (
         <span>
-          Custom code needs Developer mode, which is off. Turn it on in Settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
+          Custom code needs Developer mode, which is off. Turn it on in App settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
           <button className="link" onClick={openDeveloperMode}>
-            Open Settings
+            Open App settings
           </button>
         </span>
       )}

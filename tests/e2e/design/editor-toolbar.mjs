@@ -127,9 +127,9 @@ await shot('tb-rest', '.save-state.saved', { area: 'toolbar' });
 await shot('sb-rest', '.status-dot.ready', { area: 'status' });
 
 // Hovering the project and page switcher.
-await win.locator('.project-title').hover();
+await win.locator('.toolbar-page').hover();
 await pause(200);
-await shot('tb-hover-title', '.project-title:hover', { themes: ['light'], area: 'toolbar', keepPointer: true });
+await shot('tb-hover-title', '.toolbar-page:hover', { themes: ['light'], area: 'toolbar', keepPointer: true });
 // Leave the switcher for an element of the editor itself, so its hover does not carry into later captures.
 await win.locator('.status-bar').hover();
 await pause(200);
@@ -167,7 +167,7 @@ await shot('editor-selected', '.ov-selected');
 await shot('sb-selected', '.status-bar .crumbs button', { area: 'status' });
 
 // Menus from the toolbar: the page switcher and zoom.
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await pause(300);
 await shot('tb-page-menu', '.menu', { area: 'top-left' });
 await escape();
@@ -177,7 +177,7 @@ await shot('tb-zoom-menu', '.menu', { themes: ['light'], area: 'top-center' });
 await escape();
 
 // Keyboard focus on a toolbar control (a ring must show, not be clipped).
-await win.locator('.toolbar [aria-label="Settings"]').focus();
+await win.locator('.toolbar .toolbar-mark').focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
 await pause(200);
@@ -225,13 +225,12 @@ await shot('tb-panels-closed', '.toolbar', { themes: ['light'], area: 'toolbar' 
 await win.locator('.toolbar [aria-label="Right panel"]').click();
 await pause(400);
 
-// Rail: Layers open, then the Site styles shortcut active.
+// Rail: a page tool selected, then a workspace.
 await openRail('Layers');
 await shot('rail-layers', '.rail [aria-pressed="true"]', { area: 'rail' });
-await win.locator('.rail [aria-label="Site styles"]').click();
-await pause(600);
-await shot('rail-styles', '.rail [aria-label="Site styles"][aria-pressed="true"]', { themes: ['light'], area: 'rail' });
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await openRail('Content');
+await shot('rail-content', '.rail [aria-label="Content"][aria-pressed="true"]', { themes: ['light'], area: 'rail' });
+await openRail('Pages');
 await pause(300);
 
 // Editing a component everywhere: the mode band, the plum breadcrumb, Done editing.
@@ -301,7 +300,7 @@ await win.waitForSelector('.editor');
 await frame.locator('body *').first().waitFor({ timeout: 120000 });
 await win.setViewportSize({ width: 1280, height: 800 });
 await pause(1500);
-await shot('tb-long-name-1280', '.project-title', { area: 'toolbar' });
+await shot('tb-long-name-1280', '.toolbar-page', { area: 'toolbar' });
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import type { ChatMessage, ProviderId, ProviderStatus } from '@shared/api';
-import { leavesComputer, readTurnModel, turnModelText, type TurnModel } from '@shared/turn-model';
+import { leavesComputer, readTurnModel, turnModelText, turnModelTexts, type TurnModel } from '@shared/turn-model';
 import { sentMessages } from '@shared/earlier-summary';
 
 /**
@@ -130,7 +130,8 @@ function names(list: string[]): string {
 
 /** The notice in plain words: who gets what, and which models the conversation was with until now. */
 export function switchNoticeText(n: SwitchNotice): string {
-  const withWhom = n.earlier.length ? ` with ${names(n.earlier.map(turnModelText))}` : '';
+  const [to, ...from] = turnModelTexts([n.next, ...n.earlier]);
+  const withWhom = n.earlier.length ? ` with ${names(from)}` : '';
   const leaves = n.leavesComputer ? ' Those messages leave this computer.' : '';
-  return `Your next message goes to ${recipientText(n.next)} with recent messages from your conversation${withWhom}.${leaves}`;
+  return `Your next message goes to ${to} with recent messages from your conversation${withWhom}.${leaves}`;
 }

@@ -421,8 +421,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   // A full site goes only to an adapter that can deploy one, to a kind of target that takes one: the controller checked
   // its capabilities, and this is its method.
   const deployServer = opts.adapter.deployServer?.bind(opts.adapter);
-  if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a full site, so nothing was published.' };
-  if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a full site from the app yet, so nothing was published.' };
+  if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a site with a server, so nothing was published.' };
+  if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a site with a server from the app yet, so nothing was published.' };
   let token = opts.token;
   if (opts.uploadToken) {
     const fresh = await opts.uploadToken();

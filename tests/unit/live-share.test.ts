@@ -618,14 +618,14 @@ describe('the host’s AI for a collaborator (#1805)', () => {
     store.setState({ providers: [openai(false)], settings: chosen('openai') });
     const off = render(false);
     expect(switchOf(off)).toContain('disabled=""');
-    expect(off).toContain('Connect an AI provider in Settings');
+    expect(off).toContain('Connect an AI provider in App settings');
     expect(off).toContain('>Open AI settings</button>');
     // The limit can still be chosen.
     expect(off).toMatch(/<select[^>]*aria-label="AI requests for Ann"(?![^>]*disabled)/);
     // Already on (the key was taken away since): it says so, and can be turned off.
     const on = render(true);
     expect(switchOf(on)).not.toContain('disabled=""');
-    expect(on).toContain('Connect an AI provider in Settings');
+    expect(on).toContain('Connect an AI provider in App settings');
     // A local server that failed its last check can't take it either.
     store.setState({ providers: [local(false)], settings: chosen('local') });
     const local_ = render(false);

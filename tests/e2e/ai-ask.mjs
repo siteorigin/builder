@@ -45,7 +45,7 @@ try {
   const hours = contact.nodes[nodeId].props.items.find((i) => i.label === 'Hours');
   const owner = { kind: 'page', id: contact.id };
   assert.equal((await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: hours.id, value: { value: HOURS } }])).ok, true);
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Home/));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Home/));
 
   step('the composer asks a read-only question');
   if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
@@ -122,7 +122,7 @@ try {
   await win.evaluate(() => localStorage.setItem('section:content', '0'));
   const before = await snapshot();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Contact/));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/));
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Contact details' }).waitFor();
   assert.equal(await win.locator(`#list-head-${hours.id}`).getAttribute('aria-expanded'), 'true');
   await eventually(async () => {
@@ -142,7 +142,7 @@ try {
   if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
   await win.locator('.toast', { hasText: 'Value can no longer be opened' }).waitFor();
-  assert.match(await win.locator('.toolbar .project-title').innerText(), /Contact/);
+  assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/);
   assert.equal(await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed'), 'true', 'the AI column stays open; nothing moves');
 
   assert.deepEqual(errors, [], 'no page errors');

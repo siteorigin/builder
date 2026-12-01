@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, choosersShown, createProject, desktopCursor, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, answerChoosers, choosersShown, createProject, desktopCursor, eventually, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('saved-components');
 const { app, win, errors } = await launch(WORK);
@@ -20,7 +20,7 @@ const apply = (operations, label) =>
   }, [operations, label]);
 /** Turn Developer mode on or off in Settings, as the author does, so the editor shows (or hides) code at once. */
 const setDeveloperMode = async (on) => {
-  await win.locator('.toolbar').getByRole('button', { name: 'Settings', exact: true }).click();
+  await openAppSettings(win);
   const dialog = win.getByRole('dialog');
   const toggle = dialog.getByRole('switch', { name: 'Developer mode' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();

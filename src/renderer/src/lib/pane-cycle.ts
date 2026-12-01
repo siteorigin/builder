@@ -61,10 +61,12 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   if (kept && paneOf(kept) === pane && canFocus(kept)) return kept;
   if (pane === 'toolbar') {
     const bar = editor.querySelector('.toolbar');
-    // The project and page title, never the mark first, whose press leaves the project.
-    const title = bar?.querySelector<HTMLElement>('.project-title');
-    if (canFocus(title)) return title;
-    for (const el of bar?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []) if (el.tabIndex >= 0 && canFocus(el) && !el.matches('.toolbar-mark')) return el;
+    // The Page menu, where the page being edited is named, else the Project menu, else the first control (the App menu).
+    for (const sel of ['button.toolbar-page', 'button.toolbar-project']) {
+      const crumb = bar?.querySelector<HTMLElement>(sel);
+      if (canFocus(crumb)) return crumb;
+    }
+    for (const el of bar?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []) if (el.tabIndex >= 0 && canFocus(el)) return el;
     return null;
   }
   if (pane === 'sidebar') {

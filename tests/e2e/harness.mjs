@@ -132,6 +132,12 @@ export const processesNaming = async (dir) => [...(await processCommands())].fil
 
 export const step = (m) => console.log(`\n== ${m}`);
 
+/** Opens App settings as the author does from the editor: the App menu (the toolbar's mark), then App settings… (#2888). */
+export async function openAppSettings(win) {
+  await win.locator('.toolbar .toolbar-mark').click();
+  await win.getByRole('menuitem', { name: 'App settings…' }).click();
+}
+
 /** The right panel opens on the AI (#696): a script that works in the Inspector opens its tab first, as a person would. */
 export async function openInspector(win) {
   const tab = win.locator('#dock-tab-inspect');
@@ -236,4 +242,19 @@ export async function chooseMenu(app, ...paths) {
     return editor ? editor.id : null;
   });
   return app.evaluate(invokeMenuInMain, { paths, window, request: null });
+}
+
+/**
+ * Turn Developer mode on or off through Settings, as an author does, so the editor shows it at once (setting it through
+ * window.builder.app.setSettings saves it without the open editor knowing). Asked with no dialog open.
+ */
+export async function setDeveloperMode(win, on) {
+  await win.locator('[aria-label="Settings"]').click();
+  const toggle = win.getByRole('switch', { name: 'Developer mode' });
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+  await eventually(async () => {
+    if ((await toggle.getAttribute('aria-checked')) !== String(on)) throw new Error(`Developer mode is not ${on ? 'on' : 'off'} yet`);
+  });
+  await win.keyboard.press('Escape');
+  await win.locator('.modal').waitFor({ state: 'detached' });
 }

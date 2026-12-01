@@ -12,6 +12,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('code editor capture: set DESIGN_CAPTURE=1 to run');
@@ -155,7 +156,7 @@ await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60000 });
 await pause(1200);
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.locator('.modal [role="tab"][aria-selected="true"]').press('End');
 await win.getByRole('tab', { name: 'AI assistant', selected: true }).waitFor();
 await win.getByRole('tab', { name: 'AI assistant' }).press('Home');

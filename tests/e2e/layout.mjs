@@ -19,7 +19,7 @@ const CANVAS_MIN = 440;
 const title = 'Winter stock preview and seasonal reading list for members';
 await win.evaluate((t) => window.builder.project.apply({ operations: [{ type: 'page.create', title: t }] }, { label: 'Add page' }), title);
 await win.locator('.pages-list [data-page]', { hasText: title }).click();
-await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Winter stock/, 'the long page is open'));
+await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open'));
 
 step('a new project in the default window shows the AI column beside the right panel (#2895); hidden here, so the panels measured below are the sidebar and the right panel');
 const aiToggle = win.locator('.toolbar .ai-toggle');
@@ -54,8 +54,8 @@ const layout = () =>
       doc: document.documentElement.scrollWidth,
       tier: document.querySelector('.toolbar')?.dataset.tier,
       clipped,
-      title: r('.toolbar .project-title'),
-      chevron: r('.toolbar .project-title .chev'),
+      title: r('.toolbar .toolbar-crumbs'),
+      chevron: r('.toolbar .toolbar-page .chev'),
       save: r('.toolbar .save-state'),
       center: r('.toolbar-center'),
       exportBtn: r('.toolbar .export-btn'),
@@ -153,7 +153,7 @@ assert.equal(l.height, 700);
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.equal(l.tier, 'compact');
 assertToolbarFits(l, '1100px');
-for (const n of ['Sidebar', /^Undo/, /^Redo/, 'Right panel', 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'Settings', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
+for (const n of ['Sidebar', /^Undo/, /^Redo/, 'Right panel', 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'App', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
 assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom stays in the toolbar');
 assert.equal(await button('More').count(), 0, 'nothing needs a More menu yet');
 assert.equal(await button('Edit').innerText(), '', 'Edit shows its icon only');
@@ -177,13 +177,13 @@ console.log(JSON.stringify(l));
 assertToolbarFits(l, '1100px with a conflict');
 assert.ok(l.title.width >= 140, `the page switcher keeps room for the names (${l.title.width}px)`);
 
-step('a zoomed-in interface moves Zoom and Settings into a labelled More menu');
+step('a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu');
 l = await zoomUi(1.1, 1000);
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom110.png') });
 assert.equal(l.tier, 'overflow');
 assertToolbarFits(l, '1100px at 110%');
 assert.equal(await toolbar.locator('.zoom-btn').count(), 0, 'Zoom has left the toolbar');
-assert.equal(await button('Settings').count(), 0, 'Settings has left the toolbar');
+assert.equal(await button('Settings').count(), 0, 'the toolbar has no Settings gear (#2888)');
 const more = button('More');
 assert.equal(await more.getAttribute('aria-haspopup'), 'menu');
 await more.focus();
@@ -194,7 +194,7 @@ await menu.waitFor();
 assert.equal(await toolbar.getByRole('button', { name: 'More', exact: true, includeHidden: true }).getAttribute('aria-expanded'), 'true', 'More says its menu is open');
 assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['Fit to window', '50%', '75%', '100%', '125%'], 'the zoom choices are all there');
 assert.equal(await menu.getByRole('menuitemradio', { name: 'Fit to window' }).getAttribute('aria-checked'), 'true', 'the current zoom is checked');
-assert.equal(await menu.getByRole('menuitem', { name: 'Settings…' }).count(), 1, 'Settings is there');
+assert.equal(await menu.getByRole('menuitem').count(), 0, 'App settings are not in More');
 await menu.getByRole('menuitemradio', { name: '125%' }).click();
 await eventually(async () => assert.equal((await layout()).frame.width, 1600, 'choosing 125% zooms the preview'));
 await more.click();
@@ -216,9 +216,9 @@ await eventually(async () => assert.equal((await widthLabel.innerText()).trim(),
 await more.click();
 await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
 await eventually(async () => assert.match(await widthLabel.innerText(), /% to fit$/));
-await more.click();
-await win.getByRole('menuitem', { name: 'Settings…' }).click();
-await win.getByRole('dialog').waitFor();
+await button('App').click();
+await win.getByRole('menuitem', { name: 'App settings…' }).click();
+await win.getByRole('dialog', { name: 'App settings' }).waitFor();
 await win.keyboard.press('Escape');
 await win.getByRole('dialog').waitFor({ state: 'detached' });
 
@@ -230,17 +230,17 @@ await eventually(async () => assert.ok(await win.evaluate(() => !!document.activ
 l = await zoomUi(1, 1100);
 assert.equal(l.tier, 'compact');
 await eventually(async () => assert.equal(await win.getByRole('menu').count(), 0, 'the More menu closed with its button'));
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Settings', 'focus moved from the menu to Settings'));
-assert.equal(await button('Settings').getAttribute('aria-haspopup'), null, 'Settings is a plain button again');
-await button('Settings').focus();
+const focusedLabel = () => win.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+await eventually(async () => assert.match(await focusedLabel(), /^Zoom: /, 'focus moved from the menu to Zoom'));
+await toolbar.locator('.zoom-btn').focus();
 await zoomUi(1.1, 1000);
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'More', 'focus moved from Settings to More'));
+await eventually(async () => assert.equal(await focusedLabel(), 'More', 'focus moved from Zoom to More'));
 await zoomUi(1, 1100);
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Settings', 'focus moved from More back to Settings'));
+await eventually(async () => assert.match(await focusedLabel(), /^Zoom: /, 'focus moved from More back to Zoom'));
 
 step('the page switcher stays open across a change of toolbar layout');
-await toolbar.locator('.project-title').click();
-const pages = win.getByRole('menu', { name });
+await toolbar.locator('.toolbar-page').click();
+const pages = win.getByRole('menu', { name: 'Pages' });
 await pages.waitFor();
 l = await size(1400, 720);
 assert.equal(l.tier, 'full');
@@ -253,7 +253,7 @@ assert.equal(l.tier, 'full');
 assertToolbarFits(l, '1400px');
 assert.equal(await button('Edit').innerText(), 'Edit', 'the Edit label is back');
 assert.equal(await button('Preview').innerText(), 'Preview', 'the Preview label is back');
-assert.ok((await toolbar.locator('.zoom-btn').isVisible()) && (await button('Settings').isVisible()), 'Zoom and Settings are back in the toolbar');
+assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom is back in the toolbar');
 assert.equal(await button('More').count(), 0, 'More has gone');
 
 step('the editor keeps the canvas visible at 200% interface zoom');
@@ -263,7 +263,8 @@ l = await zoomUi(2, 550);
 assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canvas.width}px)`);
 assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
 assert.equal(await button('Right panel').getAttribute('aria-pressed'), 'false');
-for (const action of [toolbar.locator('.project-title'), button('Desktop'), button('Publish')]) await action.click({ trial: true });
+// The project's name may give way here, and the App menu then carries its actions.
+for (const action of [button('App'), toolbar.locator('.toolbar-page'), button('Desktop'), button('Publish')]) await action.click({ trial: true });
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
 
 l = await zoomUi(1, 1100);

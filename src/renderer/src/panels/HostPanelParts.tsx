@@ -1,39 +1,49 @@
 /**
  * The parts every destination on Publish to web is built from (Cloudflare, Netlify, Vercel and a Git repository), so
  * switching between them never moves anything: a head (the mark, the name, whether it is connected, and Disconnect),
- * then either the token form (one line of what is needed, the token field with Test and connect beside it, where the
- * token is kept, the result of the test, then the help links), or the sites to publish to, as rows with Use beside each.
+ * then either the token form (three numbered steps: make an account, make a token, paste it into the field with Test
+ * and connect beside it), or the sites to publish to, as rows with Use beside each.
  */
-import type { FormEvent, ReactNode } from 'react';
-import { CircleAlert, CircleCheck, ExternalLink, RefreshCw } from 'lucide-react';
+import { cloneElement, isValidElement, useLayoutEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
+import { CircleAlert, CircleCheck, ExternalLink } from 'lucide-react';
 import type { HostingProviderId } from '@shared/hosting';
 import { HostMark } from '../components/HostMark';
+import { Disclosure } from '../components/Disclosure';
 import { api } from '../store';
 
 /** Where a token is kept, said under every token field the same way. */
-export const TOKEN_KEPT = 'Kept on this computer, outside the project, and never shown again.';
+export const TOKEN_KEPT = 'Kept on this computer, outside your website’s files, and never shown again.';
 
 /**
- * A destination's head once it is connected: its mark and name, as whom, and Disconnect. Not before: the destination's
- * card above already names it and says it is not connected.
+ * A destination's head once it is connected: one line, as whom (and how), with Disconnect. The destination select above
+ * already shows its mark and name, so they are not drawn again: the name is kept for readers of the region alone. Not
+ * before it is connected: the select says that it isn't.
  */
-export function HostHead({ mark, title, titleId, status, statusTestId, detail, connected, children }: { mark: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** A line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({ title, titleId, status, statusTestId, detail, connected, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** After the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
   if (!connected)
     return (
-      <span className="sr-only" id={titleId} data-testid={statusTestId}>
-        {status}
+      <span className="sr-only" id={titleId}>
+        {title}: <span data-testid={statusTestId}>{status}</span>
       </span>
     );
   return (
     <div className="host-panel-head">
-      {mark}
       <span className="host-panel-title">
-        <strong id={titleId}>{title}</strong>
-        <span className={`host-panel-state${connected ? ' is-connected' : ''}`}>
-          {connected && <CircleCheck aria-hidden />}
+        <strong className="sr-only" id={titleId}>
+          {title}
+        </strong>
+        <span className="host-panel-state is-connected">
+          <CircleCheck aria-hidden />
           <span data-testid={statusTestId}>{status}</span>
         </span>
-        {detail}
+        {detail && (
+          <>
+            <span className="host-panel-sep" aria-hidden>
+              ·
+            </span>
+            {detail}
+          </>
+        )}
       </span>
       {children}
     </div>
@@ -44,9 +54,9 @@ export function HostHead({ mark, title, titleId, status, statusTestId, detail, c
 export const HeadMark = ({ provider }: { provider: HostingProviderId }) => <HostMark provider={provider} size={20} decorative className="host-panel-mark" />;
 
 /** A link out to the host's own pages, opened in the browser: the same style and the same trailing glyph everywhere. */
-export function HostLink({ url, children, disabled }: { url: string; children: ReactNode; disabled?: boolean }) {
+export function HostLink({ url, children, disabled, emphasis, onOpened }: { url: string; children: ReactNode; disabled?: boolean; /** The step's action now (a token to make before one is pasted): drawn as the primary button. */ emphasis?: boolean; /** Opened in the browser: where the author goes next here (the field to paste into, say). */ onOpened?: () => void }) {
   return (
-    <button type="button" className="link-btn host-plan-link" disabled={disabled} onClick={() => void api.app.openExternal(url)}>
+    <button type="button" className={emphasis ? 'btn btn-sm btn-primary host-step-go' : 'link-btn host-plan-link'} disabled={disabled} onClick={() => (void api.app.openExternal(url), onOpened?.())}>
       {children} <ExternalLink size={12} aria-hidden />
     </button>
   );
@@ -62,32 +72,81 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
 }
 
 /**
- * Connecting a token, tested with the host before it is kept: what is needed in a line, the field with Test and
- * connect beside it, where the token is kept, what the test found, and the help links. `input` is the panel's own
- * field (its value, refs and description are its to keep); `more` goes under the line of what is needed (a fold of
- * the permissions a token needs, say).
+ * Connecting a token, tested with the host before it is kept. Given `account` and `token` (the links to make a free
+ * account and to make the token), it is three numbered steps in the order someone with nothing yet takes them: make an
+ * account, make the token (with `more` beside it: the permissions it needs, say), then paste it into the field with
+ * Test and connect beside it, where it is kept, and what the test found. Without them (a refused token being replaced)
+ * it is the line of what is needed, the field, and the `links`. `input` is the panel's own field (its value, refs and
+ * description are its to keep).
  */
-export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, links, onSubmit, submitDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; intro: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; links: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
+export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, links, account, token, tokenNote, onSubmit, submitDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; intro: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; links?: ReactNode; /** Step 1: the link to make a free account. */ account?: ReactNode; /** Step 2: the link to make the token. */ token?: ReactNode; /** Under step 2's link: what the link does. */ tokenNote?: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
+  // Test and connect is the step's action once there is a token to test: before that, the steps above it are what to do
+  // next, and a filled button would ask for a token the author doesn't have yet.
+  const [filled, setFilled] = useState(false);
+  // The field's value as it is now, after every drawing: a token kept from before counts, and one the panel cleared
+  // (refused, say) doesn't.
+  useLayoutEffect(() => {
+    const now = !!(document.getElementById(inputId) as HTMLInputElement | null)?.value?.trim();
+    if (now !== filled) setFilled(now);
+  });
+  const steps = !!account && !!token;
+  const primary = !secondary && (!steps || filled);
+  const field = (
+    <div className="field">
+      <label htmlFor={inputId}>{label}</label>
+      <div className="host-panel-row" onInput={(e) => setFilled(!!(e.target as HTMLInputElement).value?.trim())}>
+        {input}
+        <button type="submit" className={primary ? 'btn btn-primary host-panel-test' : 'btn host-panel-test'} aria-disabled={submitDisabled || undefined}>
+          {testing ? 'Testing…' : 'Test and connect'}
+        </button>
+      </div>
+      {problem}
+      <span className="field-hint" id={hintId}>
+        {TOKEN_KEPT}
+      </span>
+    </div>
+  );
   return (
-    <form className="host-panel-form" onSubmit={onSubmit} noValidate>
+    <form className="host-panel-form" onSubmit={(e) => (submitDisabled ? e.preventDefault() : onSubmit(e))} noValidate>
       <p className="host-panel-text" id={labelledBy}>
         {intro}
       </p>
-      {more}
-      <div className="field">
-        <label htmlFor={inputId}>{label}</label>
-        <div className="host-panel-row">
-          {input}
-          <button type="submit" className={secondary ? 'btn host-panel-test' : 'btn btn-primary host-panel-test'} aria-disabled={submitDisabled || undefined}>
-            {testing ? 'Testing…' : 'Test and connect'}
-          </button>
-        </div>
-        {problem}
-        <span className="field-hint" id={hintId}>
-          {TOKEN_KEPT}
-        </span>
-      </div>
-      <div className="host-connect-links">{links}</div>
+      {steps ? (
+        <ol className="host-steps" aria-labelledby={labelledBy}>
+          <li>
+            <span className="host-step-n" aria-hidden>
+              1
+            </span>
+            <div className="host-step-body">
+              <span className="host-step-note">Need an account?</span>
+              {account}
+            </div>
+          </li>
+          <li>
+            <span className="host-step-n" aria-hidden>
+              2
+            </span>
+            <div className="host-step-body">
+              {/* Making the token is what to do next until one is pasted: then Test and connect is. */}
+              {isValidElement(token) && !secondary ? cloneElement(token as ReactElement<{ emphasis?: boolean; onOpened?: () => void }>, { emphasis: !filled, onOpened: () => document.getElementById(inputId)?.focus() }) : token}
+              {tokenNote && <span className="host-step-note">{tokenNote}</span>}
+              {more}
+            </div>
+          </li>
+          <li>
+            <span className="host-step-n" aria-hidden>
+              3
+            </span>
+            <div className="host-step-body">{field}</div>
+          </li>
+        </ol>
+      ) : (
+        <>
+          {more}
+          {field}
+          {links && <div className="host-connect-links">{links}</div>}
+        </>
+      )}
     </form>
   );
 }
@@ -95,7 +154,7 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
 /** What a token test found when it worked, said in place until another action. */
 export function HostVerified({ children }: { children: ReactNode }) {
   return (
-    <p className="host-panel-verified">
+    <p className="host-panel-verified" role="status">
       <CircleCheck aria-hidden /> <span>{children}</span>
     </p>
   );
@@ -112,53 +171,70 @@ export interface HostSiteRow {
 }
 
 /**
- * The sites (or projects, or Workers) the token reaches, as rows: each named with its address, the one this project
- * publishes to marked, and Use beside the others. Refresh reads them again.
+ * The sites the token reaches, for a website that may go to one of them instead of a new one (#2866): folded under "Use
+ * a site already on {host} (n)", since making a new site is what most websites want. Opened, it says that choosing one
+ * replaces it, then lists each site with its address: the one this project publishes to is marked, one it published to
+ * before offers Use this site (and opens the list), and every other offers Replace this site…, whose answer (what is
+ * live there, and that nothing changes until Publish) the destination asks before anything is chosen. "Don't see your
+ * site? Check again" reads them again.
  */
-export function HostSiteList({ headId, title, rows, boundId, onUse, disabled, empty, onRefresh, refreshDisabled, testId }: { headId: string; title: string; rows: HostSiteRow[]; boundId: string; onUse: (id: string) => void; disabled: boolean; empty: ReactNode; onRefresh?: () => void; refreshDisabled?: boolean; testId?: string }) {
+export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, empty, onRefresh, refreshDisabled, testId }: { headId: string; /** The host, as the fold names it. */ host: string; /** Unused: the fold names the list. */ title?: string; rows: HostSiteRow[]; boundId: string; onUse: (id: string) => void; disabled: boolean; empty: ReactNode; onRefresh?: () => void; refreshDisabled?: boolean; testId?: string }) {
   const groups = [...new Set(rows.map((r) => r.group ?? ''))];
-  const row = (s: HostSiteRow) => (
-    <li key={s.id} className={s.id === boundId ? 'is-bound' : undefined}>
-      <span className="host-panel-site">
-        <strong>{s.name}</strong>
-        {s.note && <span className="faint">{s.note}</span>}
-        {s.url && (
-          <span className="faint">
-            <bdi dir="ltr">{s.url}</bdi>
-          </span>
-        )}
-      </span>
-      {s.id === boundId ? (
-        <span className="host-panel-chosen">
-          <CircleCheck aria-hidden /> Publishing here
-        </span>
-      ) : (
-        <button type="button" className="btn btn-sm" aria-disabled={disabled || undefined} aria-label={`Use ${s.name}`} onClick={() => !disabled && onUse(s.id)}>
-          Use
+  // Nothing listed and nothing to say of it (the token's verified line already says to create one): no empty fold.
+  if (rows.length === 0)
+    return empty ? (
+      <p className="host-panel-text faint">{empty}</p>
+    ) : onRefresh ? (
+      // A site made at the host meanwhile (in the browser) is found from here.
+      <p className="host-panel-text faint">
+        Already made a site on {host}?{' '}
+        <button type="button" className="link-btn" aria-disabled={refreshDisabled || undefined} onClick={() => !refreshDisabled && onRefresh()}>
+          Check again
         </button>
-      )}
-    </li>
-  );
-  return (
-    <div className="host-panel-list">
-      <div className="host-panel-list-head">
-        <h4 id={headId}>{title}</h4>
-        {onRefresh && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={refreshDisabled || undefined} onClick={() => !refreshDisabled && onRefresh()}>
-            <RefreshCw size={13} aria-hidden /> Refresh
+      </p>
+    ) : null;
+  // Open only when a site here is one this website published to before (#2866): choosing it replaces nothing new.
+  const startOpen = rows.some((r) => !!r.note && r.id !== boundId);
+  const row = (s: HostSiteRow) => {
+    const nameId = `${headId}-${s.id}`;
+    return (
+      <li key={s.id} className={s.id === boundId ? 'is-bound' : undefined}>
+        <span className="host-panel-site">
+          <strong id={nameId}>{s.name}</strong>
+          {s.note && <span className="faint">{s.note}</span>}
+          {s.url && (
+            <span className="faint" id={`${nameId}-url`}>
+              <bdi dir="ltr">{s.url}</bdi>
+            </span>
+          )}
+        </span>
+        {s.id === boundId ? (
+          <span className="host-panel-chosen">
+            <CircleCheck aria-hidden /> Publishing here
+          </span>
+        ) : s.note ? (
+          <button type="button" className="btn btn-sm" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
+            Use this site
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
+            Replace this site…
           </button>
         )}
-      </div>
-      {rows.length === 0 ? (
-        empty ? <p className="host-panel-text faint">{empty}</p> : null
-      ) : groups.length > 1 ? (
+      </li>
+    );
+  };
+  return (
+    <Disclosure className="host-panel-list" open={startOpen || undefined} summaryId={headId} testId={testId ? `${testId}-fold` : undefined} summary={`Use a site already on ${host} (${rows.length})`}>
+      {rows.some((r) => r.id !== boundId && !r.note) && <p className="host-panel-text faint">Choose one only if this website should replace it.</p>}
+      {groups.length > 1 ? (
         <div className="host-panel-groups" data-testid={testId}>
           {groups.map((g, i) => (
             <div key={g} className="host-panel-group">
-              <span className="host-panel-group-name" id={`${headId}-${i}`}>
+              <span className="host-panel-group-name" id={`${headId}-g${i}`}>
                 {g}
               </span>
-              <ul className="host-panel-sites" aria-labelledby={`${headId} ${headId}-${i}`}>
+              <ul className="host-panel-sites" aria-labelledby={`${headId} ${headId}-g${i}`}>
                 {rows.filter((r) => (r.group ?? '') === g).map(row)}
               </ul>
             </div>
@@ -169,6 +245,14 @@ export function HostSiteList({ headId, title, rows, boundId, onUse, disabled, em
           {rows.map(row)}
         </ul>
       )}
-    </div>
+      {onRefresh && (
+        <p className="host-panel-text faint">
+          Don’t see your site?{' '}
+          <button type="button" className="link-btn" aria-disabled={refreshDisabled || undefined} onClick={() => !refreshDisabled && onRefresh()}>
+            Check again
+          </button>
+        </p>
+      )}
+    </Disclosure>
   );
 }

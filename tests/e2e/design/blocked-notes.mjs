@@ -538,9 +538,9 @@ await pause(600);
 // ---- 11. History, Changes ----
 {
   const history = win.getByRole('dialog', { name: 'History' });
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-project').click();
   await win.locator('[role="menu"]').waitFor();
-  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
   await history.waitFor();
   await pause(400);
   await readOnly();

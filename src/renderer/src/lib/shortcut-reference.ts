@@ -29,7 +29,7 @@ export function shortcutReference(platform: string, askAi: string): ShortcutGrou
       rows: [
         row('Command menu', ['⌘K']),
         row('Keyboard shortcuts', ['⌘/']),
-        row('Settings', ['⌘,']),
+        row('App settings', ['⌘,']),
         row('Edit with AI', [shortcutHint(askAi)]),
         // The same key, pressed inside the AI column, hides it (#2895).
         row('Hide AI, from inside it', [shortcutHint(askAi)]),

@@ -28,7 +28,7 @@ try {
   const pagesPanel = () => win.locator('.side-panel-view:not([hidden]) .pages-list');
   const pageRow = (title) => pagesPanel().locator('[data-page]', { hasText: title }).first();
   const fold = (title) => pagesPanel().locator(`button.page-fold[aria-label$=" of ${title}"]`);
-  const title = () => win.locator('.toolbar .project-title').innerText();
+  const title = () => win.locator('.toolbar .toolbar-page').innerText();
   /** Whether the canvas's frame has loaded the page at this address. */
   const canvasAt = (route) => win.frames().some((f) => f !== win.mainFrame() && f.url().startsWith('http') && new URL(f.url()).pathname.endsWith(route));
   /** What the model was sent in a request, with the tool results' own quotes unescaped. */

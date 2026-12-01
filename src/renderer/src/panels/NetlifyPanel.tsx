@@ -23,7 +23,7 @@ interface Problem {
 
 const unexpected = (message: string): Problem => ({ code: 'failed', message });
 
-export function NetlifyPanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking: tellWorking }: HostPanelProps) {
+export function NetlifyPanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking: tellWorking, asking }: HostPanelProps) {
   const ids = useId();
   // A project open read-only takes no site, so none is made for it either; the connection is the user's own.
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
@@ -224,8 +224,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const tokenField = useRef<HTMLInputElement>(null);
   const wantFocus = useRef<'token' | 'site' | null>(null);
   useEffect(() => {
-    // The site to publish to: the first Use in the list, or the new site's name when there is none to use.
-    const site = () => root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLInputElement>('.host-panel-create input') ?? null;
+    // The website's address, which leads (#2866); a site already there is in the fold below it.
+    const site = () => root.current?.querySelector<HTMLInputElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? null;
     // Not before the sites are read: the first of them is where to go, not the new site's name.
     if (wantFocus.current === 'site' && sites === null) return;
     const el = wantFocus.current === 'token' ? tokenField.current : wantFocus.current === 'site' ? site() : null;
@@ -398,7 +398,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       if (!mounted.current) return;
       // A site serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
       if (!r.ok) setUseProblem(r.code === 'live-elsewhere' ? '' : r.message);
-      else setNote(`This project now publishes to ${picked.name}.`);
+      else setNote(`This website now publishes to ${picked.name}.`);
     } catch {
       if (mounted.current) setUseProblem('The site could not be chosen. Try again.');
     } finally {
@@ -415,7 +415,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const rows = (sites ?? [])
     .filter((s) => teams.length <= 1 || s.accountId === teamId)
     .sort(lead)
-    .map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s.id === wasPublished?.id ? { note: <span data-testid="netlify-was-published">Where this project was published</span> } : {}) }));
+    .map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s.id === wasPublished?.id ? { note: <span data-testid="netlify-was-published">Published here before</span> } : {}) }));
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
       <HostHead
@@ -425,7 +425,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         connected={connected && !replacing}
         status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}
         detail={
-          method && (
+          // How it was connected, only where the host offers two ways to (#2866).
+          method && signIn && (
             <span className="faint" data-testid="netlify-method">
               {connectionMethodText(method)}
             </span>
@@ -440,34 +441,32 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       </HostHead>
       {warning && <HostProblem>{warning}</HostProblem>}
 
-      {connected && !replacing && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
+      {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
+      {connected && !replacing && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
-      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), tokenField.current?.focus())} />}
-      {(!connected || replacing || who.adding) && (
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} />}
+      {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-token-hint`}
           labelledBy={`${ids}-connect`}
           label="Personal access token"
-          intro={replacing ? 'Paste a new personal access token from Netlify to test it and use it in place of the saved one.' : signIn ? 'Or make a personal access token in Netlify, then paste it here to test it.' : 'Make a personal access token in Netlify, then paste it here to test it.'}
-          input={<input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />}
+          intro={replacing ? 'Paste a new personal access token from Netlify to test it and use it in place of the saved one.' : who.adding ? 'Paste a personal access token from the other Netlify account.' : signIn ? 'Or connect with a personal access token instead, in three steps.' : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          input={<input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />}
           testing={working === 'connect'}
           submitDisabled={off || signingIn}
           secondary={signIn && !tokenFirst && !replacing}
           problem={tokenProblem ? <HostProblem id={`${ids}-token-problem`}>{tokenProblem}</HostProblem> : null}
-          links={
-            <>
-              <HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink>
-              <HostSignUp provider="netlify" />
-            </>
-          }
+          {...(replacing || who.adding
+            ? { links: <HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink> }
+            : { account: <HostSignUp provider="netlify" />, token: <HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink>, tokenNote: 'Choose New access token, then copy the token Netlify shows.' })}
           onSubmit={(e) => void connect(e)}
         />
       )}
 
       {connected && !who.adding && (
         <>
-          {verified && !listProblem && !replacing && sites && <HostVerified>{verified} {rows.length ? 'Choose the site this website publishes to, or create one.' : `${teams.length > 1 ? 'This team' : 'This account'} has no sites yet, so create one below.`}</HostVerified>}
+          {verified && !listProblem && !replacing && sites && <HostVerified>{verified} {rows.length ? 'Name your website’s address below, or use a site already on Netlify.' : 'Name your website’s address below to create its site.'}</HostVerified>}
           {teams.length > 1 && (
             <div className="field host-panel-account">
               <label htmlFor={`${ids}-team`}>Team</label>
@@ -505,38 +504,11 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
               </div>
             </div>
           )}
-          {sites && (
-            <>
-              <HostSiteList
-                headId={`${ids}-sites`}
-                title={teams.length > 1 ? `Sites in ${teams.find((t) => t.id === teamId)?.name ?? 'this team'}` : 'Sites'}
-                rows={rows}
-                boundId={bound}
-                onUse={(id) => void choose(id)}
-                disabled={off || readOnly}
-                empty={!teams.length ? 'This token reaches no Netlify team. Connect one from an account that belongs to a team.' : verified ? '' : teams.length > 1 ? 'This team has no sites yet. Create one below.' : 'This account has no sites yet. Create one below.'}
-                onRefresh={() => void load()}
-                refreshDisabled={off || loading}
-                testId="netlify-sites"
-              />
-              {useProblem && <HostProblem>{useProblem}</HostProblem>}
-              {publishedHere && !wasPublished && (
-                <p className="host-panel-text" data-testid="netlify-published-missing">
-                  This project was published to {publishedHere.siteName} on Netlify{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the sites this token reaches. You may need to be invited to the account that holds it.
-                </p>
-              )}
-              {bound && !sites.some((s) => s.id === bound) && (
-                <p className="field-hint publish-netlify-missing">
-                  Netlify no longer lists {binding!.siteName} for this token. Choose another site.
-                </p>
-              )}
-            </>
-          )}
           {teams.length > 0 && (
             <form className="host-panel-create" aria-labelledby={`${ids}-new`} onSubmit={(e) => void create(e)} noValidate>
               <div className="field">
                 <label htmlFor={`${ids}-name`} id={`${ids}-new`}>
-                  New site
+                  Your website’s address
                 </label>
                 <div className="host-panel-row">
                   <span className="host-panel-affix">
@@ -550,7 +522,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                       readOnly={off || readOnly}
                       value={typed}
                       aria-invalid={!!createProblem || undefined}
-                      aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')}
+                      aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-suffix`, `${ids}-name-hint`].join(' ')}
                       onChange={typeName}
                       onCompositionStart={() => void (composing.current = true)}
                       onCompositionEnd={(e) => {
@@ -558,31 +530,59 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                         nameFrom(e.currentTarget);
                       }}
                     />
-                    <span className="host-panel-suffix" aria-hidden>
+                    <span className="host-panel-suffix" id={`${ids}-suffix`}>
                       .netlify.app
                     </span>
                   </span>
-                  <button type="submit" className={`btn${sites && rows.length === 0 && !bound ? ' btn-primary' : ''}`} aria-disabled={off || loading || readOnly || undefined}>
-                    {working === 'create' ? 'Creating…' : 'Create and use'}
+                  <button type="submit" className={`btn${sites && !bound && !asking ? ' btn-primary' : ''}`} aria-disabled={off || loading || readOnly || undefined}>
+                    {working === 'create' ? 'Creating…' : 'Create site'}
                   </button>
                 </div>
                 <span className="field-hint" id={`${ids}-name-hint`}>
                   {readOnly ? (
-                    'This project is open read-only, so no site can be chosen for it.'
+                    'This website is open read-only, so no site can be chosen for it.'
                   ) : address ? (
                     <>
-                      Its address will be <strong data-testid="netlify-new-address">{address}.netlify.app</strong>. Leave the name empty for Netlify to choose one.
+                      Its address will be <strong data-testid="netlify-new-address">{address}.netlify.app</strong>, free from Netlify. Leave the name empty for Netlify to choose one. You can add your own domain after publishing.
                     </>
                   ) : (
-                    'Leave the name empty for Netlify to choose one.'
+                    'Free address from Netlify: leave the name empty for Netlify to choose one. You can add your own domain after publishing.'
                   )}
                 </span>
               </div>
               {createProblem && <HostProblem id={`${ids}-create-problem`}>{createProblem}</HostProblem>}
             </form>
           )}
+          {sites && (
+            <>
+              <HostSiteList
+                headId={`${ids}-sites`}
+                host={teams.length > 1 ? `Netlify in ${teams.find((t) => t.id === teamId)?.name ?? 'this team'}` : 'Netlify'}
+                rows={rows}
+                boundId={bound}
+                onUse={(id) => void choose(id)}
+                disabled={off || readOnly || !!asking}
+                empty={!teams.length ? 'This token reaches no Netlify team. Connect one from an account that belongs to a team.' : verified ? '' : teams.length > 1 ? 'This team has no sites yet. Create one above.' : 'This account has no sites yet. Create one above.'}
+                onRefresh={() => void load()}
+                refreshDisabled={off || loading}
+                testId="netlify-sites"
+              />
+              {useProblem && <HostProblem>{useProblem}</HostProblem>}
+              {publishedHere && !wasPublished && (
+                <p className="host-panel-text" data-testid="netlify-published-missing">
+                  This website was published to {publishedHere.siteName} on Netlify{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the sites this token reaches. You may need to be invited to the account that holds it.
+                </p>
+              )}
+              {bound && !sites.some((s) => s.id === bound) && (
+                <p className="field-hint publish-netlify-missing">
+                  Netlify no longer lists {binding!.siteName} for this token. Choose another site.
+                </p>
+              )}
+            </>
+          )}
         </>
       )}
+      {connected && !replacing && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
       <span className="host-panel-status" role="status">
         {loading ? (
           <>

@@ -11,7 +11,7 @@
 // mocks in this process, the first on the preset's own port, so nothing is sent to a real model.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 import { MockOpenAIServer, envelopeReply, textReply } from '../unit/mock-openai-server.ts';
 import { LOCAL_PRESETS } from '../../src/shared/local.ts';
 
@@ -71,7 +71,7 @@ try {
   assert.notEqual(before, 'Harbor Coffee');
 
   step('Settings: the Local model provider');
-  await win.locator('[aria-label="Settings"]').click();
+  await openAppSettings(win);
   const dialog = win.locator('.modal');
   await dialog.getByRole('tab', { name: 'AI assistant' }).click();
   await dialog.getByRole('tab', { name: 'Local model' }).click();
@@ -198,7 +198,7 @@ try {
   await eventually(async () => assert.deepEqual(await turnModels(), ['Handled by Local model · second-model']));
 
   const openAi = async () => {
-    await win.locator('[aria-label="Settings"]').click();
+    await openAppSettings(win);
     await dialog.getByRole('tab', { name: 'AI assistant' }).click();
   };
   const closeSettings = async () => {
@@ -216,7 +216,7 @@ try {
   // Issue #86: the model a turn went to is fixed on that turn, apart from the one Settings choose for the next message.
   step('the model is switched in Settings while a reply is held');
   const chooseLocalModel = async (id) => {
-    await win.locator('[aria-label="Settings"]').click();
+    await openAppSettings(win);
     await dialog.getByRole('tab', { name: 'AI assistant' }).click();
     await modelSelect.selectOption(id);
     await eventually(async () => assert.equal((await settings()).ai.models.local, id));

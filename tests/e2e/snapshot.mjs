@@ -130,7 +130,7 @@ try {
   failed(await call('ui.locate', { role: 'link', name: 'about', region: 'banner' }), 'TARGET_NOT_FOUND', 'an exact name in the wrong case');
   // The editor's own controls are found the same way: the Panels rail's Pages button, not the sidebar's Pages list.
   const pages = await locate({ role: 'button', name: 'Pages', region: 'Panels' });
-  assert.deepEqual(pages.region, ['toolbar "Panels"']);
+  assert.deepEqual(pages.region, ['toolbar "Panels"', 'group "Page tools"']);
   failed(await call('ui.locate', { role: 'button', name: 'No such control' }), 'TARGET_NOT_FOUND', 'a missing control');
 
   step('the preview’s heading is located, selected, and seen as the editor’s selection');
@@ -173,7 +173,7 @@ try {
   assert.equal(selected.element?.owner?.kind, 'page', 'the selection as the editor holds it');
   assert.equal(typeof selected.element.nodeId, 'string');
   // With Site styles open the canvas draws no outline, though the selection stays and still has its place.
-  await press((await locate({ role: 'button', name: 'Site styles', region: 'Panels' })).node.ref);
+  await press((await locate({ role: 'tab', name: 'Site styles', region: 'Right panel' })).node.ref);
   await eventually(async () => {
     const s = (await snapshot({ maxNodes: 20 })).context.selection;
     assert.equal(s.shown, true);
@@ -182,11 +182,13 @@ try {
   });
 
   step('a dialog over the editor, focus in it, and a credential that never comes back');
-  const settings = await locate({ role: 'button', name: 'Settings', scope: 'editor' });
+  // App settings, from the App menu (#2888): the menu's button is what the dialog then covers.
+  const settings = await locate({ role: 'button', name: 'App', scope: 'editor' });
   await press(settings.node.ref);
+  await press((await eventually(() => locate({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' }))).node.ref);
   const dialogOpen = await eventually(async () => {
     const s = await snapshot();
-    assert.equal(s.context.dialog?.name, 'Settings');
+    assert.equal(s.context.dialog?.name, 'App settings');
     return s;
   });
   assert.ok(dialogOpen.context.dialog.ref, 'the dialog has a ref');
@@ -294,7 +296,7 @@ try {
   assert.deepEqual(fresh.node.semantic, heading.node.semantic);
 
   step('opening another project makes every ref from the last one stale');
-  const settingsBefore = (await locate({ role: 'button', name: 'Settings', scope: 'editor' })).node.ref;
+  const settingsBefore = (await locate({ role: 'button', name: 'Right panel', scope: 'editor' })).node.ref;
   const created = await withTimeout(
     session.page.evaluate((parentDir) => window.builder.projects.create({ name: 'Second Business', starter: 'business', sampleImages: false, parentDir }), session.paths.projects),
     120000,
@@ -304,7 +306,8 @@ try {
   await eventually(async () => {
     const s = await snapshot({ maxNodes: 20 });
     assert.equal(s.context.preview.state, 'ready');
-    await locate({ role: 'button', name: 'Second Business Home', scope: 'editor' });
+    // The Project menu names the project now open (#2888).
+    await locate({ role: 'button', name: 'Second Business', scope: 'editor' });
   }, 90000);
   for (const [ref, what] of [
     [settingsBefore, 'an editor ref from the last project'],

@@ -31,7 +31,7 @@ export interface PageMenuRow {
 }
 
 /**
- * The page rows of a page switcher (the toolbar's project menu, Layers' switcher): every page in site order, with its
+ * The page rows of a page switcher (the toolbar's Page menu, Layers' switcher): every page in site order, with its
  * address as the hint, as one radio group in which `checked` is chosen (none while a component or layout is open).
  */
 export function pageMenuItems(state: ProjectState, checked: string | null, open: (pageId: string) => void): PageMenuRow[] {

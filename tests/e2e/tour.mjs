@@ -1,7 +1,7 @@
 // Visual tour: screenshots of key surfaces, mostly in dark mode. Each surface must appear before its shot.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, createProject, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('tour');
 const { app, win, errors } = await launch(WORK);
@@ -24,7 +24,7 @@ await shot('31-dark-part.png');
 step('view the packed component and make a project copy');
 await gridRow.click();
 await openInspector(win);
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true') await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
@@ -44,7 +44,7 @@ await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
 step('settings, command menu and export');
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('tab', { name: 'AI assistant' }).click();
 await win.locator('.modal [role="tab"][aria-selected="true"]', { hasText: 'AI assistant' }).waitFor();
 await shot('34-settings.png');
@@ -66,7 +66,7 @@ await win.locator('.modal').waitFor({ state: 'detached' });
 step('source view (Developer mode)');
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'light' }));
 await win.emulateMedia({ colorScheme: 'light' });
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true') await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });

@@ -12,6 +12,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('insert panel capture harness: set DESIGN_CAPTURE=1 to run');
@@ -202,7 +203,7 @@ await scrollPanel(0);
 
 // ---- Your components, with Developer mode on ----
 // Code components need Developer mode, so it is on before they are made.
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await pause(200);
 await win.keyboard.press('Escape');
