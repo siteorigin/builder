@@ -12,6 +12,7 @@ import { pageIdFor } from './context';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
+import { publishedEntryAt } from '@shared/inspect-target';
 
 /** What a label reads beside the call's arguments: the project as the call finds it, and the design a component run edits. */
 export interface LabelContext {
@@ -44,6 +45,11 @@ function pageTitle(state: ProjectState, ref: unknown): string | undefined {
   if (typeof ref !== 'string') return undefined;
   const id = pageIdFor(state, ref);
   return id ? text(state.pages[id]?.title) || undefined : undefined;
+}
+
+/** A published collection entry's page, named by its address (as inspect_layout takes one), by the entry's title. */
+function entryPageTitle(state: ProjectState, ref: unknown): string | undefined {
+  return typeof ref === 'string' ? text(publishedEntryAt(state, ref)?.entry.title) || undefined : undefined;
 }
 
 /** A page the author named to open (by ID, route or title), by its title. */
@@ -157,7 +163,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
   apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
-  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
+  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
   inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',
   audit_performance: (a, { state }) => {
