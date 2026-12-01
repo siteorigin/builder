@@ -67,9 +67,10 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 type Rect = { name: string; left: number; right: number; top: number; bottom: number };
 type Layout = {
   controls: Rect[];
-  title: Rect;
-  titleParts: Rect[];
-  /** Whether a pointer on the middle of the page name, and on the chevron, finds the title's button. */
+  /** Each part of the Project and Page menus (#2888) that is drawn, and the button it belongs to. */
+  titleParts: (Rect & { box: Rect })[];
+  /** Whether a pointer on the middle of the page name, on the Page menu's chevron, and on the Project menu's chevron
+   *  while it is drawn, finds the button it belongs to. */
   titleHits: boolean[];
   toolbar: Rect;
   /** The editor's next row, which starts below the toolbar however many rows it takes. */
@@ -79,7 +80,7 @@ type Layout = {
   viewport: number;
 };
 
-/** Every control the toolbar draws (its buttons, the width field and the save status), and the title's parts. */
+/** Every control the toolbar draws (its buttons, the width field and the save status), and the crumbs' parts. */
 const measure = (p: Page) =>
   p.evaluate<Layout>(`(() => {
     const rect = (el, name) => { const r = el.getBoundingClientRect(); return { name, left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -88,18 +89,22 @@ const measure = (p: Page) =>
     const controls = [...bar.querySelectorAll('button, .width-field, .save-state')]
       .filter((el) => !el.closest('.segmented') || el.matches('.segmented button'))
       .filter((el) => !el.closest('.width-field') || el.matches('.width-field'))
-      .filter((el) => !el.closest('.project-title, .save-state') || el.matches('.project-title, .save-state'))
+      .filter((el) => !el.closest('.toolbar-project, .toolbar-page, .save-state') || el.matches('.toolbar-project, .toolbar-page, .save-state'))
       .filter((el) => el.getClientRects().length > 0)
       .map((el) => rect(el, String(label(el))));
-    const title = bar.querySelector('.project-title');
-    // A part the narrowest switcher lets go (the project's name and its separator) is not drawn, so it cannot run outside.
-    const parts = [...title.querySelectorAll('.site, .page, .chev, .sep')].filter((el) => el.getClientRects().length > 0).map((el) => rect(el, el.getAttribute('class')));
-    const hit = (el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && title.contains(at); };
+    const crumbs = bar.querySelector('.toolbar-crumbs');
+    const drawn = (el) => !!el && el.getClientRects().length > 0;
+    // A part the narrowest crumbs let go (the Project menu and the separator) is not drawn, so it cannot run outside.
+    const parts = [...crumbs.querySelectorAll('.site, .page, .chev')].filter(drawn).map((el) => {
+      const box = el.closest('.toolbar-project, .toolbar-page');
+      return { ...rect(el, el.getAttribute('class')), box: rect(box, box.className) };
+    });
+    const hit = (el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && el.closest('button').contains(at); };
+    const projectChev = crumbs.querySelector('.toolbar-project .chev');
     return {
       controls,
-      title: rect(title, 'title'),
       titleParts: parts,
-      titleHits: [hit(title.querySelector('.page .ellipsis')), hit(title.querySelector('.chev'))],
+      titleHits: [hit(crumbs.querySelector('.toolbar-page .page .ellipsis')), hit(crumbs.querySelector('.toolbar-page .chev')), ...(drawn(projectChev) ? [hit(projectChev)] : [])],
       toolbar: rect(bar, 'toolbar'),
       workspace: rect(document.querySelector('.workspace'), 'workspace'),
       status: bar.querySelector('.save-state').textContent,
@@ -137,7 +142,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
     await page.evaluate('document.fonts.ready');
     expect(errors).toEqual([]);
     return page;
@@ -193,12 +198,12 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
           if (a.left < -0.5 || a.right > width + 0.5) problems.push(`${at}: ${a.name} runs out of the window (${Math.round(a.left)} to ${Math.round(a.right)})`);
           for (const b of m.controls.slice(i + 1)) if (overlaps(a, b)) problems.push(`${at}: ${a.name} overlaps ${b.name}`);
         }
-        // The title's own floor is the overflow toolbar's (this change); the compact one, at 100% zoom, gives the names
-        // whatever its fixed tracks leave, as it always has.
+        // The crumbs' own floor is the overflow toolbar's; the compact one, at 100% zoom, gives the names whatever its
+        // fixed tracks leave, as it always has.
         if (m.tier === 'overflow')
           for (const part of m.titleParts)
-          if (part.left < m.title.left - 0.5 || part.right > m.title.right + 0.5) problems.push(`${at}: the title's ${part.name} runs outside its button`);
-        if (m.tier === 'overflow' && !m.titleHits.every(Boolean)) problems.push(`${at}: a click on the title's page name or chevron misses the title`);
+          if (part.left < part.box.left - 0.5 || part.right > part.box.right + 0.5) problems.push(`${at}: the ${part.box.name}'s ${part.name} runs outside its button`);
+        if (m.tier === 'overflow' && !m.titleHits.every(Boolean)) problems.push(`${at}: a click on the page name or a crumb's chevron misses its button`);
       }
     }
     await page.context().close();

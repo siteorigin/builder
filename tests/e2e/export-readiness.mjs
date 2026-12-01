@@ -22,7 +22,7 @@ const openRail = async (name) => {
 const openPage = async (title, route) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), new RegExp(title), `${title} is open`));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
   await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
 };
 const inspector = win.locator('#dock-panel-inspect');
@@ -37,7 +37,7 @@ const closeDialog = async () => {
 /** The form selected on Lookbook, with Content open and the endpoint field focused. */
 const expectAtForm = async (how) => {
   await modal.waitFor({ state: 'detached' });
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Lookbook/, `${how}: Lookbook is open`));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Lookbook/, `${how}: Lookbook is open`));
   await eventually(async () => assert.equal(await inspector.locator('.insp-name h3', { hasText: 'Contact form' }).count(), 1, `${how}: the form is selected`));
   await eventually(async () => assert.equal(await contentHead().getAttribute('aria-expanded'), 'true', `${how}: its Content is open`));
   await eventually(async () => assert.equal(await isFocused(endpoint()), true, `${how}: the endpoint field has focus`));

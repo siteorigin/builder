@@ -34,7 +34,7 @@ const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
-const placeShown = win.locator('.toolbar .project-title .page');
+const placeShown = win.locator('.toolbar .toolbar-page .page');
 const canvasInert = () => win.locator('.canvas-holder').evaluate((el) => el.hasAttribute('inert'));
 /** No window of the app is shown or focused: the run is headless throughout. */
 const noWindowShown = async (where) => {
@@ -860,15 +860,16 @@ await splitter.focus();
 await win.keyboard.press('Enter');
 await seoHeld('Enter on the splitter again', true);
 
-step('a page chosen in the toolbar puts the view away and opens that page, its list hidden or not');
+step('the toolbar names the view, with no page list, and a page chosen in the command menu puts it away and opens that page, its list hidden or not');
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await win.keyboard.press(`${MOD}+\\`);
 await seoHeld('hidden before choosing a page', false);
-await win.locator('.toolbar .project-title').click();
-const menu = win.getByRole('menu');
-await menu.waitFor();
-assert.equal(await menu.getByRole('menuitemradio', { checked: true }).count(), 0, 'no page is checked while the view is open');
-await menu.getByRole('menuitemradio').filter({ hasText: 'About' }).first().click();
+assert.equal(await placeShown.innerText(), 'SEO', 'the toolbar names the SEO view');
+assert.equal(await win.locator('.toolbar button.toolbar-page').count(), 0, 'with no page list while it is open (#2888)');
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type('About');
+await win.locator('.cmdk [role="option"]', { hasText: 'Go to About' }).first().click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'the view goes'));
 await eventually(async () => assert.equal(await placeShown.innerText(), 'About', 'About is open'));
 await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'the sidebar shows again'));

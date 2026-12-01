@@ -143,7 +143,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('switches Chat to Anthropic once its key is saved while OpenAI has none, so Share can allow AI editing', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
-    expect(await shareProblem()).toBe('Connect an AI provider in Settings to let collaborators use AI.');
+    expect(await shareProblem()).toBe('Connect an AI provider in App settings to let collaborators use AI.');
     await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up yet.' }).waitFor();
 
     // Looking at Anthropic's setup switches nothing.

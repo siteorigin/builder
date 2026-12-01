@@ -3936,7 +3936,7 @@ async function checkWelcome(ctx: ScenarioContext) {
   for (const [label, button] of [
     ['New project', win.locator('.welcome-action', { hasText: 'New project' })],
     ['Open project…', win.locator('.welcome-action', { hasText: 'Open project…' })],
-    ['Settings', win.getByRole('button', { name: 'Settings', exact: true })]
+    ['App settings', win.getByRole('button', { name: 'App settings', exact: true })]
   ] as const) {
     const b = button.first();
     expect((await b.isVisible()) && (await b.isEnabled()), `${label} is not on Welcome, enabled`);
@@ -6345,8 +6345,8 @@ export const history: Scenario = {
 
     // Not timed: History opened on its saved versions, and what restoring the version changes reviewed.
     const dialog = win.getByRole('dialog', { name: 'History' });
-    await win.locator('.project-title').click();
-    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+    await win.locator('.toolbar-project').click();
+    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
     await dialog.getByRole('tab', { name: 'Saved versions' }).click();
     await dialog.getByRole('button', { name: `Restore “${HISTORY_VERSION}”…`, exact: true }).click();
     await dialog.getByTestId('version-review').waitFor({ timeout: 30_000 });

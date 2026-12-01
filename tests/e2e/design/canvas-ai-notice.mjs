@@ -190,7 +190,7 @@ await endRun();
 await toEdit();
 
 // ---- Under the Form practice panel: the Contact page's form, in Preview ----
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.locator('[role^="menuitem"]', { hasText: 'Contact' }).first().click();
 await pause(1500);
 if ((await frame.locator('form').count()) === 0) {

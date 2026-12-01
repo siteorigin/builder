@@ -79,7 +79,7 @@ function leaveDefinitionMode() {
   // Done in Component Studio's Preview goes back to editing, on the page.
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar .project-title')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus());
 }
 
 function isTyping(e: KeyboardEvent) {

@@ -182,11 +182,13 @@ try {
   });
 
   step('a dialog over the editor, focus in it, and a credential that never comes back');
-  const settings = await locate({ role: 'button', name: 'Settings', scope: 'editor' });
+  // App settings, from the App menu (#2888): the menu's button is what the dialog then covers.
+  const settings = await locate({ role: 'button', name: 'App', scope: 'editor' });
   await press(settings.node.ref);
+  await press((await eventually(() => locate({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' }))).node.ref);
   const dialogOpen = await eventually(async () => {
     const s = await snapshot();
-    assert.equal(s.context.dialog?.name, 'Settings');
+    assert.equal(s.context.dialog?.name, 'App settings');
     return s;
   });
   assert.ok(dialogOpen.context.dialog.ref, 'the dialog has a ref');
@@ -294,7 +296,7 @@ try {
   assert.deepEqual(fresh.node.semantic, heading.node.semantic);
 
   step('opening another project makes every ref from the last one stale');
-  const settingsBefore = (await locate({ role: 'button', name: 'Settings', scope: 'editor' })).node.ref;
+  const settingsBefore = (await locate({ role: 'button', name: 'Right panel', scope: 'editor' })).node.ref;
   const created = await withTimeout(
     session.page.evaluate((parentDir) => window.builder.projects.create({ name: 'Second Business', starter: 'business', sampleImages: false, parentDir }), session.paths.projects),
     120000,
@@ -304,7 +306,8 @@ try {
   await eventually(async () => {
     const s = await snapshot({ maxNodes: 20 });
     assert.equal(s.context.preview.state, 'ready');
-    await locate({ role: 'button', name: 'Second Business Home', scope: 'editor' });
+    // The Project menu names the project now open (#2888).
+    await locate({ role: 'button', name: 'Second Business', scope: 'editor' });
   }, 90000);
   for (const [ref, what] of [
     [settingsBefore, 'an editor ref from the last project'],

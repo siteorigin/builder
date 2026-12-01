@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('appearance');
 let { app, win, errors } = await launch(WORK);
@@ -36,7 +36,7 @@ step(`on System the editor and the preview both follow this computer (${system})
 await drawnIn(system, 'System');
 
 step('Light and Dark change the editor only');
-await win.locator('.toolbar').getByRole('button', { name: 'Settings', exact: true }).click();
+await openAppSettings(win);
 const dialog = win.getByRole('dialog');
 const choose = async (label) => {
   await dialog.getByRole('radio', { name: label }).click();
@@ -129,7 +129,7 @@ const inTopRight = async (what) => {
   assert.equal(await toggle().evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')), 'no-drag', `${what}: the toggle is out of the drag region`);
 };
 const openSettings = async () => {
-  await win.locator('.welcome-foot').getByRole('button', { name: 'Settings' }).click();
+  await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).click();
   return win.getByRole('dialog');
 };
 const closeSettings = async (settings) => {
@@ -146,7 +146,7 @@ assert.equal(await saved(), 'system', 'System is saved');
 await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(system === 'dark'), `on System the toggle shows this computer’s ${system}`));
 await inTopRight('with recent projects');
 // The page's recent project comes before the appearance switch in keyboard order.
-await win.locator('.welcome-foot').getByRole('button', { name: 'Settings' }).focus();
+await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).focus();
 await win.keyboard.press('Tab');
 assert.ok(await win.locator('.recent-card').first().evaluate((el) => el === document.activeElement), 'Tab moves from the rail into the page');
 let reachedToggle = false;

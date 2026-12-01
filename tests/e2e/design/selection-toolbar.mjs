@@ -154,7 +154,7 @@ await pause(600);
 
 // ---- Other menus that share the primitive ----
 // The project menu: a heading, checked pages with a hint, icons and separators.
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await pause(400);
 await shot('project-menu', menuSel, { clip: false });
 await esc();

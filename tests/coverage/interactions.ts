@@ -316,13 +316,13 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Close the project and go back to Welcome',
     start: 'Business site open, an Inspector field focused',
-    routes: ['menu:File > Close Project', 'command:close', 'item:Toolbar:Close project', 'toolbar:All projects'],
+    routes: ['menu:File > Close Project', 'command:close', 'item:Toolbar:Close project', 'toolbar:App menu', 'item:Toolbar:All projects'],
     outcome: 'Welcome shows in the same window; the field being typed in is on disk first; Export and Close Project are withdrawn from the File menu',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Close Project returns to Welcome in the same window' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'File > Close Project saves the focused Inspector field' },
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the toolbar mark, pressed from the keyboard or clicked, saves the focused field and lands on Welcome (#517)' },
+      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the App menu’s All projects, chosen from the keyboard or clicked, saves the focused field and lands on Welcome (#517, #2888)' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Export and Close Project become available and act' },
       { test: 'tests/e2e/project-footprint.mjs', kind: 'e2e', step: 'memory at Welcome stays near a fresh launch’s and does not grow with each close' }
     ],
@@ -449,7 +449,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Add a page, from a blank page or a ready-made layout, with a link in the header menu',
     start: 'Business or Blank site open, Pages showing',
-    routes: ['tab:pages', 'panel:Pages › Add page', 'command:newpage', 'dialog:Add page › Add to header menu', 'dialog:Add page › Starter'],
+    routes: ['tab:pages', 'panel:Pages › Add page', 'command:newpage', 'item:Toolbar:Add page…', 'dialog:Add page › Add to header menu', 'dialog:Add page › Starter'],
     outcome: 'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason',
     scenario: 'Business starter · none',
     proof: [
@@ -700,7 +700,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Look over every page and post for search in one place',
     start: 'Business site with a blog post and a draft, a section of Home selected',
     routes: ['tab:seo', 'command:panel:*', 'panel:SEO › document list'],
-    outcome: 'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the toolbar brings the canvas back with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
+    outcome: 'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the command menu brings the canvas back; the toolbar names the view in the Page menu’s place with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the rail entry opens the SEO view over the canvas, which stays loaded out of reach' },
@@ -1889,7 +1889,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'history',
     intent: 'Go back several changes at once',
     start: 'Business site after edits made with the editor’s own controls',
-    routes: ['command:history', 'item:Toolbar:History…'],
+    routes: ['command:history', 'item:Toolbar:Version history…'],
     outcome: 'History lists each change by what it did, to which element, on which page; the keyboard moves between changes without changing anything, Enter steps back several in one change, a click redoes several, and what was undone can be redone until a new change',
     scenario: 'Business starter · none',
     proof: [
@@ -1999,7 +1999,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom and Settings into a labelled More menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' }
     ]
   },
@@ -2123,7 +2123,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
     start: 'Welcome or a project of my own open, a host’s invite link, the relay in its local simulator',
-    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
+    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'item:Toolbar:Join live session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
     outcome:
       'The host is asked under the name given, and once it admits the guest the editor shows the host’s project and its preview; a collaborator’s selection is outlined on the host’s canvas; its edits land on the host’s disk as the guest’s own History steps, come back to the guest and reach the room’s viewers; it resolves the room’s pinned notes; once the host allows it, its AI requests run on the host’s AI, about the selection, the page or the whole site as chosen from the scope chip’s menu, or as a question that changes nothing, and their changes are the guest’s History steps, and one the host stops says so; the host refuses a code edit from it, and the remote shell blocks Export; a viewer, or a guest made one, cannot edit; it stays in the room while the host’s connection drops and comes back; leaving, being removed, an expiry or the host ending the session puts the editor back on Welcome, saying why, with this computer’s projects as they were',
     scenario: 'blank · none · relay simulator; business · none · relay simulator, two apps',
@@ -2917,8 +2917,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
-    routes: ['toolbar:Settings', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:Settings…', 'item:Chat:Manage providers and keys…', 'dialog:Settings › AI assistant › API key'],
-    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; in a zoomed-in interface Settings… is in the More menu',
+    routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Manage providers and keys…', 'dialog:App settings › AI assistant › API key'],
+    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'API keys are stored in a user-only local file, never the OS keychain' },
@@ -2926,7 +2926,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'once a credential is known, no screenshot comes back, not even one taken before' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom and Settings into a labelled More menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'opens App settings, Version history and Save version from their menus' },
       { test: 'tests/unit/local-key-storage.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Manage providers and keys, which opens the AI assistant settings' }
     ],
@@ -3064,7 +3065,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Move between the editor’s panes from the keyboard, and look up its keyboard shortcuts',
     start: 'A project open',
-    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'dialog:Settings › General › Keyboard shortcuts'],
+    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'item:Toolbar:Keyboard shortcuts', 'dialog:App settings › General › Keyboard shortcuts'],
     outcome: 'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
     scenario: 'Editor landmarks · none',
     proof: [

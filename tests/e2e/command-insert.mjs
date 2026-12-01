@@ -4,7 +4,7 @@
 // and Show the Insert panel leaves the cursor in Insert's search.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('command-insert');
 const { app, win, errors } = await launch(WORK);
@@ -191,7 +191,7 @@ const SOURCE = `<script>\n\tlet { class: className = '' } = $props();\n</script>
 const [{ definitionId: tickerDef }] = await apply([{ type: 'component.createCode', name: 'Ticker', source: SOURCE }], 'Create code component');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }));
 const devMode = async (on) => {
-  await win.locator('[aria-label="Settings"]').click();
+  await openAppSettings(win);
   const devSwitch = win.getByRole('switch', { name: 'Developer mode' });
   if ((await devSwitch.getAttribute('aria-checked')) !== String(on)) await devSwitch.click();
   await eventually(async () => assert.equal(await devSwitch.getAttribute('aria-checked'), String(on)));

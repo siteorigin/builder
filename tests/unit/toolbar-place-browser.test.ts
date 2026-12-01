@@ -2,7 +2,8 @@
  * The toolbar's page switcher names what the canvas shows (#1110): while a collection's entry layout or index layout
  * is open it names the layout, with no home glyph and no page checked in its menu, and names the page again once the
  * layout is left. Its Mode switch offers Edit and Preview only, and the canvas's controls show only while the canvas
- * does (#2887). The real toolbar and store run in a real browser.
+ * does (#2887). Its left end reads App › Project › Page, each its own menu, and the SEO view and Content name
+ * themselves where the page list was (#2888). The real toolbar and store run in a real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -92,7 +93,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
   });
   afterEach(async () => {
     await page.context().close();
@@ -100,8 +101,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
 
   const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
-  const place = () => page.locator('.project-title .page').innerText();
-  const homeGlyphs = () => page.locator('.project-title .page .lucide-house').count();
+  const place = () => page.locator('.toolbar-page .page').innerText();
+  const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
 
   it.each([
     ['entry layout', { collectionId: 'posts', entryId: 'en_one' }, `${name} layout`],
@@ -113,7 +114,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await set({ templateMode });
     expect(await place()).toBe(title);
     expect(await homeGlyphs()).toBe(0);
-    expect(await page.locator('.project-title').getAttribute('title')).toContain(`/ ${title}:`);
+    expect(await page.locator('.toolbar-page').getAttribute('title')).toBe(`${title}: switch page`);
     expect(await page.getByRole('button', { name: new RegExp(`${title}$`) }).count()).toBe(1);
     await set({ templateMode: null });
     expect(await place()).toBe(home);
@@ -313,11 +314,190 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   it('checks no page in the menu while a layout is open', async () => {
     const checked = page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"]');
     await set({ templateMode: { collectionId: 'posts', entryId: 'en_one' } });
-    await page.locator('.project-title').click();
+    await page.locator('.toolbar-page').click();
     await page.locator('[role="menu"]').waitFor();
     expect(await checked.count()).toBe(0);
     // The open menu follows the layout being left.
     await set({ templateMode: null });
     expect(await checked.count()).toBe(1);
+  });
+  // ---- App › Project › Page (#2888) ----
+  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] .grow').allInnerTexts()).map((t) => t.trim());
+  const openMenu = async (trigger: ReturnType<Page['locator']>) => {
+    await trigger.click();
+    await page.locator('[role="menu"]').waitFor();
+    return menuRows();
+  };
+  const closeMenu = async () => {
+    await page.keyboard.press('Escape');
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+  };
+  const focusedClass = () => page.evaluate<string>("document.activeElement?.className ?? ''");
+  const guestShell = (role: 'collaborator' | 'copy-editor' | 'viewer', readOnly = false) =>
+    set({
+      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
+      snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false }, ...(readOnly ? { readOnly: { reason: 'The host paused editing.' } } : {}) }
+    });
+  const mark = () => page.locator('.toolbar-mark');
+  const projectMenu = () => page.locator('button.toolbar-project');
+  const pageMenu = () => page.locator('button.toolbar-page');
+  const pages = state.site.pageOrder.map((id) => state.pages[id].title);
+
+  it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
+    expect(await mark().getAttribute('aria-label')).toBe('App');
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
+    await closeMenu();
+    expect(await openMenu(projectMenu())).toEqual(['Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+    // Headed with the project's full name, which the trigger may shorten.
+    expect(await page.locator('[role="menu"]').innerText()).toContain('Test Studio');
+    await closeMenu();
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    expect(await page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"] .grow').innerText()).toBe(home);
+    await closeMenu();
+    expect(await page.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0);
+    expect(await page.locator('.toolbar-settings').count()).toBe(0);
+  });
+
+  it('opens App settings, Version history and Save version from their menus', async () => {
+    const modal = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal);
+    for (const [trigger, row, expected] of [
+      [mark, 'App settings…', { kind: 'settings' }],
+      [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' }],
+      [projectMenu, 'Version history…', { kind: 'history' }],
+      [projectMenu, 'Save version…', { kind: 'history', tab: 'versions' }]
+    ] as const) {
+      await set({ modal: null });
+      await trigger().click();
+      await page.locator('[role="menu"] [role^="menuitem"]', { hasText: row }).click();
+      expect(await modal(), row).toEqual(expected);
+    }
+  });
+
+  it('reaches the three menus in order by keyboard, and gives focus back to each one’s trigger on close', async () => {
+    await mark().focus();
+    expect(await focusedClass()).toContain('toolbar-mark');
+    await page.keyboard.press('Tab');
+    expect(await focusedClass()).toContain('toolbar-project');
+    await page.keyboard.press('Tab');
+    expect(await focusedClass()).toContain('toolbar-page');
+    for (const [trigger, cls] of [
+      [mark, 'toolbar-mark'],
+      [projectMenu, 'toolbar-project'],
+      [pageMenu, 'toolbar-page']
+    ] as const) {
+      await trigger().focus();
+      await page.keyboard.press('Enter');
+      await page.locator('[role="menu"]').waitFor();
+      expect(await trigger().getAttribute('aria-expanded'), cls).toBe('true');
+      await closeMenu();
+      await expect.poll(focusedClass, { message: cls }).toContain(cls);
+      expect(await trigger().getAttribute('aria-expanded'), cls).toBe('false');
+    }
+  });
+
+  it('names the SEO view and Content in the Page menu’s place, with no page list', async () => {
+    await set({ leftTab: 'seo' });
+    expect(await place()).toBe('SEO');
+    expect(await pageMenu().count()).toBe(0);
+    expect(await page.locator('span.toolbar-page').count()).toBe(1);
+    // The Content workspace, its writer over the canvas: the collection it lists, or the post open in it.
+    await set({ leftTab: 'posts', postView: 'write', post: null });
+    expect(await place()).toBe(name);
+    expect(await pageMenu().count()).toBe(0);
+    await set({ post: { collectionId: 'posts', entryId: 'en_one' } });
+    expect(await place()).toBe('First post');
+    expect(await pageMenu().count()).toBe(0);
+    // A post's preview that has gone on to one of the site's pages names that page, and lists the pages again.
+    await set({ postView: 'preview', mode: 'preview', postPreviewAt: '/' });
+    expect(await place()).toBe(home);
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    await closeMenu();
+    // Back on the page: the Project and App menus were there throughout.
+    await set({ leftTab: 'layers', postView: 'write', mode: 'edit', post: null, postPreviewAt: null });
+    expect(await place()).toBe(home);
+    expect(await pageMenu().count()).toBe(1);
+    expect(await projectMenu().count()).toBe(1);
+  });
+
+  it('lands a keyboard user on the Project menu when the SEO view takes the Page menu’s place', async () => {
+    await pageMenu().focus();
+    await set({ leftTab: 'seo' });
+    await expect.poll(focusedClass).toContain('toolbar-project');
+  });
+
+  it('offers a guest Leave live session in the App menu, names the host’s project without a menu, and Add page by role', async () => {
+    await guestShell('collaborator');
+    expect(await openMenu(mark())).toEqual(['Leave live session…', 'App settings…', 'Keyboard shortcuts']);
+    await closeMenu();
+    expect(await projectMenu().count()).toBe(0);
+    expect(await page.locator('span.toolbar-project').innerText()).toBe('Test Studio');
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    await closeMenu();
+    // A copy editor (who inserts nothing), a viewer, and a collaborator while the host has paused editing, switch pages
+    // but add none.
+    await guestShell('copy-editor');
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+    await guestShell('viewer', true);
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+    await guestShell('collaborator', true);
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+  });
+
+  it('shows Add page unavailable over a read-only project, saying why, as the command menu does (#2723)', async () => {
+    await set({ snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false }, readOnly: { reason: 'Opened read-only.' } } });
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    const row = page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' });
+    expect(await row.getAttribute('aria-disabled')).toBe('true');
+    expect(await row.innerText()).toContain('Read-only');
+  });
+
+  it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+  });
+  it('opens the Pages list and its Add page form from Add page…, and leaves it out in Content mode', async () => {
+    await page.evaluate("window.__asked = 0; window.addEventListener('builder-add-page', () => window.__asked++)");
+    await set({ leftTab: 'layers' });
+    await pageMenu().click();
+    await page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' }).click();
+    await expect.poll(() => page.evaluate('window.__asked')).toBe(1);
+    expect(await page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string } } }).__store.getState().leftTab)).toBe('pages');
+    // Content mode (#2403) adds no pages, as the command menu offers none.
+    await set({ snapshot: { state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    expect(await openMenu(pageMenu())).toEqual(pages);
+  });
+
+  it('names a previewed post or an unknown address as text, and checks the page a preview went on to', async () => {
+    const [aboutId, contactId] = state.site.pageOrder.filter((id) => id !== state.site.homePageId);
+    const about = state.pages[aboutId];
+    // Another page open underneath, so the checked row is the one the preview shows.
+    await set({ pageId: contactId, leftTab: 'posts', postView: 'preview', mode: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, postPreviewAt: null });
+    expect(await place()).toBe('First post');
+    expect(await pageMenu().count()).toBe(0);
+    await set({ postPreviewAt: '/nowhere/' });
+    expect(await place()).toBe('/nowhere/');
+    expect(await pageMenu().count()).toBe(0);
+    await set({ postPreviewAt: about.route });
+    expect(await place()).toBe(about.title);
+    await pageMenu().click();
+    await page.locator('[role="menu"]').waitFor();
+    expect(await page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"] .grow').innerText()).toBe(about.title);
+    await closeMenu();
+  });
+
+  it('moves a keyboard user off the Project menu once the layout stops drawing it, with no window resize', async () => {
+    await projectMenu().focus();
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await expect.poll(focusedClass).toContain('toolbar-page');
+  });
+
+  it('brings focus back to the crumbs when the browser already dropped it from a Project menu that stopped drawing', async () => {
+    await projectMenu().focus();
+    // As Chromium does with a focused control that stops rendering: focus goes to the page before anything else runs.
+    await page.evaluate("document.activeElement.blur(); const s = document.createElement('style'); s.textContent = '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }'; document.head.append(s)");
+    await expect.poll(focusedClass).toContain('toolbar-page');
   });
 });
