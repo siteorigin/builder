@@ -7163,8 +7163,9 @@ export class Controller {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
-    // Published pages that link to a draft would send visitors to a page the website leaves out.
-    const drafts = draftLinksStop(s!.state) ?? publishedChanged(s!.state, published);
+    // Published pages that link to a draft would send visitors to a page the website leaves out. Held (#2616), the
+    // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
+    const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
     if (drafts) return { ok: false, ...drafts };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.toolsUnready(s!);

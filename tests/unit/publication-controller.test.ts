@@ -400,6 +400,17 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(await projectPublication(stale, state)).toEqual({ ok: false, message: 'The project changed on disk while the publication was being prepared. Prepare the publication again in a moment.', warnings: [] });
   });
 
+  it('waits until the site is Public again while Coming soon or Maintenance is on (#2616)', async () => {
+    const { projectPublication } = await import('../../src/main/publication');
+    const { readState } = await import('../../src/main/project/documents');
+    const dir = await project();
+    const state = await readState(dir);
+    const copy = temp('staged');
+    cpSync(dir, copy, { recursive: true });
+    const held = { ...state, site: { ...state.site, visibility: 'maintenance' as const } };
+    expect(await projectPublication(copy, held)).toEqual({ ok: false, message: 'Maintenance is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.', warnings: [] });
+  });
+
   it('carries none of the developer’s own setup files or tests, which a snapshot holds (#1484)', async () => {
     const { projectPublication, publicationFiles } = await import('../../src/main/publication');
     const { readState } = await import('../../src/main/project/documents');
