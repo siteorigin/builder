@@ -2940,6 +2940,7 @@ describe('review regressions', () => {
 
 describe('the header notice (#269)', () => {
   const NOTICE = 'Studio closed on Friday for repairs';
+  const END_DATE_RULE = 'is only a reminder in Project health and Export: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host)';
 
   it('points a notice for every page at the shared header, where one edit reaches every page', async () => {
     const { session, adapter, run } = await setup([
@@ -2963,6 +2964,31 @@ describe('the header notice (#269)', () => {
     await run('Tell visitors on every page that the studio is closed on Friday');
     expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
     expect(adapter.requests[0].system).not.toContain('noticeEndDate');
+  });
+
+  it.each([
+    ['a cloud model', {}],
+    ['a grammar-constrained model', { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' as const }]
+  ])('tells a question to %s that the end date takes nothing down (#2743)', async (_, caps) => {
+    let nodeId = '';
+    const { session, adapter, run } = await setup([
+      () => [call('q1', 'locate_field', { target: { kind: 'prop', owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'noticeEndDate' } })],
+      () => finish('Clear the notice and export the website again when the promotion is over.')
+    ], caps);
+    nodeId = session.state.site.shell.header.rootIds[0];
+    await run('How do I announce a sale that ends Friday, and take it down afterwards?', null, { mode: 'ask' });
+    expect(adapter.requests[0].system).toContain(END_DATE_RULE);
+    const header = session.state.components[(session.state.site.shell.header.nodes[nodeId] as InstanceNode).definitionId];
+    expect(lastResult(adapter.requests[1])).toMatchObject({ path: 'Header → Header → Content → Notice → End date', description: header.properties.noticeEndDate.description });
+    expect(header.properties.noticeEndDate.description).toContain('The website keeps showing it until you do.');
+  });
+
+  it.each(['notice', 'noticeEndDate'])('says nothing of an end date to a question about a header without %s (#2743)', async (key) => {
+    const { adapter, run } = await setup([() => finish('There is no end date.')], {}, 'business', (s) => {
+      delete s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId].properties[key];
+    });
+    await run('How do I take a notice down later?', null, { mode: 'ask' });
+    expect(adapter.requests[0].system).not.toContain(END_DATE_RULE);
   });
 
   it('says how to get a notice when the project’s header predates it, instead of naming fields it lacks', async () => {

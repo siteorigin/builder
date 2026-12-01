@@ -28,11 +28,12 @@ export type FieldTarget = Omit<Extract<EditorDestination, { kind: 'prop' }>, 'ki
 /**
  * Where a field is now. `path` is what the editor shows on the way to it; `pageId` is the page to open a page's or
  * the shared header's or footer's field on (a layout's or a component design's opens where it is edited). A failure
- * has a `message` for the author and a `hint` that lists what the AI could have named instead.
+ * has a `message` for the author and a `hint` that lists what the AI could have named instead. `description` is what
+ * the field's schema says it does, when it says anything: a table's covers its rows, cells and column names too.
  */
-export type Located = { ok: true; pageId?: string; owner: OwnerRef; path: string[]; value: unknown; shown?: string } | { ok: false; message: string; hint?: string };
+export type Located = { ok: true; pageId?: string; owner: OwnerRef; path: string[]; value: unknown; shown?: string; description?: string } | { ok: false; message: string; hint?: string };
 /** Where any place the AI can point to is now: `path` is the labels the editor shows on the way to it. */
-export type LocatedPlace = { ok: true; path: string[]; value: unknown; shown?: string } | { ok: false; message: string; hint?: string };
+export type LocatedPlace = { ok: true; path: string[]; value: unknown; shown?: string; description?: string } | { ok: false; message: string; hint?: string };
 
 const has = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 /** For a choice, the option label the Inspector shows for a stored value. */
@@ -40,6 +41,7 @@ const shownAs = (schema: PropSchema, value: unknown): { shown?: string } => {
   const option = schema.type === 'enum' ? schema.options.find((o) => o.value === value) : undefined;
   return option && option.label !== value ? { shown: option.label } : {};
 };
+const describedAs = (schema: PropSchema): { description?: string } => (schema.description ? { description: schema.description } : {});
 const fieldsOf = <T extends PropSchema>(schemas: Record<string, T>, hidden: string[] = []) =>
   groupFields(Object.entries(schemas).filter(([key]) => !hidden.includes(key)).map(([key, schema]) => ({ key, schema, data: null })));
 
@@ -118,37 +120,37 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     // An object shows its fields under its own name; one field is opened by `field`.
     if (target.itemId !== undefined) return { ok: false, message: `${schema.label} is an object, not a list.`, hint: `Leave out itemId; give field, one of ${Object.keys(schema.fields).join(', ')}.` };
     const objectValue = has(node.props, prop) ?? schema.default;
-    if (target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value: objectValue };
+    if (target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value: objectValue, ...describedAs(schema) };
     const f = has(schema.fields, target.field);
     if (!f) return { ok: false, message: `${schema.label} has no field "${target.field}".`, hint: `Its fields: ${Object.keys(schema.fields).join(', ')}.` };
     const fieldValue = objectValue && typeof objectValue === 'object' && Object.hasOwn(objectValue, target.field) ? (objectValue as Record<string, unknown>)[target.field] : f.default;
-    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue), ...describedAs(f) };
   }
   if (schema.type === 'table') {
     // A table shows its rows, each a disclosure holding one field per column, then its columns' names: a cell is
     // named by its row (itemId) and column (field), a column's name by field alone.
     const table = readTable(has(node.props, prop) ?? schema.default, schema.default);
     const at = [...head, entry.label ?? schema.label];
-    if (target.itemId === undefined && target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: at, value: table };
+    if (target.itemId === undefined && target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: at, value: table, ...describedAs(schema) };
     // Names cut short, so a full table's every ID fits in the reply.
     const short = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
     const listed = `Rows: ${table.rows.map((r, i) => `${r.id} (${short(tableRowTitle(table, r, i))})`).join(', ') || 'none'}. Columns: ${table.columns.map((c, i) => `${c.id} (${short(columnTitle(c, i))})`).join(', ') || 'none'}.`;
     const ci = target.field === undefined ? -1 : table.columns.findIndex((c) => c.id === target.field);
     if (target.field !== undefined && ci < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that column.`, hint: `Give field as a column ID, and itemId as a row ID for one cell. ${listed}` };
     const column = table.columns[ci];
-    if (target.itemId === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...at, 'Columns', columnTitle(column, ci)], value: typeof column.label === 'string' ? column.label : '' };
+    if (target.itemId === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...at, 'Columns', columnTitle(column, ci)], value: typeof column.label === 'string' ? column.label : '', ...describedAs(schema) };
     const ri = table.rows.findIndex((r) => r.id === target.itemId);
     if (ri < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that row.`, hint: `Give itemId as a row ID, and field as a column ID for one cell. ${listed}` };
     const row = table.rows[ri];
     const rowAt = [...at, 'Rows', tableRowTitle(table, row, ri)];
     // A whole row: each column's text in order, by the name its field shows (two columns may share a name).
-    if (!column) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: rowAt, value: table.columns.map((c, i) => ({ column: columnTitle(c, i), text: cellText(row, c.id) })) };
-    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...rowAt, columnTitle(column, ci)], value: cellText(row, column.id) };
+    if (!column) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: rowAt, value: table.columns.map((c, i) => ({ column: columnTitle(c, i), text: cellText(row, c.id) })), ...describedAs(schema) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...rowAt, columnTitle(column, ci)], value: cellText(row, column.id), ...describedAs(schema) };
   }
   if (schema.type !== 'list') {
     if (target.itemId !== undefined || target.field !== undefined) return { ok: false, message: `${schema.label} is a single field, not a list.`, hint: 'Leave out itemId and field.' };
     const value = has(node.props, prop) ?? schema.default;
-    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value, ...shownAs(schema, value) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value, ...shownAs(schema, value), ...describedAs(schema) };
   }
   const value = has(node.props, prop) ?? schema.default;
   const items = (Array.isArray(value) ? value : []).filter((it): it is ListItem => !!it && typeof it === 'object');
@@ -169,7 +171,7 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   // A page list's card field that follows its page reads as the page's value, as the card shows it.
   const item = items[index];
   const itemValue = has(effectiveItem(state, schema, item), target.field);
-  return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, schema.label, rowTitle(item, index), ...(itemGroup.title ? [itemGroup.title] : []), ...(itemInner?.title ? [itemInner.title] : []), field.label ?? field.schema.label], value: itemValue, ...shownAs(field.schema as PropSchema, itemValue) };
+  return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, schema.label, rowTitle(item, index), ...(itemGroup.title ? [itemGroup.title] : []), ...(itemInner?.title ? [itemInner.title] : []), field.label ?? field.schema.label], value: itemValue, ...shownAs(field.schema as PropSchema, itemValue), ...describedAs(field.schema as PropSchema) };
 }
 
 type SiteField = Extract<EditorDestination, { kind: 'site' }>['field'];
@@ -353,7 +355,9 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
   }
   const { kind: _kind, ...target } = dest;
   const found = locateField(state, target, currentPageId);
-  return found.ok ? { ok: true, path: found.path, value: found.value, ...(found.shown !== undefined ? { shown: found.shown } : {}) } : found;
+  if (!found.ok) return found;
+  const { pageId: _pageId, owner: _owner, ...place } = found;
+  return place;
 }
 
 const OWNER_KINDS: readonly string[] = ['page', 'shell', 'template', 'archive', 'component'];

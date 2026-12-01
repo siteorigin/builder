@@ -20,7 +20,8 @@ const run = (s: ProjectState, ...ops: EditOperation[]): ProjectState => applyOpe
 const searchOn = (pageId: string): EditOperation => ({ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'site.search', index: 0 }) as EditOperation;
 
 /**
- * An Arabic site with Home in English (/en/) and French (/fr/): its search page (/search/), an earlier English search
+ * An Arabic site with Home in English (/en/) and French (/fr/): its search page (/search/, listed straight after Home,
+ * ahead of the language sections, which list each language's pages after its Home), an earlier English search
  * page of no relation (/en/find/), then the search page's English version (/en/search/) and a French search page not
  * linked to it (/fr/recherche/); a Visit page with an English version, and an Exhibitions page in Arabic alone.
  */
@@ -39,7 +40,7 @@ function site(): ProjectState {
     s,
     { type: 'page.update', pageId: en, route: '/en/', language: 'en', linkTranslationTo: home } as EditOperation,
     { type: 'page.update', pageId: fr, route: '/fr/', language: 'fr', linkTranslationTo: home } as EditOperation,
-    { type: 'page.create', pageId: 'pg_search', title: 'بحث', route: '/search/' } as EditOperation,
+    { type: 'page.create', pageId: 'pg_search', title: 'بحث', route: '/search/', afterPageId: home } as EditOperation,
     searchOn('pg_search'),
     { type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/en/find/', afterPageId: 'pg_search' } as EditOperation,
     { type: 'page.update', pageId: 'pg_find', language: 'en' } as EditOperation,

@@ -34,6 +34,42 @@ describe('locateField', () => {
     expect(r).toEqual({ ok: true, pageId: contact.id, owner: { kind: 'page', id: contact.id }, path: ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'], value: 'Monday to Friday, 9am – 5pm' });
   });
 
+  it('says what a field’s own schema says it does, when it says anything (#2743)', () => {
+    const { state, contact, details, hours } = business();
+    const properties = state.components[details.definitionId].properties;
+    const list = properties.items as Extract<(typeof properties)[string], { type: 'list' }>;
+    const owner = { kind: 'page' as const, id: contact.id };
+    const described = (prop: string, extra: { itemId?: string; field?: string } = {}) => {
+      const r = locateField(state, { owner, nodeId: details.id, prop, ...extra });
+      expect(r.ok).toBe(true);
+      return r.ok ? r.description : undefined;
+    };
+    list.description = 'About the list.';
+    properties.heading = { ...properties.heading, description: 'About the heading.' };
+    list.fields.value = { ...list.fields.value, description: 'About a value.' };
+    delete list.fields.label.description;
+    expect(described('heading')).toBe('About the heading.');
+    expect(described('items', { itemId: hours.id, field: 'value' })).toBe('About a value.');
+    // A field that says nothing borrows nothing from the list around it.
+    expect(described('items', { itemId: hours.id, field: 'label' })).toBeUndefined();
+    expect(locate(state, { kind: 'prop', owner, nodeId: details.id, prop: 'heading' })).toMatchObject({ ok: true, description: 'About the heading.' });
+
+    const child = { type: 'string' as const, label: 'Child', default: '' };
+    properties.heading = { type: 'object', label: 'Group', description: 'About the group.', default: {}, fields: { told: { ...child, description: 'About the child.' }, untold: child } };
+    expect(described('heading')).toBe('About the group.');
+    expect(described('heading', { field: 'told' })).toBe('About the child.');
+    expect(described('heading', { field: 'untold' })).toBeUndefined();
+
+    // A table's columns are the author's own, so its rows, cells and column names go by what the table says.
+    const node = makeInstance(state.components[installComponent(state, 'data.table')], { table: { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_a', cells: {} }] } });
+    contact.nodes[node.id] = node;
+    contact.rootIds.push(node.id);
+    state.components[node.definitionId].properties.table.description = 'About the table.';
+    for (const at of [{}, { itemId: 'row_a' }, { field: 'col_a' }, { itemId: 'row_a', field: 'col_a' }]) {
+      expect(locateField(state, { owner, nodeId: node.id, prop: 'table', ...at })).toMatchObject({ ok: true, description: 'About the table.' });
+    }
+  });
+
   it('names a Data table cell by its row and column, with the cell text as its value (#2028)', () => {
     const { state, pageNamed } = business();
     const about = pageNamed('About');

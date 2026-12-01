@@ -15,13 +15,13 @@ import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
 import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
-import { newPageAt } from '@shared/page-tree';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@engine/apply';
 import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RICH_CHARS, normalizeProp } from '@engine/values';
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
+import { parentFirstOrder } from '@shared/page-tree';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
@@ -143,8 +143,6 @@ export interface PlannedPage {
    * introduction a new page would, with these props.
    */
   intoHome?: { importedFrom: string; intro?: Record<string, string> };
-  /** A new page's place in the Pages list, after this page: one inside a page already here goes at its section's end. */
-  after?: string;
   draft: boolean;
   draftReason?: string;
   /**
@@ -1492,14 +1490,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     newTermIds,
     addedTaxonomies,
     posts,
-    // A page's parent that is here already: one this export names too, else one an earlier import of the site brought.
-    pages: inMenuOrder(state, sourcePages, pages, (key) => {
-      const named = sourcePageAt.get(key);
-      if (named !== undefined) return pages[named].existing ? pages[named].pageId : undefined;
-      if (source.kind !== 'wordpress' || !source.siteKey) return undefined;
-      const own = importedPageId(source.siteKey, key.slice('wp:'.length));
-      return Object.hasOwn(state.pages, own) ? own : filled.get(own);
-    }),
+    pages: inMenuOrder(state, sourcePages, pages),
     pageText: textSection ?? {},
     pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),
@@ -1881,63 +1872,19 @@ function pageIntro(state: ProjectState, title: string): { intro?: Record<string,
 
 /**
  * The planned pages (`planned[i]` made from `source[i]`) in the order their new ones are made, which is the order the
- * Pages list shows them (#2155): each directly before the pages inside it, and pages beside one another by WordPress's
- * `menu_order`, then as the export lists them. A new page inside one already here (`here`, by its parent's key) goes at
- * the end of that page's section (`after`) when its address is inside it; the pages already here keep the places the
- * author gave them.
+ * Pages list shows them (#2155, #2716): the pages already here in the places the author gave them, then the new ones by
+ * WordPress's `menu_order` (then as the export lists them), each page followed by the pages its address puts inside it.
+ * Each is named to follow no page, so made in this order the engine lists it at the end of the section of the page
+ * above its address (#2693): a page inside one already here goes at the end of that page's section.
  */
-function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[], here: (key: string) => string | undefined): PlannedPage[] {
-  const fresh = new Map(source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [[p.key, { p, page: planned[i] }] as const])));
-  const byOrder = [...fresh.values()].sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
-  const children = new Map<string, typeof byOrder>();
-  const roots: typeof byOrder = [];
-  for (const x of byOrder) {
-    if (x.p.parent && fresh.has(x.p.parent)) {
-      const list = children.get(x.p.parent);
-      if (list) list.push(x);
-      else children.set(x.p.parent, [x]);
-    } else roots.push(x);
-  }
-  // The Pages list as it will be, so each section's end is found past what was put there before.
-  const list = [...state.site.pageOrder];
-  const routes = new Map(planned.map((p) => [p.pageId, p.route]));
-  const routeOf = (id: string) => state.pages[id]?.route ?? routes.get(id)!;
-  const out: PlannedPage[] = [];
-  const done = new Set<string>();
-  const walk = (top: (typeof byOrder)[number]) => {
-    const under = top.p.parent ? here(top.p.parent) : undefined;
-    let after: string | undefined;
-    // Not for a page inside Home, which every other page of the list is beside.
-    if (under && list.includes(under) && routeOf(under) !== '/') {
-      let at = list.indexOf(under);
-      while (at + 1 < list.length && routeOf(list[at + 1]).startsWith(routeOf(under))) at++;
-      after = list[at];
-    }
-    const stack = [top];
-    while (stack.length) {
-      const x = stack.pop()!;
-      if (done.has(x.p.key)) continue;
-      done.add(x.p.key);
-      // The Pages list nests by address: one whose address isn't inside that section would split it, so it goes last.
-      if (after && x.page.route.startsWith(routeOf(under!))) {
-        x.page.after = after;
-        list.splice(list.indexOf(after) + 1, 0, x.page.pageId);
-        after = x.page.pageId;
-      } else {
-        // Named to follow no page, it is listed as the engine lists it (#2693): at the end of the section of the page
-        // above its address, of those here and those made before it, so the pages named after it land where planned.
-        const made = list.filter((id) => !state.pages[id]).map((id) => ({ id, route: routeOf(id) }));
-        const at = newPageAt([...Object.values(state.pages), ...made], list, x.page.route);
-        if (at >= 0) list.splice(at, 0, x.page.pageId);
-        else list.push(x.page.pageId);
-      }
-      out.push(x.page);
-      for (const child of [...(children.get(x.p.key) ?? [])].reverse()) stack.push(child);
-    }
-  };
-  for (const x of roots) walk(x);
-  // Pages an export puts inside one another, with none at the top.
-  for (const x of byOrder) if (!done.has(x.p.key)) walk(x);
+function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[]): PlannedPage[] {
+  const made = planned.filter((p) => !p.existing && !p.intoHome);
+  const byOrder = source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [{ p, page: planned[i] }])).sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
+  const routes = new Map(byOrder.map((x) => [x.page.pageId, x.page.route]));
+  const ids = [...state.site.pageOrder, ...byOrder.map((x) => x.page.pageId)];
+  const order = parentFirstOrder(ids, (id) => routes.get(id) ?? (Object.hasOwn(state.pages, id) ? state.pages[id].route : undefined)) ?? ids;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const out = [...made].sort((a, b) => (rank.get(a.pageId) ?? 0) - (rank.get(b.pageId) ?? 0));
   // Those already here (skipped or updated, never made) and the Home page's keep their places in the export's order.
   let next = 0;
   return planned.map((p) => (p.existing || p.intoHome ? p : out[next++]));
@@ -2454,7 +2401,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.after ? { afterPageId: p.after } : {}) } as EditOperation);
+    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome), ...(socialImage ? { socialImage } : {}) };

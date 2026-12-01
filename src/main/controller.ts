@@ -270,7 +270,7 @@ export interface SourceExportOptions {
 }
 
 /** Why an editable export asked for with options that make no sense was refused. */
-export const BAD_SOURCE_EXPORT_OPTIONS = 'The export options could not be read, so nothing was exported. Close the Export dialog and try again.';
+export const BAD_SOURCE_EXPORT_OPTIONS = 'The export options could not be read, so nothing was exported. Close the Publish dialog and try again.';
 
 /** The editable export's options as the renderer sent them, or null when they are malformed (no option means the complete project). */
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {

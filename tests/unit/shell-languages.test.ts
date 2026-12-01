@@ -198,7 +198,8 @@ describe('each language its own menu', () => {
 
   it("keeps every language's menu in page order while the menu follows the pages", () => {
     const { s: base, copy, es, esHome } = withSpanishHeader();
-    const s = apply(base, { type: 'site.update', headerMenuOrder: 'follow' });
+    // Sobre nosotros at the top level, so it can be listed before Inicio: a page inside Inicio always follows it (#2716).
+    const s = apply(base, { type: 'site.update', headerMenuOrder: 'follow' }, { type: 'page.update', pageId: es, route: '/sobre-nosotros/' });
     // Sobre nosotros comes before Inicio in the page order: the Spanish menu follows.
     const order = [...s.site.pageOrder.filter((id) => id !== esHome && id !== es), es, esHome];
     const moved = apply(s, { type: 'page.reorder', pageIds: order });

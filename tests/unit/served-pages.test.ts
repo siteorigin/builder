@@ -227,6 +227,6 @@ describe('the exported website’s preview pages', () => {
     expect([gone.status, gone.headers.get('cache-control')]).toEqual([410, 'no-store']);
     const html = await gone.text();
     expect(html).toContain('<h1>This preview has stopped</h1>');
-    expect(html).toContain('Open a current preview from the Export dialog in SiteOrigin Builder.');
+    expect(html).toContain('Open a current preview from Export files in the Publish dialog in SiteOrigin Builder.');
   });
 });

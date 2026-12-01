@@ -185,7 +185,7 @@ const MOVED = statusPage({
   title: 'Preview stopped',
   heading: 'This preview has stopped',
   text: 'This exported website is no longer in the folder it was saved to.',
-  next: 'Open a current preview from the Export dialog in SiteOrigin Builder.',
+  next: 'Open a current preview from Export files in the Publish dialog in SiteOrigin Builder.',
   icon: 'unlink',
   tone: 'amber',
   brand: BRAND

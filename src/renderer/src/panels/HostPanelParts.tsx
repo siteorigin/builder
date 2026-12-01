@@ -17,7 +17,7 @@ export const TOKEN_KEPT = 'Kept on this computer, outside the project, and never
  * A destination's head once it is connected: its mark and name, as whom, and Disconnect. Not before: the destination's
  * card above already names it and says it is not connected.
  */
-export function HostHead({ mark, title, titleId, status, statusTestId, connected, children }: { mark: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; connected: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({ mark, title, titleId, status, statusTestId, detail, connected, children }: { mark: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** A line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
   if (!connected)
     return (
       <span className="sr-only" id={titleId} data-testid={statusTestId}>
@@ -33,6 +33,7 @@ export function HostHead({ mark, title, titleId, status, statusTestId, connected
           {connected && <CircleCheck aria-hidden />}
           <span data-testid={statusTestId}>{status}</span>
         </span>
+        {detail}
       </span>
       {children}
     </div>
@@ -66,7 +67,7 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
  * field (its value, refs and description are its to keep); `more` goes under the line of what is needed (a fold of
  * the permissions a token needs, say).
  */
-export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, links, onSubmit, submitDisabled, labelledBy, hintId }: { inputId: string; label: string; intro: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; links: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; labelledBy?: string; hintId: string }) {
+export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, links, onSubmit, submitDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; intro: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; links: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
   return (
     <form className="host-panel-form" onSubmit={onSubmit} noValidate>
       <p className="host-panel-text" id={labelledBy}>
@@ -77,7 +78,7 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
         <label htmlFor={inputId}>{label}</label>
         <div className="host-panel-row">
           {input}
-          <button type="submit" className="btn btn-primary host-panel-test" aria-disabled={submitDisabled || undefined}>
+          <button type="submit" className={secondary ? 'btn host-panel-test' : 'btn btn-primary host-panel-test'} aria-disabled={submitDisabled || undefined}>
             {testing ? 'Testing…' : 'Test and connect'}
           </button>
         </div>
