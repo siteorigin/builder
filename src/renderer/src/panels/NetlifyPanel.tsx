@@ -225,7 +225,7 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
   // The site chosen for the way the website goes out: one chosen the other way is chosen again for this one.
   const bound = binding?.mode === mode ? binding.siteId : '';
-  const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? wasPublished ?? null;
+  const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? (binding ? null : wasPublished) ?? null;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();

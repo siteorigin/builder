@@ -8689,7 +8689,7 @@ export class Controller {
     if (host) {
       const b = host.binding;
       const tokens = await this.hostingCredentials.values().catch(() => null);
-      if (!tokens || holdsSecretValue([b.accountId, b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens)) host = null;
+      if (!tokens || holdsSecretValue([b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens)) host = null;
     }
     let git: { state: RemoteState; dir: string } | null = null;
     const state = await readRemoteState(s.dir).catch(() => null);
