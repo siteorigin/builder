@@ -174,67 +174,76 @@ type Node = { type: string; start?: number; end?: number; [k: string]: unknown }
 const nameOf = (n: Node | undefined, computed: unknown): string | null =>
   !n ? null : n.type === 'Identifier' && !computed ? (n.name as string) : n.type === 'Literal' ? String(n.value) : null;
 
-const isBrowserTypeof = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && BROWSER_ONLY.has(String((x.argument as Node).name));
+/** Objects a `typeof` test tells the browser from the server by: those Node.js has none of (it has `navigator`). */
+const BROWSER_TESTED = new Set(['window', 'document', 'localStorage', 'sessionStorage']);
 
 /**
- * Where a test is true: only in the browser (`browser`, `typeof window !== 'undefined'`), only on the server (`typeof
- * window === 'undefined'`, `!browser`), or either (null).
+ * What a test says of where it runs: `t` when its being true means the code runs in the browser (`browser`, `typeof
+ * window !== 'undefined'`), `f` when its being false does (`typeof window === 'undefined'`, `!browser`). A test of
+ * anything else says neither. A name the code declares itself (`own`) is not the browser's.
  */
-function browserTest(test: Node | undefined): 'browser' | 'server' | null {
-  if (!test) return null;
-  if (test.type === 'Identifier') return test.name === 'browser' ? 'browser' : null;
+function browserTest(test: Node | undefined, own: ReadonlySet<string>): { t: boolean; f: boolean } {
+  const none = { t: false, f: false };
+  if (!test) return none;
+  if (test.type === 'Identifier') return test.name === 'browser' && !own.has('browser') ? { t: true, f: false } : none;
   if (test.type === 'UnaryExpression' && test.operator === '!') {
-    const inner = browserTest(test.argument as Node);
-    return inner === 'browser' ? 'server' : inner === 'server' ? 'browser' : null;
+    const inner = browserTest(test.argument as Node, own);
+    return { t: inner.f, f: inner.t };
   }
-  if (test.type === 'LogicalExpression') {
-    const [left, right] = [browserTest(test.left as Node), browserTest(test.right as Node)];
-    if (test.operator === '&&') return left === 'browser' || right === 'browser' ? 'browser' : left === 'server' || right === 'server' ? 'server' : null;
-    if (test.operator === '||') return left === right ? left : null;
-    return null;
+  if (test.type === 'LogicalExpression' && (test.operator === '&&' || test.operator === '||')) {
+    const [l, r] = [browserTest(test.left as Node, own), browserTest(test.right as Node, own)];
+    // a && b is true only when both are, and false when either is; a || b the other way round.
+    return test.operator === '&&' ? { t: l.t || r.t, f: l.f && r.f } : { t: l.t && r.t, f: l.f || r.f };
   }
   if (test.type === 'BinaryExpression') {
+    const tested = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && (x.argument as Node).type === 'Identifier' && BROWSER_TESTED.has(String((x.argument as Node).name)) && !own.has(String((x.argument as Node).name));
     const [l, r] = [test.left as Node, test.right as Node];
-    const other = isBrowserTypeof(l) ? r : isBrowserTypeof(r) ? l : null;
+    const other = tested(l) ? r : tested(r) ? l : null;
     const kind = other?.type === 'Literal' && typeof other.value === 'string' ? other.value : null;
-    if (kind === null) return null;
     // Defined in the browser (an object or a function), undefined on the server.
     const defined = kind === 'undefined' ? false : kind === 'object' || kind === 'function' ? true : null;
-    if (defined === null) return null;
     const equal = test.operator === '===' || test.operator === '==' ? true : test.operator === '!==' || test.operator === '!=' ? false : null;
-    if (equal === null) return null;
-    return equal === defined ? 'browser' : 'server';
+    if (defined === null || equal === null) return none;
+    return equal === defined ? { t: true, f: false } : { t: false, f: true };
   }
-  return null;
+  return none;
 }
 
 /** The child of a branch that runs only in the browser, by its key: the arm or operand a browser test leads to. */
-function browserBranch(n: Node): string | null {
+function browserBranch(n: Node, own: ReadonlySet<string>): string | null {
   if (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') {
-    const t = browserTest(n.test as Node);
-    return t === 'browser' ? 'consequent' : t === 'server' ? 'alternate' : null;
+    const test = browserTest(n.test as Node, own);
+    return test.t ? 'consequent' : test.f ? 'alternate' : null;
   }
   if (n.type === 'LogicalExpression') {
-    const t = browserTest(n.left as Node);
-    return (n.operator === '&&' && t === 'browser') || (n.operator === '||' && t === 'server') ? 'right' : null;
+    const left = browserTest(n.left as Node, own);
+    return (n.operator === '&&' && left.t) || (n.operator === '||' && left.f) ? 'right' : null;
   }
   return null;
 }
 
-/** Markup that only the browser runs: event handlers, actions, attachments, transitions and element bindings. */
-const browserOnlyMarkup = (n: Node) =>
-  n.type === 'OnDirective' ||
+/** Elements whose event handlers and bind:this the server never reads (an option's and a select's it does). */
+const domElement = (n: Node | null) => (n?.type === 'RegularElement' && !['option', 'select'].includes(String(n.name).toLowerCase())) || n?.type === 'SvelteWindow' || n?.type === 'SvelteDocument' || n?.type === 'SvelteBody';
+
+/**
+ * Markup that only the browser runs: actions, attachments, transitions, and an element's event handlers and bind:this.
+ * A component's props, handlers among them, are passed on the server too.
+ */
+const browserOnlyMarkup = (n: Node, parent: Node | null) =>
   n.type === 'UseDirective' ||
   n.type === 'AttachTag' ||
   n.type === 'TransitionDirective' ||
   n.type === 'AnimateDirective' ||
-  (n.type === 'BindDirective' && n.name === 'this') ||
-  (n.type === 'Attribute' && /^on/i.test(String(n.name)));
+  (domElement(parent) && (n.type === 'OnDirective' || (n.type === 'BindDirective' && n.name === 'this') || (n.type === 'Attribute' && /^on/i.test(String(n.name)))));
 
 /** TypeScript that is erased before the code runs: types, interfaces and annotations. */
-const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression', 'TSEnumDeclaration', 'TSParameterProperty'].includes(n.type);
+const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'].includes(n.type);
 
-/** The names a component's code declares for itself (variables, functions, imports, parameters): not the browser's. */
+/**
+ * The names a component's scripts declare at their top level (variables, functions, classes, imports), which are the
+ * component's own and not the browser's. Declarations erased with the types (`declare`, type-only imports) are not, nor
+ * SvelteKit's own `browser`.
+ */
 function declaredNames(ast: Node): Set<string> {
   const names = new Set<string>();
   const bind = (p: Node | null | undefined) => {
@@ -244,22 +253,17 @@ function declaredNames(ast: Node): Set<string> {
     else if (p.type === 'ArrayPattern') for (const e of p.elements as Array<Node | null>) bind(e);
     else if (p.type === 'AssignmentPattern') bind(p.left as Node);
     else if (p.type === 'RestElement') bind(p.argument as Node);
-    else if (p.type === 'TSParameterProperty') bind(p.parameter as Node);
   };
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) return node.forEach(walk);
-    const n = node as Node;
-    if (typeof n.type !== 'string') return;
-    if (n.type === 'VariableDeclarator') bind(n.id as Node);
-    else if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') {
-      bind(n.id as Node);
-      for (const param of n.params as Node[]) bind(param);
-    } else if (n.type === 'ClassDeclaration' || n.type === 'ImportSpecifier' || n.type === 'ImportDefaultSpecifier' || n.type === 'ImportNamespaceSpecifier') bind((n.local ?? n.id) as Node);
-    else if (n.type === 'CatchClause') bind(n.param as Node);
-    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) walk(n[k]);
-  };
-  walk([ast.module, ast.instance]);
+  for (const script of [ast.module, ast.instance] as Array<Node | null | undefined>) {
+    for (const raw of ((script?.content as Node | undefined)?.body as Node[] | undefined) ?? []) {
+      const st = raw.type === 'ExportNamedDeclaration' && raw.declaration ? (raw.declaration as Node) : raw;
+      if (st.declare || st.importKind === 'type') continue;
+      if (st.type === 'VariableDeclaration') for (const d of st.declarations as Node[]) bind(d.id as Node);
+      else if (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') bind(st.id as Node);
+      // SvelteKit's `browser` is the browser test itself.
+      else if (st.type === 'ImportDeclaration' && (st.source as Node).value !== '$app/environment') for (const spec of st.specifiers as Node[]) if (spec.importKind !== 'type') bind(spec.local as Node);
+    }
+  }
   return names;
 }
 
@@ -304,11 +308,11 @@ function browserGlobalAt(ast: Node): Node | null {
       if (deferred === 0 && BROWSER_ONLY.has(name) && !own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
       return;
     }
-    if (typeOnly(n) || browserOnlyMarkup(n)) return;
+    if (typeOnly(n) || n.declare === true || browserOnlyMarkup(n, parent)) return;
     const fn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
     const later = deferred + (fn && !runsWhereWritten(parent, key) ? 1 : 0);
     // Children whose code runs only in the browser.
-    const guarded = browserBranch(n);
+    const guarded = browserBranch(n, own);
     for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], later + (k === guarded ? 1 : 0), n, k);
   };
   visit(ast.module, 0, null, 'module');

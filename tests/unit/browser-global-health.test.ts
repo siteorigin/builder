@@ -54,7 +54,11 @@ describe('browser-only objects in a saved code component', () => {
     ['a function called where it is written', script('\tconst width = (() => window.innerWidth)();')],
     ['$derived.by', script('\tconst width = $derived.by(() => window.innerWidth);')],
     ['a test that does not keep it to the browser', script("\tlet width = 0;\n\tif (typeof window !== 'object') width = window.innerWidth;")],
-    ['a binding the server reads', script("\tlet x = 1;", '<input bind:value={window.name} />')]
+    ['a binding the server reads', script("\tlet x = 1;", '<input bind:value={window.name} />')],
+    ['a compound test the server can fail', script("\tlet enabled = false;\n\tconst width = (typeof window === 'undefined' && enabled) || window.innerWidth;")],
+    ['a test of its own browser', script('\tconst browser = true;\n\tconst width = !browser ? 0 : window.innerWidth;')],
+    ['a typeof navigator test, which Node.js passes', script("\tconst width = typeof navigator === 'undefined' ? 0 : window.innerWidth;")],
+    ['code beside a function that names its parameter window', script('\tfunction measure(window) {\n\t\treturn window.innerWidth;\n\t}\n\tconst width = window.innerWidth + measure({ innerWidth: 1 });')]
   ])('is found in %s', async (_, source) => {
     const { s } = await make();
     const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'Probe', source }] }, { label: 'x' });
@@ -115,8 +119,22 @@ describe('browserGlobalLine', () => {
     expect(browserGlobalLine("<script lang=\"ts\">\n\ttype Doc = typeof document;\n\tlet d: Doc | null = null;\n\tlet width = (window as Window).innerWidth;\n</script>\n<p>{width}{d}</p>\n")).toBe(4);
   });
 
+  it('finds the line it is on', () => {
+    expect(browserGlobalLine(script("\tlet a = 1;\n\tlet b = 2;\n\tconst saved = localStorage.getItem('x');"))).toBe(4);
+    expect(browserGlobalLine(script("\tlet width = 0;\n\tif (typeof window !== 'object') width = window.innerWidth;"))).toBe(3);
+  });
+
+  it('does not take declarations erased with the types for the code’s own', () => {
+    expect(browserGlobalLine('<script lang="ts">\n\tdeclare const window: Window;\n\tconst width = window.innerWidth;\n</script>\n<p>{width}</p>\n')).toBe(3);
+  });
+
+  it('finds what a component prop or an option passes, which the server reads', () => {
+    expect(browserGlobalLine(script("\timport Child from './Child.svelte';", '<Child onReady={window.alert} />'))).toBe(4);
+    expect(browserGlobalLine(script('\tlet x = 1;', '<select><option onclick={window.alert}>a</option></select>'))).toBe(4);
+  });
+
   it('ignores markup only the browser runs, but not a test that runs on both', () => {
-    for (const markup of ['<svelte:window onresize={window.alert} />', '<button onclick={window.alert}>x</button>', '<div use:action={window.innerWidth}></div>', '<div bind:this={window.example}></div>', '<div {@attach window.example}></div>'])
+    for (const markup of ['<svelte:window onresize={window.alert} />', '<button onclick={window.alert}>x</button>', '<div use:action={window.innerWidth}></div>', '<div bind:this={window.example}></div>', '<div {@attach window.example}></div>', '<p on:click={window.alert}>x</p>', '<p transition:fade={window.example}>x</p>'])
       expect(browserGlobalLine(script('\tconst action = () => {};', markup))).toBeNull();
     expect(browserGlobalLine(script('\tlet width = 0;\n\tif (true) width = window.innerWidth;'))).toBe(3);
   });
