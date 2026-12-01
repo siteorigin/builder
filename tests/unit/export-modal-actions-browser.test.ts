@@ -4087,10 +4087,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await newSite().inputValue()).toHaveLength(63);
     // A sign typed between letters is a hyphen there, and the caret stays after it.
     await newSite().fill('mmvillas');
-    await newSite().evaluate((el: HTMLInputElement) => el.setSelectionRange(1, 1));
+    await newSite().evaluate((el) => (el as unknown as { setSelectionRange: (a: number, b: number) => void }).setSelectionRange(1, 1));
     await newSite().press('&');
     expect(await newSite().inputValue()).toBe('m-mvillas');
-    expect(await newSite().evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(2);
+    expect(await newSite().evaluate((el) => (el as unknown as { selectionStart: number | null }).selectionStart)).toBe(2);
     await newSite().pressSequentially('m');
     expect(await newSite().inputValue()).toBe('m-mmvillas');
     await newSite().fill('m-m-villas-');
