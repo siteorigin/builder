@@ -194,8 +194,11 @@ const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitche
 /** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
 const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
-/** What a page check cannot measure: a collection's posts, and the not-found page. */
-export type Unreachable = 'posts' | 'index' | 'not-found';
+/**
+ * What a page check cannot measure: a collection's entry pages (by its ID), the collection index pages, and the
+ * not-found page.
+ */
+export type Unreachable = `entries:${string}` | 'index' | 'not-found';
 
 /** What one batch changes of what pages show. */
 export interface Reach {
@@ -286,7 +289,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         const owner = op.type === 'node.copy' || op.type === 'node.paste' ? op.toOwner : 'owner' in op ? op.owner : undefined;
         if (owner?.kind === 'page') reach.pages.add(owner.id);
         // A collection's entry or index layout shows on no page the preview check measures: it says so, unmeasured.
-        else if (owner?.kind === 'template') reach.unreachable.add('posts');
+        else if (owner?.kind === 'template') reach.unreachable.add(`entries:${owner.id}`);
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') reach.components.add(owner.id);
@@ -698,7 +701,14 @@ export class PreviewCheck {
     const unchecked: ChatCheck[] = [];
     // A change every page shows is checked on a few of them; the rest are said to be unchecked.
     if (this.shared && state.site.pageOrder.some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
-    if (this.unreachable.has('posts')) unchecked.push({ status: 'unverified', text: "Didn't check the posts that show the changed post layout in the preview." });
+    // Each collection whose entry layout changed, by its own name: only the blog's entries are posts (#2695).
+    for (const u of this.unreachable) {
+      if (!u.startsWith('entries:')) continue;
+      const id = u.slice('entries:'.length);
+      if (!Object.hasOwn(state.collections, id)) continue;
+      const text = id === 'posts' ? "Didn't check the posts that show the changed post layout in the preview." : `Didn't check the ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`;
+      unchecked.push({ status: 'unverified', text });
+    }
     if (this.unreachable.has('index')) unchecked.push({ status: 'unverified', text: "Didn't check the collection index pages that show the changed index layout in the preview." });
     if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
