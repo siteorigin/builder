@@ -10,6 +10,7 @@ import { validateOperation } from '@shared/ops';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, languageSelectorSets } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { languageChoice, ownLanguageName } from '@generator/language-selector';
+import { MEDIA_QUERIES } from '@shared/styles';
 import { visibleReach } from '@agent/preview-check';
 import { describeOps } from '@agent/report';
 
@@ -162,6 +163,28 @@ describe('the layout and stylesheet the export writes', () => {
       expect(files.get(LAYOUT)).not.toContain('so-language-selector');
       expect(files.get(LAYOUT)).toContain("import { asset } from '$app/paths';");
       expect(files.get(`${STYLES_DIR}/site.css`)).not.toContain('so-language-selector');
+    }
+  });
+
+  it('expands selector links and the current marker to 44×44px tap targets at phone width in normal and instrumented runs', () => {
+    const { s } = sessions();
+    const esc = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const phoneRule = new RegExp(`@media ${esc(MEDIA_QUERIES.phone)} \\{([^\\n]*)\\}`);
+    for (const instrument of [false, true]) {
+      const css = generateProject(s, { instrument }).get(`${STYLES_DIR}/site.css`) ?? '';
+      expect(css).toContain(':where(.so-language-selector a, .so-language-selector__current) { display: inline-flex; align-items: center; min-height: 32px;');
+      const selectorStart = css.indexOf(':where(.so-language-selector)');
+      expect(selectorStart).toBeGreaterThan(-1);
+      const selectorCss = css.slice(selectorStart);
+      const match = phoneRule.exec(selectorCss);
+      expect(match, `instrument=${instrument}`).not.toBeNull();
+      const body = match![1];
+      expect(body).toContain(':where(.so-language-selector__list > li)');
+      expect(body).toContain('max-inline-size: 100%');
+      expect(body).toContain(':where(.so-language-selector a, .so-language-selector__current)');
+      expect(body).toContain('min-width: 44px');
+      expect(body).toContain('min-height: 44px');
+      expect(body).toContain('overflow-wrap: anywhere');
     }
   });
 

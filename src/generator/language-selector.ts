@@ -1,4 +1,5 @@
 import { languageDirection, languageKey, type TextDirection } from '@shared/languages';
+import { MEDIA_QUERIES } from '@shared/styles';
 
 /**
  * The visitor's language selector, for a site set to show one (`SiteDoc.languageSelector`): on a page that has
@@ -57,8 +58,9 @@ export function languageChoice(version: { language: string; route: string }, id:
 /**
  * The bar's rules, appended to site.css while some page shows it: a wrapping row of small links in the page's text
  * colour, the current language marked by its weight and an underline as well as by colour, with the theme's focus
- * outline. They add no weight (`:where`), so a theme's own rules for the bar win; the list's weighs as much as a theme's
- * reset of every list (`ul, ol`), which it follows, so the reset never takes its spacing. Print leaves it out.
+ * outline. Below tablet width each choice expands to a 44px tap target and wraps long labels within its row. They add
+ * no weight (`:where`), so a theme's own rules for the bar win; the list's weighs as much as a theme's reset of every
+ * list (`ul, ol`), which it follows, so the reset never takes its spacing. Print leaves it out.
  */
 export const LANGUAGE_SELECTOR_CSS = `/* The visitor's language selector, above the shared header (Site details > Language and direction). */
 :where(.so-language-selector) { background: var(--so-color-surface-alt, transparent); color: var(--so-color-text, inherit); border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 14%, transparent)); font-size: var(--so-text-small-size, 0.875rem); line-height: 1.4; }
@@ -68,6 +70,7 @@ ul:where(.so-language-selector__list) { display: flex; flex-wrap: wrap; justify-
 :where(.so-language-selector a:hover) { background: color-mix(in srgb, currentColor 8%, transparent); text-decoration: underline; }
 :where(.so-language-selector a:focus-visible) { outline: 2px solid var(--so-color-focus, currentColor); outline-offset: 2px; }
 :where(.so-language-selector__current) { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
+@media ${MEDIA_QUERIES.phone} { :where(.so-language-selector__list > li) { max-inline-size: 100%; } :where(.so-language-selector a, .so-language-selector__current) { box-sizing: border-box; min-width: 44px; min-height: 44px; max-inline-size: 100%; justify-content: center; text-align: center; overflow-wrap: anywhere; } }
 @media print { .so-language-selector { display: none !important; } }
 `;
 
