@@ -75,7 +75,7 @@ describe('the question the composer answers', () => {
     expect(clearRefusal({ ...ready, sending: true, running: true })).toMatch(/once the AI finishes/);
     expect(clearRefusal({ ...ready, clearingHistory: true })).toMatch(/history is being cleared/);
     expect(clearRefusal({ ...ready, messages: 0 })).toMatch(/already empty/);
-    expect(clearRefusal({ ...ready, configured: false })).toMatch(/Settings/);
+    expect(clearRefusal({ ...ready, configured: false })).toMatch(/App settings/);
     expect(clearRefusal({ ...ready, loaded: false })).toMatch(/still loading/);
   });
 
