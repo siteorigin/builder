@@ -30,6 +30,7 @@ import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
+import { PUBLISH_HISTORY_FILE, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishTargets } from './publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -71,6 +72,7 @@ import { deployBuilt, hostingStageOf } from './hosting/publish';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
+  HOSTING_PROVIDER_LABELS,
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
@@ -259,6 +261,8 @@ interface SnapshotOptions {
   /** The name of the version the export is listed as once delivered; its capture's release goes in `held`. */
   milestone?: string;
   held?: Array<() => void>;
+  /** A publish to a host or a Git repository (#2649): the snapshot carries what it keeps of the hand-written files. */
+  publishing?: boolean;
   /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
   aiRun?: string;
   /**
@@ -283,7 +287,11 @@ function entryAddress(state: ProjectState, id: string): string | undefined {
  * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
  * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
  */
-type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: ReviewShown } } | { ok: false; message: string };
+/** What a publish keeps of the website it sends (#2649), taken as the project is copied. */
+type PublishCapture = Pick<PublishRecord, 'print' | 'authored'> & { milestone?: ExportedVersion };
+/** The name a publish's version is captured under, until it is listed by where it went. */
+const PUBLISHED_VERSION = 'Published website';
+type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; authored?: string | null; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: ReviewShown } } | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
@@ -499,7 +507,7 @@ interface PendingPostImport {
  * built website in the staging copy, removed once the handoff settles; `live` is the published state it was built from.
  * A full site (#2522) comes with its server build in its parts, inside `within`, the staged project.
  */
-type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
+type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; sent: PublishCapture; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
 
 /** What a publish to Netlify says when a page it sent has a form for Netlify Forms (#2500). */
 const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (publish again if it was off), and once the website is live, send a message from it to check that it arrives.';
@@ -1039,6 +1047,16 @@ export class Controller {
   private websiteBaseline: WebsiteBaseline | null = null;
   /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
   private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; changes: UnexportedChanges | null } | null = null;
+  /**
+   * What the open project's bound targets are and were last published with (#2649), once read for this opening. `at`
+   * counts the reads, so one overtaken by a later one never lands.
+   */
+  private publishState: { session: ProjectSession; targets: PublishTargets; records: PublishRecords; authored: string | null } | null = null;
+  private publishingReads = 0;
+  /** Each hand-written file's hash by its stamp (ProjectSession.authoredDigest). */
+  private authoredHashes = new Map<string, { stamp: string; hash: string }>();
+  private publishingTimer: NodeJS.Timeout | null = null;
+  private publishingWrites: Promise<unknown> = Promise.resolve();
   /** Openings whose export history file was there but could not be read: never written over. */
   private exportHistoryUnread = new WeakSet<ProjectSession>();
   /** The history is written one at a time, in the order it changed, so the file always ends as the last one left it. */
@@ -1350,6 +1368,8 @@ export class Controller {
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
       ...(this.websiteBaseline ? { unexported: this.unexported(s) } : {}),
+      // Another app may be publishing a project open read-only, so nothing is said of its live site.
+      ...(!s.readOnly && this.publishState?.session === s ? { publishStatus: this.publishStatusOf(s) } : {}),
       sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
@@ -1370,6 +1390,7 @@ export class Controller {
    */
   windowFocused() {
     this.lookAtGenerated();
+    this.publishingSoon();
   }
 
   /** An AI request that held the project ended: what the file watches were told meanwhile is looked at. */
@@ -2426,6 +2447,8 @@ export class Controller {
     this.websiteBaseline = history?.website ?? null;
     for (const e of this.recentExports) this.exportPaths.add(e.path);
     if (this.websiteBaseline) this.exportPaths.add(this.websiteBaseline.path);
+    // Where it publishes to, read beside the opening: the editor is sent it once known.
+    void this.refreshPublishing(session);
     this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
@@ -3679,11 +3702,13 @@ export class Controller {
       }
     };
     const onChange = (path: string | null) => {
+      this.publishingSoon();
       if (path === null) owed = true;
       else named.add(path);
       lookSoon();
     };
     const onGeneratedChange = (path: string | null) => {
+      this.publishingSoon();
       if (path === null) generatedOwed = true;
       else generatedNamed.add(path);
       lookSoon();
@@ -6882,7 +6907,7 @@ export class Controller {
       appWrites: (p) => s.appWrites()(p),
       fence: this.writeFence(s),
       open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch
-    });
+    }).finally(() => this.publishingSoon());
   }
 
   /**
@@ -6905,7 +6930,10 @@ export class Controller {
         landed: () => void (landed = true)
       },
       // The change landed, perhaps with the generated files left behind; or it was refused, perhaps by the session.
-      finish: (r) => (r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r)
+      finish: (r) => {
+        this.publishingSoon();
+        return r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r;
+      }
     };
   }
 
@@ -7778,10 +7806,15 @@ export class Controller {
    * The open project's website as it would be published, staged in `staging` (#1154): the website build's isolated
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
-  private async stagePublication(s: ProjectSession, staging: string): Promise<Projection> {
+  /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
+  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<Projection> {
     const project = join(staging, 'project');
-    const snap = await this.snapshotSource(s, project, { forBuild: true, roots: SNAPSHOT_ROOT_FILES });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, roots: SNAPSHOT_ROOT_FILES, ...(publishing ? { milestone: PUBLISHED_VERSION, held: publishing.held, publishing: true } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
+    if (publishing) {
+      publishing.sent = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
+      if (snap.unsaved) publishing.warnings.push(snap.unsaved);
+    }
     return projectPublication(project, snap.state);
   }
 
@@ -7810,7 +7843,7 @@ export class Controller {
    * `signal`: the publish it is prepared for (gitRemotePublish), stopped with it. `follows`: the publication the host
    * holds, which this one follows in place of the last prepared here (commitPublication's `after`).
    */
-  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null): Promise<PreparedPublication> {
+  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -7829,7 +7862,7 @@ export class Controller {
     const before = await this.publicationSecrets(s);
     if ('failed' in before) return { ok: false, message: before.failed, warnings: [] };
     return this.withStaging(async (staging) => {
-      const made = await this.stagePublication(s, staging);
+      const made = await this.stagePublication(s, staging, publishing);
       const after = await this.publicationSecrets(s);
       if ('failed' in after) return { ok: false, message: after.failed, warnings: [] };
       const secrets = { values: [...new Set([...before.values, ...after.values])] };
@@ -7992,6 +8025,7 @@ export class Controller {
       }
       const replaced = old as RemoteState | null;
       if (replaced) await this.remoteCredentials.forget(replaced.binding.id, this.credentialOwner(s, replaced.binding)).catch(() => undefined);
+      await this.refreshPublishing(s);
       return { ok: true, state };
     });
   }
@@ -8012,6 +8046,7 @@ export class Controller {
       const removed = old as RemoteState | null;
       // Only this project's, in this folder: a copy of it made outside the app leaves the original's credential alone.
       if (removed) await this.remoteCredentials.forget(removed.binding.id, this.credentialOwner(s, removed.binding)).catch(() => undefined);
+      await this.refreshPublishing(s);
       return { ok: true, state: null };
     });
   }
@@ -8074,6 +8109,8 @@ export class Controller {
       });
       const at = new Date().toISOString();
       await this.recordRemote(s, binding, (st) => ({ ...st, acknowledged: { commit, at }, receipt: outcome.receipt ?? st.receipt }));
+      // A publish from the editor records what it sent first (gitRemotePublish), then reads.
+      if (opts.binding === undefined) await this.refreshPublishing(s);
       return { ok: true, commit, uploaded: outcome.uploaded, reconciled: outcome.reconciled };
     } catch (e) {
       return remoteFailed(e, tokens);
@@ -8192,6 +8229,8 @@ export class Controller {
     const run = new AbortController();
     this.gitPublishRun = run;
     const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' } : closed);
+    // What it sends is captured as it is staged, and kept until it is recorded or given up.
+    const publishing: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] } = { held: [], warnings: [] };
     const publish = async (): Promise<GitRemotePublishResult> => {
       if (run.signal.aborted) return stopped();
       const blocked = await this.remoteBlocked(s);
@@ -8221,15 +8260,28 @@ export class Controller {
         return shownRemoteFailure(remoteFailed(e, credential ? [credential.token] : []));
       }
       if (run.signal.aborted) return stopped();
-      const prepared = await this.preparePublicationNow(s, run.signal, after);
+      const prepared = await this.preparePublicationNow(s, run.signal, after, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
       const pushed = await this.pushPublicationNow(s, { commit: prepared.commit, signal: run.signal, binding: bindingId });
-      // Stopped before anything was sent; a push stopped once sent stays unknown (outcome-unknown), for Check to settle.
-      if (!pushed.ok) return run.signal.aborted && (pushed.code === 'cancelled' || pushed.code === 'closed') ? stopped() : shownRemoteFailure(pushed);
-      return { ok: true, commit: pushed.commit, uploaded: pushed.uploaded, reconciled: pushed.reconciled };
+      if (!pushed.ok) {
+        if (pushed.code === 'outcome-unknown') {
+          await this.publishUnconfirmed(s, 'git', bindingId);
+          await this.refreshPublishing(s);
+        }
+        // Stopped before anything was sent; a push stopped once sent stays unknown (outcome-unknown), for Check to settle.
+        return run.signal.aborted && (pushed.code === 'cancelled' || pushed.code === 'closed') ? stopped() : shownRemoteFailure(pushed);
+      }
+      const warnings = publishing.warnings;
+      if (publishing.sent) {
+        const delivered = { bindingId, url: binding.url, delivery: pushed.commit, publishedAt: new Date().toISOString() };
+        await this.recordPublished(s, 'git', 'Git', delivered, publishing.sent, (...said) => warnings.push(...said));
+      }
+      await this.refreshPublishing(s);
+      return { ok: true, commit: pushed.commit, uploaded: pushed.uploaded, reconciled: pushed.reconciled, ...(warnings.length ? { warnings } : {}) };
     };
     return this.onePublication(() => timed('controller.gitRemotePublish', publish, (x) => ({ ok: x?.ok ?? false, ...(x && !x.ok ? { code: x.code } : {}) }))()).finally(() => {
+      publishing.held.forEach((release) => release());
       if (this.gitPublishRun === run) this.gitPublishRun = null;
     });
   }
@@ -8490,6 +8542,7 @@ export class Controller {
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
+    await this.refreshPublishing(s);
     return { ok: true, binding: next };
   }
 
@@ -8576,7 +8629,7 @@ export class Controller {
         commit: () => undefined
       };
       const outcome: { result?: HostingPublishResult } = {};
-      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck }) => {
+      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent }) => {
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -8606,6 +8659,10 @@ export class Controller {
           }
         });
         if (!d.ok) {
+          if (d.code === 'outcome-unknown') {
+            await this.publishUnconfirmed(s, 'host', bound.id);
+            await this.refreshPublishing(s);
+          }
           outcome.result = fail(d.code, d.message, { warnings: clean(notes).map((n) => n.message) });
           return { ok: false, message: '', warnings: [] };
         }
@@ -8619,8 +8676,14 @@ export class Controller {
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
+        // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it (#2649).
+        const keepSent = async () => {
+          await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn);
+          await this.refreshPublishing(s);
+        };
         if (built) {
           receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, { ...confirmed, smoke: { status: 'interrupted', checks: [] } });
+          await keepSent();
           say('smoke');
           const endpoints = await listEndpoints(built.within).catch(() => []);
           smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
@@ -8632,6 +8695,7 @@ export class Controller {
         } else {
           say('finalize');
           receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
+          await keepSent();
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
@@ -8648,7 +8712,9 @@ export class Controller {
       // The website offers every copy of the images just added, as the website export does (#979).
       await untilCalledOff(this.copiesMade(), signal);
       if (signal.aborted || this.session !== s) return stopped();
-      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, deploy: { mode, provider: bound.provider, server, handoff: deploy } }));
+      // The version of what is sent, captured as it is staged and listed once the host has it.
+      const held: Array<() => void> = [];
+      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy } })).finally(() => held.forEach((release) => release()));
       if (outcome.result) return outcome.result;
       if (signal.aborted) return stopped();
       if (built.message === HOSTING_WANTS_FULL || built.message === HOSTING_WANTS_STATIC) return fail('unsupported-target', built.message);
@@ -8989,13 +9055,15 @@ export class Controller {
       if (opts.milestone && opts.held) {
         try {
           const captured = await timed('export.milestone', () => s.captureExported(opts.milestone!))();
-          if ('changed' in captured) return stop(`${captured.changed} changed outside the app. Export again in a moment.`);
+          if ('changed' in captured) return stop(`${captured.changed} changed outside the app. ${opts.publishing ? 'Publish' : 'Export'} again in a moment.`);
           milestone = captured;
           opts.held.push(milestone.release);
         } catch (e) {
-          unsaved = `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
+          unsaved = opts.publishing ? `What is published couldn’t be saved in Saved versions: ${(e as Error).message}` : `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
         }
       }
+      // A publish keeps what the hand-written files held as they are copied.
+      const authored = opts.publishing ? await s.authoredDigest(this.authoredHashes) : undefined;
       // The handover note (#2406) goes with an editable project, never into what builds the website.
       await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
       // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
@@ -9032,7 +9100,7 @@ export class Controller {
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were
       // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
-      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}), ...(shows ? { review: shows } : {}) };
+      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(authored !== undefined ? { authored } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}), ...(shows ? { review: shows } : {}) };
     }));
   }
 
@@ -9068,7 +9136,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -9392,7 +9460,8 @@ export class Controller {
         // Netlify takes the form's messages only once its form detection is on, which is off for a new site. Said
         // with a publish that fails too, so it does not claim the website is live.
         if (netlifyForms && opts.deploy.provider === 'netlify') warn(NETLIFY_FORMS_NOTE);
-        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+        const sent: PublishCapture = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
+        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, sent, ...(browserCheck ? { browserCheck } : {}) });
       } finally {
         if (node) await keepTools();
       }
@@ -9817,6 +9886,102 @@ export class Controller {
     return changes;
   }
 
+  /** Whether the open project's live site is up to date (#2649), from what was last read of its targets. */
+  private publishStatusOf(s: ProjectSession) {
+    const known = this.publishState;
+    if (!known || known.session !== s) return null;
+    return publishStatus(known.targets, known.records, canonicalDir(s.dir), () => websitePrint(s.state), known.authored);
+  }
+
+  /**
+   * Read again where the open project publishes to, what was last published there, and its hand-written files, and
+   * tell the editor when what it shows changed (#2649). A target that cannot be read is shown as none.
+   */
+  private async refreshPublishing(s: ProjectSession): Promise<void> {
+    if (this.session !== s || s.readOnly) return;
+    const read = ++this.publishingReads;
+    const [host, git] = await Promise.all([
+      this.hostingBinding().then(
+        (r) => (r.ok ? r.binding : null),
+        () => null
+      ),
+      readRemoteState(s.dir).catch(() => null)
+    ]);
+    const targets: PublishTargets = {
+      host: host && {
+        bindingId: host.id,
+        label: HOSTING_PROVIDER_LABELS[host.provider],
+        siteName: host.siteName,
+        url: host.receipt?.url ?? null,
+        last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt }
+      },
+      git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
+    };
+    // Written in turn with any record on its way, so what is read is what the last publish left.
+    await this.publishingWrites;
+    const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
+    // Looked at only while there is something to compare them with.
+    const authored = records.host || records.git ? await s.authoredDigest(this.authoredHashes) : null;
+    if (read !== this.publishingReads || this.session !== s) return;
+    const before = JSON.stringify(this.publishStatusOf(s));
+    this.publishState = { session: s, targets, records, authored };
+    if (JSON.stringify(this.publishStatusOf(s)) !== before) this.broadcast();
+  }
+
+  /** Files of the open project may have changed: look at its publishing state once they have settled. */
+  private publishingSoon() {
+    const s = this.session;
+    if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.git)) return;
+    if (this.publishingTimer) clearTimeout(this.publishingTimer);
+    this.publishingTimer = setTimeout(() => void this.refreshPublishing(s).catch(() => undefined), 500);
+    this.publishingTimer.unref?.();
+  }
+
+  /** Change the records of what `s` was published with, while this app owns it. Says whether they were written. */
+  private changePublishRecords(s: ProjectSession, change: (records: PublishRecords) => PublishRecords | null): Promise<boolean> {
+    const written = this.publishingWrites.then(async () => {
+      const path = s.local(PUBLISH_HISTORY_FILE);
+      let ok = false;
+      await s.whileOwner(async () => {
+        const { records, unread } = await readPublishRecords(path);
+        if (unread) return;
+        const next = change(records);
+        ok = !next || (await writePublishRecords(path, next));
+      });
+      return ok;
+    });
+    this.publishingWrites = written.catch(() => false);
+    return written.catch(() => false);
+  }
+
+  /**
+   * Keep that the target of `by` now has the website captured as `sent` (#2649): what it was built from, and a version
+   * of it in Versions named for where it went. A publication the target already held adds no version and keeps its
+   * time. The publish is done whatever happens here: what could not be kept is said among its warnings.
+   */
+  private async recordPublished(s: ProjectSession, by: PublishBy, label: string, delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>, sent: PublishCapture, warn: (...messages: string[]) => void): Promise<void> {
+    const name = publishVersionName(label, delivered.url, by);
+    let again = false;
+    const kept = await this.changePublishRecords(s, (records) => {
+      const old = records[by];
+      again = !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
+      const record: PublishRecord = { ...delivered, ...(again ? { publishedAt: old!.publishedAt } : {}), dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored };
+      return { ...records, [by]: record };
+    });
+    if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');
+    if (again || !sent.milestone) return;
+    try {
+      await s.listPublished({ ...sent.milestone.version, name });
+    } catch (e) {
+      warn(`The website was published, but it couldn’t be added to Saved versions as “${name}”: ${(e as Error).message}`);
+    }
+  }
+
+  /** A publish to `by` stopped during its upload: the target may no longer hold what the project last recorded. */
+  private async publishUnconfirmed(s: ProjectSession, by: PublishBy, bindingId: string): Promise<void> {
+    await this.changePublishRecords(s, (records) => (records[by]?.bindingId === bindingId ? { ...records, [by]: { ...records[by]!, unconfirmed: true as const } } : null));
+  }
+
   /** Stop every exported-website preview and forget the exports: they belonged to the project that made them. */
   private endExports() {
     // A review edition being captured belongs to the project too: it is called off, and nothing of it is kept.
@@ -9830,6 +9995,11 @@ export class Controller {
     this.recentExports = [];
     this.websiteBaseline = null;
     this.unexportedFor = null;
+    this.publishState = null;
+    this.publishingReads++;
+    this.authoredHashes.clear();
+    if (this.publishingTimer) clearTimeout(this.publishingTimer);
+    this.publishingTimer = null;
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
   }

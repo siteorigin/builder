@@ -184,6 +184,14 @@ const WHOLE_TEXT_RE = /\.(csv|txt)$/;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;
 const ASSETS_DOC = `${DOC_DIR}/assets.json`;
+/** The files at a project's top that build its website, besides its documents. */
+const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE]);
+/**
+ * Whether a project file a snapshot takes can be one of the website's written by hand: source that is no authored
+ * component (a document holds those), a public file outside the library's folder, or a file that builds the website.
+ */
+const writtenByHand = (path: string) =>
+  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !path.startsWith('static/assets/'));
 /**
  * The eight hash characters an imported file is named by. An original and all its responsive copies share them, and
  * any address built from the file's parts still holds them, so a file counts as named wherever they appear.
@@ -5744,6 +5752,63 @@ export class ProjectSession extends EventEmitter {
       const files = new Map<string, string>();
       const version = await this.captureAuto(name, { hashes: files });
       return { version, release: this.versions.hold(version), files };
+    });
+  }
+
+  /**
+   * A digest of the website's files written by hand (#2649): what a publish carries that no document says, such as an
+   * endpoint's code or a public file of the author's own. Generated files, the library's and the editor's own are left
+   * out. `known` keeps each file's hash by its stamp, so a file left alone is not read again. Null when the files could
+   * not be read as they are.
+   */
+  async authoredDigest(known: Map<string, { stamp: string; hash: string }>): Promise<string | null> {
+    try {
+      const generated = new Set([...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})]);
+      const library = new Set(libraryFiles(this.docs.get(ASSETS_DOC)));
+      const parts: string[] = [];
+      for (const { path } of await listSnapshotFiles(this.dir)) {
+        if (generated.has(path) || library.has(path) || !writtenByHand(path)) continue;
+        const abs = join(this.dir, path);
+        const started = Date.now();
+        const st = await lookAt(abs);
+        if (st === 'missing') continue;
+        if (st === 'failed') return null;
+        const kept = known.get(abs);
+        let hash = kept && kept.stamp === stampOf(st) ? kept.hash : null;
+        if (!hash) {
+          const read = await hashFileAt(abs, () => undefined);
+          if (typeof read === 'string') return null;
+          hash = read.hash;
+          // Kept only for a file left alone long enough that its stat can stand for its bytes later.
+          if (statTrusted(st, started, this.settleMs) && read.stamp === stampOf(st)) known.set(abs, { stamp: read.stamp, hash });
+          else known.delete(abs);
+        }
+        parts.push(`${path}:${hash}`);
+      }
+      return sha(parts.sort().join('\n'));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * List the version a publish captured (captureExported) now that its target has it (#2649): a row of its own for
+   * every delivery, even of what an earlier row holds, so Versions says what was live when. Run in turn with every
+   * other command.
+   */
+  listPublished(v: SavedVersion): Promise<SavedVersion> {
+    return this.serialize(async () => {
+      const blocked = await this.writeBlocked();
+      if (blocked) throw new Error(blocked.error?.message ?? LOCK_UNCHECKED);
+      if (this.versions.problem) throw new Error(this.versions.problem);
+      if (!(await this.stillOwner())) throw new Error(this.readOnly?.reason ?? LOCK_UNCHECKED);
+      if (v.git) {
+        const pending = await this.pendingVersionBlocks();
+        if (pending) throw new Error(pending);
+      }
+      const row = await this.versions.add(v);
+      this.emit('history');
+      return row;
     });
   }
 

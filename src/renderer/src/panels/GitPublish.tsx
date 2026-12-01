@@ -180,7 +180,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         say({
           tone: 'ok',
           message: r.uploaded ? `Published to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this publication (${shortCommit(r.commit)}), so nothing was sent.`,
-          detail: r.reconciled ? 'The host’s reply was lost, but its branch shows the publication arrived.' : 'A host that builds from this branch publishes the website from it.'
+          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the publication arrived.' : 'A host that builds from this branch publishes the website from it.', ...(r.warnings ?? [])].join(' ')
         });
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else say({ tone: 'danger', message: r.message, ...(r.code === 'diverged' ? { detail: relationText('diverged', shown.branch, r.actual ?? null).detail } : r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : {}) });
