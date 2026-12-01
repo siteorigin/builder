@@ -204,7 +204,8 @@ try {
   await dialog.waitFor({ state: 'hidden' });
 
   step('Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why');
-  await publishButton.click();
+  // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
+  await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   // Connected again: the steps below publish to Netlify.
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
@@ -273,7 +274,8 @@ try {
   writeFileSync(join(projectDir, 'src/env-names.json'), JSON.stringify(['HOST_KEY', 'LOCAL_KEY', 'MISSING_A', 'MISSING_B']));
   const DOTENV = 'LOCAL_KEY=from-this-computer-42\n';
   writeFileSync(join(projectDir, '.env'), DOTENV);
-  await publishButton.click();
+  // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
+  await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
   // Chosen with Netlify's own controls, for the full site (#2526): a Netlify site takes either way.

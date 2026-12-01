@@ -147,15 +147,18 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   const by = (['host', 'git'] as const).filter((b) => targets[b]).sort((a, b) => timeOf(b) - timeOf(a))[0];
   if (!by) return null;
   const { record, newer, at } = known(by);
+  // Publish changes goes to the host, whichever target was published to last (#2650).
+  const bound = targets.host;
+  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName } } : {};
   const differs = (then: PublishRecord) => changedParts(then.print, print()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
   const state = !at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live';
   const when = at ? { publishedAt: at } : {};
   if (by === 'git') {
     const git = targets.git!;
-    return { state, by, host: 'Git', site: repositoryName(git.url), address: git.url, branch: git.branch, ...when };
+    return { state, by, host: 'Git', site: repositoryName(git.url), address: git.url, branch: git.branch, ...hostTarget, ...when };
   }
   const host = targets.host!;
   // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
   const url = (newer ? null : record?.url) ?? host.url;
-  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...when };
+  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...hostTarget, ...when };
 }

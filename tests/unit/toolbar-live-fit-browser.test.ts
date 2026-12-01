@@ -230,6 +230,20 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(await page!.getByTestId('publish-state').count()).toBe(0);
   });
 
+  it('keeps Publish changes inside the window beside the live site’s state, at every width (#2650)', async () => {
+    const bound = { ...publish, hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Cloudflare', site: publish.site } };
+    for (const session of [{ publish: bound }, { ...host(), publish: bound }]) {
+      const full = TOOLBAR_FULL_MIN[session.live ? 'hosting' : 'local'];
+      for (const palettes of ['single', 'dual'] as const) {
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+      }
+    }
+    for (const width of [1640, 1440, 1100]) {
+      await fit(width, { publish: bound });
+      expect(await page!.getByRole('button', { name: 'Publish changes', exact: true }).count()).toBe(1);
+    }
+  });
+
   it('keeps every control of a collaborator’s toolbar inside the window, Leave session too', async () => {
     for (const palettes of ['single', 'dual'] as const) {
       for (const width of widths(TOOLBAR_FULL_MIN.guest)) await fitsAt(width, TOOLBAR_FULL_MIN.guest, guest('collaborator'), palettes);

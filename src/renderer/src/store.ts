@@ -28,6 +28,8 @@ import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
+import type { HostingRunView } from './lib/hosting-run';
+import type { PublishFocus } from './lib/publish-readiness';
 import { notePlace, type PagePlaces } from './lib/page-place';
 import { changedPages, historyNotice } from './lib/history-notice';
 import type { TemplateMode } from './lib/template-view';
@@ -83,7 +85,7 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
 });
 /** The Publish dialog's tabs (#2497): publishing straight to a host, or saving the website's files. */
 export type PublishTab = 'publish' | 'files';
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' } | { kind: 'export'; section?: 'review'; tab?: PublishTab } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -409,6 +411,13 @@ export interface State {
   livePresence: LivePresence | null;
   /** The Share popover is open. */
   shareOpen: boolean;
+  /** The publish to a host under way, or the last one's outcome until it is seen (lib/hosting-run.ts, #2650). */
+  hostingRun: HostingRunView | null;
+  /**
+   * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
+   * after it was put away), or closed.
+   */
+  publishOpen: false | 'focus' | 'quiet';
   /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
@@ -658,6 +667,8 @@ const live = create<State>((set) => ({
   liveNotice: { id: 0, text: '' },
   livePresence: null,
   shareOpen: false,
+  hostingRun: null,
+  publishOpen: false,
   notes: null,
   notesOpen: false,
   remote: { phase: 'idle', ended: null },

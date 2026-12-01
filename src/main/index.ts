@@ -1803,7 +1803,7 @@ function chooseCommand(cmd: MenuCommand) {
  */
 function updateProjectMenu() {
   const open = controller.openingKey !== null;
-  for (const id of ['publish', 'export', 'close-project']) {
+  for (const id of ['publish', 'publish-changes', 'export', 'close-project']) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }

@@ -1,0 +1,19 @@
+@layer components {
+  /* Publish changes (#2650): the toolbar's button spins while it publishes. */
+  .toolbar .export-btn .spin { animation: spin 1s linear infinite; }
+
+  /* The popover takes the Share popover's frame (SharePopover.css), narrower: a stage, a receipt, or a failure. */
+  .publish-popover { width: 340px; }
+  .publish-popover .share-head h2 { font-size: 13px; font-weight: 600; margin: 0; }
+  .publish-popover .publish-popover-body { gap: 10px; }
+  .publish-popover .publish-popover-stage { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.4; }
+  .publish-popover .publish-popover-stage > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--accent); animation: spin 1s linear infinite; }
+  .publish-popover .publish-popover-stage > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .publish-popover .publish-popover-count { font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .publish-popover .publish-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .publish-popover .publish-popover-outcome { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: 12px; }
+  .publish-popover .publish-popover-line { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  .publish-popover .publish-popover-line > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
+  .publish-popover .publish-popover-line.danger > svg { color: var(--danger, var(--red)); }
+  .publish-popover .publish-popover-details { align-self: flex-start; }
+}

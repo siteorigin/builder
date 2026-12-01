@@ -920,6 +920,11 @@ export interface PublishStatus {
   address: string;
   /** The Git branch it goes to. */
   branch?: string;
+  /**
+   * The host the project publishes to, whichever target this status speaks of (#2650): Publish changes publishes there,
+   * and only while that binding is still the one bound.
+   */
+  hostTarget?: { bindingId: string; host: string; site: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
 }
