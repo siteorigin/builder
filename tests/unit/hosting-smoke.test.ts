@@ -247,8 +247,12 @@ describe('checking a full site at the host', () => {
     for (const digest of ['', 'A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, 42, null]) expect(receiptOk({ ...receipt, digest })).toBe(false);
     const { digest: _digest, ...undigested } = receipt;
     expect(receiptOk(undigested)).toBe(true);
-    // A password-protected static website is checked at the host too (#2619).
+    // A password-protected static website is checked at the host too, behind the check SiteOrigin Builder builds for
+    // Cloudflare (#2619) or the host's own password protection (#2620).
     expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(true);
+    expect(receiptOk({ ...receipt, mode: 'static', smoke: { ...smoke, status: 'fine' } })).toBe(false);
+    expect(receiptOk({ ...receipt, mode: 'static', smoke, hostProtected: true })).toBe(true);
+    expect(receiptOk({ ...receipt, hostProtected: 'yes' })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', answer: 'x'.repeat(500) }] } })).toBe(false);
@@ -264,5 +268,49 @@ describe('checking a full site at the host', () => {
     expect(smoke.checks.find((c) => c.kind === 'endpoint')).toEqual({ kind: 'endpoint', result: 'failed', answer: 'HTTP 500' });
     expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', digest: 'a'.repeat(64), kind: 'site', mode: 'full', smoke, forms: {} })).toBe(true);
     expect(smokeMessage(smoke)).toContain('the API endpoint answered HTTP 500');
+  });
+});
+
+describe('checking a Password protected site behind its host’s own protection (#2620)', () => {
+  const locked = () => {
+    const state = live();
+    state.site.visibility = 'password';
+    return state;
+  };
+  const check = (answer: () => Response, hostProtected: 'vercel' | 'netlify' = 'vercel') => {
+    const at = fakeLiveSite(answer);
+    return smokeCheck({ url: 'https://harbour.vercel.app/', live: locked(), endpoints: [HELLO], hostProtected, signal: new AbortController().signal, fetch: at.fetch, ...fast });
+  };
+
+  it('passes only a host that refuses every address: HTTP 401, or Vercel’s redirect to its sign-in', async () => {
+    const signIn = () => new Response(null, { status: 302, headers: { location: 'https://vercel.com/sso-api?url=x' } });
+    for (const answer of [() => new Response('', { status: 401 }), signIn]) {
+      const smoke = await check(answer);
+      expect(smoke.status).toBe('passed');
+      expect(smoke.checks.map((c) => `${c.kind} ${c.result}`)).toEqual(['page passed', 'not-found passed', 'redirect skipped', 'endpoint passed']);
+    }
+    // Netlify has no such redirect, and one anywhere else is the website's own.
+    expect((await check(signIn, 'netlify')).status).toBe('failed');
+    expect((await check(() => new Response(null, { status: 302, headers: { location: 'https://vercel.com.example.net/' } }))).status).toBe('failed');
+    expect((await check(() => new Response(null, { status: 308, headers: { location: '/venue/' } }))).status).toBe('failed');
+    // Nor is another page of vercel.com a sign-in, nor a 403, which a firewall rule gives this check alone.
+    expect((await check(() => new Response(null, { status: 302, headers: { location: 'https://vercel.com/docs' } }))).status).toBe('failed');
+    expect((await check(() => new Response('', { status: 403 }))).status).toBe('failed');
+    // One address left open fails it, the endpoint alone too.
+    const at = fakeLiveSite((path) => (path === '/venue/api/hello' ? Response.json({ ok: true }) : new Response('', { status: 401 })));
+    const endpoint = await smokeCheck({ url: 'https://harbour.vercel.app/', live: locked(), endpoints: [HELLO], hostProtected: 'vercel', signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(endpoint.checks.filter((c) => c.result === 'failed').map((c) => c.kind)).toEqual(['endpoint']);
+  });
+
+  it('says a site that answers may be open to anyone, and one that doesn’t answer that nothing is known', async () => {
+    const open = await check(page, 'netlify');
+    expect(open.status).toBe('failed');
+    expect(smokeMessage(open, false, false, 'netlify')).toContain('it may be open to anyone');
+    expect(smokeMessage(open, false, false, 'netlify')).toContain('Asked without a password, /venue/ answered HTTP 200');
+    const silent = await check(() => {
+      throw new Error('offline');
+    });
+    expect(smokeMessage(silent, false, false, 'netlify')).toContain('isn’t known');
+    expect(smokeMessage({ status: 'interrupted', checks: [] }, false, false, 'vercel')).toContain('may be open to anyone');
   });
 });

@@ -385,6 +385,8 @@ export interface DeployBuiltOptions {
   beforeLive?(): Promise<void>;
   /** Handed to the adapter (DeployRequest.passwordGate): the website carries the password check, which must go live with it. */
   passwordGate?: boolean;
+  /** Handed to the adapter too (DeployRequest.beforeRetry): asked before such a request is sent again. */
+  beforeRetry?(): void;
 }
 
 /** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
@@ -455,6 +457,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     ...(opts.force ? { force: true as const } : {}),
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     ...(opts.passwordGate ? { passwordGate: true as const } : {}),
+    ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }

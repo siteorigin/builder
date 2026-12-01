@@ -342,16 +342,17 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     }
   });
 
-  it('stops, delivering nothing, while no password is set, or built as a static website for a host that can’t check it', async () => {
+  it('stops, delivering nothing, while no password is set, on a Node.js server or a static website written for Cloudflare', async () => {
     env.handoff = true;
     const unset = await site('node', { visibility: 'password' });
     const dest = join(temp('out'), 'server');
     expect(await unset.c.buildStaticTo(dest)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
     expect(existsSync(dest)).toBe(false);
     for (const ctl of controllers.splice(0)) await ctl.close();
-    const plain = await site('static', { visibility: 'password', password: 'harbour-pass', vercel: true });
+    // A static website written for another host is left to that host's own protection (#2620), below.
+    const plain = await site('static', { visibility: 'password' });
     const files = join(temp('out'), 'site');
-    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: expect.stringContaining('a static website is plain files, so it can’t check a password on the host chosen under Redirects, and it wasn’t exported') });
+    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
     expect(existsSync(files)).toBe(false);
   });
 
@@ -426,6 +427,29 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     const dest = join(temp('out'), 'server');
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
     expect(existsSync(dest)).toBe(false);
+  });
+});
+
+describe('a Password protected static website written for another host (#2620)', () => {
+  it('is exported whole with no gate, a password it kept from a Node.js server left out, saying the host must check one', async () => {
+    const { c } = await site('static', { vercel: true, visibility: 'password', password: 'harbour-pass' });
+    const dest = join(temp('out'), 'files');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true });
+    const note = r.notes!.find((n) => n.message.startsWith('Password protected is on'))!;
+    expect(note).toEqual({ message: 'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.', destination: { kind: 'site', field: 'visibility' } });
+    const files = filesIn(dest);
+    expect(files.some((f) => f.endsWith('about/index.html'))).toBe(true);
+    expect(files.filter((f) => /adapter-node|siteorigin-password|_worker\.js|middleware/.test(f))).toEqual([]);
+    const { hash } = c.snapshot()!.state.site.password!;
+    expect(files.filter((f) => readFileSync(join(dest, f), 'utf8').includes(hash))).toEqual([]);
+    // Written for another host than Vercel too, with no password set at all.
+    for (const redirectHost of ['netlify', 'apache'] as const) {
+      expect((await c.apply({ operations: [{ type: 'site.update', redirectHost, password: null }] })).ok).toBe(true);
+      expect(await c.buildStaticTo(join(temp('out'), redirectHost))).toMatchObject({ ok: true });
+    }
+    // Updated in place as any website folder is: no server is expected there.
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
   });
 });
 

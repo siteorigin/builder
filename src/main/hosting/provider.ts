@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import type { HostingAccount, HostingCapabilities, HostingDomain, HostingErrorCode, HostingLiveDeployment, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -60,6 +60,12 @@ export interface DeployRequest {
    * which must go live with it. An adapter that cannot deploy it so it runs refuses before anything goes live.
    */
   passwordGate?: true;
+  /**
+   * Asked, with nothing waited for after it, before a request that can put the deployment live is sent when time has
+   * passed since beforeLive (sent again after the provider's limit, or once its file was read): throws when it no
+   * longer may be, as when the site was Password protected meanwhile (#2620).
+   */
+  beforeRetry?(): void;
 }
 
 /**
@@ -131,7 +137,7 @@ export interface HostingProviderAdapter {
    */
   readonly capabilities: HostingCapabilities;
   /** Check `token` with the provider, and the accounts or teams it reaches; throws `auth-rejected` when it refuses it. `user`: who it belongs to. */
-  verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; user?: string }>;
+  verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; user?: string; userId?: string }>;
   /** The accounts `token` reaches, every one of them even without sites, and their sites of every kind it can publish to. */
   listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[]; user?: string }>;
   /**
@@ -238,16 +244,63 @@ export class HostingError extends Error {
   readonly remedy: boolean;
   /** A deployment's failure after the host confirmed it went live (a step that follows it failed): never `nothing went live`. */
   readonly live: boolean;
+  /**
+   * For `auth-rejected`: the host refused the token itself (revoked, expired, or the app's access removed), not what
+   * it was asked to do with it. A sign-in's connection then asks the author to sign in again (#2633).
+   */
+  readonly tokenRefused: boolean;
   constructor(
     readonly code: HostingErrorCode,
     message: string,
-    opts: { remedy?: boolean; live?: boolean } = {}
+    opts: { remedy?: boolean; live?: boolean; tokenRefused?: boolean } = {}
   ) {
     super(message);
     this.name = 'HostingError';
     this.remedy = opts.remedy === true;
     this.live = opts.live === true;
+    this.tokenRefused = opts.tokenRefused === true;
   }
+}
+
+/** A sign-in's token the host refused outright (#2633): the author signs in to the host again. */
+export class HostingSignInRefused extends HostingError {
+  constructor(provider: HostingProviderId) {
+    const label = HOSTING_PROVIDER_LABELS[provider];
+    super('auth-rejected', `${label} no longer accepts the app’s sign-in: it may have been removed from your authorized applications, or your password changed. Sign in to ${label} again.`, { tokenRefused: true });
+    this.name = 'HostingSignInRefused';
+  }
+}
+
+/**
+ * `adapter` as a sign-in's connection calls it (#2633): every call it makes with the sign-in's token that the host
+ * refuses outright (HostingError `tokenRefused`) throws HostingSignInRefused, which asks the author to sign in again,
+ * in place of the adapter's words for a pasted token. Anything else, and every other property, is the adapter's own.
+ */
+export function signedInAdapter(adapter: HostingProviderAdapter): HostingProviderAdapter {
+  const again = (e: unknown): never => {
+    if (!(e instanceof HostingError) || e.code !== 'auth-rejected' || !e.tokenRefused || e instanceof HostingSignInRefused) throw e;
+    // The host's own address, when it said one, is still the answer about where the target is served.
+    if (e instanceof UnconfirmedAddressError) {
+      if (e.signIn) throw e;
+      throw new UnconfirmedAddressError(new HostingSignInRefused(adapter.id), e.hostUrl);
+    }
+    throw new HostingSignInRefused(adapter.id);
+  };
+  return new Proxy(adapter, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        let out: unknown;
+        try {
+          out = (value as (...a: unknown[]) => unknown).apply(target, args);
+        } catch (e) {
+          return again(e);
+        }
+        return out instanceof Promise ? out.catch(again) : out;
+      };
+    }
+  });
 }
 
 /**
@@ -255,11 +308,14 @@ export class HostingError extends Error {
  * `hostUrl` is the host's own address for the target, which serves it either way.
  */
 export class UnconfirmedAddressError extends HostingError {
+  /** Whether `cause` was a sign-in the host refused (HostingSignInRefused), already said in the app's words. */
+  readonly signIn: boolean;
   constructor(
     cause: HostingError,
     readonly hostUrl: string | null
   ) {
-    super(cause.code, cause.message);
+    super(cause.code, cause.message, { tokenRefused: cause.tokenRefused });
+    this.signIn = cause instanceof HostingSignInRefused;
   }
 }
 

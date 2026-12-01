@@ -667,6 +667,19 @@ describe('Vercel: deploying', () => {
     expect(net.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(1);
   });
 
+  it('asks again before it sends a limited deployment request a second time, and sends none once it may not (#2620)', async () => {
+    const net = fakeVercel();
+    const { files } = filesOf({ 'index.html': 'hello' });
+    net.has.add(files[0]!.sha1);
+    net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } } : undefined);
+    const stop = new HostingError('failed', 'Password protected is on.');
+    const beforeRetry = () => {
+      throw stop;
+    };
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { beforeRetry })))).toBe(stop);
+    expect(net.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(1);
+  });
+
   it('tries an upload again when its answer is lost or Vercel limits it, and says nothing went live when it is refused', async () => {
     const net = fakeVercel();
     let lost = 0;

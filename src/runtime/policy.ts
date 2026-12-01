@@ -214,7 +214,7 @@ export function liveGuestPlugin() {
 }
 
 export function previewFsPolicy(dir: string) {
-  return { strict: true, allow: [dir], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*handover*.json*', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
+  return { strict: true, allow: [dir], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*handover*.json*', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/*hosting-credentials*.json*', '**/*web-server-credentials*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
 }
 
 type HeaderValue = string | number | readonly string[];

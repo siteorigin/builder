@@ -247,6 +247,14 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('never publishes a Password protected site to Netlify in one click: its protection is confirmed in the dialog (#2620)', async () => {
+    open({ ...clean, site: { ...clean.site, visibility: 'password' as const } });
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'host-password' });
+    expect(host.publishes).toHaveLength(0);
+  });
+
   it('reviews a full site’s variables in the dialog first when the host lacks one, or can’t say (#2526)', async () => {
     const full = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
     host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
