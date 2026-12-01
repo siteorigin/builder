@@ -164,10 +164,15 @@ describe("an entry's own featured image description", () => {
     let s = project('The harbour');
     s = applyOperations(s, [
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_local1', title: 'Local', featuredImage: 'img_harbour', featuredImageAlt: 'Our boat' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_local2', title: 'Plain', featuredImage: 'img_harbour' }
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_local2', title: 'Plain', featuredImage: 'img_harbour' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_local3', title: 'Quiet', featuredImage: 'img_harbour', featuredImageAlt: 'Our boat', featuredImageDecorative: true }
     ] as EditOperation[]).state;
     const own = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local1' })!;
     expect(applyOperations(s, own.ops).state.collections.posts.entries[own.ref.entryId]).toMatchObject({ featuredImage: 'img_harbour', featuredImageAlt: 'Our boat' });
+    expect(applyOperations(s, own.ops).state.collections.posts.entries[own.ref.entryId]).not.toHaveProperty('featuredImageDecorative');
+    // A copy of a post whose picture is decorative keeps it so, with its words for when it is turned off (#2786).
+    const quiet = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local3' })!;
+    expect(applyOperations(s, quiet.ops).state.collections.posts.entries[quiet.ref.entryId]).toMatchObject({ featuredImage: 'img_harbour', featuredImageAlt: 'Our boat', featuredImageDecorative: true });
     const plain = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local2' })!;
     expect(applyOperations(s, plain.ops).state.collections.posts.entries[plain.ref.entryId]).not.toHaveProperty('featuredImageAlt');
   });

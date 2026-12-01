@@ -3,7 +3,7 @@
  * edited like a page's, whose elements and placed sections read the entry they are shown for through
  * `{ $entry: field }`. Editing the layout once changes every entry's page; each entry keeps its own words and details.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { ElementNode, GraphNode, InstanceNode, LinkNode, NodeTree, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
@@ -18,6 +18,7 @@ import { entryMetadata } from '@generator/seo-metadata';
 import { entryFieldSchemas, entryFieldValue, readingMinutes } from '@shared/entry-fields';
 import { keepTemplateValid, sampleEntries, shownView, viewAt } from '../../src/renderer/src/lib/template-view';
 import { keepViewValid, parseCtx, treeFor } from '../../src/renderer/src/lib/model';
+import { removeRendered, serverHtml } from './generated-site';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
@@ -298,6 +299,37 @@ describe('the alt text of an entry’s picture', () => {
     expect(pageOf(files, 'spring-open-studio')).toContain('<meta property="og:image" content=');
     expect(pageOf(files, 'spring-open-studio')).not.toContain('image:alt');
     expect([...files.values()].join('\n')).not.toContain('Replace it with your own');
+  });
+});
+
+describe('an entry’s decorative pictures (#2786)', () => {
+  afterAll(removeRendered);
+  it('are published with no description, featured or in its text, never the library’s, and described again when turned off', async () => {
+    let s = blog();
+    s.assets.assets.img_hall = { id: 'img_hall', name: 'Hall', file: 'static/assets/hall-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1600, height: 900, hash: 'h', kind: 'image', altSuggestion: 'The great hall', createdAt: '2026-01-01T00:00:00.000Z' };
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', featuredImage: 'img_hall', featuredImageAlt: 'Glazes in the hall', body: ['Intro.', { type: 'image', assetId: 'img_hall', alt: 'The kiln room', caption: 'Firing day' }, 'After.'] } as EditOperation);
+    const route = 'src/routes/blog/winter-workshop/+page.svelte';
+    const described = await serverHtml(generateProject(publishedState(s)), 'entry-decorative-', route);
+    expect(described).toContain('alt="Glazes in the hall"');
+    expect(described).toContain('alt="The kiln room"');
+    const body = structuredClone(s.collections.posts.entries.en_winter.body);
+    const quiet = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', featuredImageDecorative: true, bodyPicture: { block: 1, decorative: true } } as EditOperation);
+    const e = quiet.collections.posts.entries.en_winter;
+    // Its own words are kept, for when it is turned off, and the text around the picture is untouched.
+    expect(e).toMatchObject({ featuredImageAlt: 'Glazes in the hall', featuredImageDecorative: true });
+    expect(e.body).toEqual([body[0], { ...body[1], decorative: true }, body[2]]);
+    expect(entryFieldValue({ state: quiet, collection: quiet.collections.posts, entry: e, neighbours: {} }, 'featuredImage')).toEqual({ assetId: 'img_hall', alt: '', decorative: true });
+    expect(entryMetadata(quiet, 'posts', 'en_winter')!.imageAlt).toBe('');
+    const files = generateProject(publishedState(quiet));
+    expect(pageOf(files, 'winter-workshop')).toContain('<meta property="og:image" content=');
+    expect(pageOf(files, 'winter-workshop')).not.toContain('image:alt');
+    const html = await serverHtml(files, 'entry-decorative-', route);
+    for (const words of ['Glazes in the hall', 'The kiln room', 'The great hall']) expect(html).not.toContain(words);
+    expect(html.match(/alt=""/g)?.length).toBe((described.match(/alt=""/g)?.length ?? 0) + 2);
+    expect(html).toContain('Firing day');
+    // Turned off, both say their own words again.
+    const again = run(quiet, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', featuredImageDecorative: false, bodyPicture: { block: 1, decorative: false } } as EditOperation);
+    expect(again.collections.posts.entries.en_winter).toEqual(s.collections.posts.entries.en_winter);
   });
 });
 

@@ -288,7 +288,7 @@ describe('collection tools for every model', () => {
       ['![Prices](asset:a_price)', /no library image has the assetId "a_price"/],
       ['![Gone](asset:a_gone)', /no library image has the assetId "a_gone"/],
       ['![ ](asset:a_plain)', /describe this picture/],
-      ['![Kiln](asset:a_kiln "The "big" kiln")', /no double quote/],
+      ['![Kiln](asset:a_kiln "The "big" kiln")', /a double quote in the caption written/],
       ['See ![Wheel](asset:a_wheel)', /body line of its own/],
       ['![Wheel](asset:a_wheel) and ![Kiln](asset:a_kiln)', /body line of its own/]
     ] as const)
@@ -314,10 +314,12 @@ describe('collection tools for every model', () => {
       [[own, own], /does not match/]
     ] as const)
       expect((await write([...body])).content, body.join()).toMatchObject({ error: { message: expect.stringMatching(why) } });
-    // A decorative picture reads without words: its line sent twice is no new, described one.
+    // A decorative picture reads as one: its line sent twice is no new picture, and the line without the mark is no
+    // new, described one either.
     const quiet = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: [{ type: 'image', assetId: 'a_kiln', alt: '', decorative: true }] }] as EditOperation[]).state;
     const q = host(quiet);
-    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln)', '![](asset:a_kiln)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture line does not match/) } });
+    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln) {decorative}', '![](asset:a_kiln) {decorative}'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture line does not match/) } });
+    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[0\]: this picture line does not match.*pictureEdit/) } });
     expect(grants).toEqual([]);
     expect(q.grants).toEqual([]);
     expect(now()).toEqual(s);
@@ -422,7 +424,7 @@ describe('collection tools for every model', () => {
 });
 
 describe('one block of an entry’s text (#1120)', () => {
-  type Row = { block: number; start: number; end: number; hash?: string; picture?: true };
+  type Row = { block: number; start: number; end: number; hash?: string; picture?: true; decorative?: true };
   type Part = { revision: number; text: string; offset: number; next: number | null; length: number; blocks: Row[] };
   const tail = Array.from({ length: 80 }, (_, i) => `Later paragraph ${i + 1} runs on about the studio and its kiln, at some length, so the text needs several parts.`);
   /** Two identical paragraphs, a captioned picture beside them, a list, and a tail long enough that the first part is all a model reads. */
@@ -461,8 +463,8 @@ describe('one block of an entry’s text (#1120)', () => {
     // Every part lists exactly the blocks it shows any of, so a part that goes on with a paragraph still locates it.
     for (const p of parts) expect(p.blocks.map((r) => r.block)).toEqual([...rows.values()].filter((r) => r.start < p.offset + p.text.length && r.end > p.offset).map((r) => r.block));
     expect([...rows.keys()].some((b) => parts.filter((p) => p.blocks.some((r) => r.block === b)).length > 1)).toBe(true);
-    // The picture is marked, and has no hash; the two identical paragraphs have hashes of their own.
-    expect(rows.get(2)).toEqual({ block: 2, start: expect.any(Number), end: expect.any(Number), picture: true });
+    // The picture is marked, with a hash for pictureEdit; the two identical paragraphs have hashes of their own.
+    expect(rows.get(2)).toEqual({ block: 2, start: expect.any(Number), end: expect.any(Number), hash: expect.stringMatching(/^[0-9a-f]{16}$/), picture: true });
     expect(rows.get(0)!.hash).toMatch(/^[0-9a-f]{16}$/);
     expect(rows.get(0)!.hash).not.toBe(rows.get(1)!.hash);
     // The same words at the same place of another entry hash differently too.
@@ -630,6 +632,112 @@ describe('one block of an entry’s text (#1120)', () => {
       expect(upsert.properties.blockEdit).toMatchObject({ type: 'object', additionalProperties: false });
       expect([...(upsert.properties.blockEdit.required ?? [])].sort()).toEqual(['block', 'hash', 'revision', 'text']);
     }
+  });
+});
+
+describe('a picture of an entry’s text, and its featured image, as decorative (#2786)', () => {
+  type Row = { block: number; hash: string; picture?: true; decorative?: true };
+  type Read = { revision: number; text: string; blocks: Row[]; featuredImageAlt?: string; featuredImageDecorative?: true };
+  /** A paragraph, two placements of one picture with their own words, and a paragraph after. */
+  function pictured(): ProjectState {
+    return applyOperations(blog(), [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_winter',
+        body: ['Doors open at **ten**.', { type: 'image', assetId: PHOTO.id, alt: 'The kiln cold', caption: 'Before' }, 'Between them.', { type: 'image', assetId: PHOTO.id, alt: 'The kiln lit', caption: 'After' }, 'The end.']
+      }
+    ] as EditOperation[]).state;
+  }
+  const read = async (h: ToolHost, entryId = 'en_winter') => (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId })).content as unknown as Read;
+  const picture = (h: ToolHost, pictureEdit: Record<string, unknown>, more: Record<string, unknown> = {}) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', ...more, pictureEdit });
+
+  it('changes one picture’s alt text, caption and decorative state alone, every other block exactly as stored', async () => {
+    const s = pictured();
+    const { h, now } = host(s);
+    const before = structuredClone(entry(s, 'en_winter').body);
+    const r = await read(h);
+    const second = r.blocks.find((b) => b.block === 3)!;
+    expect(second).toMatchObject({ picture: true, hash: expect.stringMatching(/^[0-9a-f]{16}$/) });
+    // Marked decorative: its words are kept for when it is turned off, and it reads as decorative.
+    const done = await picture(h, { block: 3, hash: second.hash, revision: r.revision, decorative: true });
+    expect(done.ok).toBe(true);
+    const body = entry(now(), 'en_winter').body;
+    expect(body[3]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln lit', caption: 'After', decorative: true });
+    expect(body.filter((_, i) => i !== 3)).toEqual(before.filter((_, i) => i !== 3));
+    const again = await read(h);
+    expect(again.text).toContain('![The kiln lit](asset:a_kiln "After") {decorative}');
+    expect(again.text).toContain('![The kiln cold](asset:a_kiln "Before")\n');
+    const row = again.blocks.find((b) => b.block === 3)!;
+    expect(row).toMatchObject({ picture: true, decorative: true });
+    // The result names the picture as a fresh read does, at the revision it gives.
+    expect(done.content).toMatchObject({ revision: again.revision, block: { block: 3, hash: row.hash, text: '![The kiln lit](asset:a_kiln "After") {decorative}' } });
+    // Described again, with new words and a caption taken off, from that result alone.
+    expect((await picture(h, { block: 3, hash: row.hash, revision: again.revision, decorative: false, alt: '  The kiln\n at full heat ', caption: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body[3]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln at full heat' });
+    expect(entry(now(), 'en_winter').body.filter((_, i) => i !== 3)).toEqual(before.filter((_, i) => i !== 3));
+  });
+
+  it('refuses a picture edit that names no picture, a stale one, or one that would leave a picture undescribed', async () => {
+    const s = pictured();
+    const { h, now } = host(s);
+    const r = await read(h);
+    const at = (i: number) => r.blocks.find((b) => b.block === i)!;
+    const refused = async (pictureEdit: Record<string, unknown>, code: string, pattern: RegExp, more: Record<string, unknown> = {}) =>
+      expect((await picture(h, { revision: r.revision, ...pictureEdit }, more)).content, JSON.stringify(pictureEdit)).toMatchObject({ error: { code, message: expect.stringMatching(pattern) } });
+    await refused({ block: 0, hash: at(0).hash, decorative: true }, 'VALIDATION_FAILED', /pictureEdit\.block: block 0 of posts\/en_winter is not a picture/);
+    await refused({ block: 1, hash: at(3).hash, decorative: true }, 'STALE_REVISION', /does not have the hash/);
+    await refused({ block: 1, hash: at(1).hash, decorative: true, revision: r.revision - 1 }, 'STALE_REVISION', /was at revision/);
+    await refused({ block: 1, hash: at(1).hash }, 'VALIDATION_FAILED', /send alt, caption or decorative/);
+    await refused({ block: 1, hash: at(1).hash, alt: '  ' }, 'VALIDATION_FAILED', /pictureEdit\.alt: a picture that is not decorative needs alt text/);
+    await refused({ block: 1, hash: at(1).hash, decorative: true }, 'VALIDATION_FAILED', /send pictureEdit or body, not both/, { body: ['Hello.'] });
+    // blockEdit points a picture to pictureEdit.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', blockEdit: { block: 1, hash: at(1).hash, revision: r.revision, text: 'Text.' } })).content).toMatchObject({ error: { message: expect.stringMatching(/is a picture: change its alt text, caption or whether it is decorative with pictureEdit/) } });
+    expect(now()).toEqual(s);
+    // A picture marked decorative may lose its words, and is still refused being turned back on without any.
+    expect((await picture(h, { block: 1, hash: at(1).hash, revision: r.revision, decorative: true, alt: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body[1]).toEqual({ type: 'image', assetId: PHOTO.id, alt: '', caption: 'Before', decorative: true });
+    const r2 = await read(h);
+    const quiet = r2.blocks.find((b) => b.block === 1)!;
+    expect((await picture(h, { block: 1, hash: quiet.hash, revision: r2.revision, decorative: false })).content).toMatchObject({ error: { message: expect.stringMatching(/pictureEdit\.decorative: a picture that is not decorative needs alt text/) } });
+    // The engine holds the same line for an operation sent another way.
+    expect(() => applyOperations(now(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', bodyPicture: { block: 1, decorative: false } }] as EditOperation[])).toThrow(/needs a description, or mark it decorative/);
+  });
+
+  it('adds a decorative picture with {decorative}, even one the library has no words for, and reads back captions it can keep apart', async () => {
+    const s = blog();
+    s.assets.assets.a_plain = { ...PHOTO, id: 'a_plain', name: 'Plain' };
+    const { h, now } = host(s);
+    const write = (body: string[]) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body });
+    expect((await write(['![](asset:a_plain)'])).content).toMatchObject({ error: { message: expect.stringMatching(/or add \{decorative\} after it/) } });
+    expect((await write(['Intro.', '![](asset:a_plain) {decorative}', '![A kiln](asset:a_kiln "The \\"big\\" kiln"){decorative}', '![A kiln](asset:a_kiln "The \'big\' kiln") {decorative}'])).ok).toBe(true);
+    const body = entry(now(), 'en_winter').body;
+    expect(body.slice(1)).toEqual([
+      { type: 'image', assetId: 'a_plain', alt: '', decorative: true },
+      { type: 'image', assetId: 'a_kiln', alt: 'A kiln', caption: 'The "big" kiln', decorative: true },
+      { type: 'image', assetId: 'a_kiln', alt: 'A kiln', caption: "The 'big' kiln", decorative: true }
+    ]);
+    // Two captions that differ only by their quotes read apart: the one line sent back keeps its own picture.
+    const lines = (await read(h)).text.split('\n\n');
+    expect(lines[3]).toBe('![A kiln](asset:a_kiln "The \'big\' kiln") {decorative}');
+    expect(lines[2]).toBe('![A kiln](asset:a_kiln "The \\"big\\" kiln") {decorative}');
+    expect((await write([lines[0], lines[1], lines[3]])).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body).toEqual([body[0], body[1], body[3]]);
+  });
+
+  it('marks the featured image decorative, reads it so, and keeps its own words for when it is turned off', async () => {
+    const s = applyOperations(blog(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: 'Our kiln at dusk' }] as EditOperation[]).state;
+    const { h, now } = host(s);
+    const set = (args: Record<string, unknown>, entryId = 'en_spring') => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId, ...args });
+    expect((await set({ featuredImageDecorative: true })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).toMatchObject({ featuredImage: PHOTO.id, featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect(await read(h, 'en_spring')).toMatchObject({ featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect((await set({ featuredImageDecorative: false })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    expect(entry(now(), 'en_spring').featuredImageAlt).toBe('Our kiln at dusk');
+    expect(await read(h, 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    // A post without a featured image has none to mark.
+    expect((await set({ featuredImageDecorative: true }, 'en_winter')).content).toMatchObject({ error: { message: expect.stringMatching(/no featured image to mark decorative/) } });
   });
 });
 
@@ -818,6 +926,33 @@ describe('posts in an AI turn', () => {
     expect(result(env.adapter.requests[2])).not.toMatch(/alone, so only it can be/);
     expect(env.session.state.collections).toEqual(before.collections);
     await env.session.close();
+  });
+
+  it('marks a picture in a post’s text and its featured image decorative in one turn, which one step undoes (#2786)', async () => {
+    const start = applyOperations(blog(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: 'Our kiln at dusk' }] as EditOperation[]).state;
+    const env = await setup(
+      [
+        () => [call('r1', 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })],
+        (req) => {
+          const read = JSON.parse((req.items.at(-1) as { content: string }).content) as { revision: number; blocks: Array<{ block: number; hash: string; picture?: true }> };
+          const pic = read.blocks.find((b) => b.picture)!;
+          return [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImageDecorative: true, pictureEdit: { block: pic.block, hash: pic.hash, revision: read.revision, decorative: true } })];
+        },
+        () => finish('Marked both pictures decorative.')
+      ],
+      {},
+      start
+    );
+    const before = structuredClone(env.session.state.collections);
+    const runId = await env.send('Both pictures in this post are only decoration: mark them so.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    expect(result(env.adapter.requests[2])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED|STALE_REVISION/);
+    const marked = env.session.state.collections.posts.entries.en_spring;
+    expect(marked).toMatchObject({ featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect(marked.body[2]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln', caption: 'Our kiln', decorative: true });
+    expect(marked.body.filter((_, i) => i !== 2)).toEqual(before.posts.entries.en_spring.body.filter((_, i) => i !== 2));
+    // One step brings back both descriptions, the pictures and the words around them, exactly.
+    expect((await env.session.undoGroup(runId)).ok).toBe(true);
+    expect(env.session.state.collections).toEqual(before);
   });
 
   it('keeps a request sent from an open post to that post until the author allows more', async () => {

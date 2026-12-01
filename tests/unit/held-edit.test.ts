@@ -496,6 +496,19 @@ describe('held custom field values (#675)', () => {
     expect(fieldKey([tag({ offices: [] })])).not.toBe(fieldKey([tag({ skills: [] })]));
   });
 
+  it('holds a picture’s words as a change to the text, and whether the featured image is decorative as its own (#2786)', () => {
+    const base = apply(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_post1', title: 'Post', body: ['Words.'] }
+    ]);
+    const picture: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', bodyPicture: { block: 0, decorative: true } };
+    const quiet: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageDecorative: true };
+    // The text typed meanwhile is a conflict for a held picture edit; the title is not.
+    expect(check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', body: ['Other words.'] }]), [picture]).kind).toBe('changed');
+    expect(check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [picture]).kind).toBe('apply');
+    expect(fieldKey([quiet])).not.toBe(fieldKey([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }]));
+  });
+
   it('shows what a field with no value of its own holds: its default', () => {
     const base = apply(team(), [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', default: 'Maker' }, department: { type: 'string', label: 'Department', default: '' } } }]);
     const op = set({ department: 'Studio' });
