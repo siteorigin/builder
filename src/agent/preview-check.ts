@@ -268,6 +268,11 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
   // Code can be imported by other code rather than placed, so a code component always counts.
   let counts: Record<string, number> | undefined;
   const placed = (definitionId: string) => before.components[definitionId]?.kind === 'code' || ((counts ??= placementCounts(before))[definitionId] ?? 0) > 0;
+  // A placed design shows where it is placed; code's own source can reach past that (global styles, what it imports).
+  const changedComponent = (definitionId: string) => {
+    reach.components.add(definitionId);
+    if (before.components[definitionId]?.kind === 'code') reach.everywhere = true;
+  };
   for (const op of ops) {
     // Phone styles count wherever they are written: a component styled for phones may be placed later in the run.
     if (isPhoneScoped(op)) reach.phone = true;
@@ -289,7 +294,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         if (op.type === 'component.upsert' && definitionId === undefined) break;
         if (typeof definitionId === 'string' && op.type.startsWith('component.')) {
           if (!placed(definitionId)) break;
-          reach.components.add(definitionId);
+          changedComponent(definitionId);
         } else reach.everywhere = true;
         reach.shared = true;
         break;
@@ -302,7 +307,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         else if (owner?.kind === 'template') reach.unreachable.add(`entries:${owner.id}`);
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
-          if (owner?.kind === 'component') reach.components.add(owner.id);
+          if (owner?.kind === 'component') changedComponent(owner.id);
           else reach.everywhere = true;
           // A language's own header or footer shows on that language's pages alone: one of them is checked too.
           const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
@@ -316,7 +321,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         break;
       }
       case 'fields':
-        fieldsReach(op, reach, before, article);
+        fieldsReach(op, reach, before, article, changedComponent);
         break;
     }
   }
@@ -327,7 +332,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
   return reach;
 }
 
-function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, article: (pageId: string) => boolean) {
+function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, article: (pageId: string) => boolean, changedComponent: (definitionId: string) => void) {
   const set = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k]) => k);
   if (op.type === 'page.create') {
     // The page itself is found from the state it led to; a linked or dated page also shows on the others.
@@ -372,7 +377,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
         if (owner.kind === 'page') reach.pages.add(owner.id);
         else {
           // A design shows wherever it is placed; the header, footer and layouts on many pages.
-          if (owner.kind === 'component') reach.components.add(owner.id);
+          if (owner.kind === 'component') changedComponent(owner.id);
           else reach.everywhere = true;
           reach.shared = true;
         }

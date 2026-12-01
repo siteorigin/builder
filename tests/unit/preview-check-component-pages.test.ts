@@ -69,6 +69,14 @@ describe('a changed component in the preview check', () => {
     expect(planned(s, [restyle(s, definitionId)])).toEqual({ pages: ['Beta', 'Gamma'], unchecked: [] });
   });
 
+  it('says the other pages were not checked when code’s own source changed, which can reach past where it is placed', () => {
+    const { s: one } = site();
+    const made = apply(one, { type: 'component.createCode', name: 'Banner', source: '<p>Hi</p>\n' });
+    const definitionId = made.results[0].definitionId as string;
+    const s = place(made.state, definitionId, 'Beta');
+    expect(planned(s, [{ type: 'component.updateSource', definitionId, source: '<p>Hello</p>\n' } as EditOperation]).unchecked).toEqual([OTHERS]);
+  });
+
   it('says the rest were not checked when a design shows on more pages than are sampled', () => {
     const { s: one, definitionId } = site();
     const s = place(one, definitionId, 'Home', 'About', 'Contact', 'Alpha', 'Gamma');
