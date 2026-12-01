@@ -212,7 +212,7 @@ await win.mouse.move(FULL.width - 4, FULL.height - 4);
 
 const openDuplicate = async (viewport = FULL) => {
   await win.setViewportSize(viewport);
-  await win.locator('.toolbar .project-title').click();
+  await win.locator('.toolbar .toolbar-project').click();
   await win.getByRole('menuitem', { name: 'Duplicate project…' }).click();
   await win.waitForSelector('#duplicate-name');
   await win.mouse.move(viewport.width - 4, viewport.height - 4);

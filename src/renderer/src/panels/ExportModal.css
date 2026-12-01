@@ -336,11 +336,12 @@
   .publish-checks.is-advisory .publish-checks-toggle:not(:disabled) .publish-checks-mark { color: var(--amber); }
   .publish-checks-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; line-height: 1.4; }
   .publish-checks-text strong { font-size: 13px; font-weight: 600; }
-  #publish-checks-line { display: flex; flex-direction: column; gap: 1px; }
+  /* One line under the title: what visitors would meet, then that it is optional, run on as one sentence (#2866). */
+  #publish-checks-line { display: block; }
   #publish-checks-line[hidden] { display: none; }
   /* What matters most, in full ink; the rest counted on a quieter line. */
   .publish-checks-lead { font-size: 12.5px; color: var(--text); text-wrap: pretty; }
-  .publish-checks-also { font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  .publish-checks-also { margin-inline-start: 6px; font-size: 12px; color: var(--text-2); }
   .publish-checks-go { display: inline-flex; align-items: center; gap: 2px; flex: none; align-self: center; margin-left: 8px; height: 26px; padding: 0 6px 0 10px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); font-size: 12.5px; font-weight: 500; color: var(--text); }
   .publish-checks-go svg { color: var(--text-2); }
   .publish-checks-toggle:disabled { cursor: default; }
@@ -380,6 +381,8 @@
   .publish-target-text > strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
   .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
   .publish-target-head > :is(.publish-go, .publish-change) { flex: none; }
+  /* As wide as its longest label (Publishing…, Publish again), so the title beside it never reflows as it changes. */
+  .publish-target-head > .publish-go { min-width: 116px; }
   .publish-target .publish-receipt { padding-left: 30px; }
   /* A full site's variables on its host (#2526): each with where it is set, and setting it there. */
   .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -419,7 +422,7 @@
   .publish-domain-hint { color: var(--text-3); }
   .publish-domain-records { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
   .publish-domain-records th { padding: 4px 6px; font-weight: 600; text-align: left; color: var(--text-2); border-bottom: 1px solid var(--border); }
-  .publish-domain-records th:first-child { width: 72px; }
+  .publish-domain-records th:first-child { width: 52px; }
   .publish-domain-records td { padding: 4px 6px; vertical-align: top; color: var(--text); border-bottom: 1px solid var(--border); }
   .publish-domain-records code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
   .publish-domain-records tr.is-alternative td { color: var(--text-2); }
@@ -447,9 +450,13 @@
   /* Where to publish: one card holding the choice and the chosen destination's controls, so they read as one. */
   .publish-hosts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
   .publish-hosts[hidden] { display: none; }
-  .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .publish-host-control .segmented.cards { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  @media (max-width: 560px) { .publish-host-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* The destination: one select (OptionSelect.tsx), then what choosing it means, under it, until it is connected. */
+  .publish-dest { display: flex; flex-direction: column; gap: 8px; }
+  .publish-dest-about { display: flex; flex-direction: column; gap: 6px; }
+  .publish-dest-about:empty { display: none; }
+  .publish-dest-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--text); text-wrap: pretty; }
+  .publish-dest-note > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-2); }
+  .publish-dest-others { margin: 0; font-size: 12px; color: var(--text-3); text-wrap: pretty; }
   .publish-host { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .publish-host[hidden] { display: none; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
@@ -461,7 +468,8 @@
   .host-plan-recommended { display: flex; width: fit-content; align-items: center; height: 20px; margin-bottom: 4px; padding: 0 7px; border-radius: var(--r-sm); background: var(--active); font-size: 11.5px; font-weight: 600; color: var(--text); vertical-align: 1px; }
   .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
   /* Inline in its sentence (WCAG 2.5.8's inline exception), so the line keeps its own height. */
-  .host-plan > .host-plan-link { min-height: 0; }
+  .host-plan > .host-plan-link { min-height: 0; color: var(--text-2); }
+  .host-plan > .host-plan-link:hover { color: var(--text); }
   .host-plan-link > svg { flex: none; }
   .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
   /* A Password protected site at a host that checks the password (#2620): the host's steps, and the author's word. */
@@ -473,10 +481,39 @@
   .publish-host-unverified { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--text); text-wrap: pretty; }
   .publish-host-unverified > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
   .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; row-gap: 2px; }
-  /* The site type: Static site or Full site (#2525), both explained, with why one is unavailable under them. */
-  .publish-mode { display: flex; flex-direction: column; gap: 8px; }
+  /* Connecting a token, as numbered steps in the order they are taken (HostPanelParts.tsx). */
+  .host-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .host-steps > li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .host-step-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: var(--active); font-size: 11.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  /* A step's link and its note run on as one sentence; the field, or a fold, takes the whole width under them. */
+  .host-step-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+  .host-step-body > :is(.field, .disclosure) { flex-basis: 100%; }
+  .host-step-body > .host-plan-link { min-height: 0; font-size: 12.5px; }
+  .host-step-body > .host-step-go { gap: 5px; }
+  .host-step-body > .host-step-go > svg { width: 12px; height: 12px; }
+  .host-step-note { color: var(--text-2); text-wrap: pretty; }
+  /* Your own domain, folded on the target (#2866): one row naming each domain and where it is, open only while a domain
+     needs the author. */
+  .publish-domains.is-folded { gap: 0; }
+  .publish-domains-fold > :not(summary) + * { margin-top: 8px; }
+  .publish-domains-fold > summary + * { margin-top: 8px; }
+  .publish-domains-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+  .publish-domains-state { font-size: 12px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
+  .publish-domain-head > .publish-domains-check { margin-inline-start: auto; }
+  /* The value column takes the room a host name needs, so one someone checks by eye isn't broken mid-label. */
+  .publish-domain-records th:nth-child(2) { width: 41%; }
+  .host-panel-sep { color: var(--text-3); }
+  /* What the dialog says under the target once there is one to publish to: the address question and the checks. */
+  .publish-after-target { display: flex; flex-direction: column; gap: 10px; }
+  .publish-after-target:empty { display: none; }
+  /* The target card's last line: choosing somewhere else to publish, quiet beside Publish (#2866). */
+  .publish-target-foot { display: flex; justify-content: flex-start; padding-top: 8px; border-top: 1px solid var(--border); }
+  .publish-target-foot > .publish-change { min-height: 24px; font-size: 12.5px; }
+  /* The site type: Static site or Full site (#2525), one compact row with the chosen one explained under it, and why
+     the other is unavailable when it is. */
+  .publish-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
+  .publish-mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .publish-mode-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .publish-mode-hint { display: flex; flex-direction: column; gap: 4px; margin: 0; text-wrap: pretty; }
   .publish-mode-reason { color: var(--text-2); }
   /* Help at the foot of the tab (#2788): there for an author who looks, not part of the task. */
@@ -489,7 +526,8 @@
   .host-panel { display: flex; flex-direction: column; gap: 12px; }
   .host-panel-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
   .host-panel-mark { flex: none; width: 20px; height: 20px; color: var(--text); }
-  .host-panel-title { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .host-panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+  .host-panel-title > .host-panel-state { align-self: center; color: var(--text); font-weight: 500; }
   .host-panel-title strong { font-size: 13px; font-weight: 600; color: var(--text); }
   .host-panel-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
   .host-panel-state > svg { width: 13px; height: 13px; flex: none; color: var(--green); }

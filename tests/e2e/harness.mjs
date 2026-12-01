@@ -132,6 +132,12 @@ export const processesNaming = async (dir) => [...(await processCommands())].fil
 
 export const step = (m) => console.log(`\n== ${m}`);
 
+/** Opens App settings as the author does from the editor: the App menu (the toolbar's mark), then App settings… (#2888). */
+export async function openAppSettings(win) {
+  await win.locator('.toolbar .toolbar-mark').click();
+  await win.getByRole('menuitem', { name: 'App settings…' }).click();
+}
+
 /** The right panel opens on the AI (#696): a script that works in the Inspector opens its tab first, as a person would. */
 export async function openInspector(win) {
   const tab = win.locator('#dock-tab-inspect');

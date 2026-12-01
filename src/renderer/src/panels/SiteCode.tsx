@@ -88,10 +88,10 @@ function CodeField({ id, label, info, value: saved, check, limit, rows, placehol
  */
 export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; developer: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
   const has = hasCode(site.headCode) || hasCode(site.globalCss);
-  if (!developer && !has) return <p className="site-code-note">Turn on Developer mode in Settings to add your own head code and CSS to the website.</p>;
+  if (!developer && !has) return <p className="site-code-note">Turn on Developer mode in App settings to add your own head code and CSS to the website.</p>;
   return (
     <>
-      {!developer && <p className="site-code-note">Turn on Developer mode in Settings to change this code.</p>}
+      {!developer && <p className="site-code-note">Turn on Developer mode in App settings to change this code.</p>}
       <CodeField
         id="site-head-code"
         label="Head code"

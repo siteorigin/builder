@@ -197,7 +197,7 @@ try {
   await eventually(async () => assert.equal(await frameAt(), '/'), 30000);
   await win.locator('button[title^="Preview:"]').click();
   const pill = win.getByRole('group', { name: 'Preview', exact: true });
-  const pageShown = win.locator('.project-title .page');
+  const pageShown = win.locator('.toolbar-page .page');
   // The Japanese page changed outside the visible Home preview, so Home need not report its revision.
   await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'), 30000);
   const publishedRevision = (await snapshot()).revision;

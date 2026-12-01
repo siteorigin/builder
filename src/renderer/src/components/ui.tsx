@@ -335,7 +335,8 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
       setTimeout(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
         const o = opener.current;
-        const back = o && o.isConnected ? o : fallbackIn(region.current);
+        // Not to an opener a layout change has stopped drawing (a toolbar control a narrow window lets go).
+        const back = o && o.isConnected && o.getClientRects().length > 0 ? o : fallbackIn(region.current);
         back?.focus({ preventScroll: true });
         if (dir && back) stepTab(back, dir);
       }, 0);

@@ -12,7 +12,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { createProject, launch } from '../harness.mjs';
+import { createProject, launch, openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('canvas preview status capture: set DESIGN_CAPTURE=1 to run');
@@ -189,7 +189,7 @@ await pause(300);
 await shot('status-error', '.canvas-state .status-card');
 // Developer mode, switched in Settings as a person would, so the editor's own copy of the setting changes.
 const developerMode = async (on) => {
-  await win.locator('[aria-label="Settings"]').click();
+  await openAppSettings(win);
   const sw = win.getByRole('switch', { name: 'Developer mode' });
   await sw.waitFor({ timeout: 8000 });
   if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click();

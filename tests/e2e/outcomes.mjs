@@ -198,8 +198,10 @@ try {
   assert.ok(!JSON.stringify(ended).includes('nobody-here'), 'the host path is hidden');
 
   step('a credential typed into Settings is kept out of the record');
-  await click((await find({ role: 'button', name: 'Settings', scope: 'editor' })).ref);
-  await until('ui.context', { dialog: 'Settings' });
+  await click((await find({ role: 'button', name: 'App', scope: 'editor' })).ref);
+  await until('ui.present', { role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' });
+  await click((await find({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).ref);
+  await until('ui.context', { dialog: 'App settings' });
   await click((await find({ role: 'tab', name: 'AI assistant', scope: 'editor' })).ref);
   await until('ui.present', { role: 'textbox', name: 'API key (optional)', scope: 'editor' });
   await act('ui.fill', { target: { ref: (await find({ role: 'textbox', name: 'API key (optional)', scope: 'editor' })).ref }, text: KEY });

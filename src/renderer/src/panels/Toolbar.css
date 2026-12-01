@@ -52,10 +52,10 @@
   .toolbar .icon-btn { flex: none; width: 28px; height: 28px; }
   /* At the narrowest start column a long page name is capped, so a long name, a long project name and the longest
      status still fit beside each other instead of running into the centre group. */
-  /* The switcher and status measure the room they have themselves, after whatever leads the bar (the home button now;
+  /* The crumbs and status measure the room they have themselves, after whatever leads the bar (Sidebar and the App menu;
      a menu button too where #1355 adds one), so a control added before them never starves them unnoticed. */
   .toolbar-group { container: chrome-start / inline-size; flex: 1 1 0; }
-  @container chrome-start (max-width: 362px) { .project-title .page { max-width: 128px; } .project-title .brand { display: none; } }
+  @container chrome-start (max-width: 328px) { .toolbar-page .page { max-width: 128px; } .toolbar-project .brand { display: none; } }
   /* The quiet states share one slot as wide as the widest of them ("AI is checking ›"), so typing, saving and the AI
      starting and finishing never move the switcher. Only a state that needs the author (the AI's question, an edit on
      hold, a conflict) may take more, and then the project name gives way so the page and chevron keep their room.
@@ -66,29 +66,29 @@
   .save-slot { display: flex; flex: 0 1 auto; width: 128px; min-width: min-content; }
   /* A state that needs the author is wider than the reserve: the slot takes its width. */
   .save-slot:has(.save-state:is(.ask, .wait, .error)) { width: auto; }
-  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .project-title { min-width: 150px; }
-  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .project-title .site { min-width: 48px; }
-  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .project-title .brand { display: none; }
+  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs { min-width: 150px; }
+  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project .site { min-width: 40px; }
+  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project .brand { display: none; }
   /* Narrower still (macOS at its smallest window with Preview colors or Notes in the bar) there is no room for both
-     names: the project's name steps out, beside a state that needs the author a little sooner. The page stays, and
-     the project is named in the switcher's tooltip and at the head of its menu. */
-  @container chrome-start (max-width: 378px) {
+     names: the Project menu steps out, beside a state that needs the author a little sooner. The page stays, and the
+     App menu carries the project's actions under its name meanwhile (Toolbar.tsx). */
+  @container chrome-start (max-width: 344px) {
     /* Only here may it shorten its words, keeping its glyph, a few letters and its chevron. Wider, it never needs to,
        and a shrinkable label can lose its last letter to rounding. */
     .save-slot:has(.save-state:is(.ask, .wait, .error)) { min-width: 96px; }
     .save-state:is(.ask, .wait, .error) { flex: 0 1 auto; min-width: 0; }
     .save-state:is(.ask, .wait, .error) .save-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .project-title { min-width: 76px; }
-    .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .project-title :is(.site, .brand, .sep) { display: none; }
+    .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs { min-width: 76px; }
+    .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }
   }
-  /* With the project's name out, the switcher's floor is the page and chevron (padding 10, a 4px gap, the page's 48, the
-     chevron's 14). These rules name the group so they outrank the switcher's own floors further down. */
-  @container chrome-start (max-width: 292px) { .toolbar-group .project-title { min-width: 76px; } .project-title :is(.site, .brand, .sep) { display: none; } }
+  /* With the project's name out, the crumbs' floor is the page and chevron (padding 10, a 4px gap, the page's 48, the
+     chevron's 14). These rules name the group so they outrank the crumbs' own floors further down. */
+  @container chrome-start (max-width: 258px) { .toolbar-group .toolbar-crumbs { min-width: 76px; } .toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; } }
   /* The tightest column (a guest's long session controls at the smallest window): a quiet status keeps its glyph alone,
      its words in its tooltip and the live announcement, and the page may shorten past its usual floor. */
-  @container chrome-start (max-width: 200px) {
-    .toolbar-group .project-title { min-width: 60px; }
-    .project-title .page { min-width: 32px; }
+  @container chrome-start (max-width: 166px) {
+    .toolbar-group .toolbar-crumbs { min-width: 60px; }
+    .toolbar-page .page { min-width: 32px; }
     .save-state:is(.saved, .pending) .save-text { display: none; }
   }
   .toolbar .segmented button { transition: background 120ms, color 120ms, box-shadow 120ms; }
@@ -99,14 +99,14 @@
   /* The home button is the app icon's tile itself (src/shared/app-icon.ts: white easing to its cool floor, a faint edge),
      a full 28px face with the --r-sm corners of the controls beside it, and Addo drawn on it. Hover firms its edge
      (to the 3:1 control edge in light) and shades the face a step, as a press does a little more. In dark the tile is a step off pure
-     white, so it does not outshine everything else in the bar. Set a little apart from Sidebar: it leaves the project,
-     and everything after it works on the project. */
+     white, so it does not outshine everything else in the bar. It opens the App menu (#2888), the first of the
+     App › Project › Page crumbs, and is set a little apart from them. */
   /* The shade is a second inset layer covering the whole face (under Addo, who is content), so it eases in. */
   .toolbar-mark {
     display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: 0 4px 0 0; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--mark-face); box-shadow: inset 0 0 0 1px var(--mark-edge), inset 0 0 0 14px transparent, var(--shadow-sm); cursor: pointer; transition: box-shadow 120ms;
   }
   .toolbar-mark:hover { box-shadow: inset 0 0 0 1px var(--mark-edge-hover), inset 0 0 0 14px var(--mark-shade-hover), var(--shadow-sm); }
-  .toolbar-mark:active { box-shadow: inset 0 0 0 1px var(--mark-edge-hover), inset 0 0 0 14px var(--mark-shade-press), var(--shadow-sm); }
+  .toolbar-mark:is(:active, [aria-expanded='true']) { box-shadow: inset 0 0 0 1px var(--mark-edge-hover), inset 0 0 0 14px var(--mark-shade-press), var(--shadow-sm); }
   .toolbar-mark svg { display: block; }
   /* High Contrast keeps the tile (it is the mark, and Addo is drawn for it); focus takes the system's highlight. */
   @media (forced-colors: active) { .toolbar-mark { forced-color-adjust: none; border: 1px solid ButtonText; } .toolbar-mark:focus-visible { outline-color: Highlight; } }
@@ -114,39 +114,51 @@
   /* Dividers mark sub-groups inside a region (viewport | mode, history | panels); regions themselves are set apart by
      the wider 18px grid gap, so a region boundary always reads wider than a divider (6px, the rule, 6px). */
   .toolbar-divider { flex: none; width: 1px; height: 18px; background: var(--border-strong); margin: 0; }
-  /* Never narrower than its parts at their floors (padding 10, three 4px gaps, the project name's 56, the separator's
-     6 and the chevron's 14), with 58px left for the page: a short page name ("⌂ Home", "⌂ About") stays whole in any of
-     the systems' fonts, and nothing in the switcher is drawn over the status beside it. */
-  .project-title { display: flex; align-items: center; gap: 4px; flex: 0 1000 auto; min-width: 158px; height: 28px; padding: 0 4px 0 6px; border-radius: var(--r-sm); border: 0; background: transparent; max-width: 380px; font-size: 13px; transition: background 120ms; }
-  .project-title:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+  /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
+     their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),
+     the separator's 10, and the Page menu (padding 10, the page's 48, a 4px gap and its 14px chevron), so a short page
+     name ("⌂ Home", "⌂ About") stays whole in any of the systems' fonts, and nothing in them is drawn over the status
+     beside them. */
+  .toolbar-crumbs { display: flex; align-items: center; flex: 0 1000 auto; min-width: 158px; max-width: 380px; height: 28px; font-size: 13px; }
+  .toolbar-project, .toolbar-page { display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 4px 0 6px; border-radius: var(--r-sm); border: 0; background: transparent; color: inherit; font-size: 13px; transition: background 120ms; }
+  .toolbar-project { padding-right: 2px; }
+  button:is(.toolbar-project, .toolbar-page):hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
   /* Pointer feedback as the icon buttons beside it give it (primitives.css .icon-btn:hover). */
-  :where(:root[data-appearance='dark']) .project-title:hover { background: var(--hover); }
+  :where(:root[data-appearance='dark']) button:is(.toolbar-project, .toolbar-page):hover { background: var(--hover); }
   /* Open menu triggers are drawn pressed in (a sunken fill and a 3:1 ring) while their menu is up, so the menu reads
      as coming from them. */
-  .project-title[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
+  :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
   /* Zoom already has its 3:1 edge: open, it is only sunken. */
   .toolbar .zoom-btn[aria-expanded='true'] { box-shadow: none; }
-  .project-title:is(:hover, [aria-expanded='true']) .chev { color: var(--text-2); }
+  button:is(.toolbar-project, .toolbar-page):is(:hover, [aria-expanded='true']) .chev { color: var(--text-2); }
   /* In dark the hover fill is lighter than the raised face, so a sunken trigger takes the darker background instead. */
-  :where(:root[data-appearance='dark']) { .project-title[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--bg); } }
+  :where(:root[data-appearance='dark']) { :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--bg); } }
   /* Breadcrumb weight, as in the status bar: the project is the quiet parent, the page (the answer to "where am I")
-     is the strong current item. The project name gives way first: its shrink weight is so much larger that the page
+     is the strong current item. The Project menu gives way first: its shrink weight is so much larger that the page
      loses nothing (not even the fraction of a pixel that would turn "Home" into "Ho…") until the project is at its
-     floor, and only then shortens itself rather than push the chevron out of the button. Whole numbers: a lone item
+     floor, and only then shortens itself rather than push its chevron out of its button. Whole numbers: a lone item
      with a shrink factor under 1 takes only that fraction of the overflow. */
-  .project-title .site { flex: 0 100000 auto; min-width: 56px; font-weight: 500; color: var(--text-2); }
+  /* Its floor is its parts' (padding 8, the name's 48, a 4px gap and the 12px chevron), and with a working copy's site
+     name beside it, that name's 40 and its gap too, until the narrow column lets it go. */
+  .toolbar-project { flex: 0 100000 auto; min-width: 72px; }
+  .toolbar-project:has(.brand) { min-width: 116px; }
+  @container chrome-start (max-width: 328px) { .toolbar-project:has(.brand) { min-width: 72px; } }
+  .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project { min-width: 64px; }
+  .toolbar-project .site { flex: 0 100000 auto; min-width: 48px; font-weight: 500; color: var(--text-2); }
   /* A working copy's site name (#176) gives way before the copy's own name does. */
-  .project-title .brand { flex: 0 1000000 auto; min-width: 40px; color: var(--text-3); font-weight: 400; }
-  /* A working copy's switcher carries the site's name too, and its floor makes room for it (and its gap) until the
-     narrow column lets it go. */
-  .project-title:has(.brand) { min-width: 202px; }
-  @container chrome-start (max-width: 362px) { .project-title:has(.brand) { min-width: 158px; } }
-  .project-title .sep { color: var(--text-3); flex: none; }
-  .project-title .page { display: inline-flex; align-items: center; gap: 4px; min-width: 48px; max-width: 200px; flex: 0 1 auto; color: var(--text); font-weight: 600; }
-  .project-title .page svg { width: 13px; height: 13px; flex: none; color: var(--text-2); }
-  .project-title .page.def { color: var(--plum); }
-  .project-title .page.def svg { color: var(--plum); }
-  .project-title .chev { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .toolbar-project .brand { flex: 0 1000000 auto; min-width: 40px; color: var(--text-3); font-weight: 400; }
+  /* A working copy's Project menu carries the site's name too, and the crumbs' floor makes room for it (and its gap)
+     until the narrow column lets it go. */
+  .toolbar-crumbs:has(.brand) { min-width: 202px; }
+  @container chrome-start (max-width: 328px) { .toolbar-crumbs:has(.brand) { min-width: 158px; } }
+  .toolbar-crumbs .sep { flex: none; width: 10px; color: var(--text-3); text-align: center; }
+  .toolbar-page { flex: 0 1 auto; }
+  .toolbar-page .page { display: inline-flex; align-items: center; gap: 4px; min-width: 48px; max-width: 200px; flex: 0 1 auto; color: var(--text); font-weight: 600; }
+  .toolbar-page .page svg { width: 13px; height: 13px; flex: none; color: var(--text-2); }
+  .toolbar-page .page.def { color: var(--plum); }
+  .toolbar-page .page.def svg { color: var(--plum); }
+  .toolbar-crumbs .chev { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .toolbar-project .chev { width: 12px; height: 12px; }
   /* The save state sits after the title, so its changing width never moves the title. Quiet while all is well, the
      AI's Sparkles in the accent while it works, and a tinted, ringed button with a chevron when something waits on
      the author: the AI's question in the AI's accent, a file conflict in red. Each state says itself in words. */
@@ -228,6 +240,7 @@
   .toolbar-group { min-width: 0; }
   /* Title bar: every empty stretch between controls is a window drag region, so double-clicking it does the
      system's title-bar action (Zoom on macOS: the window fills the screen without going full screen).
-     Controls opt out individually (the mark is a button too); the dividers and the blank end of the status slot drag. */
-  .toolbar :is(button, label, .segmented, .save-state) { -webkit-app-region: no-drag; }
+     Controls opt out individually (the mark is a button too), and so do the crumbs that name a place without a menu,
+     whose titles say what they are; the dividers and the blank end of the status slot drag. */
+  .toolbar :is(button, label, .segmented, .save-state, .toolbar-project, .toolbar-page) { -webkit-app-region: no-drag; }
 }

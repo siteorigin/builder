@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MOD } from '../harness.mjs';
+import { MOD, openAppSettings } from '../harness.mjs';
 import { buildSite, SITE_NAME } from './readme-site.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
@@ -390,7 +390,7 @@ await rightPanel(true);
 // ---- 10. Developer mode: the Code workspace, with a code component of the site's own ----
 await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), { workspaceKey, runId: 'run-readme', phase: 'idle' });
 await dismissToasts();
-await win.locator('[aria-label="Settings"]').first().click();
+await openAppSettings(win);
 await win.locator('.modal').waitFor();
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await pause(400);
