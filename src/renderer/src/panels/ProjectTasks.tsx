@@ -16,10 +16,9 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
 import { MAX_TASKS, newTaskId, projectTasks } from '@shared/tasks';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
-import { applyOps, projectHistory, toast, useStore } from '../store';
+import { applyOps, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
-import { DraftInput, openDialogs, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
-import { focusedSurface } from '../lib/history';
+import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { openTaskTarget, taskGroups, taskLinkChoices, taskTargetLabel } from '../lib/project-tasks';
 
@@ -73,6 +72,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   const composerRef = useRef<HTMLInputElement>(null);
   const focusFrame = useRef<number | null>(null);
   const noteFrame = useRef<number | null>(null);
+  const alive = useRef(true);
   const present = items.map((t) => t.id).join(' ');
   const [noteFor, setNoteFor] = useState<string | null>(null);
   // Why each task's title as typed can't be saved (it is empty), by task, shown under it.
@@ -84,6 +84,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   }, [asking, menu.close]);
   useEffect(
     () => () => {
+      alive.current = false;
       if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
       if (noteFrame.current !== null) cancelAnimationFrame(noteFrame.current);
     },
@@ -264,11 +265,12 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
               type="button"
               className={`task-link${link.gone ? ' gone' : ''}`}
               title={link.gone ? undefined : `Open ${link.text}`}
-              onClick={() =>
+              onClick={() => {
+                const startOpening = useStore.getState().snapshot?.workspaceKey;
                 void openTaskTarget(task.target!).then((ok) => {
-                  if (ok) onNavigate?.();
-                })
-              }
+                  if (ok && alive.current && useStore.getState().snapshot?.workspaceKey === startOpening) onNavigate?.();
+                });
+              }}
             >
               {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
               <span>{link.text}</span>
@@ -298,21 +300,8 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
     );
   };
 
-  // Undo and Redo from non-text task controls (checkboxes, buttons, links) undo the project even while hosted inside
-  // the toolbar popover, where `openMenus.count` suppresses Editor's global listener. Text fields keep native Undo.
-  const onSectionKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.defaultPrevented || isImeComposing(e) || menu.isOpen || openDialogs.length) return;
-    const mod = e.metaKey || e.ctrlKey;
-    const key = e.key.toLowerCase();
-    if (!mod || e.altKey || (key !== 'z' && key !== 'y')) return;
-    if (focusedSurface(e.target as HTMLElement) === 'text') return;
-    e.preventDefault();
-    e.stopPropagation();
-    projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
-  };
-
   return (
-    <section ref={sectionRef} className="tasks" aria-labelledby={titleId} data-tasks onKeyDown={onSectionKeyDown}>
+    <section ref={sectionRef} className="tasks" aria-labelledby={titleId} data-tasks>
       <div className="tasks-head">
         <ListTodo aria-hidden="true" />
         <h3 id={titleId} tabIndex={-1} data-tasks-heading>

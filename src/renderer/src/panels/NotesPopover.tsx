@@ -4,8 +4,9 @@ import { createPortal } from 'react-dom';
 import { StickyNote, Trash2, X } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
 import { projectTasks } from '@shared/tasks';
-import { getState, setState, useStore } from '../store';
+import { getState, projectHistory, setState, useStore } from '../store';
 import { openDialogs, openMenus, TOOLBAR_MOVED, useDialogOpen } from '../components/ui';
+import { focusedSurface } from '../lib/history';
 import { isRemoteShell } from '../lib/remote-session';
 import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
@@ -70,7 +71,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
       if (mode === 'trigger') {
         trigger.current?.focus();
       } else if (!document.activeElement || document.activeElement === document.body) {
-        (document.querySelector<HTMLElement>('.canvas [tabindex], .toolbar .project-title') ?? trigger.current)?.focus();
+        (document.querySelector<HTMLElement>('.canvas[tabindex], .canvas [tabindex]') ?? document.querySelector<HTMLElement>('.toolbar .project-title') ?? trigger.current)?.focus();
       }
     });
   }, []);
@@ -150,6 +151,7 @@ function NotesPopover({
   const canManage = useStore((s) => noteRights(s).manage);
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
+  const hadFocus = useRef(false);
   const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
   const didInitialFocus = useRef(false);
   const blurFrame = useRef<number | null>(null);
@@ -165,7 +167,7 @@ function NotesPopover({
   );
 
   // While a modal dialog covers the popover, wait behind the scrim and suspend the editor shortcut hold (as SharePopover
-  // does). When the modal closes and focus fell to body, return focus to a connected control in the popover.
+  // does). When the modal closes, pull focus back inside the popover if the modal left it on body or behind the popover.
   useEffect(() => {
     if (asking) {
       wasAsking.current = true;
@@ -176,13 +178,20 @@ function NotesPopover({
     wasAsking.current = false;
     const frame = requestAnimationFrame(() => {
       const el = box.current;
-      if (!el?.isConnected || openDialogs.length) return;
-      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!el?.isConnected || openDialogs.length || el.contains(document.activeElement)) return;
       const first = el.querySelector<HTMLElement>('textarea:not(:disabled), input:not(:disabled), button:not(:disabled)') ?? el;
       first.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [asking]);
+
+  // If a DOM update (e.g. Undo moving a task row between To do and Completed) unmounts the focused control without
+  // firing blur, keep focus on the popover so Redo and Escape still reach it.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!hadFocus.current || !el?.isConnected || openDialogs.length || document.querySelector(ownedMenu)) return;
+    if (!document.activeElement || document.activeElement === document.body) el.focus({ preventScroll: true });
+  });
 
   // The editor's own shortcuts stay out of the way while the popover is open, as for a menu.
   useEffect(() => {
@@ -333,6 +342,7 @@ function NotesPopover({
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
       style={pos ?? { right: 8, top: 52, opacity: 0 }}
+      onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
         // Focus that went nowhere (a row resolved, moved or deleted under it) is put back on the popover only if no
@@ -348,13 +358,31 @@ function NotesPopover({
         }
         // Tabbing or clicking away into the editor puts it away, so the editor's shortcuts work again; the trigger and
         // any menu owned by this popover stay part of it.
-        if (!e.currentTarget.contains(to) && !trigger.current?.contains(to) && !(to instanceof Element && (to.closest('.overlay-backdrop') || to.closest(ownedMenu)))) dismiss('none');
+        if (!e.currentTarget.contains(to)) {
+          hadFocus.current = false;
+          if (!trigger.current?.contains(to) && !(to instanceof Element && (to.closest('.overlay-backdrop') || to.closest(ownedMenu)))) dismiss('none');
+        }
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e) || e.repeat) return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeWithFlush('trigger');
+        if (e.defaultPrevented || isImeComposing(e)) return;
+        if (e.key === 'Escape') {
+          if (e.repeat) return;
+          e.preventDefault();
+          e.stopPropagation();
+          closeWithFlush('trigger');
+          return;
+        }
+        // Route project Undo/Redo from non-text controls inside the host popover (where openMenus suppresses Editor's
+        // global listener), including when Undo unmounts a row and focus settles on the popover itself.
+        if (!remote && !openDialogs.length && !document.querySelector(ownedMenu)) {
+          const mod = e.metaKey || e.ctrlKey;
+          const key = e.key.toLowerCase();
+          if (mod && !e.altKey && (key === 'z' || key === 'y') && focusedSurface(e.target as HTMLElement) !== 'text') {
+            e.preventDefault();
+            e.stopPropagation();
+            projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+          }
+        }
       }}
     >
       <div className="share-head">
