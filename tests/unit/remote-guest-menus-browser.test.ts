@@ -36,6 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null, dockOpen: false, keptSamples: [], keptSampleContent: [] }));",
   // The editor's own rule (Editor): over the host's project, a dialog it does not let a guest open is never mounted.
   "function Modals() { const kind = useStore((s) => { const k = s.modal?.kind; return k && isRemoteShell(s) && !REMOTE_MODALS.has(k) ? null : k; }); return kind === 'cmdk' ? h(CommandMenu) : kind === 'health' ? h(HealthModal) : null; }",
+  'window.store = useStore;',
   "window.__open = (kind) => flushSync(() => useStore.setState({ modal: { kind } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
 ].join('\n');
@@ -144,6 +145,20 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await load(null);
     expect(await listed(COMMANDS)).toEqual(COMMANDS.filter((c) => c !== 'Leave live session…'));
     expect(await listed(PANELS)).toEqual(PANELS);
+  });
+
+  it('offers no new page over a read-only project on this computer (#2723)', async () => {
+    await load(null);
+    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Read-only.', canUnlock: false } } }))");
+    await menuRows('Add page');
+    const row = page.locator('[role="option"]', { hasText: 'Add page…' });
+    expect(await row.getAttribute('aria-disabled')).toBe('true');
+    expect(await row.textContent()).toContain('Read-only');
+    // Choosing it anyway asks for no page.
+    await page.evaluate("window.__asked = 0; window.addEventListener('builder-add-page', () => window.__asked++)");
+    await row.click({ force: true });
+    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+    expect(await page.evaluate('window.__asked')).toBe(0);
   });
 
   /** The labels of Project health's buttons in the rows of a list. */
