@@ -107,7 +107,8 @@ try {
   await click({ role: 'button', name: 'Layers', region: 'Panels' });
   await until('ui.present', { role: 'treeitem', name: 'Split hero' });
   await click({ role: 'treeitem', name: 'Split hero' });
-  await click(editor('tab', 'Inspector'));
+  // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
+  await until('ui.present', { role: 'button', name: 'Inspector', region: 'Right panels' });
   await until('ui.present', editor('textbox', 'Heading'));
   await fill(editor('textbox', 'Heading'), HEADING);
   await press('Tab');
@@ -121,8 +122,8 @@ try {
   await until('ui.present', { role: 'heading', name: HEADING, scope: 'preview' });
 
   step('principal journey: a question asked in Ask mode is answered, and the site is unchanged');
-  // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
-  await click(editor('button', 'AI'));
+  // A project opens with the AI closed (#2964): the right rail's AI button shows it (#2965).
+  await click({ role: 'button', name: 'AI', region: 'Right panels' });
   await mode('Edit', 'Ask');
   await ok('assistant.script', { scenario: 'read-and-answer', params: { text: ANSWER } });
   const revisionBeforeAsk = (await summary()).revision;
