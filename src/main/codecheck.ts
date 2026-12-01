@@ -180,18 +180,19 @@ const BROWSER_TESTED = new Set(['window', 'document', 'localStorage', 'sessionSt
 /**
  * What a test says of where it runs: `t` when its being true means the code runs in the browser (`browser`, `typeof
  * window !== 'undefined'`), `f` when its being false does (`typeof window === 'undefined'`, `!browser`). A test of
- * anything else says neither. A name the code declares itself (`own`) is not the browser's.
+ * anything else says neither, and so does a name the code declares itself (`names.own`): only SvelteKit's `browser` is.
  */
-function browserTest(test: Node | undefined, own: ReadonlySet<string>): { t: boolean; f: boolean } {
+function browserTest(test: Node | undefined, names: ScriptNames): { t: boolean; f: boolean } {
   const none = { t: false, f: false };
+  const own = names.own;
   if (!test) return none;
-  if (test.type === 'Identifier') return test.name === 'browser' && !own.has('browser') ? { t: true, f: false } : none;
+  if (test.type === 'Identifier') return names.browser.has(test.name as string) ? { t: true, f: false } : none;
   if (test.type === 'UnaryExpression' && test.operator === '!') {
-    const inner = browserTest(test.argument as Node, own);
+    const inner = browserTest(test.argument as Node, names);
     return { t: inner.f, f: inner.t };
   }
   if (test.type === 'LogicalExpression' && (test.operator === '&&' || test.operator === '||')) {
-    const [l, r] = [browserTest(test.left as Node, own), browserTest(test.right as Node, own)];
+    const [l, r] = [browserTest(test.left as Node, names), browserTest(test.right as Node, names)];
     // a && b is true only when both are, and false when either is; a || b the other way round.
     return test.operator === '&&' ? { t: l.t || r.t, f: l.f && r.f } : { t: l.t && r.t, f: l.f || r.f };
   }
@@ -210,13 +211,13 @@ function browserTest(test: Node | undefined, own: ReadonlySet<string>): { t: boo
 }
 
 /** The child of a branch that runs only in the browser, by its key: the arm or operand a browser test leads to. */
-function browserBranch(n: Node, own: ReadonlySet<string>): string | null {
+function browserBranch(n: Node, names: ScriptNames): string | null {
   if (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') {
-    const test = browserTest(n.test as Node, own);
+    const test = browserTest(n.test as Node, names);
     return test.t ? 'consequent' : test.f ? 'alternate' : null;
   }
   if (n.type === 'LogicalExpression') {
-    const left = browserTest(n.left as Node, own);
+    const left = browserTest(n.left as Node, names);
     return (n.operator === '&&' && left.t) || (n.operator === '||' && left.f) ? 'right' : null;
   }
   return null;
@@ -234,37 +235,51 @@ const browserOnlyMarkup = (n: Node, parent: Node | null) =>
   n.type === 'AttachTag' ||
   n.type === 'TransitionDirective' ||
   n.type === 'AnimateDirective' ||
-  (domElement(parent) && (n.type === 'OnDirective' || (n.type === 'BindDirective' && n.name === 'this') || (n.type === 'Attribute' && /^on/i.test(String(n.name)))));
+  (domElement(parent) && (n.type === 'OnDirective' || (n.type === 'BindDirective' && n.name === 'this') || (n.type === 'Attribute' && /^on/.test(String(n.name)))));
 
 /** TypeScript that is erased before the code runs: types, interfaces and annotations. */
 const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'].includes(n.type);
 
+/** The names a script can see that are the component's own (`own`), and those that name SvelteKit's `browser`. */
+interface ScriptNames {
+  own: ReadonlySet<string>;
+  browser: ReadonlySet<string>;
+}
+
+/** Where SvelteKit's `browser` comes from. */
+const BROWSER_MODULES = new Set(['$app/env', '$app/environment']);
+
 /**
- * The names a component's scripts declare at their top level (variables, functions, classes, imports), which are the
- * component's own and not the browser's. Declarations erased with the types (`declare`, type-only imports) are not, nor
- * SvelteKit's own `browser`.
+ * The names a script declares at its top level (variables, functions, classes, imports), added to those of the script
+ * around it (`outer`: the module script's, for the instance script): the component's own, not the browser's.
+ * Declarations erased with the types (`declare`, type-only imports) are not.
  */
-function declaredNames(ast: Node): Set<string> {
-  const names = new Set<string>();
+function scriptNames(script: Node | null | undefined, outer: ScriptNames = { own: new Set(), browser: new Set() }): ScriptNames {
+  const own = new Set(outer.own);
+  const browser = new Set(outer.browser);
   const bind = (p: Node | null | undefined) => {
     if (!p) return;
-    if (p.type === 'Identifier') names.add(p.name as string);
-    else if (p.type === 'ObjectPattern') for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
+    if (p.type === 'Identifier') {
+      own.add(p.name as string);
+      browser.delete(p.name as string);
+    } else if (p.type === 'ObjectPattern') for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
     else if (p.type === 'ArrayPattern') for (const e of p.elements as Array<Node | null>) bind(e);
     else if (p.type === 'AssignmentPattern') bind(p.left as Node);
     else if (p.type === 'RestElement') bind(p.argument as Node);
   };
-  for (const script of [ast.module, ast.instance] as Array<Node | null | undefined>) {
-    for (const raw of ((script?.content as Node | undefined)?.body as Node[] | undefined) ?? []) {
-      const st = raw.type === 'ExportNamedDeclaration' && raw.declaration ? (raw.declaration as Node) : raw;
-      if (st.declare || st.importKind === 'type') continue;
-      if (st.type === 'VariableDeclaration') for (const d of st.declarations as Node[]) bind(d.id as Node);
-      else if (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') bind(st.id as Node);
-      // SvelteKit's `browser` is the browser test itself.
-      else if (st.type === 'ImportDeclaration' && (st.source as Node).value !== '$app/environment') for (const spec of st.specifiers as Node[]) if (spec.importKind !== 'type') bind(spec.local as Node);
-    }
+  for (const raw of ((script?.content as Node | undefined)?.body as Node[] | undefined) ?? []) {
+    const st = raw.type === 'ExportNamedDeclaration' && raw.declaration ? (raw.declaration as Node) : raw;
+    if (st.declare || st.importKind === 'type') continue;
+    if (st.type === 'VariableDeclaration') for (const d of st.declarations as Node[]) bind(d.id as Node);
+    else if (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') bind(st.id as Node);
+    else if (st.type === 'ImportDeclaration')
+      for (const spec of st.specifiers as Node[]) {
+        if (spec.importKind === 'type') continue;
+        bind(spec.local as Node);
+        if (BROWSER_MODULES.has(String((st.source as Node).value)) && spec.type === 'ImportSpecifier' && nameOf(spec.imported as Node, false) === 'browser') browser.add(String((spec.local as Node).name));
+      }
   }
-  return names;
+  return { own, browser };
 }
 
 /** What a component that touches a browser-only object while its page renders on the server is told. */
@@ -294,7 +309,9 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
  */
 function browserGlobalAt(ast: Node): Node | null {
   let found: Node | null = null;
-  const own = declaredNames(ast);
+  const moduleNames = scriptNames(ast.module as Node | null);
+  const instanceNames = scriptNames(ast.instance as Node | null, moduleNames);
+  let names = moduleNames;
   const visit = (node: unknown, deferred: number, parent: Node | null, key: string) => {
     if (found || !node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -305,17 +322,19 @@ function browserGlobalAt(ast: Node): Node | null {
     if (typeof n.type !== 'string') return;
     if (n.type === 'Identifier') {
       const name = n.name as string;
-      if (deferred === 0 && BROWSER_ONLY.has(name) && !own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      if (deferred === 0 && BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
       return;
     }
     if (typeOnly(n) || n.declare === true || browserOnlyMarkup(n, parent)) return;
     const fn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
     const later = deferred + (fn && !runsWhereWritten(parent, key) ? 1 : 0);
     // Children whose code runs only in the browser.
-    const guarded = browserBranch(n, own);
+    const guarded = browserBranch(n, names);
     for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], later + (k === guarded ? 1 : 0), n, k);
   };
   visit(ast.module, 0, null, 'module');
+  // The instance script and the markup see the module script's names too.
+  names = instanceNames;
   visit(ast.instance, 0, null, 'instance');
   visit(ast.fragment, 0, null, 'fragment');
   return found;

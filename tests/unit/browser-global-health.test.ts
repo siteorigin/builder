@@ -73,7 +73,8 @@ describe('browser-only objects in a saved code component', () => {
     ['an if guard', script("\tlet width = 0;\n\tif (typeof window !== 'undefined') width = window.innerWidth;")],
     ['an event handler', script('\tlet width = $state(0);', '<button onclick={() => (width = window.innerWidth)}>{width}</button>')],
     ['the server arm of a typeof window test', script("\tlet width = typeof window === 'undefined' ? 0 : window.innerWidth;")],
-    ['a typeof window && guard', script("\tlet width = typeof window !== 'undefined' && window.innerWidth;")]
+    ['a typeof window && guard', script("\tlet width = typeof window !== 'undefined' && window.innerWidth;")],
+    ["SvelteKit's browser", script("\timport { browser } from '$app/env';\n\tconst width = browser ? window.innerWidth : 0;")]
   ])('clears once the code uses it inside %s', async (_, source) => {
     const { s } = await make();
     const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'ViewportWidth', source: TOP_LEVEL }] }, { label: 'x' });
@@ -119,6 +120,16 @@ describe('browserGlobalLine', () => {
     expect(browserGlobalLine("<script lang=\"ts\">\n\ttype Doc = typeof document;\n\tlet d: Doc | null = null;\n\tlet width = (window as Window).innerWidth;\n</script>\n<p>{width}{d}</p>\n")).toBe(4);
   });
 
+  it('takes only SvelteKit’s browser for a browser test', () => {
+    expect(browserGlobalLine(script('\tlet width = 0;\n\t{\n\t\tconst browser = true;\n\t\twidth = !browser ? 0 : window.innerWidth;\n\t}'))).toBe(5);
+    expect(browserGlobalLine(script("\timport { building as browser } from '$app/environment';\n\tconst width = browser ? window.innerWidth : 0;"))).toBe(3);
+    expect(browserGlobalLine(script("\timport { browser as inBrowser } from '$app/environment';\n\tconst width = inBrowser ? window.innerWidth : 0;"))).toBeNull();
+  });
+
+  it('keeps the instance script’s names out of the module script', () => {
+    expect(browserGlobalLine('<script module>\n\texport const width = window.innerWidth;\n</script>\n<script>\n\tconst window = { innerWidth: 640 };\n</script>\n<p>{width}</p>\n')).toBe(2);
+  });
+
   it('finds the line it is on', () => {
     expect(browserGlobalLine(script("\tlet a = 1;\n\tlet b = 2;\n\tconst saved = localStorage.getItem('x');"))).toBe(4);
     expect(browserGlobalLine(script("\tlet width = 0;\n\tif (typeof window !== 'object') width = window.innerWidth;"))).toBe(3);
@@ -131,6 +142,8 @@ describe('browserGlobalLine', () => {
   it('finds what a component prop or an option passes, which the server reads', () => {
     expect(browserGlobalLine(script("\timport Child from './Child.svelte';", '<Child onReady={window.alert} />'))).toBe(4);
     expect(browserGlobalLine(script('\tlet x = 1;', '<select><option onclick={window.alert}>a</option></select>'))).toBe(4);
+    // Only a lower-case on… attribute is an event handler.
+    expect(browserGlobalLine(script('\tlet x = 1;', '<button ONCLICK={window.alert}>Hi</button>'))).toBe(4);
   });
 
   it('ignores markup only the browser runs, but not a test that runs on both', () => {
