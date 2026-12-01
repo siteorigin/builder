@@ -8068,8 +8068,11 @@ export class Controller {
     return this.onePublication(() => timed('controller.pushPublication', () => this.pushPublicationNow(s, opts), (r) => ({ ok: r?.ok ?? false }))());
   }
 
-  /** `binding`: the binding the push was asked for: one changed since pushes nothing. */
-  private async pushPublicationNow(s: ProjectSession | null, opts: { commit?: Oid; signal?: AbortSignal; binding?: string }): Promise<PushPublicationResult> {
+  /**
+   * `binding`: the binding the push was asked for: one changed since pushes nothing. `sending`: told that the push is
+   * about to be sent, before the last check that it still may be.
+   */
+  private async pushPublicationNow(s: ProjectSession | null, opts: { commit?: Oid; signal?: AbortSignal; binding?: string; sending?: () => Promise<void> }): Promise<PushPublicationResult> {
     const blocked = await this.remoteBlocked(s);
     if (blocked || !s) return blocked!;
     let state: RemoteState | null;
@@ -8099,6 +8102,7 @@ export class Controller {
     const secrets = await this.publicationSecrets(s);
     if ('failed' in secrets) return { ok: false, code: 'failed', message: secrets.failed.replace('so it was not prepared', 'so it was not pushed') };
     const tokens = [credential.token, ...secrets.values];
+    await opts.sending?.();
     // The project closed, or another app took it over, while the credential and secrets were read: nothing is sent.
     if (this.session !== s || this.closing || s.readOnly || opts.signal?.aborted || !(await s.stillOwner())) return { ok: false, code: 'closed', message: 'The project was closed before it was published, so nothing was sent.' };
     try {
@@ -8268,10 +8272,11 @@ export class Controller {
       const prepared = await this.preparePublicationNow(s, run.signal, after, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
-      const notSent = s ? await this.publishSending(s, 'git', bindingId) : null;
-      const pushed = await this.pushPublicationNow(s, { commit: prepared.commit, signal: run.signal, binding: bindingId });
+      let notSent: (() => Promise<void>) | null = null;
+      const sending = async () => void (notSent = s ? await this.publishSending(s, 'git', bindingId) : null);
+      const pushed = await this.pushPublicationNow(s, { commit: prepared.commit, signal: run.signal, binding: bindingId, sending });
       if (!pushed.ok) {
-        if (pushed.code !== 'outcome-unknown') await notSent?.();
+        if (pushed.code !== 'outcome-unknown') await (notSent as (() => Promise<void>) | null)?.();
         if (s) await this.refreshPublishing(s);
         // Stopped before anything was sent; a push stopped once sent stays unknown (outcome-unknown), for Check to settle.
         return run.signal.aborted && (pushed.code === 'cancelled' || pushed.code === 'closed') ? stopped() : shownRemoteFailure(pushed);
@@ -8656,16 +8661,17 @@ export class Controller {
           beforeUpload: async () => {
             const gone = () => this.session !== s || this.closing;
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
+            // Marked before the checks below, which are the last things waited for before anything is sent.
+            notSent = await this.publishSending(s, 'host', bound.id);
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
             if (!sameTarget(await readDeployBinding(s.dir, owner).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
-            notSent = await this.publishSending(s, 'host', bound.id);
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
           }
         });
         if (!d.ok) {
-          if (d.code !== 'outcome-unknown') await (notSent as (() => Promise<void>) | null)?.();
+          if (d.code !== 'outcome-unknown' && !d.mayBeLive) await (notSent as (() => Promise<void>) | null)?.();
           await this.refreshPublishing(s);
           outcome.result = fail(d.code, d.message, { warnings: clean(notes).map((n) => n.message) });
           return { ok: false, message: '', warnings: [] };

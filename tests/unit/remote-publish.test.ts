@@ -593,7 +593,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     expect(status()).toMatchObject({ state: 'live' });
     // A push whose outcome is unknown leaves it unsaid, until a push settles it.
     const transport = c.remoteTransport;
-    c.remoteTransport = { ...transport, push: async () => Promise.reject(new GitError('outcome-unknown', 'Lost.')) };
+    c.remoteTransport = {
+      ...transport,
+      push: async () => {
+        // Said before anything is sent.
+        expect(JSON.parse(readFileSync(join(dir, '.siteorigin/publish-history.json'), 'utf8')).git.unconfirmed).toBe(true);
+        throw new GitError('outcome-unknown', 'Lost.');
+      }
+    };
     expect(await publish()).toMatchObject({ ok: false, code: 'outcome-unknown' });
     expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
     expect(rows()).toHaveLength(2);

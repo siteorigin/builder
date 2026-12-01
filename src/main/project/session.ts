@@ -192,13 +192,15 @@ const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json
  */
 const ASSET_TOKEN_RE = /-([a-f0-9]{8})(?:-\d+w)?\.[a-z0-9]+$/;
 const assetToken = (name: string) => name.match(ASSET_TOKEN_RE)?.[1] ?? name;
+/** A file directly in the library's folder, where imports go. */
+const LIBRARY_FOLDER_FILE = /^static\/assets\/[^/]+$/;
 /**
  * Whether a project file a snapshot takes can be one of the website's written by hand: source that is no authored
  * component (a document holds those), a public file, or a file that builds the website. A file in the library's folder
  * named as the app names an import is the library's, kept there for Undo once removed; any other there is the author's.
  */
 const writtenByHand = (path: string) =>
-  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(path.startsWith('static/assets/') && ASSET_TOKEN_RE.test(path)));
+  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(LIBRARY_FOLDER_FILE.test(path) && ASSET_TOKEN_RE.test(path)));
 /** How many answers (a stored version or a project file, and a token) the session remembers before starting over. */
 const MENTION_CACHE_LIMIT = 200_000;
 /** Project files are searched this much at a time, so a file of any size can be searched. */
