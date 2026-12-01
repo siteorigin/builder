@@ -587,20 +587,28 @@ export const rowCells = (row: FieldRow): CellRow[] => (row.schema.type === 'list
 /** The kinds of cell that can title a row: the ones a layout can show as its heading (words and numbers). */
 export const TITLE_CELL_TYPES: readonly ListCellType[] = ['string', 'number', 'enum'];
 
-/** The cells that can title a row, in their order. */
-export const titleCells = (row: FieldRow): CellRow[] => rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type));
-
-/** The row key the cells' title is chosen by: the cell's name, or its key while it is new; none when its cell has gone or can no longer title a row. */
-export const rowTitleKey = (row: FieldRow): string => {
-  const t = row.schema.type === 'list' ? row.schema.titleField : undefined;
-  return t && titleCells(row).some((c) => cellKeyOf(c) === t) ? t : '';
+/** The cells a row's title can be chosen from: those that can title one, and the one it already is (a project can hold any). */
+export const titleChoices = (row: FieldRow): CellRow[] => {
+  const t = rowTitleKey(row);
+  return rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type) || cellKeyOf(c) === t);
 };
 
-/** The row with its cells as edited. A title whose cell has gone, or can no longer be one, is dropped, so a new cell never inherits it. */
+/** The row key the cells' title is chosen by: the cell's name, or its key while it is new; none when its cell has gone. */
+export const rowTitleKey = (row: FieldRow): string => {
+  const t = row.schema.type === 'list' ? row.schema.titleField : undefined;
+  return t && rowCells(row).some((c) => cellKeyOf(c) === t) ? t : '';
+};
+
+/**
+ * The row with its cells as edited. A title whose cell has gone is dropped, so a new cell never inherits it, and so is
+ * one a new cell is changed to a kind that cannot title a row; a saved cell's is left as the project has it.
+ */
 export function rowWithCells(row: FieldRow, cells: CellRow[]): FieldRow {
   if (row.schema.type !== 'list') return row;
   const next: FieldRow = { ...row, cells, schema: { ...row.schema } };
-  if (!rowTitleKey(next)) delete (next.schema as ListFieldSchema).titleField;
+  const title = rowTitleKey(next);
+  const cell = title ? cells.find((c) => cellKeyOf(c) === title) : undefined;
+  if (!cell || (cell.added && !TITLE_CELL_TYPES.includes(cell.schema.type))) delete (next.schema as ListFieldSchema).titleField;
   return next;
 }
 
@@ -639,7 +647,7 @@ export function cellProblems(row: FieldRow): Map<string, string> {
   // and of all but the first when every one of them is.
   for (const same of groups.values()) {
     if (same.length < 2) continue;
-    const changed = same.filter((c) => c.added || c.savedLabel === undefined || c.savedLabel.trim() !== c.schema.label.trim());
+    const changed = same.filter((c) => c.added || c.savedLabel === undefined || c.savedLabel.trim().toLowerCase() !== c.schema.label.trim().toLowerCase());
     for (const c of changed.length === same.length ? changed.slice(1) : changed) out.set(cellKeyOf(c), `Another field is already called “${c.schema.label.trim()}”.`);
   }
   return out;

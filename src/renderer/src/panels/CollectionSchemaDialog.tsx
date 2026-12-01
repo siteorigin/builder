@@ -14,7 +14,7 @@ import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleCells, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
+import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
@@ -674,13 +674,15 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
             className="select"
             value={title}
             onChange={(e) => {
-              const { titleField: _t, ...rest } = s;
-              void _t;
-              onChange({ ...row, schema: { ...rest, ...(e.target.value ? { titleField: e.target.value } : {}) } });
+              // Changed in place, so choosing the title it had again leaves the field as it was.
+              const next = { ...s };
+              if (e.target.value) next.titleField = e.target.value;
+              else delete next.titleField;
+              onChange({ ...row, schema: next });
             }}
           >
             <option value="">Its position (“{s.itemLabel.trim() || 'Item'} 1”)</option>
-            {titleCells(row).map((c) => (
+            {titleChoices(row).map((c) => (
               <option key={keyOf(c)} value={keyOf(c)}>
                 {c.schema.label.trim() || 'Untitled field'}
               </option>
@@ -707,7 +709,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
             <li key={key} className="cs-cell" data-cell={`${uid}:${key}`}>
               <div className="cs-cell-head">
                 <Field label="Label" controlId={`${id}-label`} error={problems.get(key)}>
-                  <input id={`${id}-label`} className="input" maxLength={80} value={cell.label} onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()} />
+                  <input id={`${id}-label`} className="input" aria-label={`Label of field ${i + 1} in ${listName}`} maxLength={80} value={cell.label} onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()} />
                 </Field>
                 {c.added ? (
                   <Field label="Kind" controlId={`${id}-kind`}>
@@ -741,7 +743,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                   <input type="checkbox" aria-label={`Several lines: ${name}`} checked={!!cell.multiline} onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })} /> Several lines
                 </label>
               )}
-              {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} owner={name} />}
+              {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} owner={`${name} in ${listName}`} />}
             </li>
           );
         })}

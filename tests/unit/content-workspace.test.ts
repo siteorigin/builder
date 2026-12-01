@@ -44,7 +44,7 @@ import {
   rowCells,
   rowTitleKey,
   rowWithCells,
-  titleCells,
+  titleChoices,
   type FieldRow,
   type ListCellType,
   schemaDraftOf,
@@ -968,13 +968,17 @@ describe('a list field in the schema dialog (#2939)', () => {
       ['Done', 'boolean']
     ]);
     const [heading, done] = rowCells(row);
-    expect(titleCells(row).map((c) => c.key)).toEqual([heading.key]);
+    expect(titleChoices(row).map((c) => c.key)).toEqual([heading.key]);
     const titled = { ...row, schema: { ...row.schema, titleField: heading.key } as FieldRow['schema'] };
     expect(rowTitleKey(titled)).toBe(heading.key);
     // Made a yes or no, the field stops titling the row, and stays clear when it is made words again.
     const yesNo = rowWithCells(titled, [{ ...heading, schema: newCellSchema('boolean', 'Heading') }, done]);
     expect((yesNo.schema as ListFieldSchema).titleField).toBeUndefined();
     expect(rowTitleKey(rowWithCells(yesNo, [heading, done]))).toBe('');
+    // A title the project already has on a saved yes or no is left as it is, and still shown among the choices.
+    const kept = { ...row, schema: { ...row.schema, titleField: 'done' } as FieldRow['schema'], cells: [{ name: 'heading', schema: heading.schema }, { name: 'done', schema: done.schema }] };
+    expect(rowTitleKey(rowWithCells(kept, rowCells(kept)))).toBe('done');
+    expect(titleChoices(kept).map((c) => c.name)).toEqual(['heading', 'done']);
   });
 
   it('does not count a field moved and moved back as a change, and refuses more fields than a row holds', () => {
