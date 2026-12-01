@@ -2730,3 +2730,73 @@ describe('the digest of what a publish hands the host (#2651)', () => {
     expect(deployDigest({ artifact: artifact({ server: [file('server/index.js', 'run()'), file('functions/render.mjs', 'export {}')] }) }, '1.0.0')).toBe(full);
   });
 });
+
+describe('the author’s own domains on the target, from the Publish dialog (#2645)', () => {
+  it('adds a domain at the host, lists and checks it as the host has it, and removes it', async () => {
+    const { c, host, binding } = await bound();
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    // As the author typed it: trimmed and in lower case before the host is asked.
+    const added = await c.hostingAddDomain({ bindingId: binding.id, name: '  WWW.Books.Example ' });
+    expect(added).toEqual({ ok: true, domain: { name: 'www.books.example', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.books.example', value: expect.stringMatching(/\.netlify\.app$/) }], needsManagedDns: false } });
+    // Adding it again reports it again.
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toEqual(added);
+    const apex = await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' });
+    expect(apex).toMatchObject({ ok: true, domain: { name: 'books.example', records: [{ type: 'ALIAS', or: [{ type: 'A' }] }] } });
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }, { name: 'books.example' }] });
+
+    host.progressDomain('www.books.example', { status: 'issuing-certificate' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toEqual({ ok: true, domain: { name: 'www.books.example', status: 'issuing-certificate', records: [], needsManagedDns: false } });
+    host.progressDomain('www.books.example', { status: 'live' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true, domain: { status: 'live' } });
+
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: true });
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }] });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'not-found' });
+    // Removing one the target doesn't have does nothing.
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: true });
+  });
+
+  it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {
+    const { c, host, binding } = await bound();
+    for (const name of ['https://books.example/', 'books', '', 42, 'books.example:8080'])
+      expect(await c.hostingAddDomain({ bindingId: binding.id, name })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('domain name') });
+    expect(await c.hostingDomains(`hb_${'0'.repeat(24)}`)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingAddDomain({ bindingId: 'nope', name: 'books.example' })).toMatchObject({ ok: false, code: 'invalid' });
+    // One method missing, or a claim that isn't true: the host is never asked.
+    for (const adapter of [{ ...host.adapter, removeDomain: undefined }, { ...host.adapter, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }] as const) {
+      c.hostingProviders = { netlify: adapter as typeof host.adapter };
+      expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('Netlify’s own settings') });
+      expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    }
+    expect(host.domains.size).toBe(0);
+  });
+
+  it('says the host’s own refusals, and never shows a record holding a saved token or one it can’t read', async () => {
+    const { c, host, binding } = await bound();
+    const add = host.adapter.addDomain!;
+    host.adapter.addDomain = async () => {
+      throw new HostingError('managed-dns-required', 'Cloudflare Pages serves books.example only once its DNS is on this Cloudflare account.');
+    };
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: false, code: 'managed-dns-required', message: 'Cloudflare Pages serves books.example only once its DNS is on this Cloudflare account.' });
+    host.adapter.addDomain = async () => {
+      throw new HostingError('domain-in-use', `books.example is already attached to another site (${TOKEN}).`);
+    };
+    const inUse = await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' });
+    expect(inUse).toMatchObject({ ok: false, code: 'domain-in-use' });
+    expect(JSON.stringify(inUse)).not.toContain(TOKEN);
+
+    host.adapter.addDomain = add;
+    await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+    const target = [...host.domains.values()][0];
+    // A record naming the token, or one whose value is no text: neither is shown, nor the domain with an incomplete set.
+    target.get('www.books.example')!.records = [{ type: 'TXT', name: '_check.www.books.example', value: `verify=${TOKEN}` }];
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('could not be read') });
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    target.get('www.books.example')!.records = [{ type: 'MX', name: 'www.books.example', value: 'mail.example' } as never];
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    // A failed domain always says why.
+    target.get('www.books.example')!.records = [];
+    target.get('www.books.example')!.status = 'failed';
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [{ name: 'www.books.example', status: 'failed', reason: 'The host gave no reason.', records: [], needsManagedDns: false }] });
+  });
+});

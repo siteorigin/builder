@@ -620,3 +620,18 @@ export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ sour
 
 /** What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. */
 export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;
+
+/** The author's own domains on the project's target (#2645), as the host reports them. */
+export type HostingDomainsResult = { ok: true; domains: HostingDomain[] } | HostingFailure;
+
+/** One domain on the project's target (its binding's ID, as the author confirmed it), by the name the author typed. */
+export interface HostingDomainRequest {
+  bindingId: string;
+  name: string;
+}
+
+/** What adding or checking a domain came to: the domain as the host has it now. */
+export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingFailure;
+
+/** What removing a domain came to. */
+export type HostingRemoveDomainResult = { ok: true } | HostingFailure;

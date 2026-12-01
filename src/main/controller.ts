@@ -69,6 +69,7 @@ import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_B
 import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
+import { shownDomain } from './hosting/shown-domain';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
@@ -100,6 +101,7 @@ import {
   HOSTING_CONNECTION_ID_RE,
   HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
+  hostingDomainName,
   hostingTokenOk,
   isHostingProvider,
   type HostingAccount,
@@ -117,6 +119,10 @@ import {
   type HostingLiveFailure,
   type HostingConnection,
   type HostingConnectResult,
+  type HostingDomain,
+  type HostingDomainResult,
+  type HostingDomainsResult,
+  type HostingRemoveDomainResult,
   type HostingFailure,
   type HostingProviderId,
   type HostingPublishRequest,
@@ -9875,6 +9881,119 @@ export class Controller {
       return { ok: true, variable: { name, host: true, local } };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
+    }
+  }
+
+  /**
+   * The open project's target for the author's own domains (#2645): bound for the way the website goes out now, as the
+   * author confirmed it (`bindingId`), at a host that can attach domains to that kind of target, with its token.
+   */
+  private async hostingDomainTarget(bindingId: unknown): Promise<{ s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] } | HostingFailure> {
+    const s = this.session;
+    if (!s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
+    const bound = await this.hostingBinding();
+    if (!bound.ok) return bound;
+    const binding = bound.binding;
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+    if ('ok' in access) return access;
+    const label = HOSTING_PROVIDER_LABELS[binding.provider];
+    if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.domains) return { ok: false, code: 'unsupported-target', message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.` };
+    if (this.session !== s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: access.secrets };
+  }
+
+  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */
+  private static domainAsked(request: unknown): { bindingId: unknown; name: string } | null {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    const name = hostingDomainName(r.name);
+    return name ? { bindingId: r.bindingId, name } : null;
+  }
+
+  /** What a host's answer about a domain says to the editor: the domain itself, or why it can't be shown. */
+  private static domainShown(said: unknown, name: string, secrets: readonly string[]): HostingDomainResult {
+    const domain = shownDomain(said, secrets);
+    if (!domain || domain.name !== name) return { ok: false, code: 'failed', message: `The host’s answer about ${name} could not be read. Check again in a moment.` };
+    return { ok: true, domain };
+  }
+
+  /** The author's own domains on the target the author confirmed (`bindingId`), as its host has them now (#2645). */
+  hostingDomains(bindingId: unknown): Promise<HostingDomainsResult> {
+    return timed('controller.hostingDomains', () => this.hostingDomainsNow(bindingId), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingDomainsNow(bindingId: unknown): Promise<HostingDomainsResult> {
+    try {
+      const at = await this.hostingDomainTarget(bindingId);
+      if ('ok' in at) return at;
+      let listed: unknown;
+      try {
+        listed = await at.adapter.listDomains!(at.token, at.target);
+      } catch (e) {
+        return this.hostingFailed(e, at.secrets);
+      }
+      if (!Array.isArray(listed)) return { ok: false, code: 'failed', message: 'The host’s list of domains could not be read. Try again.' };
+      const domains = listed.map((d) => shownDomain(d, at.secrets)).filter((d): d is HostingDomain => !!d);
+      // Each once, in the order the host gave them.
+      return { ok: true, domains: domains.filter((d, i) => domains.findIndex((o) => o.name === d.name) === i) };
+    } catch {
+      return { ok: false, code: 'failed', message: 'The host’s list of domains could not be read. Try again.' };
+    }
+  }
+
+  /**
+   * Attach the domain the author typed to the target they confirmed (#2645), or report it again when the target has
+   * it already. The host says which records it needs; the app never changes the domain's DNS or nameservers.
+   */
+  hostingAddDomain(request: unknown): Promise<HostingDomainResult> {
+    return timed('controller.hostingAddDomain', () => this.hostingDomainCall(request, 'add'), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  /** One domain on the target the author confirmed, as its host has it now: checked again on demand (#2645). */
+  hostingCheckDomain(request: unknown): Promise<HostingDomainResult> {
+    return timed('controller.hostingCheckDomain', () => this.hostingDomainCall(request, 'check'), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingDomainCall(request: unknown, doing: 'add' | 'check'): Promise<HostingDomainResult> {
+    const asked = Controller.domainAsked(request);
+    if (!asked) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
+    const { name } = asked;
+    try {
+      const at = await this.hostingDomainTarget(asked.bindingId);
+      if ('ok' in at) return at;
+      let said: unknown;
+      try {
+        said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name) : await at.adapter.getDomain!(at.token, at.target, name);
+      } catch (e) {
+        return this.hostingFailed(e, at.secrets);
+      }
+      return Controller.domainShown(said, name, at.secrets);
+    } catch {
+      return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
+    }
+  }
+
+  /** Take the domain off the target the author confirmed (#2645): one it doesn't have is already off. */
+  hostingRemoveDomain(request: unknown): Promise<HostingRemoveDomainResult> {
+    return timed('controller.hostingRemoveDomain', () => this.hostingRemoveDomainNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingRemoveDomainNow(request: unknown): Promise<HostingRemoveDomainResult> {
+    const asked = Controller.domainAsked(request);
+    if (!asked) return { ok: false, code: 'invalid', message: 'That isn’t a domain name.' };
+    try {
+      const at = await this.hostingDomainTarget(asked.bindingId);
+      if ('ok' in at) return at;
+      try {
+        await at.adapter.removeDomain!(at.token, at.target, asked.name);
+      } catch (e) {
+        return this.hostingFailed(e, at.secrets);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, code: 'failed', message: `${asked.name} could not be removed. Try again.` };
     }
   }
 
