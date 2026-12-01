@@ -684,12 +684,14 @@ describe('the toolbar’s main button (#2898)', () => {
     expect(label(null, false)).toBe('Publish');
     expect(label({ state: 'live', by: 'git' }, false)).toBe('Publish');
     // A host, with changes not published, or none published to it yet.
-    expect(label({ state: 'changes', hostTarget }, false)).toBe('Publish changes');
-    expect(label({ state: 'never', hostTarget }, false)).toBe('Publish changes');
+    expect(label({ state: 'changes', by: 'host', hostTarget }, false)).toBe('Publish changes');
+    expect(label({ state: 'never', by: 'host', hostTarget }, false)).toBe('Publish changes');
     // A host with nothing to send.
-    expect(label({ state: 'live', hostTarget }, false)).toBe('Published');
+    expect(label({ state: 'live', by: 'host', hostTarget }, false)).toBe('Published');
+    // A Git repository published to since, live: that says nothing of the host's site.
+    expect(label({ state: 'live', by: 'git', hostTarget }, false)).toBe('Publish changes');
     // A publish under way, whatever the state.
-    expect(label({ state: 'live', hostTarget }, true)).toBe('Publishing…');
-    expect(label({ state: 'changes', hostTarget }, true)).toBe('Publishing…');
+    expect(label({ state: 'live', by: 'host', hostTarget }, true)).toBe('Publishing…');
+    expect(label({ state: 'changes', by: 'host', hostTarget }, true)).toBe('Publishing…');
   });
 });

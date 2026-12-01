@@ -30,12 +30,13 @@ export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes'
 /**
  * The toolbar's main button: Publishing… while a publish runs; with no host to publish to in one click, Publish (it
  * opens the dialog); with one, Published once the site is up to date there, else Publish changes, also before the
- * first publish to it.
+ * first publish to it and while the state speaks of a Git repository published to since.
  */
-export function publishButtonLabel(status: Pick<PublishStatus, 'state' | 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
+export function publishButtonLabel(status: Pick<PublishStatus, 'state' | 'by' | 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
   if (running) return 'Publishing…';
   if (!status?.hostTarget) return 'Publish';
-  return status.state === 'live' ? 'Published' : 'Publish changes';
+  // Of a Git repository published to since, the state says nothing of the host's site: it may still need the changes.
+  return status.state === 'live' && status.by === 'host' ? 'Published' : 'Publish changes';
 }
 
 /** The popover's count of what is worth checking (#2898): one per kind the dialog lists, as its sections are. */
