@@ -12,6 +12,7 @@ import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
+import { HOST_MARK_PATHS } from '@shared/host-marks';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -291,7 +292,46 @@ const HOSTING_BRIDGE = `
     return () => listeners.set(channel, (listeners.get(channel) ?? []).filter((f) => f !== cb));
   };
   window.__emit = (channel, payload) => (listeners.get(channel) ?? []).forEach((cb) => cb(payload));
-  const project = new Proxy({}, { get: (_, key) =>
+  // Cloudflare's controls (#2499): its accounts and Pages projects as window.__cf has them, each call kept on
+  // window.__calls. A call held by window.__cf.hold[name] waits for window.__cf.release[name](answer?).
+  // Netlify's stubs below answer every other host; a call for Cloudflare comes here.
+  const cf = {
+    hostingConnect: async (provider, token) => {
+      window.__calls.push(['connect', provider, token]);
+      const held = await window.__cf.wait('connect');
+      if (held) return held;
+      if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
+      if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
+      window.__cf.token = token;
+      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
+    },
+    hostingDisconnect: async (provider) => {
+      window.__calls.push(['disconnect', provider]);
+      window.__connected = window.__connected.filter((p) => p !== provider);
+      return { ok: true, connection: { provider, available: true, connected: false, capabilities: { targets: {} } }, accounts: [] };
+    },
+    hostingListSites: async (provider) => {
+      window.__calls.push(['list', provider]);
+      const held = await window.__cf.wait('list');
+      // A token a test maps to accounts of its own lists only those (window.__cf.tokens[token]).
+      const only = window.__cf.tokens?.[window.__cf.token];
+      return held ?? window.__cf.listAnswer ?? { ok: true, accounts: only ? window.__cf.accounts.filter((a) => only.includes(a.id)) : window.__cf.accounts, sites: window.__cf.sites };
+    },
+    hostingCreateSite: async (provider, accountId, name, kind) => {
+      window.__calls.push(['create', provider, accountId, name, kind]);
+      if (window.__cf.sites.some((s) => s.accountId === accountId && s.name === name)) return { ok: false, code: 'invalid', message: 'This Cloudflare account already has a Pages project named ' + name + '. Choose it from the list, or give the new project another name.' };
+      const site = { id: name, name, accountId, kind, url: 'https://' + name + '-x.pages.dev' };
+      window.__cf.sites = [...window.__cf.sites, site];
+      return { ok: true, site };
+    },
+    hostingSetBinding: async (target) => {
+      window.__calls.push(['bind', target]);
+      await window.__cf.wait('bind');
+      window.__binding = target && { ...target, id: 'hb_cf' + String(window.__calls.length).padStart(20, '0'), receipt: null };
+      return { ok: true, binding: window.__binding };
+    }
+  };
+  const base = new Proxy({}, { get: (_, key) =>
     key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
@@ -304,6 +344,21 @@ const HOSTING_BRIDGE = `
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
+  const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
+  window.__cf = {
+    accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
+    // As Cloudflare's Pages projects are, each is named by its name: the same name in two accounts is the same ID.
+    sites: [
+      { id: 'studio-site', name: 'studio-site', accountId: 'acc-a', kind: 'pages', url: 'https://studio-site.pages.dev' },
+      { id: 'studio-site', name: 'studio-site', accountId: 'acc-b', kind: 'pages', url: 'https://studio-site-b.pages.dev' },
+      { id: 'studio-api', name: 'studio-api', accountId: 'acc-a', kind: 'worker', url: null }
+    ],
+    hold: {},
+    release: {},
+    // Every call held, in order, on window.__cf.held[name]; window.__cf.release[name] answers the latest.
+    held: {},
+    wait: (name) => (window.__cf.hold[name] ? new Promise((r) => ((window.__cf.release[name] = r), (window.__cf.held[name] = [...(window.__cf.held[name] ?? []), r]))) : Promise.resolve(undefined))
+  };
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -1751,6 +1806,204 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+  describe('Cloudflare (#2499)', () => {
+    const host = () => page.getByTestId('host-panel-cloudflare');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    const released = (name: string) => expect.poll(() => page.evaluate(`typeof window.__cf.release.${name}`)).toBe('function');
+    const showCloudflare = async () => {
+      await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Cloudflare' }).click();
+      await host().waitFor();
+    };
+    const row = (url: string) => host().getByTestId('cloudflare-projects').locator('li', { hasText: url });
+
+    it('draws its whole brand mark, named, in the text colour of either appearance', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      const mark = host().getByRole('img', { name: 'Cloudflare logo' });
+      expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
+      expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.cloudflare);
+      // The host switcher carries the mark beside the name, hidden from assistive technology.
+      const option = page.getByTestId('publish-hosts').getByRole('radio', { name: 'Cloudflare' });
+      expect(await option.locator('svg[data-host-mark="cloudflare"]').getAttribute('aria-hidden')).toBe('true');
+      // What the path is painted with, the colour of the host's name beside it, and how much of the box it fills.
+      const paint = () =>
+        page.evaluate<{ fill: string; title: string; width: number; height: number }>(`(() => {
+          const panel = document.querySelector('[data-testid="host-panel-cloudflare"]');
+          const path = panel.querySelector('svg[role="img"] path');
+          const box = path.getBBox();
+          return { fill: getComputedStyle(path).fill, title: getComputedStyle(panel.querySelector('.host-panel-title strong')).color, width: box.width, height: box.height };
+        })()`);
+      await page.evaluate(`document.documentElement.dataset.appearance = 'light'`);
+      const light = await paint();
+      await page.evaluate(`document.documentElement.dataset.appearance = 'dark'`);
+      const dark = await paint();
+      expect(light.fill).toBe(light.title);
+      expect(dark.fill).toBe(dark.title);
+      expect(dark.fill).not.toBe(light.fill);
+      for (const p of [light, dark]) expect(p.width * p.height).toBeGreaterThan(20 * 8);
+    });
+
+    it('connects a token, emptying the field as it is sent, and links to where a token is made with the permission it needs', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
+      await host().getByRole('button', { name: 'Create an API token' }).click();
+      await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
+      const field = host().getByLabel('API token', { exact: true });
+      expect(await field.getAttribute('type')).toBe('password');
+
+      await page.evaluate(`window.__cf.refuse = 'Cloudflare refused the API token. It may be mistyped, rolled or expired.'`);
+      await field.fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => host().getByRole('alert').innerText()).toBe('Cloudflare refused the API token. It may be mistyped, rolled or expired.');
+      expect(await field.inputValue()).toBe('');
+
+      // Accepted: the field is empty while Cloudflare is still being asked, not only once the form goes.
+      await page.evaluate(`window.__cf.refuse = undefined; window.__cf.hold.connect = true`);
+      await field.fill('cf-token-fedcba9876543210');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await released('connect');
+      expect(await field.inputValue()).toBe('');
+      await page.evaluate('window.__cf.release.connect()');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      expect((await calls()).filter((c) => c[0] === 'connect')).toEqual([
+        ['connect', 'cloudflare', 'cf-token-0123456789abcdef'],
+        ['connect', 'cloudflare', 'cf-token-fedcba9876543210']
+      ]);
+      // Its Pages projects are read once connected; a Worker is not offered for a static website.
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+      expect(await host().innerText()).not.toContain('studio-api');
+    });
+
+    it('picks an account when the token reaches several, and chooses that account’s project of the same name', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+      expect(await host().getByLabel('Account').inputValue()).toBe('acc-a');
+      await host().getByLabel('Account').selectOption({ label: 'Agency' });
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      // Publish is held while the target changes, so nothing goes to the target as it was.
+      await page.evaluate('window.__cf.hold.bind = true');
+      await host().getByRole('button', { name: 'Choose studio-site' }).click();
+      await released('bind');
+      expect(await publishButton().count()).toBe(0);
+      await page.evaluate('window.__cf.release.bind()');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static' }]]);
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
+      await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The other account's project of the same name is not the one chosen.
+      await host().getByLabel('Account').selectOption({ label: 'Studio' });
+      expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).count()).toBe(1);
+    });
+
+    it('holds Publish while another project of the account is being chosen', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+      await page.evaluate('window.__cf.hold.bind = true');
+      await host().getByRole('button', { name: 'Choose studio-site' }).click();
+      await released('bind');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await publishButton().click({ force: true });
+      await page.evaluate('window.__cf.release.bind()');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    });
+
+    it('opens on the account of the project it publishes to', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      expect(await host().getByLabel('Account').inputValue()).toBe('acc-b');
+      expect(await row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
+    });
+
+    it('makes a Pages project with a valid name, lists it to be chosen, and says when the name is taken', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.accounts = [window.__cf.accounts[0]];" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
+      expect(await host().getByLabel('Account').count()).toBe(0);
+      const name = host().getByLabel('New Pages project');
+      await name.fill('Studio Site!');
+      expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('studio-site');
+      await host().getByRole('button', { name: 'Make project' }).click();
+      await expect.poll(() => host().getByRole('alert').innerText()).toBe('This Cloudflare account already has a Pages project named studio-site. Choose it from the list, or give the new project another name.');
+
+      await name.fill('  Bookshop Café & Co!  ');
+      expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('bookshop-cafe-co');
+      await host().getByRole('button', { name: 'Make project' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-made').innerText()).toContain('Made bookshop-cafe-co.');
+      expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'bookshop-cafe-co', 'pages']);
+      expect(await name.inputValue()).toBe('');
+      // Listed at once, with no list read again, and chosen only when the author chooses it.
+      expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
+      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
+      await row('bookshop-cafe-co-x.pages.dev').getByRole('button', { name: 'Choose bookshop-cafe-co' }).click();
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Cloudflare');
+      await expect.poll(() => row('bookshop-cafe-co-x.pages.dev').innerText()).toContain('Chosen');
+    });
+
+    it('takes an accepted token as connected at once, before the dialog reads the connection again', async () => {
+      await open({ setup: 'window.__binding = null;' });
+      await showCloudflare();
+      // The dialog's own read of the connection says not connected yet: the token form must not come back meanwhile.
+      await page.evaluate(`window.__connectedLater = true`);
+      await page.evaluate(`window.__cf.hold.list = true`);
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await released('list');
+      expect(await host().getByLabel('API token', { exact: true }).count()).toBe(0);
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      await page.evaluate('window.__cf.release.list()');
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
+    });
+
+    it('reads the projects again with the token connected last, after one connected while another host was shown', async () => {
+      await open({ setup: "window.__binding = null; window.__cf.tokens = { 'cf-token-aaaaaaaaaaaaaaaa': ['acc-a'], 'cf-token-bbbbbbbbbbbbbbbb': ['acc-b'] };" });
+      await showCloudflare();
+      await page.evaluate('window.__cf.hold.connect = true');
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-aaaaaaaaaaaaaaaa');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await released('connect');
+      // Another host shown and Cloudflare again: a new panel, whose token form sends a second token.
+      await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
+      await showCloudflare();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-bbbbbbbbbbbbbbbb');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => page.evaluate('window.__cf.held.connect?.length')).toBe(2);
+      // The first is accepted: the dialog reads the connection, and the panel its projects, with the first token.
+      await page.evaluate('window.__cf.held.connect[0]()');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'list').length).toBe(1);
+      // The second is accepted after: its own accounts are read, in place of the first's.
+      await page.evaluate('window.__cf.held.connect[1]()');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'list').length).toBe(2);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Agency');
+      await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
+      expect(await host().getByTestId('cloudflare-projects').innerText()).not.toContain('studio-site.pages.dev');
+    });
+
+    it('says what Cloudflare said when the projects cannot be read', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.listAnswer = { ok: false, code: 'failed', message: 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.' };" });
+      await showCloudflare();
+      await expect.poll(() => host().getByRole('alert').innerText()).toBe('Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
+    });
+
+    it('disconnects, staying on Cloudflare, and a list still on its way afterwards says nothing', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.hold.list = true;" });
+      await showCloudflare();
+      await released('list');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
+      // Cloudflare stays shown, though no host is connected now.
+      expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('cloudflare');
+      await page.evaluate(`window.__cf.release.list({ ok: false, code: 'failed', message: 'A late answer from the token forgotten.' })`);
+      // Settled once the release's answer has gone through React: a later render would have drawn it by now.
+      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      expect(await host().innerText()).not.toContain('A late answer');
+      expect(await host().getByLabel('API token', { exact: true }).count()).toBe(1);
+      expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([['disconnect', 'cloudflare']]);
+    });
   });
 
   // Netlify's own controls (#2500).

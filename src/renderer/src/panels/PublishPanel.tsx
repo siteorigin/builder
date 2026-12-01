@@ -12,6 +12,8 @@ import { Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
+import { CloudflarePanel } from './CloudflarePanel';
+import { HostMark } from '../components/HostMark';
 import { NetlifyPanel } from './NetlifyPanel';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
@@ -37,7 +39,7 @@ export interface HostPanelProps {
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
  * none here yet is listed with its connection, and a site already chosen for it still publishes.
  */
-export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { netlify: NetlifyPanel };
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { cloudflare: CloudflarePanel, netlify: NetlifyPanel };
 
 let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */
@@ -452,10 +454,11 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
         <div className="publish-hosts-head">
           <h3 id={`${targetId}-hosts`}>{binding ? 'Hosts' : 'Choose a host'}</h3>
           <fieldset className="publish-host-control" role="presentation" disabled={locked || working}>
-            <Segmented radio label="Host" value={shown} onChange={(v) => !locked && !working && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p] }))} />
+            <Segmented radio label="Host" value={shown} onChange={(v) => !locked && !working && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p], icon: <HostMark provider={p} size={14} decorative /> }))} />
           </fieldset>
         </div>
-        <div className="publish-host" data-testid="publish-host" data-host={shown}>
+        {/* A host whose controls are used stays shown, though disconnecting it would leave another to show by default. */}
+        <div className="publish-host" data-testid="publish-host" data-host={shown} onFocusCapture={() => setChosen(shown)}>
           {Panel && shownConnection ? (
             <Panel
               connection={shownConnection}

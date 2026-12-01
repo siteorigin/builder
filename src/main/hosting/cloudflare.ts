@@ -22,7 +22,7 @@
  * The token and the project's upload token go only in the Authorization header. What Cloudflare says of a failure is
  * shown to the author only with both taken out, and no request or reply is logged.
  */
-import { HOSTING_CANCELLED, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type HostingProviderAdapter } from './provider';
 import { DeployListError } from './publish';
@@ -70,21 +70,6 @@ const PROBE_MS = 10_000;
 const RULE_FILES = new Set(['_headers', '_redirects']);
 /** What Cloudflare would run as server code, or route to it: no static website has them. */
 const SERVER_FILE_RE = /^(_worker\.js|_worker\.bundle|_routes\.json)(\/|$)/;
-/** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
-export const PAGES_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;
-
-/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
-export function pagesProjectName(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 58)
-    .replace(/-+$/, '');
-}
-
 const MAY_BE_LIVE = 'Publishing stopped after Cloudflare was sent the deployment, so it may be live.';
 /** That the token may use neither Pages nor Workers in any account it reaches. */
 const NEEDS_EITHER = `The Cloudflare API token does not have permission to use Cloudflare Pages or Workers. Edit the token in Cloudflare to give it the ${PAGES_PERMISSION} permission (for a static site) or ${WORKERS_PERMISSION} (for a full site) for this account, then try again.`;

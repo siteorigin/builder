@@ -323,6 +323,34 @@
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
+  /* A host's own controls (#2499): its mark and connection, then its account and sites. The mark is drawn in the
+     text's colour, so it follows the appearance. */
+  .host-mark { flex: none; display: block; }
+  .publish-host-control .host-mark { color: currentColor; }
+  .host-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
+  .host-panel-head { display: flex; align-items: center; gap: 10px; }
+  .host-panel-mark { color: var(--text); }
+  .host-panel-title { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+  .host-panel-title strong { color: var(--text); font-size: 13px; }
+  .host-panel-text { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .host-panel-text strong { color: var(--text); font-weight: 600; }
+  .host-panel-form, .host-panel-create { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+  .host-panel-fields { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .host-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .host-panel-account { max-width: 320px; }
+  .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .host-panel-list-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); max-height: 200px; overflow-y: auto; }
+  .host-panel-sites > li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; }
+  .host-panel-sites > li + li { border-top: 1px solid var(--border); }
+  .host-panel-sites > li.is-bound { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .host-panel-site { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+  .host-panel-site strong { color: var(--text); font-weight: 600; }
+  .host-panel-chosen { font-size: 12px; font-weight: 600; color: var(--accent-text); }
+  .host-panel-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red); overflow-wrap: anywhere; }
+  .host-panel-problem > svg { flex: none; margin-top: 2px; }
+  .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  .host-panel-status:empty { display: none; }
   .publish-node { align-items: flex-start; }
   /* Netlify's controls (#2500): who is connected, the token, the site chosen and a new one. */
   .publish-netlify { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); }
