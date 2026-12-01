@@ -68,6 +68,8 @@ import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
 import { cyclePane, notePaneFocus } from './lib/pane-cycle';
+import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
+import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named. */
@@ -702,7 +704,26 @@ export function Editor() {
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
+    // Keep the native View menu's panel and mode items in sync with this editor (#2889).
+    let lastView: EditorViewMenuSnapshot | null = null;
+    let publishedView = false;
+    const publishView = (next: EditorViewMenuSnapshot | null) => {
+      if (publishedView && sameEditorViewMenuSnapshot(lastView, next)) return;
+      publishedView = true;
+      lastView = next;
+      api.menuViewState(next);
+    };
+    const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
+      if (openDialogs.length || openMenus.count || getState().leaving) return;
+      runViewMenuAction(action, target);
+    });
+    publishView(editorViewMenuSnapshot(getState()));
+    const offViewStore = useStore.subscribe((s) => publishView(editorViewMenuSnapshot(s)));
     return () => {
+      cancelPendingAiFocus();
+      offViewStore();
+      offViewCmd();
+      api.menuViewState(null);
       window.removeEventListener('keydown', onPaneKey, true);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);

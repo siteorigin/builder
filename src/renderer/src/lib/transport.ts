@@ -27,6 +27,7 @@ type Namespace = (typeof NAMESPACES)[number];
  */
 export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'menu:command',
+  'menu:view-command',
   'menu:history',
   'menu:paste-plain',
   'menu:open',
@@ -232,6 +233,7 @@ export function createTransport(local: () => BuilderApi): Transport {
     trace: (area: string, message: string) => local().trace?.(area, message),
     menuReady: () => local().menuReady(),
     menuReceived: (id: number) => local().menuReceived(id),
+    menuViewState: (state: Parameters<BuilderApi['menuViewState']>[0]) => local().menuViewState?.(state),
     popupMenu: (at: { x: number; y: number }) => local().popupMenu(at),
     leaveResult: (...args: Parameters<BuilderApi['leaveResult']>) => local().leaveResult(...args),
     pathForFile: (file: File) => local().pathForFile(file)

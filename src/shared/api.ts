@@ -14,6 +14,7 @@ import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
+import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
@@ -2839,6 +2840,8 @@ export interface BuilderApi {
   on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. */
   on(channel: 'menu:command', cb: (command: { cmd: string; id: number }) => void): () => void;
+  /** A View menu panel or mode choice, tagged with the project opening it was chosen for (#2889). */
+  on(channel: 'menu:view-command', cb: (command: { action: ViewMenuAction; target: string }) => void): () => void;
   /** The app is about to leave the project (close, switch, close the window, quit): settle edits, then answer with leaveResult. */
   on(channel: 'lifecycle:request', cb: (req: { requestId: string }) => void): () => void;
   /** Edit → Undo or Redo, chosen from the menu or reached by its key (`fromKey`) when nothing on the page took the key. */
@@ -2884,6 +2887,8 @@ export interface BuilderApi {
   menuReady(): void;
   /** The File menu command `id` arrived, so the main process stops offering it. */
   menuReceived(id: number): void;
+  /** Tell the main process the mounted editor's current panel and mode state for the View menu, or null when no editor is shown (#2889). */
+  menuViewState(state: EditorViewMenuSnapshot | null): void;
   /**
    * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
    * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.
