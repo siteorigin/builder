@@ -191,7 +191,7 @@ try {
   await pa.evaluate(() => window.builder.ai.setKey('openai', 'sk-test-session-a-not-real'));
   assert.equal((await pa.evaluate(() => window.builder.ai.providers())).find((p) => p.id === 'openai').configured, true);
   a.mock.script(envelopeReply('finish', { message: 'Hello from session A.' }));
-  await pa.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await pa.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await pa.locator('.toolbar .ai-toggle').click();
   await pa.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await pa.getByRole('menuitemradio', { name: /^Ask/ }).click();
   const message = pa.getByRole('textbox', { name: 'Message' });

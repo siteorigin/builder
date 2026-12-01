@@ -159,7 +159,7 @@ await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeou
 await pause(1200);
 
 // ---- The AI panel: replacing a draft, and clearing history ----
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await win.getByRole('button', { name: 'Edit and try again' }).waitFor({ timeout: 30000 });
 await win.getByRole('textbox', { name: 'Message' }).fill('Actually, make the questions about bookings and parking');
 await win.getByRole('button', { name: 'Edit and try again' }).click();

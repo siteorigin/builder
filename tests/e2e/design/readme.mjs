@@ -200,7 +200,8 @@ await escape();
 
 // ---- 4. The AI at work: a real new section on the canvas, the run's log in the dock ----
 await openRail('Pages');
-await dockTab('AI');
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+await pause(400);
 await win.waitForSelector('.chat-empty');
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
 const emit = async (e) => {

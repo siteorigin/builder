@@ -87,7 +87,7 @@ async function emit(e) {
   await pause(120);
 }
 const openAiTab = async () => {
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await pause(300);
 };
 async function setDockWidth(width) {

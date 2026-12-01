@@ -16,7 +16,7 @@ const chipLabel = async () => ((await win.locator('.ov-chip .label').count()) ? 
 
 /** Send a prompt; `whileRunning` runs once the reply is streaming. Resolves with the finished result card. */
 async function runChat(prompt, shot, whileRunning) {
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   const before = await win.locator('.result-card').count();
   await win.fill('.composer textarea', prompt);
   const t0 = Date.now();

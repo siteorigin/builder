@@ -213,7 +213,7 @@ await shot('site-styles', '#dock-panel-styles .insp-head');
 }
 
 // AI assistant before a provider is connected, then with one.
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await pause(400);
 await shot('ai-no-provider', '.chat-empty');
 await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-design-capture-not-a-real-key'));
@@ -224,7 +224,7 @@ await win.reload();
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await frame.locator('h1').first().click();
 await pause(600);
 await shot('ai-ready', '.composer');
