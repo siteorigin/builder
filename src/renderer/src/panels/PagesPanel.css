@@ -71,11 +71,12 @@
   .page-meta { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .pages-list .page-row.selected .page-meta { color: var(--text-2); }
   .page-route { display: flex; flex: 0 10000 auto; min-width: min(32px, calc(var(--route-ch, 4) * 1ch)); overflow: hidden; white-space: nowrap; }
-  /* Right-to-left so the folders shorten from their start; any slack then falls before them, never between the two. */
-  .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+  /* Right-to-left so the folders shorten from their start. They give way first, down to a few characters of their own
+     (the width here, which as a clipped flex item's automatic minimum never exceeds their text, so a short "/fr" keeps
+     no gap after it), and only then does the page's own segment. */
+  .page-route-dir { flex: 0 10000 content; width: min(2.4em, 40%); overflow: clip; text-overflow: ellipsis; direction: rtl; }
   /* The page's own segment ends in an ellipsis when it is too long: its start is the words it was made from. */
-  .page-route-leaf { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .page-route-dir + .page-route-leaf { max-width: calc(100% - min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%)); }
+  .page-route-leaf { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* Found pages are few, so they show their whole title and address, wrapped: what matched is always in view. */
   .pages-list.finding .page-head { height: auto; align-items: flex-start; }
   .pages-list.finding .page-title { white-space: normal; overflow-wrap: anywhere; }

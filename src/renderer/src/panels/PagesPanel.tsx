@@ -141,8 +141,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
       </span>
     );
   return (
-    // The folders' length is on the pair, so the page's own segment leaves the same room the folders keep.
-    <span className="page-route" style={{ ...sized, '--dir-ch': cut } as React.CSSProperties}>
+    <span className="page-route" style={sized}>
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
