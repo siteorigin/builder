@@ -521,19 +521,24 @@ describe('what the Publish dialog is told of Netlify (#2500)', () => {
 
 describe('each host’s own redirect and header files (#2642)', () => {
   /**
-   * A static site keeping a page's old address (/old/ to /contact/) and a file's (/brochure.pdf to /about/), its
-   * Redirects setting naming `setting`, bound to a static target at a fake `provider`.
+   * A static site keeping a page's old address (/old/ to /contact/) and a file's (/brochure.pdf to /about/), and one
+   * leading to a draft (/winter-preview/), which visitors never get; its Redirects setting naming `setting`, bound to a
+   * static target at a fake `provider`. `before` changes the project's folder before it is opened.
    */
-  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare') {
+  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare', before?: (dir: string) => void) {
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
     state.site.baseUrl = 'https://books.example';
     state = applyOperations(state, [
       { type: 'redirect.add', from: '/old/', to: '/contact/' },
       { type: 'redirect.add', from: '/brochure.pdf', to: '/about/' },
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true },
+      { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' },
       { type: 'site.update', redirectHost: setting }
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
+    before?.(dir);
     const at = await open(dir);
     const host = fakeHost({ provider });
     at.c.hostingProviders = { [provider]: host.adapter };
@@ -555,8 +560,8 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
     expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
     expect(delivered(host, 'vercel.json')).toBeUndefined();
-    // The project itself keeps the rules its setting names, for Export files and Git publishing.
-    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301']);
+    // The project itself keeps the rules its setting names, for Export files and Git publishing (the draft's too, for the preview).
+    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301', '/winter-preview/ /winter/ 301']));
   });
 
   it('publishes to Vercel with vercel.json at the website’s root, whatever the Redirects setting names', async () => {
@@ -582,7 +587,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301']);
     expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
     expect(delivered(host, 'vercel.json')).toBeUndefined();
-    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/winter-preview/ /winter/ 301!']));
   });
 
   it('names the bound host in an editable export’s handover, which keeps the rules its setting names', async () => {
@@ -594,6 +599,14 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(readme).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Netlify\n');
     expect(rules(readFileSync(join(r.path!, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
     expect(existsSync(join(r.path!, 'vercel.json'))).toBe(false);
+  });
+
+  it('stops a publish to Vercel whose rules a vercel.json of the author’s own would take the place of, uploading nothing', async () => {
+    const own = '{ "cleanUrls": false }\n';
+    const { c, dir, host } = await boundTo('vercel', 'cloudflare', (d) => writeFileSync(join(d, 'vercel.json'), own));
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, message: expect.stringContaining('has its own vercel.json beside package.json, which would take the place of the redirect rules SiteOrigin Builder writes for Vercel') });
+    expect(host.deploys).toEqual([]);
+    expect(readFileSync(join(dir, 'vercel.json'), 'utf8')).toBe(own);
   });
 
   it('drops the vercel.json the setting asks for when the site is published to another host', async () => {

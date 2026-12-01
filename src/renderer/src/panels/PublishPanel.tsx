@@ -12,6 +12,7 @@ import { DEPLOY_TARGET_LABELS, runsOnNode } from '@shared/deploy-target';
 import { api, getState } from '../store';
 import { ChoiceField, Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
+import { announceHostingTarget } from '../lib/hosting-target-event';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
@@ -279,6 +280,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     setChoosing((n) => n + 1);
     try {
       const r = await api.project.hostingSetBinding(target);
+      if (r.ok) announceHostingTarget();
       if (r.ok && live.current === at) {
         setBinding(r.binding);
         // What the last publish came to was said of the target as it was.

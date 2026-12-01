@@ -9,6 +9,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { TriangleAlert } from 'lucide-react';
 import { Field, Segmented } from '../components/ui';
 import { api, applyOps } from '../store';
+import { HOSTING_TARGET_EVENT } from '../lib/hosting-target-event';
 import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingProviderId } from '@shared/hosting';
 
 /** What each host choice writes beside the website, as the select's hint says it. */
@@ -71,14 +72,24 @@ function useBoundHost(): HostingProviderId | null {
   const [bound, setBound] = useState<HostingProviderId | null>(null);
   useEffect(() => {
     let live = true;
-    Promise.resolve()
-      .then(() => api.project.hostingBinding())
-      .then((r) => {
-        const provider = r?.ok === true ? r.binding?.provider : undefined;
-        if (live) setBound(isHostingProvider(provider) ? provider : null);
-      })
-      .catch(() => undefined);
-    return () => void (live = false);
+    // Only the latest read lands: one still on its way when the target changes would bring the target as it was.
+    let reads = 0;
+    const read = () => {
+      const n = ++reads;
+      Promise.resolve()
+        .then(() => api.project.hostingBinding())
+        .then((r) => {
+          const provider = r?.ok === true ? r.binding?.provider : undefined;
+          if (live && n === reads) setBound(isHostingProvider(provider) ? provider : null);
+        })
+        .catch(() => undefined);
+    };
+    read();
+    window.addEventListener(HOSTING_TARGET_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(HOSTING_TARGET_EVENT, read);
+    };
   }, []);
   return bound;
 }
