@@ -7,7 +7,9 @@ import { netlifyRuntime } from '../../src/main/hosting/netlify-build';
 import { VERCEL_API } from '../../src/main/hosting/vercel';
 import { CLOUD_HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, PAGES_NAME_RE, hostingKindTakes } from '../../src/shared/hosting';
 // @ts-expect-error: a plain module of the end-to-end scripts, with no types.
-import { API, LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, deleteUrl, liveHosts, redactor, targetName, vercelScope } from '../e2e/live-hosts.mjs';
+import { API, BASELINE_HEADERS, LIVE_HOSTS, NETLIFY_NODE_MAJOR, SERVED_FILE, checkLive, deleteTarget, deleteUrl, liveHosts, redactor, targetName, vercelScope } from '../e2e/live-hosts.mjs';
+import { BASELINE_SECURITY_HEADERS } from '../../src/generator/host-redirects';
+import { WEB_MANIFEST } from '../../src/shared/site-icons';
 
 type Call = { url: string; init: RequestInit };
 type Check = { kind: string; path: string; result: string; answer?: string; node?: string };
@@ -223,6 +225,64 @@ describe('live publish check: the live website', () => {
     expect(checks.map((c) => c.result)).toEqual(['passed', 'passed', 'passed']);
     const never = host((path) => (path === '/' ? page('wrong site') : undefined));
     expect((await check(never.f, noEndpoint))[0]).toMatchObject({ result: 'failed', answer: 'a page without its marker' });
+  });
+
+  describe('headers (#2956)', () => {
+    const secured = (res: Response, extra: Record<string, string> = { 'X-Robots-Tag': 'noindex' }) => {
+      const out = new Response(res.body, res);
+      for (const [name, value] of [...BASELINE_HEADERS, ...Object.entries(extra)]) out.headers.set(name, value);
+      return out;
+    };
+    const securedHost = (change: (path: string) => Response | undefined = () => undefined) =>
+      host((path) => {
+        const instead = change(path);
+        if (instead) return instead;
+        if (path === '/') return secured(page('<title>Home · Live Check 1a2b</title>'));
+        if (path === '/manifest.webmanifest') return secured(new Response('{}', { headers: { 'content-type': 'application/manifest+json' } }));
+        if (path === '/api/live-publish') return secured(Response.json({ value: 'live-canary', node: 'v24.11.0' }));
+        return undefined;
+      });
+    const headerChecks = async (f: (u: string, i?: RequestInit) => Promise<Response>, headers: object, expected: object = expectFull) => (await check(f, { ...expected, headers })).filter((c) => c.kind === 'headers');
+
+    it('are the generator’s own, asked of the site’s web app manifest', () => {
+      expect(BASELINE_HEADERS).toEqual(BASELINE_SECURITY_HEADERS.map(([name, value]) => [name, value]));
+      expect(SERVED_FILE).toBe(`/${WEB_MANIFEST}`);
+    });
+
+    it('pass a page, a file and the endpoint that each carry them, noindex among them, however the host joins it', async () => {
+      expect(await headerChecks(securedHost().f, { noindex: true })).toEqual([
+        { kind: 'headers', path: '/', result: 'passed' },
+        { kind: 'headers', path: '/manifest.webmanifest', result: 'passed' },
+        { kind: 'headers', path: '/api/live-publish', result: 'passed' }
+      ]);
+      const joined = securedHost((path) => (path === '/manifest.webmanifest' ? secured(new Response('{}'), { 'X-Robots-Tag': 'noindex, noindex' }) : undefined));
+      expect((await headerChecks(joined.f, { noindex: true }))[1]).toMatchObject({ result: 'passed' });
+      // Not hidden, noindex is not asked for.
+      const shown = securedHost((path) => (path === '/' ? secured(page('<title>Home · Live Check 1a2b</title>'), {}) : undefined));
+      expect((await headerChecks(shown.f, { noindex: false }))[0]).toMatchObject({ result: 'passed' });
+    });
+
+    it('fail an answer without one of them, naming the header and never its value', async () => {
+      const without = (name: string) => (res: Response) => {
+        const out = secured(res);
+        out.headers.delete(name);
+        return out;
+      };
+      const bare = securedHost((path) => (path === '/manifest.webmanifest' ? without('X-Frame-Options')(new Response('{}')) : path === '/' ? page('<title>Home · Live Check 1a2b</title>') : undefined));
+      const checks = await headerChecks(bare.f, { noindex: true });
+      expect(checks[0]).toMatchObject({ path: '/', result: 'failed', answer: 'without X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy, X-Robots-Tag' });
+      expect(checks[1]).toMatchObject({ path: '/manifest.webmanifest', result: 'failed', answer: 'without X-Frame-Options' });
+      const indexed = securedHost((path) => (path === '/api/live-publish' ? secured(Response.json({ value: 'live-canary' }), { 'X-Robots-Tag': 'all' }) : undefined));
+      expect((await headerChecks(indexed.f, { noindex: true }))[2]).toMatchObject({ result: 'failed', answer: 'without X-Robots-Tag' });
+      const gone = securedHost((path) => (path === '/manifest.webmanifest' ? new Response('nope', { status: 404 }) : undefined));
+      expect((await headerChecks(gone.f, { noindex: true }))[1]).toMatchObject({ result: 'failed', answer: 'HTTP 404' });
+    });
+
+    it('ask only the endpoint where the host’s own files are not checked, and nothing without `headers`', async () => {
+      expect((await headerChecks(securedHost().f, { noindex: true, served: false })).map((c) => c.path)).toEqual(['/api/live-publish']);
+      expect((await headerChecks(securedHost().f, { noindex: true }, noEndpoint)).map((c) => c.path)).toEqual(['/', '/manifest.webmanifest']);
+      expect((await check(securedHost().f)).some((c) => c.kind === 'headers')).toBe(false);
+    });
   });
 
   it('shares one budget: a check after it has run out is asked once, and a hung request ends with its attempt', async () => {

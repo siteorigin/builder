@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { hashSitePassword, type SitePassword } from '@shared/site-visibility';
+import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { isLockHtml, lockAnswerProblem, PasswordBuildError, SESSION_COOKIE, sessionValue, UNLOCK_PATH } from '../../src/main/password-gate';
 import { isWorkerGate, PAGES_GATE_FILE, protectPagesSite, protectWorkerSite, rewriteRule, WORKER_GATE_NOTE, WORKER_SITE_MODULE, workerPasswordModule } from '../../src/main/password-gate-worker';
 
@@ -288,6 +289,8 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
     const { entry, env, assets } = await workerSite();
     for (const path of ['/shop/', '/shop/api/orders', '/shop/files/brochure.pdf', '/shop/_app/immutable/entry/start.abc.js']) {
       const res = await entry.fetch(new Request(`https://shop.workers.dev${path}`), env, {});
+      // No server hook adds the site's baseline headers to the lock page (#2956).
+      for (const [name, value] of BASELINE_SECURITY_HEADERS) expect(res.headers.get(name)).toBe(value);
       expect([path, await lockAnswerProblem(res, () => res.text())]).toEqual([path, null]);
     }
     expect((globalThis as Globals).__siteWorkerAnswered).toBeUndefined();

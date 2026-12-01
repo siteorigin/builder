@@ -12,7 +12,8 @@
 // own not-found heading, creates a new, uniquely named target and publishes the project to it as a static site; then
 // adds an API endpoint that reads an environment variable, sets that variable on a second new target, and publishes it
 // there as a full site. After each publish the live address is asked for a page, the not-found page, the redirect and
-// (full site) the endpoint's answer, which must carry the variable's value. Every target it created is deleted over the
+// (full site) the endpoint's answer, which must carry the variable's value; the page, a file and the endpoint must each
+// carry the baseline security headers and, the fixture being hidden from search engines, X-Robots-Tag: noindex. Every target it created is deleted over the
 // host's API whatever happened, and what could not be is printed at the end. Tokens are never printed: everything this
 // script says goes through a redactor, and the app it launches gets none of the tokens in its environment.
 import { randomBytes } from 'node:crypto';
@@ -104,7 +105,8 @@ async function makeFixture(win, run) {
   // In that page's own head alone, so the redirect is known to land on it and not on another page.
   const moved = `Moved here (${run})`;
   await apply(win, 'fixture', [
-    { type: 'site.update', visitorText: { language: snap.state.site.language || 'en', text: { notFoundHeading: notFound } } },
+    // Hidden from search engines, so every page and file is checked for X-Robots-Tag beside the baseline headers.
+    { type: 'site.update', noindex: true, visitorText: { language: snap.state.site.language || 'en', text: { notFoundHeading: notFound } } },
     { type: 'page.update', pageId: page.id, description: moved },
     { type: 'redirect.add', from: '/old-live-check/', pageId: page.id }
   ]);
@@ -195,7 +197,10 @@ async function publishTo(win, host, accountId, mode, expect) {
     if (receipt.smoke) console.log(`${host.label} ${mode}: the app's own check at the host ${receipt.smoke.status}${receipt.smoke.checks.filter((c) => c.result === 'failed').map((c) => `; ${c.kind} ${c.path ?? ''} answered ${c.answer}`).join('')}`);
     if (!published.ok) failures.push(`${host.label} ${mode}: the app's check at the host: ${published.message}`);
 
-    const checks = await checkLive(receipt.url, { pageMarker: expect.siteName, notFoundMarker: expect.notFound, redirect: expect.redirect, endpoint: value ? { path: ENDPOINT, value } : null });
+    // A full site on Vercel serves its pages and files from Vercel's own rules, which carry none of the headers yet:
+    // only what its server makes is checked there.
+    const headers = { noindex: true, served: !(host.provider === 'vercel' && mode === 'full') };
+    const checks = await checkLive(receipt.url, { pageMarker: expect.siteName, notFoundMarker: expect.notFound, redirect: expect.redirect, endpoint: value ? { path: ENDPOINT, value } : null, headers });
     for (const c of checks) {
       console.log(`${host.label} ${mode}: ${c.kind} ${c.path} ${c.result === 'passed' ? 'passed' : `FAILED, it answered ${c.answer}`}${c.node ? ` (Node.js ${c.node})` : ''}`);
       if (c.result !== 'passed') failures.push(`${host.label} ${mode}: ${c.kind} ${c.path} answered ${c.answer}`);

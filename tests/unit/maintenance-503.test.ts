@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, holdingPageFiles, MaintenanceBuildError, NODE_SITE_MODULE } from '../../src/main/maintenance';
 import { serveBuilt } from '../../src/runtime/serve-built';
 import { answersUnavailable } from '@shared/site-visibility';
+import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 
 const dirs: string[] = [];
@@ -135,6 +136,8 @@ describe('a Node.js server in Maintenance', () => {
         expect(res.headers.get('retry-after')).toBe('3600');
         expect(res.headers.get('cache-control')).toBe('no-store');
         expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+        // No server hook adds the site's baseline headers to it (#2956).
+        for (const [name, value] of BASELINE_SECURITY_HEADERS) expect(res.headers.get(name)).toBe(value);
         expect(await res.text()).toContain('class="so-holding');
       }
       const posted = await fetch(`${at}/shop/api/hello`, { method: 'POST', body: 'x' });
@@ -197,6 +200,7 @@ describe('a Cloudflare Worker in Maintenance', () => {
     for (const path of ['/shop/', '/shop/index.html', '/shop/missing/', '/shop/assets/brochure.pdf', '/']) {
       const res = await entry.fetch(new Request(`https://shop.workers.dev${path}`), env);
       expect([path, res.status, res.headers.get('retry-after')]).toEqual([path, 503, '3600']);
+      for (const [name, value] of BASELINE_SECURITY_HEADERS) expect(res.headers.get(name)).toBe(value);
       expect(await res.text()).toContain('class="so-holding');
     }
     const head = await entry.fetch(new Request('https://shop.workers.dev/shop/', { method: 'HEAD' }), env);
