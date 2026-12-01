@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
-import { defaultListMap, listBindingItems, listBindingProblem, nextListMap } from '@shared/entry-list-binding';
+import { defaultListMap, listBindingItems, listBindingMap, listBindingProblem, nextListMap } from '@shared/entry-list-binding';
 import { bindingSource } from '@engine/required';
 import { requiredGap } from '@shared/required';
 import { usedIcons } from '@generator/runtime-files';
@@ -154,9 +154,10 @@ describe('binding a section list to a list field', () => {
     const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { title: 'name', pageLink: 'more' } }));
     expect(errors(s)).toEqual([]);
     expect(items(s, p.id, 'en_paint').map((i) => i.title)).toEqual(['Fee', 'Time on site']);
-    // A required list takes only a list field that every entry fills.
-    expect(listBindingProblem(FACTS as never, { ...to, required: true } as never, { question: 'name', answer: 'answer' })).toMatch(/can have no rows/);
-    expect(listBindingProblem({ ...FACTS, required: true } as never, { ...to, required: true } as never, { question: 'name', answer: 'answer' })).toBeNull();
+    // A list that must have items takes no list field, which an entry may leave without rows.
+    expect(listBindingProblem(FACTS as never, { ...to, required: true } as never, { question: 'name', answer: 'answer' })).toMatch(/can have no rows, so it cannot fill it/);
+    // A map damaged by hand keeps its good pairs when mended.
+    expect(listBindingMap(FACTS as never, to as never, { fields: { question: 'answer', note: 'level', answer: 42 } })).toEqual({ question: 'answer', note: 'level' });
   });
 
   it('judges a required item field by the cell its map names, and bundles an icon a choice names', () => {
@@ -288,6 +289,8 @@ describe('the collection changing a cell a section shows', () => {
     const extra = structuredClone(s);
     extra.collections.services.settings.template.nodes[p.id] = { ...node(s, p.id), props: { ...node(s, p.id).props, items: { $entry: 'field.facts', fields: { label: 'name' }, field: 'x' } } } as InstanceNode;
     expect(validateState(extra).some((d) => d.nodeId === p.id && /together with something else/.test(d.message))).toBe(true);
+    expect(items(extra, p.id, 'en_paint')).toEqual([]);
+    expect(items(damaged, p.id, 'en_paint')).toEqual([]);
     // A map on a binding that reads no list field is reported too.
     const stray = structuredClone(s);
     const title = Object.values(stray.collections.services.settings.template.nodes).find((n) => n.kind === 'text')! as unknown as { text: unknown };

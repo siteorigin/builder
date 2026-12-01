@@ -70,7 +70,11 @@ export const isListMap = (v: unknown): v is Record<string, string> => !!v && typ
 
 /** The map a list binding is read with: its own, or the one worked out for it when it has none. */
 export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined, binding: { fields?: unknown }): Record<string, string> {
-  return binding.fields === undefined ? defaultListMap(field, to) : isListMap(binding.fields) ? binding.fields : {};
+  if (binding.fields === undefined) return defaultListMap(field, to);
+  if (isListMap(binding.fields)) return binding.fields;
+  // A map damaged by hand keeps the pairs that are still text to text, so mending it keeps them too.
+  const raw = binding.fields && typeof binding.fields === 'object' && !Array.isArray(binding.fields) ? binding.fields : {};
+  return Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
 }
 
 /** The map a list binding is judged by: its own as it is stored (a damaged one included), or the one worked out for it. */
@@ -110,7 +114,8 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
   if (!to || to.type !== 'list') return `“${label}” is a list of rows, which only a list shows.`;
   // A list of page cards (a Page list) takes rows: each card's own words, and its page's where it leaves them empty.
   if (to.feed) return `“${to.label}” fills itself from the site's pages, so it takes no rows.`;
-  if (to.required && !field.required) return `“${to.label}” is required, but an entry's “${label}” can have no rows: make it required in the collection's settings, or unbind it.`;
+  // An entry's list may have no rows, so a list that must have items never shows one.
+  if (to.required) return `“${to.label}” is required, but an entry's “${label}” can have no rows, so it cannot fill it.`;
   if (!isListMap(map)) return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;
   const cells = cellsOf(field);
   const items = itemFieldsOf(to);
@@ -174,5 +179,5 @@ export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefine
     const cell = own(cells, source);
     if (cell && Object.hasOwn(items, name)) fields[name] = cell;
   }
-  return { ...listFieldProp(field), ...(field.required ? { required: true } : {}), fields };
+  return { ...listFieldProp(field), fields };
 }

@@ -139,7 +139,8 @@ function boundValue(read: EntryReadContext, node: GraphNode, field: string, entr
  */
 function listRowsValue(read: EntryReadContext, field: ListFieldSchema, to: PropSchema | undefined, binding: EntryBinding): unknown {
   if (!to || to.type !== 'list') return to?.default;
-  if (to.feed || listBindingProblem(field, to, storedListMap(field, to, binding))) return [];
+  // A binding that reads something beside its map is damaged too.
+  if (to.feed || Object.keys(binding).some((k) => k !== '$entry' && k !== 'fields') || listBindingProblem(field, to, storedListMap(field, to, binding))) return [];
   const rows = entryFieldValue(read, binding.$entry, 'shown');
   if (!Array.isArray(rows) || !rows.length) return [];
   const language = collectionLanguage(read.state, read.collection.settings);

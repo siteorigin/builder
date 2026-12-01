@@ -189,11 +189,18 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
  * (removed, or of another kind) stays shown until another is chosen.
  */
 function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRef; node: GraphNode; prop: string; to: PropSchema | undefined; rows: ListFieldSchema; binding: EntryBinding }) {
-  // A choice made while the one before is still being saved builds on that one, not on the map shown a moment ago.
+  // A choice made while those before it are still being saved builds on the last of them, not on the map shown a
+  // moment ago. The maps sent are kept until the last arrives; an earlier one arriving keeps them, and a map none of
+  // them is (an undo, another window) drops them.
   const pending = useRef<Record<string, string> | null>(null);
+  const sent = useRef<string[]>([]);
   const saved = JSON.stringify(binding.fields ?? null);
   useEffect(() => {
-    pending.current = null;
+    const at = sent.current.indexOf(saved);
+    if (at === sent.current.length - 1 || at < 0) {
+      pending.current = null;
+      sent.current = [];
+    } else sent.current = sent.current.slice(at + 1);
   }, [saved]);
   if (!to || to.type !== 'list' || !to.fields || typeof to.fields !== 'object') return null;
   const list = to;
@@ -205,10 +212,16 @@ function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRe
     // Pairs that no longer work go with the choice, so either of two broken ones can be mended first.
     const next = nextListMap(rows, list, pending.current ?? map, item, cell);
     pending.current = next;
+    const key = JSON.stringify(next);
+    sent.current = [...sent.current, key];
     const label = (Object.hasOwn(items, item) ? items[item].label : item).toLowerCase();
     const words = cell ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}` : `Show the default ${label}`;
     void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words).then((r) => {
-      if (!r) pending.current = null;
+      // Refused: what was sent after it built on it, so none of them stands.
+      if (!r && sent.current.includes(key)) {
+        pending.current = null;
+        sent.current = [];
+      }
     });
   };
   return (
