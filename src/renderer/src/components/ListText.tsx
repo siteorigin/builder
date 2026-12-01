@@ -16,7 +16,7 @@ export { fold, folded };
  * longer cut short (a wider sidebar, titles shown in full), coming back without focus having to move. It is for the
  * eye: the row's accessible name and description already carry both. Keyed by its row, so another row starts afresh.
  */
-export function ListPeek({ row: find, cut, title, route }: { row: () => HTMLElement | null | undefined; cut: (row: HTMLElement) => boolean; title: string; route?: string }) {
+export function ListPeek({ row: find, cut, title, route, note }: { row: () => HTMLElement | null | undefined; cut: (row: HTMLElement) => boolean; title: string; route?: string; note?: string }) {
   const card = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null);
   const place = useRef(() => {});
@@ -54,6 +54,7 @@ export function ListPeek({ row: find, cut, title, route }: { row: () => HTMLElem
     <div ref={card} className="list-peek" aria-hidden="true" style={at ?? { left: 0, top: 0, visibility: 'hidden' }}>
       <span className="list-peek-title">{title}</span>
       {route && <span className="list-peek-route">{route}</span>}
+      {note && <span className="list-peek-route">{note}</span>}
     </div>,
     document.body
   );

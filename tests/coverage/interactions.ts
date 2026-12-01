@@ -492,7 +492,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Fold a page’s subpages away in Pages, and open them again',
     start: 'A site with subpages, Pages showing',
-    routes: ['item:Pages:Collapse subpages', 'item:Pages:Expand subpages'],
+    routes: ['item:Pages:Collapse subpages', 'item:Pages:Expand subpages', 'item:Pages:Expand all', 'item:Pages:Collapse all'],
     outcome: 'The page’s toggle, its options and the Left and Right arrow keys fold and unfold its subpages, counting what is folded; folds are remembered per project, Find and going to a folded page open them, and a folded page moves with everything under it',
     scenario: 'unit fixtures · none',
     proof: [
@@ -500,6 +500,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds and unfolds by pointer, without opening or renaming the page, and counts what is folded' },
       { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds, unfolds and moves between parent and subpage with the arrow keys' },
       { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'remembers what is folded for each project, over a reload' },
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'expands and collapses every section from the Pages options, and remembers both over a reload' },
       { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'moves a folded page, by keys and by a drop beside another, with everything under it' },
       { test: 'tests/unit/page-outline.test.ts', kind: 'unit' }
     ],

@@ -147,6 +147,8 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
     withPanel(async (page) => {
       expect(await page.getByRole('button', { name: /Import from WordPress/ }).count()).toBe(0);
       await options(page).click();
+      // No page here is under another, so there is nothing to expand or collapse.
+      expect(await page.getByRole('menuitem', { name: /Expand all|Collapse all/ }).count()).toBe(0);
       // By class: the open menu hides the rest of the page from role queries.
       expect(await page.locator('.pages-head-options').getAttribute('aria-expanded')).toBe('true');
       expect(await item(page).textContent()).toContain('Import from WordPress…');
