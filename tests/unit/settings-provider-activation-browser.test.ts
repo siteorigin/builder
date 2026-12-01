@@ -233,6 +233,43 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await active().filter({ hasText: 'Chat uses OpenAI.' }).waitFor();
   });
 
+  it('turns the local model off, leaving Chat with no provider, and lets it be used again (#2906)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
+    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
+    await expect.poll(provider).toBeNull();
+    expect(await providerWrites()).toEqual([null]);
+    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
+    expect(await page.getByRole('button', { name: 'Turn off AI', exact: true }).count()).toBe(0);
+    expect(await shareProblem()).toBe('Connect an AI provider in Settings to let collaborators use AI.');
+
+    await page.getByRole('button', { name: 'Use Local model', exact: true }).click();
+    await expect.poll(provider).toBe('local');
+    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+  });
+
+  it('keeps AI off when a connection test started before turning it off passes afterwards (#2906)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
+    await page.evaluate("bridge.test = new Promise((r) => (bridge.release = r)); 0");
+    await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.testProvider'))).toBe(true);
+    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
+    await expect.poll(provider).toBeNull();
+    await page.evaluate("bridge.release({ ok: true, message: 'Connected. first-model answered a test chat request.' })");
+    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
+    await page.waitForTimeout(200);
+    expect(await provider()).toBeNull();
+    expect(await providerWrites()).toEqual([null]);
+  });
+
+  it('turns off a provider in use from another provider’s tab, with no key for it (#2906)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai');
+    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
+    await expect.poll(provider).toBeNull();
+    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
+  });
+
   it('switches to the one key Save and close saves, and leaves the choice open when it saves two', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);

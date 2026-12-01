@@ -697,6 +697,19 @@ export function SettingsModal() {
     !!status?.configured &&
     (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
   const instead = canUse ? '' : isLocal && status?.configured ? ` Once ${label} answers, you can use it instead.` : ` Set up ${label} below to use it instead.`;
+  // Back to no provider (#2906): Chat stops asking any of them, and every key, server and model stays saved for Use.
+  const turnOff = () => {
+    // A test still running would switch Chat back on when it passes.
+    testRun.current += 1;
+    setTesting(null);
+    return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
+  };
+  // A button that disappears with the change leaves focus on the line that says what changed.
+  const focusActiveLine = () =>
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
+    });
   const activeLine = (
     <div className="settings-provider-active" id="settings-provider-active" tabIndex={-1}>
       <span>
@@ -707,20 +720,13 @@ export function SettingsModal() {
             : `Chat has no provider chosen yet.${instead}`}
       </span>
       {canUse && (
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() =>
-            void chooseProvider(provider).then(() =>
-              // The button is gone once Chat uses it: focus that had nowhere to go lands on the line that says so.
-              requestAnimationFrame(() => {
-                const at = document.activeElement;
-                if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
-              })
-            )
-          }
-        >
+        <button type="button" className="btn btn-sm" onClick={() => void chooseProvider(provider).then(focusActiveLine)}>
           Use {label}
+        </button>
+      )}
+      {chosen && (
+        <button type="button" className="btn btn-sm" title={`Chat stops using ${nameOf(chosen)}. Keys and server addresses stay saved.`} onClick={() => void turnOff().then(focusActiveLine)}>
+          Turn off AI
         </button>
       )}
     </div>
