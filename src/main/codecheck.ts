@@ -174,16 +174,93 @@ type Node = { type: string; start?: number; end?: number; [k: string]: unknown }
 const nameOf = (n: Node | undefined, computed: unknown): string | null =>
   !n ? null : n.type === 'Identifier' && !computed ? (n.name as string) : n.type === 'Literal' ? String(n.value) : null;
 
-/** `browser`, `typeof window !== 'undefined'` and similar tests mean the guarded code only runs in the browser. */
-function isBrowserGuard(test: Node | undefined): boolean {
-  if (!test) return false;
-  if (test.type === 'Identifier') return test.name === 'browser';
-  if (test.type === 'LogicalExpression' && test.operator === '&&') return isBrowserGuard(test.left as Node) || isBrowserGuard(test.right as Node);
-  if (test.type === 'BinaryExpression' && (test.operator === '!==' || test.operator === '!=')) {
-    const side = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && BROWSER_ONLY.has(String((x.argument as Node).name));
-    return side(test.left as Node) || side(test.right as Node);
+const isBrowserTypeof = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && BROWSER_ONLY.has(String((x.argument as Node).name));
+
+/**
+ * Where a test is true: only in the browser (`browser`, `typeof window !== 'undefined'`), only on the server (`typeof
+ * window === 'undefined'`, `!browser`), or either (null).
+ */
+function browserTest(test: Node | undefined): 'browser' | 'server' | null {
+  if (!test) return null;
+  if (test.type === 'Identifier') return test.name === 'browser' ? 'browser' : null;
+  if (test.type === 'UnaryExpression' && test.operator === '!') {
+    const inner = browserTest(test.argument as Node);
+    return inner === 'browser' ? 'server' : inner === 'server' ? 'browser' : null;
   }
-  return false;
+  if (test.type === 'LogicalExpression') {
+    const [left, right] = [browserTest(test.left as Node), browserTest(test.right as Node)];
+    if (test.operator === '&&') return left === 'browser' || right === 'browser' ? 'browser' : left === 'server' || right === 'server' ? 'server' : null;
+    if (test.operator === '||') return left === right ? left : null;
+    return null;
+  }
+  if (test.type === 'BinaryExpression') {
+    const [l, r] = [test.left as Node, test.right as Node];
+    const other = isBrowserTypeof(l) ? r : isBrowserTypeof(r) ? l : null;
+    const kind = other?.type === 'Literal' && typeof other.value === 'string' ? other.value : null;
+    if (kind === null) return null;
+    // Defined in the browser (an object or a function), undefined on the server.
+    const defined = kind === 'undefined' ? false : kind === 'object' || kind === 'function' ? true : null;
+    if (defined === null) return null;
+    const equal = test.operator === '===' || test.operator === '==' ? true : test.operator === '!==' || test.operator === '!=' ? false : null;
+    if (equal === null) return null;
+    return equal === defined ? 'browser' : 'server';
+  }
+  return null;
+}
+
+/** The child of a branch that runs only in the browser, by its key: the arm or operand a browser test leads to. */
+function browserBranch(n: Node): string | null {
+  if (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') {
+    const t = browserTest(n.test as Node);
+    return t === 'browser' ? 'consequent' : t === 'server' ? 'alternate' : null;
+  }
+  if (n.type === 'LogicalExpression') {
+    const t = browserTest(n.left as Node);
+    return (n.operator === '&&' && t === 'browser') || (n.operator === '||' && t === 'server') ? 'right' : null;
+  }
+  return null;
+}
+
+/** Markup that only the browser runs: event handlers, actions, attachments, transitions and element bindings. */
+const browserOnlyMarkup = (n: Node) =>
+  n.type === 'OnDirective' ||
+  n.type === 'UseDirective' ||
+  n.type === 'AttachTag' ||
+  n.type === 'TransitionDirective' ||
+  n.type === 'AnimateDirective' ||
+  (n.type === 'BindDirective' && n.name === 'this') ||
+  (n.type === 'Attribute' && /^on/i.test(String(n.name)));
+
+/** TypeScript that is erased before the code runs: types, interfaces and annotations. */
+const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression', 'TSEnumDeclaration', 'TSParameterProperty'].includes(n.type);
+
+/** The names a component's code declares for itself (variables, functions, imports, parameters): not the browser's. */
+function declaredNames(ast: Node): Set<string> {
+  const names = new Set<string>();
+  const bind = (p: Node | null | undefined) => {
+    if (!p) return;
+    if (p.type === 'Identifier') names.add(p.name as string);
+    else if (p.type === 'ObjectPattern') for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
+    else if (p.type === 'ArrayPattern') for (const e of p.elements as Array<Node | null>) bind(e);
+    else if (p.type === 'AssignmentPattern') bind(p.left as Node);
+    else if (p.type === 'RestElement') bind(p.argument as Node);
+    else if (p.type === 'TSParameterProperty') bind(p.parameter as Node);
+  };
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const n = node as Node;
+    if (typeof n.type !== 'string') return;
+    if (n.type === 'VariableDeclarator') bind(n.id as Node);
+    else if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') {
+      bind(n.id as Node);
+      for (const param of n.params as Node[]) bind(param);
+    } else if (n.type === 'ClassDeclaration' || n.type === 'ImportSpecifier' || n.type === 'ImportDefaultSpecifier' || n.type === 'ImportNamespaceSpecifier') bind((n.local ?? n.id) as Node);
+    else if (n.type === 'CatchClause') bind(n.param as Node);
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) walk(n[k]);
+  };
+  walk([ast.module, ast.instance]);
+  return names;
 }
 
 /** What a component that touches a browser-only object while its page renders on the server is told. */
@@ -208,11 +285,12 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
 /**
  * The first browser-only object (window, document, localStorage, …) a component's code touches while its page renders
  * on the server, where it is not defined, so the page cannot be prerendered: in its scripts or its markup, outside any
- * function that runs later (an event handler, onMount, $effect) and any browser-only guard (`typeof window !==
- * 'undefined'`, `browser`). Null when there is none.
+ * function that runs later (an event handler, onMount, $effect), any markup only the browser runs, and any browser-only
+ * guard (`typeof window !== 'undefined'`, `browser`). Names the code declares itself are its own. Null when there is none.
  */
 function browserGlobalAt(ast: Node): Node | null {
   let found: Node | null = null;
+  const own = declaredNames(ast);
   const visit = (node: unknown, deferred: number, parent: Node | null, key: string) => {
     if (found || !node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -222,13 +300,15 @@ function browserGlobalAt(ast: Node): Node | null {
     const n = node as Node;
     if (typeof n.type !== 'string') return;
     if (n.type === 'Identifier') {
-      if (deferred === 0 && BROWSER_ONLY.has(n.name as string) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      const name = n.name as string;
+      if (deferred === 0 && BROWSER_ONLY.has(name) && !own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
       return;
     }
+    if (typeOnly(n) || browserOnlyMarkup(n)) return;
     const fn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
     const later = deferred + (fn && !runsWhereWritten(parent, key) ? 1 : 0);
     // Children whose code runs only in the browser.
-    const guarded = (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') && isBrowserGuard(n.test as Node) ? 'consequent' : n.type === 'LogicalExpression' && n.operator === '&&' && isBrowserGuard(n.left as Node) ? 'right' : null;
+    const guarded = browserBranch(n);
     for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], later + (k === guarded ? 1 : 0), n, k);
   };
   visit(ast.module, 0, null, 'module');
@@ -579,21 +659,17 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   };
 
   /**
-   * Visit every node. `deferred` counts enclosing functions and browser-only guards (code that does not
-   * run while the page renders on the server); `key` is the property of `parent` holding this node; `scope`
-   * lists the functions and each blocks it is inside, whose names it can see.
+   * Visit every node. `key` is the property of `parent` holding this node; `scope` lists the functions and each
+   * blocks it is inside, whose names it can see.
    */
-  const visit = (node: unknown, deferred: number, parent: Node | null, key: string, scope: Node[]) => {
+  const visit = (node: unknown, parent: Node | null, key: string, scope: Node[]) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const child of node) visit(child, deferred, parent, key, scope);
+      for (const child of node) visit(child, parent, key, scope);
       return;
     }
     const n = node as Node;
     if (typeof n.type !== 'string') return;
-    const childDeferred = deferred + (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression' ? 1 : 0);
-    // Children whose code runs only in the browser.
-    const guarded = new Set<string>();
     switch (n.type) {
       case 'ImportDeclaration':
       case 'ExportAllDeclaration':
@@ -609,14 +685,6 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       }
       case 'HtmlTag':
         add('error', 'Raw HTML ({@html}) is not allowed because it can break the page or let unsafe content in. Use normal text and elements instead.', n);
-        break;
-      case 'IfStatement':
-      case 'ConditionalExpression':
-      case 'IfBlock':
-        if (isBrowserGuard(n.test as Node)) guarded.add('consequent');
-        break;
-      case 'LogicalExpression':
-        if (n.operator === '&&' && isBrowserGuard(n.left as Node)) guarded.add('right');
         break;
       case 'CallExpression':
       case 'NewExpression': {
@@ -740,11 +808,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     }
     for (const k of Object.keys(n)) {
       if (SKIP_KEYS.has(k)) continue;
-      visit(n[k], childDeferred + (guarded.has(k) ? 1 : 0), n, k, isScope(n, k) ? [...scope, n] : scope);
+      visit(n[k], n, k, isScope(n, k) ? [...scope, n] : scope);
     }
   };
-  visit(ast.instance, 0, null, 'instance', []);
-  visit(ast.fragment, 0, null, 'fragment', []);
+  visit(ast.instance, null, 'instance', []);
+  visit(ast.fragment, null, 'fragment', []);
   // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
   const browserOnly = browserGlobalAt(ast);
   if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);

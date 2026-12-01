@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { ProjectSession } from '../../src/main/project/session';
+import { ProjectSession, browserGlobalDiagnostics } from '../../src/main/project/session';
 import { BROWSER_GLOBAL_MESSAGE, browserGlobalLine, checkSvelteSource } from '../../src/main/codecheck';
 
 const dirs: string[] = [];
@@ -44,7 +44,7 @@ describe('browser-only objects in a saved code component', () => {
     sessions.splice(sessions.indexOf(s), 1);
     const again = await ProjectSession.open(dir, 'test');
     sessions.push(again);
-    expect(flagged(again, id)).toHaveLength(1);
+    expect(flagged(again, id)).toEqual([d]);
   });
 
   it.each([
@@ -52,7 +52,9 @@ describe('browser-only objects in a saved code component', () => {
     ['localStorage', script("\tconst saved = localStorage.getItem('x');", '<p>{saved}</p>')],
     ['the markup', '<p>{window.innerWidth}</p>\n'],
     ['a function called where it is written', script('\tconst width = (() => window.innerWidth)();')],
-    ['$derived.by', script('\tconst width = $derived.by(() => window.innerWidth);')]
+    ['$derived.by', script('\tconst width = $derived.by(() => window.innerWidth);')],
+    ['a test that does not keep it to the browser', script("\tlet width = 0;\n\tif (typeof window !== 'object') width = window.innerWidth;")],
+    ['a binding the server reads', script("\tlet x = 1;", '<input bind:value={window.name} />')]
   ])('is found in %s', async (_, source) => {
     const { s } = await make();
     const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'Probe', source }] }, { label: 'x' });
@@ -65,7 +67,9 @@ describe('browser-only objects in a saved code component', () => {
     ['$effect', script('\tlet width = $state(0);\n\t$effect(() => {\n\t\twidth = window.innerWidth;\n\t});')],
     ['a typeof window guard', script("\tlet width = typeof window !== 'undefined' ? window.innerWidth : 0;")],
     ['an if guard', script("\tlet width = 0;\n\tif (typeof window !== 'undefined') width = window.innerWidth;")],
-    ['an event handler', script('\tlet width = $state(0);', '<button onclick={() => (width = window.innerWidth)}>{width}</button>')]
+    ['an event handler', script('\tlet width = $state(0);', '<button onclick={() => (width = window.innerWidth)}>{width}</button>')],
+    ['the server arm of a typeof window test', script("\tlet width = typeof window === 'undefined' ? 0 : window.innerWidth;")],
+    ['a typeof window && guard', script("\tlet width = typeof window !== 'undefined' && window.innerWidth;")]
   ])('clears once the code uses it inside %s', async (_, source) => {
     const { s } = await make();
     const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'ViewportWidth', source: TOP_LEVEL }] }, { label: 'x' });
@@ -100,6 +104,31 @@ describe('browserGlobalLine', () => {
 
   it('ignores property names and labels that share the name, and source that does not parse', () => {
     expect(browserGlobalLine(script('\tconst o = { window: 1 };\n\tconst w = o.window;', '<p>{w}</p>'))).toBeNull();
+    expect(browserGlobalLine(script('\twindow: for (;;) {\n\t\tbreak window;\n\t}'))).toBeNull();
+    expect(browserGlobalLine(script('\tconst o = {};\n\tconst w = o[window];', '<p>{w}</p>'))).toBe(3);
     expect(browserGlobalLine('<p>{oops</p>')).toBeNull();
+  });
+
+  it('ignores names the code declares itself, and TypeScript types', () => {
+    expect(browserGlobalLine(script("\tlet { document = 'safe' } = $props();", '<p>{document}</p>'))).toBeNull();
+    expect(browserGlobalLine(script('\tconst window = { innerWidth: 640 };\n\tconst width = window.innerWidth;'))).toBeNull();
+    expect(browserGlobalLine("<script lang=\"ts\">\n\ttype Doc = typeof document;\n\tlet d: Doc | null = null;\n\tlet width = (window as Window).innerWidth;\n</script>\n<p>{width}{d}</p>\n")).toBe(4);
+  });
+
+  it('ignores markup only the browser runs, but not a test that runs on both', () => {
+    for (const markup of ['<svelte:window onresize={window.alert} />', '<button onclick={window.alert}>x</button>', '<div use:action={window.innerWidth}></div>', '<div bind:this={window.example}></div>', '<div {@attach window.example}></div>'])
+      expect(browserGlobalLine(script('\tconst action = () => {};', markup))).toBeNull();
+    expect(browserGlobalLine(script('\tlet width = 0;\n\tif (true) width = window.innerWidth;'))).toBe(3);
+  });
+});
+
+describe('browserGlobalDiagnostics', () => {
+  it("reports the project's own code components, not the theme's", () => {
+    const state = createStarterState('business', 'Persist', false);
+    const theme = Object.values(state.components).find((d) => d.kind === 'code' && d.owner === 'theme')!;
+    expect(theme).toBeDefined();
+    const withSource = (owner: 'theme' | 'project') => ({ ...state, components: { ...state.components, [theme.id]: { ...theme, owner, source: TOP_LEVEL } } });
+    expect(browserGlobalDiagnostics(withSource('theme'))).toEqual([]);
+    expect(browserGlobalDiagnostics(withSource('project'))).toEqual([expect.objectContaining({ code: 'CODE_BROWSER_GLOBAL', owner: { kind: 'component', id: theme.id } })]);
   });
 });
