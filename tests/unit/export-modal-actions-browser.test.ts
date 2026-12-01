@@ -403,6 +403,12 @@ const HOSTING_BRIDGE = `
         window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: null } });
         return { ok: true, binding: window.__binding };
       }
+    // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
+    : key === 'hostingBrowseWebServer' ? async (request) => {
+        window.__calls.push(['browse', { ...request }]);
+        if (window.__browseHold) await new Promise((r) => (window.__settleBrowse = r));
+        return window.__browseAnswer(request);
+      }
     : key === 'hostingTrustServer' ? async (id, fingerprint) => {
         window.__calls.push(['trust', id, fingerprint]);
         // Held by window.__trustHold until window.__settleTrust() is called.
@@ -1906,10 +1912,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ setup: 'window.__binding = null;' });
     await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Web server' }).click();
     const panel = page.getByTestId('web-server-host');
+    // FTPS first, as most cPanel hosting uses it; SFTP chosen here.
+    expect(await panel.getByRole('radio', { name: 'FTPS' }).getAttribute('aria-checked')).toBe('true');
+    await panel.getByRole('radio', { name: 'SFTP' }).click();
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
     await panel.getByLabel('User name').fill('books');
     await panel.locator('input[type="password"]').fill('s3cret-password');
-    expect(await panel.getByLabel('Folder').inputValue()).toBe('public_html');
+    expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('public_html');
     await panel.getByLabel('Public URL').fill('https://books.example/');
     await panel.getByRole('button', { name: 'Use this server' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
@@ -1956,6 +1965,84 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Web server.');
     expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
+  });
+
+  it('browses the server’s folders from the account’s home, asks about its identity first, and saves the folder and the identity accepted (#2660)', async () => {
+    const fingerprint = 'SHA256:' + 'c'.repeat(43);
+    await open({
+      setup: `window.__binding = null; window.__browseAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:21 shows a certificate that does not verify.', identity: { kind: 'certificate', fingerprint: '${fingerprint}', changed: false, reason: 'SELF_SIGNED' } } : r.directory === '.' ? { ok: true, directory: '.', folders: ['mail', 'public_html', 'tmp'], truncated: false } : { ok: true, directory: r.directory, folders: r.directory === 'public_html' ? ['blog'] : [], truncated: false };`
+    });
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Web server' }).click();
+    const panel = page.getByTestId('web-server-host');
+    expect(await panel.innerText()).toContain('Your own web server');
+    expect(await panel.innerText()).toContain('cPanel FTP account');
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await panel.getByLabel('Folder', { exact: true }).fill('');
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    const browser = panel.getByTestId('web-server-browser');
+    // The first connection asks about the server's identity before signing in.
+    await expect.poll(() => browser.getByTestId('web-server-trust').count()).toBe(1);
+    expect(await browser.getByTestId('web-server-fingerprint').innerText()).toBe(fingerprint);
+    expect(await browser.innerText()).toContain('Certificate fingerprint');
+    await browser.getByRole('button', { name: 'Trust this server' }).click();
+    // The account's home, with public_html suggested.
+    await expect.poll(() => browser.getByTestId('web-server-folders').innerText()).toContain('public_html');
+    expect(await browser.getByTestId('web-server-trail').innerText()).toBe('Home');
+    expect(await browser.getByRole('button', { name: /public_html/ }).innerText()).toContain('Suggested');
+    expect(await browser.getByRole('button', { name: 'Up one folder' }).getAttribute('aria-disabled')).toBe('true');
+    await browser.getByRole('button', { name: /public_html/ }).click();
+    await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html');
+    expect(await browser.getByTestId('web-server-folders').innerText()).toContain('blog');
+    await browser.getByRole('button', { name: 'Use public_html' }).click();
+    expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('public_html');
+    expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
+    const browses = await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1])');
+    expect(browses).toEqual([
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
+    ]);
+    await panel.getByLabel('Public URL').fill('https://books.example/');
+    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    // Saved with the identity accepted while browsing, so the first publish doesn't ask again.
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: fingerprint }
+    ]);
+  });
+
+  it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {
+    const fingerprint = 'SHA256:' + 'd'.repeat(43);
+    await open({ setup: `window.__binding = null; window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['public_html'], truncated: false });` });
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Web server' }).click();
+    const panel = page.getByTestId('web-server-host');
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await page.evaluate('window.__browseHold = true');
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "browse").length')).toBe(1);
+    // Another port while the answer is on its way: the answer is of the server before, and is never shown.
+    await panel.getByLabel('Port').fill('2121');
+    expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
+    await page.evaluate('window.__settleBrowse()');
+    await page.waitForTimeout(100);
+    expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
+    expect(await panel.innerText()).not.toContain('Suggested');
+
+    // An identity accepted on one port is not sent for another.
+    await page.evaluate(`window.__browseHold = false; window.__browseAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'New to Builder.', identity: { kind: 'certificate', fingerprint: '${fingerprint}', changed: false } } : { ok: true, directory: r.directory, folders: [], truncated: false };`);
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await panel.getByTestId('web-server-browser').getByRole('button', { name: 'Trust this server' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-browser').innerText()).toContain('No folders here.');
+    await panel.getByLabel('Port').fill('21');
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html');
+    await panel.getByLabel('Public URL').fill('https://books.example/');
+    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(1);
+    expect(await page.evaluate('window.__calls.find((c) => c[0] === "setWebServer")[1]')).not.toHaveProperty('trustedFingerprint');
   });
 
   it('publishes nothing when the author says Don’t publish while the server’s identity is being kept (#2659)', async () => {
