@@ -1463,8 +1463,12 @@ const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExp
 /** What may sit between a part's own hook and its class attribute for the element to be given exactly its class. */
 const CLASS_EXACT = new Set(['ExpressionTag', 'ArrayExpression', 'ChainExpression']);
 
-/** Whether an element's code may move it elsewhere in the page once shown: an action, an attachment or `bind:this`. */
-const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || (a.type === 'BindDirective' && a.name === 'this'));
+/** Whether an element's code may move it, or what is inside it, elsewhere in the page once shown: an action, an attachment (written, or given in a spread) or `bind:this`. */
+const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || a.type === 'SpreadAttribute' || (a.type === 'BindDirective' && a.name === 'this'));
+
+/** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
+const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
+const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
 
 /**
  * The parts each part of a code component shows inside it (#2739), by part: those every one of whose style hooks
@@ -1474,7 +1478,9 @@ const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Nod
  * replace its class or whose tag is chosen as it runs). Between the two, and on the inner part's element, only the
  * markup's own elements and the Builder's runtime components that keep what they are given in place count: a snippet,
  * a component that may render its content or its class anywhere, or an element its code may move (an action, an
- * attachment, `bind:this`) does not. A hook read anywhere but in an element's
+ * attachment, a spread, `bind:this`), there or anywhere around them, does not. Nor does a tag chosen as it runs
+ * (`<svelte:element>`) between the two, which the browser may move out of what it becomes; as the inner part's own
+ * element it counts only within plain containers (FLOW). A hook read anywhere but in an element's
  * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
  * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
  * placement also styles through `class`, is never inside another part.
@@ -1545,9 +1551,10 @@ function nestedParts(ast: Node): Map<string, string[]> {
   for (const [outer, hosts] of own) {
     const inner = [...uses]
       .filter(([part, at]) => part !== outer && part !== 'root' && !loose.has(part) && at.every(({ host, around }) => {
-        if (hosts.has(host)) return true;
+        if (hosts.has(host)) return !around.some(movable);
         const from = around.findLastIndex((a) => hosts.has(a));
-        return from >= 0 && keepsContent(around[from]) && around.slice(from + 1).every((a) => keepsContent(a) && !movable(a));
+        if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && a.type !== 'SvelteElement') || around.some(movable)) return false;
+        return host.type !== 'SvelteElement' || around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && FLOW.has(String(a.name))));
       }))
       .map(([part]) => part)
       .sort();

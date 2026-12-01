@@ -502,8 +502,9 @@ describe('a selected container part of a code component (#2739)', () => {
     const renamed = `<script>\n\tlet { so_o: styles = undefined } = $props();\n</script>\n<div class={styles?.container}><img class={styles?.media} alt="" /></div>\n`;
     expect(await codePartTexts(renamed)).toEqual({ container: { paths: [], keep: [], perItem: [], parts: ['media'] } });
     // Every name the hooks are taken by is read: one used outside the container keeps the part out.
-    const twice = `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={a?.media} alt="" />\n<div class={b?.container}><img class={b?.media} alt="" /></div>\n`;
-    expect((await codePartTexts(twice))?.container?.parts ?? []).toEqual([]);
+    const twice = (outside: string, inside: string) => `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={${outside}?.media} alt="" />\n<div class={${inside}?.container}><img class={${inside}?.media} alt="" /></div>\n`;
+    expect((await codePartTexts(twice('a', 'b')))?.container?.parts ?? []).toEqual([]);
+    expect((await codePartTexts(twice('b', 'a')))?.container?.parts ?? []).toEqual([]);
     // A runtime name bound again in the script is not the Builder's own.
     const shadowed = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\timport Other from './Other.svelte';\n\tlet { so_o } = $props();\n\tconst Link = Other;\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
     expect((await codePartTexts(shadowed))?.container?.parts ?? []).toEqual([]);
@@ -534,6 +535,13 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={so_o?.container}><img class={kind[so_o?.media]} alt="" /></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><img use:kind class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><p bind:this={kind}><img class={so_o?.media} alt="" /></p></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><img {@attach kind} class={so_o?.media} alt="" /></div>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><img {...kind} class={so_o?.media} alt="" /></div>`)).toEqual([]);
+    expect(await at(`<main use:kind><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></main>`)).toEqual([]);
+    expect(await at(`<p class={so_o?.container}><svelte:element this={kind} class={so_o?.media} /></p>`)).toEqual([]);
+    expect(await at(`<div class={so_o?.container}><svelte:element this={kind}><img class={so_o?.media} alt="" /></svelte:element></div>`)).toEqual([]);
+    // A tag chosen as it runs is the inner part's own element within plain containers.
+    expect(await at(`<div class={so_o?.container}><section><svelte:element this={kind} class={so_o?.media} /></section></div>`)).toEqual(['media']);
     // A container whose spread may replace its class, or whose tag is chosen as it runs.
     expect(await at(`<div class={so_o?.container} {...{ class: 'x' }}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<svelte:element this={kind} class={so_o?.container}><img class={so_o?.media} alt="" /></svelte:element>`)).toEqual([]);
@@ -550,6 +558,7 @@ describe('a selected container part of a code component (#2739)', () => {
 
   it('may style a part its code shows inside the selected one, and no part outside it', async () => {
     const { state, part, style } = await nested();
+    expect(checkAuthority(state, [style('container')], part('container'))).toBeNull();
     expect(checkAuthority(state, [style('media')], part('container'))).toBeNull();
     expect(checkAuthority(state, [style('media', 'node.resetStyles')], part('container'))).toBeNull();
     expect(checkAuthority(state, [style('heading')], part('container'))).toBeNull();
@@ -570,7 +579,11 @@ describe('a selected container part of a code component (#2739)', () => {
     const wide = { ...read, part: { ...read.part!, texts: { ...read.part!.texts!, parts: ['root', 'gone', 'media'] } } };
     expect(checkAuthority(state, [style('root')], wide)).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('media')], wide)).toBeNull();
-    expect([...(codePartReach(state.components[(state.pages[read.owner.id].nodes[read.nodeId] as InstanceNode).definitionId], { partId: 'container' }, wide.part.texts).parts ?? [])]).toEqual(['media']);
+    const def = state.components[(state.pages[read.owner.id].nodes[read.nodeId] as InstanceNode).definitionId];
+    expect([...(codePartReach(def, { partId: 'container' }, wide.part.texts).parts ?? [])]).toEqual(['media']);
+    // Once the selected part is no longer declared, it holds nothing.
+    const { container: _gone, ...rest } = def.parts;
+    expect([...(codePartReach({ ...def, parts: rest }, { partId: 'container' }, wide.part.texts).parts ?? [])]).toEqual([]);
   });
 
   it('offers the inner parts to style, and says so', async () => {
@@ -585,6 +598,6 @@ describe('a selected container part of a code component (#2739)', () => {
     // With no text of its own, the part is told it may style them too.
     const styleOnly = describeSelection(state, { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' }, { texts: { ...a.part!.texts!, paths: [] } });
     expect(described?.scope).not.toEqual(styleOnly?.scope);
-    expect(styleOnly?.scope).toMatch(/^Only this part's own styles and those of the parts inside it \(heading, media\): its code marks no text/);
+    expect(styleOnly?.scope).toBe("Only this part's own styles and those of the parts inside it (heading, media): its code marks no text inside it that only it shows. Anything else needs the user to approve a wider change first.");
   });
 });
