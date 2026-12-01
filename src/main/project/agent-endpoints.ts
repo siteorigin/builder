@@ -291,7 +291,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
         // the site's API endpoints this request may test (a route in a group above /api/ is not).
         const { endpoints: all, complete } = await endpointInventory(dir);
         // A list cut short (too many, too deep, a folder that could not be read) may leave out the one that would answer.
-        if (!complete) return { ok: false, message: 'Not every endpoint of the project could be listed, so which one would answer cannot be known, and no test request is sent. The author can test it in Site settings > Endpoints.' };
+        if (!complete) return { ok: false, message: 'Not every endpoint of the project could be listed, so which one would answer cannot be known, and no test request is sent. The author can test it in Site settings > Deployment and API endpoints > API endpoints.' };
         const answering = all.filter((e) => endpointAnswers(e.route, pathname));
         const api = all.filter((e) => isApiEndpointFile(e.file));
         if (!answering.length) return { ok: false, message: `No endpoint of the site answers at ${pathname}.${api.length ? ` Its endpoints: ${api.map((e) => e.route).join(', ')}.` : ' It has none yet.'}` };
