@@ -29,7 +29,7 @@ const ENTRY = [
   // For a new rail in each test: one kept would remember which button was last focused.
   'window.unmount = () => flushSync(() => root.render(null));',
   'window.show = (patch) => flushSync(() => setState(patch));',
-  'window.read = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, rightTab: s.rightTab, centre: activeWorkspace(s) }; };'
+  'window.read = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, rightTab: s.rightTab, postView: s.postView, centre: activeWorkspace(s) }; };'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -79,6 +79,7 @@ interface Shown {
   workspace: string | null;
   dockOpen: boolean;
   rightTab: string;
+  postView: string;
   centre: string | null;
 }
 
@@ -164,6 +165,44 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(await pressed()).toEqual([name]);
   });
 
+  // A post's preview stays on the canvas past its list (lib/posts postWorkspace), so a page tool has to end it. The
+  // editor goes back to Edit and the edited page as it does after Back to writing (Editor.tsx, on postView).
+  it.each(TOOLS)('ends a post’s preview when %s is chosen, from its list, its hidden list or the SEO view over it', async (tool) => {
+    for (const from of [{ leftTab: 'posts' }, { leftTab: null }, { leftTab: 'seo' }]) {
+      await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
+      await show(from);
+      await item(tool).click();
+      expect(await read()).toMatchObject({ leftTab: tool.toLowerCase(), workspace: null, postView: 'write', centre: null });
+      expect(await pressed()).toEqual([tool]);
+    }
+  });
+
+  it('ends a post’s preview when Content is left by its own button', async () => {
+    await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
+    await item('Content').click();
+    expect(await read()).toMatchObject({ leftTab: null, workspace: null, postView: 'write', centre: null });
+    expect(await pressed()).toEqual([]);
+  });
+
+  it('keeps Content selected, and nothing else, while a post’s preview shows beside another list, which its button then takes over', async () => {
+    // As an opening that names a list leaves it (the page outline, say), with the preview still on the canvas.
+    await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
+    await show({ leftTab: 'layers' });
+    expect(await pressed()).toEqual(['Content']);
+    await item('Layers').click();
+    expect(await read()).toMatchObject({ leftTab: 'layers', centre: null });
+    expect(await pressed()).toEqual(['Layers']);
+  });
+
+  it('brings a post’s preview back, with Content selected, when the SEO view over it is left by its own button', async () => {
+    await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
+    await item('SEO').click();
+    expect(await pressed()).toEqual(['SEO']);
+    await item('SEO').click();
+    expect(await read()).toMatchObject({ workspace: null, centre: 'preview' });
+    expect(await pressed()).toEqual(['Content']);
+  });
+
   it('selects a page tool only while its list is open', async () => {
     await item('Layers').click();
     expect(await pressed()).toEqual(['Layers']);
@@ -196,6 +235,20 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
           }
         }
       }
+    }
+  });
+
+  it('hands a one-panel window its room without turning the right panel to another view', async () => {
+    await page.setViewportSize({ width: 800, height: 700 });
+    try {
+      for (const name of [...TOOLS, ...WORKSPACES]) {
+        await show({ leftTab: null, dockOpen: true, rightTab: 'styles' });
+        await item(name).click();
+        // The window has room for one side panel (store setState), which is the layout's doing; its view is kept.
+        expect(await read(), name).toMatchObject({ dockOpen: false, rightTab: 'styles' });
+      }
+    } finally {
+      await page.setViewportSize({ width: 1600, height: 700 });
     }
   });
 

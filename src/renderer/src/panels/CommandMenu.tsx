@@ -15,7 +15,7 @@ import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
-import { activeWorkspace, canvasCovered } from '../lib/workspace';
+import { activeWorkspace, canvasCovered, viewChoice } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '../lib/fold';
@@ -310,7 +310,7 @@ export function CommandMenu() {
       ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor packages npm dependencies', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
       { id: 'outline', label: 'Show the page outline', keywords: 'headings', action: 'Show the outline', group: 'View', icon: <ListTree />, run: () => openOutline() },
       // The sidebar's views, as the rail opens them.
-      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => setState({ leftTab: t.id }) })),
+      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => setState(viewChoice(useStore.getState(), t.id)) })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
       { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },

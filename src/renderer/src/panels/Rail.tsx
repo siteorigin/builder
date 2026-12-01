@@ -1,6 +1,6 @@
 import { Fragment, useState, type KeyboardEvent } from 'react';
-import { railSelected, workspaceFor } from '../lib/workspace';
-import { setState, useStore } from '../store';
+import { railPress, railSelection } from '../lib/workspace';
+import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
 
 /**
@@ -10,14 +10,13 @@ import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
  */
 export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) {
   const leftTab = useStore((s) => s.leftTab);
-  const workspace = useStore((s) => s.workspace);
+  const selected = useStore(railSelection);
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
-  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the open view's, else
-  // the open workspace's.
+  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the selected one.
   const [stop, setStop] = useState<string | null>(null);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
   // A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the Tab order.
-  const current = [stop, leftTab, workspace].find((id): id is string => !!id && ids.includes(id)) ?? 'pages';
+  const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = ids.indexOf(current);
     const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
@@ -40,13 +39,12 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                 data-rail={t.id}
                 className="icon-btn"
                 tabIndex={current === t.id ? 0 : -1}
-                aria-pressed={railSelected(t.id, { leftTab, workspace })}
+                aria-pressed={selected === t.id}
                 aria-controls={leftTab === t.id ? 'editor-sidebar' : undefined}
                 title={t.label}
                 aria-label={t.label}
                 onFocus={() => setStop(t.id)}
-                // The open view's button hides the sidebar; on a workspace's own list, it leaves the workspace too.
-                onClick={() => setState(leftTab === t.id ? { leftTab: null, ...(workspaceFor(t.id) ? { workspace: null } : {}) } : { leftTab: t.id })}
+                onClick={() => setState(railPress(getState(), t.id))}
               >
                 {t.icon}
               </button>

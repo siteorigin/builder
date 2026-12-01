@@ -30,11 +30,35 @@ export function activeWorkspace(s: { workspace: string | null; postView: 'write'
  */
 export const canvasCovered = (w: Workspace): boolean => w === 'seo' || w === 'write';
 
+type RailState = Parameters<typeof activeWorkspace>[0] & { leftTab: string | null };
+
 /**
- * Whether a view's rail item is selected (#2893): a workspace's while the centre holds it, whether or not its list
- * shows; a page tool's while its list is open.
+ * The rail's one selected item (#2893): the workspace that fills the centre, whether or not its list shows (a post's
+ * preview is Content's), else the view whose list is open.
  */
-export const railSelected = (id: string, s: { leftTab: string | null; workspace: string | null }): boolean => (workspaceFor(id) ? s.workspace : s.leftTab) === id;
+export function railSelection(s: RailState): string | null {
+  const centre = activeWorkspace(s);
+  return centre === 'seo' ? 'seo' : centre ? 'posts' : s.leftTab;
+}
+
+/** What ends a post's preview: it stays on the canvas past its list, so leaving it has to be said. */
+const previewEnded = (s: RailState): { postView?: 'write' } => (postWorkspace(s) === 'preview' ? { postView: 'write' } : {});
+
+/**
+ * Choosing a sidebar view by name. A page tool brings the page back from any workspace: the store lets the held one go
+ * (see CentreWorkspace), and a post's preview, on the canvas or under the SEO view, ends here.
+ */
+export const viewChoice = <T extends string>(s: RailState, id: T) => ({ leftTab: id, ...(workspaceFor(id) ? {} : previewEnded(s)) });
+
+/**
+ * What pressing a view's rail button changes: its open list is hidden, leaving the workspace it belongs to; otherwise
+ * the view is chosen. A page tool with a workspace still in front of it is chosen, never hidden.
+ */
+export function railPress<T extends string>(s: RailState, id: T): { leftTab: T | null; workspace?: null; postView?: 'write' } {
+  const own = workspaceFor(id);
+  if (s.leftTab !== id || (!own && activeWorkspace(s))) return viewChoice(s, id);
+  return { leftTab: null, ...(own ? { workspace: null } : {}), ...(own === 'posts' ? previewEnded(s) : {}) };
+}
 
 /** The sidebar panel showing before the SEO view opened, which leaving it brings back. */
 let panelBeforeSeo: string = 'pages';

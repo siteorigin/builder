@@ -1162,8 +1162,9 @@ async function showEveryPanel(ctx: ScenarioContext): Promise<void> {
   const { win } = ctx;
   if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
   for (const p of EVERY_PANEL) {
-    // A rail button pressed again hides its view: one already shown is left as it is.
-    if ((await win.locator(p.trigger).getAttribute('aria-pressed')) !== 'true') await win.locator(p.trigger).click();
+    // A rail button pressed again hides its view: one whose list the sidebar already shows is left as it is (a
+    // workspace's button stays pressed with its list hidden).
+    if ((await win.locator(p.trigger).getAttribute('aria-controls')) !== 'editor-sidebar') await win.locator(p.trigger).click();
     await win.locator(p.shown).first().waitFor({ state: 'visible', timeout: 15_000 });
   }
   await thumbsQuiet(ctx, 'every panel shown once');
@@ -1696,7 +1697,7 @@ async function watchLayersInput(win: Page) {
 /** Show a sidebar view (its rail button pressed), and wait for it. */
 async function showSidebar(win: Page, label: string) {
   const button = win.locator(`.rail [aria-label="${label}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
 }
 
@@ -3378,10 +3379,10 @@ const DOCK_TAB_NAMES = { chat: 'AI', inspect: 'Inspector', styles: 'Site styles'
 /** The readings `memoryPanels` takes at rest: before the first edit and after the last. */
 export const PANEL_READINGS = ['edit0', `edit${PANEL_EDITS}`] as const;
 
-/** One of the sidebar's views shown (its rail button pressed, unless it is already). */
+/** One of the sidebar's views shown (its rail button pressed, unless the sidebar shows it already). */
 async function showSideView(win: Page, id: (typeof PANEL_SIDE_VIEWS)[number]): Promise<void> {
   const button = win.locator(`.rail [data-rail="${id}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
   expect((await button.getAttribute('aria-pressed')) === 'true', `the sidebar does not show its ${id} view`);
   const covering = COVERING_VIEWS[id];
