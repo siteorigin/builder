@@ -86,6 +86,8 @@ import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
 import { isRequiredRefusal } from '@shared/required';
+import { CutTip } from '../components/CutTip';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
 import { copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
@@ -106,7 +108,7 @@ import { FormToolFields } from './FormToolFields';
 import { isWebMcpForm, webMcpOn } from '@shared/webmcp';
 import { useGroupStyleItems, useStyleCopyItems } from './StylePaste';
 import { layerRef } from '../lib/layer-set';
-import { platformKeys, useCopyPasteItems, type CopyPasteActions } from './CopyPaste';
+import { useCopyPasteItems, type CopyPasteActions } from './CopyPaste';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
@@ -150,7 +152,6 @@ import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { sampleEntries } from '../lib/template-view';
 import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
-import { useAskAiKeys } from '../lib/ask-ai-key';
 
 /**
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
@@ -513,7 +514,7 @@ const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
 /** The nearest repeat enclosing a node in a definition tree, if any. */
 const enclosingRepeat = enclosingRepeatProp;
 
-const focusName = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3')?.focus()));
+const focusName = () => requestAnimationFrame(() => requestAnimationFrame(() => { const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3'); if (name) quietFocus(name); }));
 
 /** Change the selection from inside the Inspector, then put focus on the new selection's name. */
 function selectAndFocus(ref: ElementRef) {
@@ -903,9 +904,11 @@ function SlotInspector({ label, description, placement, placementName }: { label
         kind={
           <>
             Place for content in{' '}
-            <button className="link-btn" onClick={() => selectAndFocus(placement)} title="Select the whole component (Esc)">
-              {placementName}
-            </button>
+            <Tooltip state="Select the whole component" shortcut="stepOut">
+              <button className="link-btn" onClick={() => selectAndFocus(placement)}>
+                {placementName}
+              </button>
+            </Tooltip>
           </>
         }
       />
@@ -943,9 +946,9 @@ function Header({ title, kind, icon, tone = 'local', actions, children }: { titl
           {icon}
         </span>
         <div className="insp-name">
-          <h3 title={title} tabIndex={-1}>
-            {title}
-          </h3>
+          <CutTip text={title}>
+            <h3 tabIndex={-1}>{title}</h3>
+          </CutTip>
           <span className="insp-kind-label">{kind}</span>
         </div>
         {actions && <div className="insp-actions">{actions}</div>}
@@ -1167,14 +1170,18 @@ function ShellLanguageAction({ state, part, nodeId, pageId, collectionId }: { st
   return (
     <div className="insp-scope-action">
       {localize && (
-        <button type="button" className="btn btn-sm insp-inline-btn" title={`A copy of this ${part} that only ${englishLanguageName(own!)} pages show, to translate its links, action and words.`} onClick={() => void makeOwn()}>
-          {localize}
-        </button>
+        <Tooltip state={`A copy only ${englishLanguageName(own!)} pages show, to translate its links, action and words`}>
+          <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void makeOwn()}>
+            {localize}
+          </button>
+        </Tooltip>
       )}
       {unlocalize && (
-        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${englishLanguageName(mark)} version: those pages show the ${part} every other language shows.`} onClick={() => void useShared()}>
-          {unlocalize}
-        </button>
+        <Tooltip state={`${englishLanguageName(mark)} pages show the ${part} every other language shows`}>
+          <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void useShared()}>
+            {unlocalize}
+          </button>
+        </Tooltip>
       )}
     </div>
   );
@@ -1207,9 +1214,9 @@ function OwnerScope({ owner, state, aside, reach }: { owner: OwnerRef; state: Pr
         ) : (
           <>
             Changes show on {n === 1 ? 'the 1 page' : `all ${n} pages`} that use it:{' '}
-            <span className="insp-scope-pages" title={names.all}>
-              {names.text}
-            </span>
+            <Tooltip label={names.all} silent={names.all === names.text}>
+              <span className="insp-scope-pages">{names.text}</span>
+            </Tooltip>
             .
           </>
         )}
@@ -1259,9 +1266,11 @@ function PartsButton({ title, parts }: { title: string; parts: Array<{ label: st
   const menu = useMenu();
   return (
     <>
-      <button className="insp-mini" {...menu.triggerProps()} title={`Select a part of ${title}`} onClick={(e) => menu.openAt(e.currentTarget, parts.map((p) => ({ label: p.label, onSelect: p.select, ...(p.current !== undefined ? { checked: p.current } : {}) })), `Parts of ${title}`)}>
-        Parts <ChevronDown aria-hidden="true" />
-      </button>
+      <Tooltip state={`Select a part of ${title}`}>
+        <button className="insp-mini" {...menu.triggerProps()} onClick={(e) => menu.openAt(e.currentTarget, parts.map((p) => ({ label: p.label, onSelect: p.select, ...(p.current !== undefined ? { checked: p.current } : {}) })), `Parts of ${title}`)}>
+          Parts <ChevronDown aria-hidden="true" />
+        </button>
+      </Tooltip>
       {menu.node}
     </>
   );
@@ -1277,7 +1286,6 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 /** Edit with AI, plus a menu of everything else that can be done to the selection. */
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
-  const askKeys = useAskAiKeys();
   // A live session's viewer has no AI, and a collaborator only while the host allows it (#2778).
   const offered = useStore(editWithAiOffered);
   // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
@@ -1285,20 +1293,23 @@ function SelectionActions({ title, selection, items, group, ask = true }: { titl
   return (
     <>
       {ask && offered && (
-        <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
-          <Sparkles />
-        </button>
+        <Tooltip label="Edit with AI" shortcut="askAi">
+          <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} onClick={() => askAiAbout(selection, true)}>
+            <Sparkles />
+          </button>
+        </Tooltip>
       )}
       {items.length > 0 && (
-        <button
-          className="icon-btn"
-          {...menu.triggerProps()}
-          aria-label={group ? `More actions for ${title} and the ${group} selected` : `More actions for ${title}`}
-          title="More actions"
-          onClick={(e) => menu.openAt(e.currentTarget, items, group ? `Actions for ${title} and the ${group} selected` : `Actions for ${title}`)}
-        >
-          <Ellipsis />
-        </button>
+        <Tooltip label="More actions">
+          <button
+            className="icon-btn"
+            {...menu.triggerProps()}
+            aria-label={group ? `More actions for ${title} and the ${group} selected` : `More actions for ${title}`}
+            onClick={(e) => menu.openAt(e.currentTarget, items, group ? `Actions for ${title} and the ${group} selected` : `Actions for ${title}`)}
+          >
+            <Ellipsis />
+          </button>
+        </Tooltip>
       )}
       {menu.node}
     </>
@@ -1631,9 +1642,11 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
                 {partIds.length > 0 && <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />}
-                <button className="insp-mini" onClick={() => openSection('style')} title="Open Style and scroll to it">
-                  Style <ArrowDown aria-hidden="true" />
-                </button>
+                <Tooltip state="Go to Style">
+                  <button className="insp-mini" onClick={() => openSection('style')}>
+                    Style <ArrowDown aria-hidden="true" />
+                  </button>
+                </Tooltip>
               </span>
             )
           }
@@ -1876,19 +1889,25 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             </button>
           )}
           {canMakeUnique && (
-            <button className="btn btn-sm" onClick={makeUnique} title="Make a separate copy of this component for this placement, so its design can change on its own">
-              <Split /> Make unique…
-            </button>
+            <Tooltip state="A separate copy for this placement, so its design can change on its own">
+              <button className="btn btn-sm" onClick={makeUnique}>
+                <Split /> Make unique…
+              </button>
+            </Tooltip>
           )}
           {canDuplicate(def, dev) && (
-            <button className="btn btn-sm" onClick={duplicateComponent} title="Copy this component as a new one. This placement keeps the original.">
-              <Copy /> Duplicate component…
-            </button>
+            <Tooltip state="A new component; this placement keeps the original">
+              <button className="btn btn-sm" onClick={duplicateComponent}>
+                <Copy /> Duplicate component…
+              </button>
+            </Tooltip>
           )}
           {dev && def.kind === 'managed' && (
-            <button className="btn btn-sm" onClick={() => void convertToCode()} title="Create an editable Svelte copy">
-              <Code /> Convert to code
-            </button>
+            <Tooltip state="An editable Svelte copy">
+              <button className="btn btn-sm" onClick={() => void convertToCode()}>
+                <Code /> Convert to code
+              </button>
+            </Tooltip>
           )}
           {dev && (
             <button className="btn btn-sm" onClick={viewSource}>
@@ -2088,9 +2107,11 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const parentLink = (
     <>
       Part of{' '}
-      <button className="link-btn" onClick={() => selectAndFocus(parent)} title={`Select the whole ${noun} (Esc)`}>
-        {parentName}
-      </button>
+      <Tooltip state={`Select the whole ${noun}`} shortcut="stepOut">
+        <button className="link-btn" onClick={() => selectAndFocus(parent)}>
+          {parentName}
+        </button>
+      </Tooltip>
       {itemPos ? (
         <>
           {' '}
@@ -2370,19 +2391,20 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   {styledItems.map((x, i) => (
                     <span key={x.id}>
                       {i > 0 ? ', ' : ''}
-                      <button
-                        className="link-btn"
-                        // The selected card's own style is one choice away; any other card is selected.
-                        onClick={() => {
-                          if (x.id !== itemId || !canStyleItem) return selectAndFocus({ ...selection, itemPath: [x.id] });
-                          // This link goes with the switch: focus moves to the choice it made.
-                          setReach('item');
-                          requestAnimationFrame(() => document.querySelector<HTMLElement>(`#dock-panel-inspect [aria-labelledby="${CSS.escape(reachId)}"] button[aria-pressed="true"]`)?.focus());
-                        }}
-                        title={`Show ${itemName(listItems[x.index], x.index)}’s own style, to change or reset it`}
-                      >
-                        {itemName(listItems[x.index], x.index)}
-                      </button>
+                      <Tooltip state="Show its own style, to change or reset it">
+                        <button
+                          className="link-btn"
+                          // The selected card's own style is one choice away; any other card is selected.
+                          onClick={() => {
+                            if (x.id !== itemId || !canStyleItem) return selectAndFocus({ ...selection, itemPath: [x.id] });
+                            // This link goes with the switch: focus moves to the choice it made.
+                            setReach('item');
+                            requestAnimationFrame(() => document.querySelector<HTMLElement>(`#dock-panel-inspect [aria-labelledby="${CSS.escape(reachId)}"] button[aria-pressed="true"]`)?.focus());
+                          }}
+                        >
+                          {itemName(listItems[x.index], x.index)}
+                        </button>
+                      </Tooltip>
                     </span>
                   ))}
                   . Their own changes win over the shared style.
@@ -2502,9 +2524,11 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
         kind={
           <>
             Part of{' '}
-            <button className="link-btn" onClick={() => selectAndFocus(parent)} title={`Select the whole ${noun} (Esc)`}>
-              {parentName}
-            </button>
+            <Tooltip state={`Select the whole ${noun}`} shortcut="stepOut">
+              <button className="link-btn" onClick={() => selectAndFocus(parent)}>
+                {parentName}
+              </button>
+            </Tooltip>
             {listSchema && (canStyleItem || !itemId) ? (
               <>
                 {' '}
@@ -3402,16 +3426,17 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
     <>
       Part of{' '}
       {/* Back to the design's parts, as Esc goes: the whole design is one of them. */}
-      <button
-        className="link-btn"
-        onClick={() => {
-          setState({ selection: null });
-          focusName();
-        }}
-        title={`Show the parts of ${def.name} (Esc)`}
-      >
-        {def.name}
-      </button>
+      <Tooltip state={`Show the parts of ${def.name}`} shortcut="stepOut">
+        <button
+          className="link-btn"
+          onClick={() => {
+            setState({ selection: null });
+            focusName();
+          }}
+        >
+          {def.name}
+        </button>
+      </Tooltip>
       {repeated ? (
         <>
           {' '}
