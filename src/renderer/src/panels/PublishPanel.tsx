@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
+import { HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
@@ -24,6 +24,7 @@ import { HostMark } from '../components/HostMark';
 import { HostPlan } from '../components/HostPlan';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
+import { WebServerPanel } from './WebServerPanel';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 
@@ -59,19 +60,26 @@ export interface HostPanelProps {
   setRefused(refused: boolean, mode?: HostingPublishMode): void;
   /** A change these controls asked for is on its way: the host stays shown until it lands, so its answer is not lost. */
   setWorking(working: boolean): void;
+  /**
+   * How many times the author asked to try the website in a subfolder of the web server folder first, beside a site
+   * already there (#2659): the web server's controls open on one each time it goes up.
+   */
+  subfolder?: number;
+  /** The web server's controls opened on the subfolder asked for: it isn't opened again until asked again. */
+  subfolderTaken?(): void;
 }
 
 /**
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
  * none here yet is listed with its connection, and a site already chosen for it still publishes.
  */
-export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { cloudflare: CloudflarePanel, netlify: NetlifyPanel, vercel: VercelHost };
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { cloudflare: CloudflarePanel, netlify: NetlifyPanel, vercel: VercelHost, 'web-server': WebServerPanel };
 
 /**
  * The ways of publishing each host's own controls choose a target for: Cloudflare's a Pages project for a static site
  * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526).
  */
-export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'] };
+export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static'] };
 
 /** No target for either way of publishing. */
 const NO_BINDINGS: HostingBindings = { static: null, full: null };
@@ -134,6 +142,16 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
 
 export type { PublishOutcome };
 
+/**
+ * How Publish was pressed: over the deployment the author confirmed replacing (`replaceLive`, #2656), Publish anyway
+ * (`force`, #2651), or over the website already in a web server folder, backed up first (`replaceSite`, #2659).
+ */
+export interface PublishPress {
+  replaceLive?: string;
+  force?: boolean;
+  replaceSite?: true;
+}
+
 /** A site chosen that serves a deployment this project did not put there, waiting on the author (#2656). */
 export interface PendingTarget {
   target: HostingTarget;
@@ -176,7 +194,9 @@ export interface HostingState {
    * changes nothing for it. `replaceLive`: the deployment live at the site that the author confirmed replacing (#2656).
    * `force`: Publish anyway, sent even when the host already serves the website as it builds (#2651).
    */
-  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null>; replaceLive?: string; force?: boolean }): Promise<void>;
+  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null> } & PublishPress): Promise<void>;
+  /** Accept the identity the web server showed (the `trust` outcome, #2659): true once it is kept, to publish again. */
+  trustServer(): Promise<boolean>;
   cancel(): void;
   refresh(): Promise<void>;
   setTarget(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
@@ -222,7 +242,10 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const refused = refusedBy[mode];
   const setRefused = useCallback(
     (provider: HostingProviderId, is: boolean, only?: HostingPublishMode) =>
-      setRefusedHosts((now) => {
+      // A web server has no saved token to refuse: a refused password is said, and corrected in its own controls (#2659).
+      provider === 'web-server'
+        ? undefined
+        : setRefusedHosts((now) => {
         const next = { ...now };
         for (const m of only ? [only] : HOSTING_PUBLISH_MODES) next[m] = now[m].includes(provider) === is ? now[m] : is ? [...now[m], provider] : now[m].filter((p) => p !== provider);
         return HOSTING_PUBLISH_MODES.every((m) => next[m] === now[m]) ? now : next;
@@ -397,11 +420,11 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const publishable = !choosing && targetPublishable(binding, bound, mode, refused);
 
   const publish = useCallback(
-    async ({ published, ready, replaceLive, force }: Parameters<HostingState['publish']>[0]) => {
+    async ({ published, ready, replaceLive, force, replaceSite }: Parameters<HostingState['publish']>[0]) => {
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), alive: () => mounted.current && live.current === at });
     },
     [binding, mode, publishable, busy]
   );
@@ -442,15 +465,60 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   // Once the targets are read: an outcome kept from the toolbar's Publish changes (Open details) is still for its target.
   useEffect(() => {
     if (!targetsRead) return;
-    setOutcome((o) => (o && (o.kind === 'replace' || o.kind === 'checked' || (o.kind === 'failed' && o.code === 'outcome-unknown')) && o.bindingId && o.bindingId !== binding?.id ? null : o));
+    setOutcome((o) => (o && (o.kind === 'replace' || o.kind === 'checked' || o.kind === 'trust' || o.kind === 'existing-site' || (o.kind === 'failed' && o.code === 'outcome-unknown')) && o.bindingId && o.bindingId !== binding?.id ? null : o));
   }, [binding?.id, targetsRead]);
 
+  // Each Trust this server and publish, by number: one the author called off (Don't publish, another outcome) publishes nothing.
+  const trustAttempt = useRef(0);
   const dismiss = useCallback(() => {
+    trustAttempt.current++;
     setOutcome(null);
     forgetHostingOutcome();
   }, []);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, dismiss };
+  // Accept the identity the web server showed, for the target it was shown for (#2659): what stops it is said.
+  const trustServer = useCallback(async (): Promise<boolean> => {
+    const at = live.current;
+    const o = outcome;
+    if (!at || !o || o.kind !== 'trust' || o.bindingId !== binding?.id) return false;
+    const attempt = ++trustAttempt.current;
+    const release = hold();
+    try {
+      const r = await api.project.hostingTrustServer(o.bindingId, o.identity.fingerprint);
+      if (live.current !== at || attempt !== trustAttempt.current || !mounted.current) return false;
+      if (!r.ok) {
+        setOutcome({ kind: 'failed', code: r.code, message: r.message, warnings: [], bindingId: o.bindingId, mode: o.mode, report: nextReport() });
+        return false;
+      }
+      setOutcome(null);
+      forgetHostingOutcome();
+      await refresh();
+      // Still this attempt, for the same target, once the target is read again.
+      return live.current === at && attempt === trustAttempt.current && mounted.current && boundId.current === o.bindingId;
+    } catch {
+      if (live.current === at) setProblem('The server could not be trusted. Try again.');
+      return false;
+    } finally {
+      release();
+    }
+  }, [binding?.id, hold, outcome, refresh]);
+
+  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, dismiss, trustServer };
+}
+
+/** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
+function BackupLine({ backup }: { backup: WebServerBackup }) {
+  return (
+    <span className="export-note-line" data-testid="publish-backup">
+      <Info aria-hidden />
+      <span>
+        {backup.files === 1 ? 'The file it replaced was' : `The ${backup.files} files it replaced were`} backed up first, to {backup.path}.{' '}
+        <button type="button" className="link-btn" onClick={() => void api.projects.reveal(backup.path)}>
+          Show backup
+        </button>
+      </span>
+    </span>
+  );
 }
 
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
@@ -578,7 +646,7 @@ export interface PublishModeChoice {
  * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
  * naming those notes for the Publish button; `locked` while any job runs.
  */
-export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (replaceLive?: string, force?: boolean) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
@@ -589,9 +657,13 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
   const other = binding ? null : hosting.bindings[otherMode];
   const [chosen, setChosen] = useState<HostingProviderId | null>(null);
   const [working, setWorking] = useState(false);
+  // Each time the author asks to try the website in a subfolder of the web server folder first (#2659).
+  const [subfolder, setSubfolder] = useState(0);
   const targetId = useId();
   const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
-  const shown: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? connections?.find((c) => c.connected)?.provider ?? HOSTING_PROVIDERS[0];
+  // A host connected with a token first: the author's own web server needs none, so it is always ready, and is shown
+  // first only once it is chosen (#2659).
+  const shown: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
   const bound = binding ? connection(binding.provider) : null;
   const label = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const live = outcome?.kind === 'live' ? outcome : null;
@@ -609,7 +681,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
             : outcome.status === 'other'
               ? 'site'
               : 'info'
-          : outcome.kind === 'replace'
+          : outcome.kind === 'replace' || outcome.kind === 'trust' || outcome.kind === 'existing-site'
             ? 'site'
             : 'danger';
   const { pendingTarget } = hosting;
@@ -707,7 +779,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
           ref={outcomeRef}
           tabIndex={-1}
           className={`scope-note publish-outcome ${tone}`}
-          role={outcome.kind === 'failed' || outcome.kind === 'replace' || (outcome.kind === 'live' && outcome.unverified) || (outcome.kind === 'checked' && outcome.status === 'other') ? 'alert' : 'status'}
+          role={outcome.kind === 'failed' || outcome.kind === 'replace' || outcome.kind === 'trust' || outcome.kind === 'existing-site' || (outcome.kind === 'live' && outcome.unverified) || (outcome.kind === 'checked' && outcome.status === 'other') ? 'alert' : 'status'}
           data-report={outcome.report}
           data-testid="publish-outcome"
           data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind === 'live' && outcome.upToDate ? 'up-to-date' : outcome.kind === 'checked' ? `checked-${outcome.status}` : outcome.kind}
@@ -724,7 +796,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
             ) : (
               <Info />
             )
-          ) : outcome.kind === 'replace' || outcome.kind === 'checked' || outcome.code === 'outcome-unknown' ? (
+          ) : outcome.kind === 'replace' || outcome.kind === 'checked' || outcome.kind === 'trust' || outcome.kind === 'existing-site' || outcome.code === 'outcome-unknown' ? (
             <TriangleAlert />
           ) : (
             <CircleAlert />
@@ -738,7 +810,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
                   </span>
                   {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
-                  <button type="button" className="btn btn-sm" aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish(undefined, true)} data-testid="publish-anyway">
+                  <button type="button" className="btn btn-sm" aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
                     Publish anyway
                   </button>
                 </span>
@@ -786,7 +858,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               <>
                 <strong id={`${targetId}-replace`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-replace`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => onPublish(outcome.live.deployId)}>
+                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-replace`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => onPublish({ replaceLive: outcome.live.deployId })}>
                     Replace live site
                   </button>
                   <button type="button" className="btn btn-sm" onClick={hosting.dismiss}>
@@ -795,10 +867,49 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                   {outcome.live.url && <OpenLive url={outcome.live.url} describedBy={`${targetId}-replace`} />}
                 </span>
               </>
+            ) : outcome.kind === 'trust' ? (
+              <>
+                <strong id={`${targetId}-trust`}>{outcome.identity.changed ? 'The server’s identity has changed.' : 'Check the server’s identity before publishing.'}</strong>
+                <span id={`${targetId}-trust-message`}>{outcome.message}</span>
+                <span className="export-note-line" id={`${targetId}-fingerprint`} data-testid="publish-fingerprint">
+                  {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code>{outcome.identity.fingerprint}</code>
+                </span>
+                <span className="publish-receipt-actions">
+                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !locked && void hosting.trustServer().then((ok) => ok && onPublish())}>
+                    {outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={hosting.dismiss}>
+                    Don’t publish
+                  </button>
+                </span>
+              </>
+            ) : outcome.kind === 'existing-site' ? (
+              <>
+                <strong id={`${targetId}-existing`}>{outcome.message}</strong>
+                <span className="publish-receipt-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    aria-describedby={`${targetId}-existing`}
+                    aria-disabled={locked || !binding?.server || undefined}
+                    onClick={() => {
+                      if (locked || !binding?.server) return;
+                      setChosen('web-server');
+                      setSubfolder((n) => n + 1);
+                      hosting.dismiss();
+                    }}
+                  >
+                    Try it in a subfolder
+                  </button>
+                  <button type="button" className="btn btn-sm" aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => onPublish({ replaceSite: true })}>
+                    Back up and replace the site
+                  </button>
+                </span>
+              </>
             ) : (
               <>
                 <strong id={`${targetId}-failed`}>{outcome.message}</strong>
-                {outcome.code === 'outcome-unknown' && binding && (
+                {outcome.code === 'outcome-unknown' && binding && !binding.server && (
                   <span className="publish-receipt-actions">
                     <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-failed`} aria-disabled={locked || hosting.checking || undefined} onClick={() => !locked && void hosting.checkLive()}>
                       {hosting.checking ? 'Checking…' : 'Check what’s live'}
@@ -819,6 +930,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                   {w}
                 </span>
               ))}
+            {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
             {live && live.notes.length > 0 && <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />}
             {live?.firstPublish && <FirstPublishSteps host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} />}
           </div>
@@ -856,7 +968,8 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
       <section className="publish-hosts" aria-labelledby={`${targetId}-hosts`} data-testid="publish-hosts">
         <div className="publish-hosts-head">
           <h3 id={`${targetId}-hosts`}>{binding ? 'Hosts' : 'Choose a host'}</h3>
-          <fieldset className="publish-host-control" role="presentation" disabled={locked || working}>
+          {/* Not while a host's controls change the target: the host they work on stays shown until it lands. */}
+          <fieldset className="publish-host-control" role="presentation" disabled={locked || working || hosting.held}>
             <Segmented radio label="Host" value={shown} onChange={(v) => !locked && !working && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p], icon: <HostMark provider={p} size={14} decorative /> }))} />
           </fieldset>
         </div>
@@ -887,6 +1000,8 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               refused={hosting.refused.includes(shown)}
               setRefused={(is, m) => hosting.setRefused(shown, is, m)}
               setWorking={setWorking}
+              subfolder={subfolder}
+              subfolderTaken={() => setSubfolder(0)}
             />
           ) : (
             <p className="publish-host-status">

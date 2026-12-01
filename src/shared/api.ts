@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2478,6 +2478,17 @@ export interface BuilderApi {
      * the host has none for it yet. With `bindingId`, only of that target.
      */
     hostingProductionUrl(bindingId?: string): Promise<HostingProductionUrlResult>;
+    /**
+     * Choose a folder on the author's own web server for the open project's static site (#2659), with the password or
+     * private key to sign in with: kept by the main process for that target alone, and never sent back. Nothing is
+     * sent to the server until the first publish.
+     */
+    hostingSetWebServer(request: WebServerBindingRequest): Promise<HostingBindingResult>;
+    /**
+     * Accept the identity the web server showed when the open project last published to its target (`bindingId`): its
+     * SSH host key, or a certificate that does not verify, by the fingerprint the publish said (#2659).
+     */
+    hostingTrustServer(bindingId: string, fingerprint: string): Promise<HostingBindingResult>;
     /**
      * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
      * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).

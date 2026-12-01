@@ -36,6 +36,7 @@ import { contentFacts, publishStops, websiteReadiness, type PublishFocus, type R
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
+import type { PublishPress } from './PublishPanel';
 import { publicUrlUnset } from '@shared/public-url';
 import type { HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
@@ -1142,13 +1143,14 @@ export function ExportModal() {
     }
   };
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
-  const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
+  const lastPress = useRef<PublishPress>({});
   /**
-   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), or with `force` Publish anyway,
-   * sent even when the host already serves the website as it builds (#2651). `resume`: from the Public URL asked for
-   * (#2641), for the target it was asked about and no other, the way Publish was pressed then.
+   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), with `force` Publish anyway,
+   * sent even when the host already serves the website as it builds (#2651), or with `replaceSite` over the website
+   * already in a web server folder, backed up first (#2659). `resume`: from the Public URL asked for (#2641), for the
+   * target it was asked about and no other, the way Publish was pressed then.
    */
-  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume) => {
+  const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume) => {
     if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
@@ -1157,10 +1159,11 @@ export function ExportModal() {
     const bindingId = hosting.binding.id;
     // What the author has seen of the Public URL as they ask (#2641).
     const urlAsked = publicAddress.asked(resume?.without ?? null);
-    const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
+    const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}) };
     lastPress.current = how;
     void hosting.publish({
-      // The deployment live at the site that the author confirmed replacing (#2656), or Publish anyway (#2651).
+      // The deployment live at the site that the author confirmed replacing (#2656), Publish anyway (#2651), or the
+      // website already in the web server folder that the author confirmed replacing, backed up first (#2659).
       ...how,
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
@@ -1672,7 +1675,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(undefined, undefined, resume)} />
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
@@ -1704,7 +1707,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(press) => publishNow(press)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

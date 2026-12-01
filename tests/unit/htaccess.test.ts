@@ -37,6 +37,9 @@ describe('.htaccess for Apache and LiteSpeed', () => {
       [
         '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
         '',
+        '# Each folder opens at its index.html, ahead of an index.php left there by an earlier site.',
+        'DirectoryIndex index.html index.php',
+        '',
         '# Addresses the website does not have show its not-found page, with HTTP 404.',
         'ErrorDocument 404 /404.html',
         '',
@@ -63,6 +66,8 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     const s = run(apache(site()), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
     const text = generateHtaccess(s)!;
     expect(text).toContain('ErrorDocument 404 /studio.v2/404.html\n');
+    // The folder the site is in opens at its own index.html too, ahead of an old index.php there (#2659).
+    expect(text).toContain('DirectoryIndex index.html index.php\n');
     expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/team/?$" "/studio.v2/about/"\n');
     expect(text).toContain('  RedirectMatch 302 "^/studio[.]v2/old-kiln/?$" "/studio.v2/お知らせ/"\n');
   });

@@ -183,7 +183,9 @@ describe('connecting to a hosting provider', () => {
       connections: [
         { provider: 'cloudflare', available: false, connected: false, method: null, capabilities: { targets: {} } },
         { provider: 'netlify', available: true, connected: false, method: null, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
-        { provider: 'vercel', available: false, connected: false, method: null, capabilities: { targets: {} } }
+        { provider: 'vercel', available: false, connected: false, method: null, capabilities: { targets: {} } },
+        // The author's own web server needs no account: each folder is signed in to with its own password (#2659).
+        { provider: 'web-server', available: true, connected: true, method: null, capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.
