@@ -300,13 +300,20 @@ export const BASELINE_HEADERS = [
 /** A file every site serves as it is, beside its pages: its web app manifest. */
 export const SERVED_FILE = '/manifest.webmanifest';
 
+/** Commas spaced one way, as hosts and browsers read a header whatever its spacing. */
+const commas = (v) => v.trim().replace(/\s*,\s*/g, ', ');
+/** Whether `got` is `value`, or `value` repeated (a host joins the same header from two of its rules with commas). */
+const says = (got, value) => got !== null && commas(got).split(commas(value)).every((part) => part === '' || part === ', ');
+
 /**
- * An answer of HTTP 200 with the baseline headers, and noindex among X-Robots-Tag's values with `noindex`: what is
- * wrong is said by the headers' names alone, never their values.
+ * An answer of HTTP 200 with the baseline headers, and noindex among X-Robots-Tag's values with `noindex`; with
+ * `notPage`, one that is no HTML page (a host may answer a missing file with a page). What is wrong is said by the
+ * headers' names alone, never their values.
  */
-const headersVerdict = (noindex) => ({ res }) => {
+const headersVerdict = (noindex, notPage = false) => ({ res }) => {
   if (res.status !== 200) return `HTTP ${res.status}`;
-  const wrong = BASELINE_HEADERS.filter(([name, value]) => res.headers.get(name)?.trim() !== value).map(([name]) => name);
+  if (notPage && html(res)) return 'HTTP 200 with a page';
+  const wrong = BASELINE_HEADERS.filter(([name, value]) => !says(res.headers.get(name), value)).map(([name]) => name);
   // A host may join the same header from two of its rules: "noindex, noindex" still says it.
   const robots = (res.headers.get('x-robots-tag') ?? '').split(',').map((v) => v.trim().toLowerCase());
   if (noindex && !robots.includes('noindex')) wrong.push('X-Robots-Tag');
@@ -345,7 +352,9 @@ export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = P
   // The headers of a page and a file the host serves as they are (unless `served` is false), and of the endpoint's answer.
   if (expect.headers) {
     const paths = [...(expect.headers.served === false ? [] : ['/', SERVED_FILE]), ...(expect.endpoint ? [expect.endpoint.path] : [])];
-    for (const path of paths) await run('headers', path, page(path, path === '/' ? 'text/html' : '*/*', headersVerdict(!!expect.headers.noindex)));
+    // Each asked for as its own check asks for it: the page as HTML, the manifest as itself, the endpoint as JSON.
+    const accept = (path) => (path === '/' ? 'text/html' : path === SERVED_FILE ? 'application/manifest+json, application/json' : 'application/json');
+    for (const path of paths) await run('headers', path, page(path, accept(path), headersVerdict(!!expect.headers.noindex, path !== '/')));
   }
   return checks;
 }

@@ -11,6 +11,8 @@ import { applyOperations } from '@engine/apply';
 import { generateProject, generateSiteHandle } from '@generator/index';
 import { BASELINE_SECURITY_HEADERS, HOST_HEADERS_FILE, SERVER_HEADERS_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { isGeneratedPath } from '../../src/main/sources/standalone';
+import { SNAPSHOT_ROOT_FILES } from '../../src/main/project/snapshot-inventory';
+import { maintenanceHeaders, nodeMaintenanceModule } from '../../src/main/maintenance';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const site = () => createStarterState('business', 'Riverside Studio', false);
@@ -52,6 +54,16 @@ describe('the server hook of a site with a server', () => {
       expect(baseline(hidden)).toEqual(EXPECTED);
       expect(hidden.headers.get('x-robots-tag')).toBe('noindex');
     }
+  });
+
+  it('adds them to a page in another language than the site’s, whose <html lang> it rewrites', async () => {
+    const s = hide(bilingual());
+    const code = generateSiteHandle(s);
+    const languages = JSON.parse(code.match(/const LANGUAGES = (\{[^]*?\});/)![1]) as Record<string, string>;
+    const [route] = Object.entries(languages).find(([, lang]) => lang === 'fr')!;
+    const res = await handleOf(s)(page, `${route}/`, route);
+    expect(baseline(res)).toEqual(EXPECTED);
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
   });
 
   it('keeps a header a page or endpoint sets itself, whatever the case of its name', async () => {
@@ -112,14 +124,23 @@ describe('the _headers of a site with a server', () => {
   it('covers the site’s sub-path, and hides the site from search engines while it is hidden', () => {
     const s = run(withServer(site()), { type: 'site.update', baseUrl: 'https://example.com/studio' });
     const text = generateProject(hide(s), { instrument: false }).get(SERVER_HEADERS_FILE)!;
-    expect(text).toMatch(/^\/studio\/\*$/m);
-    expect(text).not.toMatch(/^\/\*$/m);
-    expect(text).toContain('  X-Robots-Tag: noindex\n');
+    // One rule, for every file under the sub-path, noindex among its headers.
+    expect(text.split('\n').filter((line) => line && !line.startsWith('#'))).toEqual(['/studio/*', ...BASELINE_SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`), '  X-Robots-Tag: noindex']);
     expect(generateProject(s, { instrument: false }).get(SERVER_HEADERS_FILE)).not.toContain('X-Robots-Tag');
   });
 
-  it('gives way to a file of the author’s own, and is one a standalone sync may write', () => {
+  it('gives way to a file of the author’s own, is one a standalone sync may write, and is held in a saved version', () => {
     expect(yieldsToOwnFile(SERVER_HEADERS_FILE, '/*\n  X-Frame-Options: DENY\n')).toBe(true);
     expect(isGeneratedPath(SERVER_HEADERS_FILE)).toBe(true);
+    expect(SNAPSHOT_ROOT_FILES).toContain(SERVER_HEADERS_FILE);
+  });
+});
+
+describe('the Maintenance answer', () => {
+  it('says noindex only while the holding page is hidden from search engines', () => {
+    expect(maintenanceHeaders(true)).toMatchObject({ 'x-robots-tag': 'noindex', ...Object.fromEntries(BASELINE_SECURITY_HEADERS) });
+    expect(maintenanceHeaders(false)).not.toHaveProperty('x-robots-tag');
+    expect(nodeMaintenanceModule('<p>Back soon</p>', [], true)).toContain('"x-robots-tag":"noindex"');
+    expect(nodeMaintenanceModule('<p>Back soon</p>', [])).not.toContain('x-robots-tag');
   });
 });

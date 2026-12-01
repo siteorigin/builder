@@ -257,6 +257,15 @@ describe('live publish check: the live website', () => {
       ]);
       const joined = securedHost((path) => (path === '/manifest.webmanifest' ? secured(new Response('{}'), { 'X-Robots-Tag': 'noindex, noindex' }) : undefined));
       expect((await headerChecks(joined.f, { noindex: true }))[1]).toMatchObject({ result: 'passed' });
+      // A header two of the host's rules both set, joined, and spaced otherwise, still says the same.
+      const twice = securedHost((path) => (path === '/' ? secured(page('<title>Home · Live Check 1a2b</title>'), { 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'SAMEORIGIN, SAMEORIGIN', 'Permissions-Policy': 'camera=(),microphone=(), geolocation=()' }) : undefined));
+      expect((await headerChecks(twice.f, { noindex: true }))[0]).toMatchObject({ result: 'passed' });
+      // Each is asked for as what it is.
+      const asked = securedHost();
+      await headerChecks(asked.f, { noindex: true });
+      const accepts = asked.calls.filter((c) => c.init.headers && new URL(c.url).pathname !== '/old-live-check/').map((c) => [new URL(c.url).pathname, new Headers(c.init.headers).get('accept')]);
+      expect(accepts).toContainEqual(['/manifest.webmanifest', 'application/manifest+json, application/json']);
+      expect(accepts.filter(([p]) => p === '/api/live-publish').every(([, a]) => a === 'application/json')).toBe(true);
       // Not hidden, noindex is not asked for.
       const shown = securedHost((path) => (path === '/' ? secured(page('<title>Home · Live Check 1a2b</title>'), {}) : undefined));
       expect((await headerChecks(shown.f, { noindex: false }))[0]).toMatchObject({ result: 'passed' });
@@ -276,6 +285,14 @@ describe('live publish check: the live website', () => {
       expect((await headerChecks(indexed.f, { noindex: true }))[2]).toMatchObject({ result: 'failed', answer: 'without X-Robots-Tag' });
       const gone = securedHost((path) => (path === '/manifest.webmanifest' ? new Response('nope', { status: 404 }) : undefined));
       expect((await headerChecks(gone.f, { noindex: true }))[1]).toMatchObject({ result: 'failed', answer: 'HTTP 404' });
+      // A missing manifest answered with a page, headers and all, is no manifest.
+      const paged = securedHost((path) => (path === '/manifest.webmanifest' ? secured(page('<h1>Home</h1>')) : undefined));
+      expect((await headerChecks(paged.f, { noindex: true }))[1]).toMatchObject({ result: 'failed', answer: 'HTTP 200 with a page' });
+      // A value other than the baseline's is wrong, and never said.
+      const loose = securedHost((path) => (path === '/' ? secured(page('<title>Home · Live Check 1a2b</title>'), { 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'ALLOW-FROM https://evil.example' }) : undefined));
+      const said = (await headerChecks(loose.f, { noindex: true }))[0];
+      expect(said).toMatchObject({ result: 'failed', answer: 'without X-Frame-Options' });
+      expect(JSON.stringify(said)).not.toContain('evil');
     });
 
     it('ask only the endpoint where the host’s own files are not checked, and nothing without `headers`', async () => {

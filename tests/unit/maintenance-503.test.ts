@@ -138,6 +138,8 @@ describe('a Node.js server in Maintenance', () => {
         expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
         // No server hook adds the site's baseline headers to it (#2956).
         for (const [name, value] of BASELINE_SECURITY_HEADERS) expect(res.headers.get(name)).toBe(value);
+        // Not hidden from search engines here: no noindex.
+        expect(res.headers.get('x-robots-tag')).toBeNull();
         expect(await res.text()).toContain('class="so-holding');
       }
       const posted = await fetch(`${at}/shop/api/hello`, { method: 'POST', body: 'x' });
@@ -190,7 +192,8 @@ describe('a Cloudflare Worker in Maintenance', () => {
     put(join(worker, 'package.json'), '{"type":"module"}');
     const appDir = await builtAppDir(project);
     expect(appDir).toBe('_app');
-    await answerMaintenanceOnWorker(worker, client, '/shop', appDir);
+    // Hidden from search engines, as the holding page is unless the author turned it off.
+    await answerMaintenanceOnWorker(worker, client, '/shop', appDir, true);
     expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', not_found_handling: '404-page', run_worker_first: true } });
     const { default: entry } = (await import(pathToFileURL(join(worker, 'index.js')).href)) as { default: { fetch: (r: Request, env: unknown) => Promise<Response> } };
     // The new entry imports nothing of the site's own server code, which stays as it was built.
@@ -201,6 +204,7 @@ describe('a Cloudflare Worker in Maintenance', () => {
       const res = await entry.fetch(new Request(`https://shop.workers.dev${path}`), env);
       expect([path, res.status, res.headers.get('retry-after')]).toEqual([path, 503, '3600']);
       for (const [name, value] of BASELINE_SECURITY_HEADERS) expect(res.headers.get(name)).toBe(value);
+      expect(res.headers.get('x-robots-tag')).toBe('noindex');
       expect(await res.text()).toContain('class="so-holding');
     }
     const head = await entry.fetch(new Request('https://shop.workers.dev/shop/', { method: 'HEAD' }), env);
