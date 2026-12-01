@@ -15,7 +15,7 @@
     .modal-foot > .export-choice .export-card { padding: 12px; gap: 10px; }
     .modal-foot > .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
     .modal-foot > .export-choice > .export-choice-head { grid-column: 1 / -1; }
-    .modal-foot > .export-choice > :is(.export-private-notes, .export-content-mode) { grid-column: 1 / -1; }
+    .modal-foot > .export-choice > :is(.export-why, .export-private-notes, .export-content-mode) { grid-column: 1 / -1; }
   }
   /* The two exports lead the footer, on a row of their own, so they stay in view while the body scrolls. They keep the
      dialog's own surface, which their card states are drawn for. */
@@ -119,6 +119,11 @@
   .export-choice-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .export-format { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
   .export-format-control { display: inline-flex; min-width: 0; margin: 0; padding: 0; border: 0; }
+  /* Why a card can't start, directly above the cards (#2752): one compact row, its fix at the end. */
+  .export-why { align-items: center; padding: 5px 8px 5px 10px; font-size: 12.5px; }
+  .export-why > svg { margin: 0; }
+  .export-why > span { flex: 1; min-width: 0; text-wrap: pretty; }
+  .export-why > .btn { flex: none; }
   .export-choice .export-card { align-items: flex-start; padding: 14px 12px 14px 14px; }
   .export-choice .export-card .ico { background: var(--active); color: var(--text-2); }
   .export-choice .export-card .grow { padding-top: 1px; }

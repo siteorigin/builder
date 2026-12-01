@@ -999,6 +999,91 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate(`window.__modal`)).toBeNull();
   });
 
+  /** A published Home linking once to a draft page. */
+  const oneDraftLink = (() => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Plan', route: '/plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+    ] as EditOperation[]);
+    return state;
+  })();
+
+  /** Whether the element is on top, inside the window, where it is now: asked without scrolling to it. */
+  const onTop = (selector: string) =>
+    page.evaluate<boolean>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const r = el?.getBoundingClientRect();
+      return !!r && r.height > 0 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`);
+
+  it('says above the cards why Website files is unavailable, with its fix, once the banner has scrolled away (#2752)', async () => {
+    await open(1440, 900, { quiet: true, state: oneDraftLink, ask: { kind: 'export' } });
+    // The author's way there: the tab strip is brought to the top of the body, and Export files chosen.
+    await page.evaluate(`document.querySelector('[role="tablist"]').scrollIntoView({ block: 'start' })`);
+    await page.getByRole('tab', { name: 'Export files' }).click();
+    await page.evaluate(`document.querySelector('[role="tablist"]').scrollIntoView({ block: 'start' })`);
+    // The case is the real one: the banner's summary is out of sight.
+    expect(await onTop('#export-draft-links-summary')).toBe(false);
+    const why = page.getByTestId('export-why');
+    expect(await why.locator('span').innerText()).toBe('A link to a draft stops the website export.');
+    expect(await onTop('[data-testid="export-why"] > span')).toBe(true);
+    expect(await onTop('[data-testid="export-why"] button')).toBe(true);
+    // Directly above the card it explains, which keeps its description.
+    const card = page.locator('.export-card:not(.secondary)');
+    expect(await why.evaluate((el) => el.nextElementSibling?.matches('.export-card:not(.secondary)'))).toBe(true);
+    expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
+    expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
+    const fix = why.getByRole('button', { name: /^Open to fix: Home/ });
+    await fix.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(`[window.__modal, window.__rightTab]`)).toEqual([null, 'inspect']);
+  });
+
+  // The smallest window, where the banner's list is folded, and a roomy one, where it is already open.
+  it.each([
+    [1100, 640],
+    [1440, 900]
+  ])('shows and focuses the links to drafts from above the cards at %i×%i (#2752)', async (width, height) => {
+    await open(width, height, { quiet: true, state: draftLinked });
+    const why = page.getByTestId('export-why');
+    expect(await why.locator('span').innerText()).toBe('2 links to a draft stop the website export.');
+    expect(await inReach()).toEqual([true, true]);
+    // Pressed twice: an unfolded list is brought back to just the same.
+    for (let press = 0; press < 2; press++) {
+      await page.locator('.modal-body').evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await why.getByRole('button', { name: 'Show links to drafts' }).click();
+      await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-draft-links > li:first-child')`)).toBe(true);
+      expect(await onTop('.export-draft-links > li:first-child button')).toBe(true);
+    }
+    expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('names above the cards which export each cause stops, and drops the line once it is cleared (#2752)', async () => {
+    const held = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state: held });
+    const lines = page.getByTestId('export-why').locator('span');
+    expect(await lines.count()).toBe(0);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await page.evaluate(`window.__setRuntime({ state: 'preparing', message: 'Setting up website tools…' })`);
+    expect(await lines.allInnerTexts()).toEqual(['2 links to a draft stop the editable project with published content only.', 'The website export waits for the website tools to be set up.']);
+    // Read-only has to be cleared before either of those can be.
+    await page.evaluate(`window.__setReadOnly('Another window has it open.')`);
+    expect(await lines.allInnerTexts()).toEqual(['The project is open read-only, so neither export can start.']);
+    expect(await page.getByTestId('export-why').getByRole('button').count()).toBe(0);
+  });
+
+  it('moves focus on when the fix above the cards goes with its link (#2752)', async () => {
+    await open(1480, 920, { quiet: true, state: oneDraftLink });
+    await page.getByTestId('export-why').getByRole('button').focus();
+    await page.evaluate(`window.__setProject(${JSON.stringify(createStarterState('blank', 'Test Studio', false))})`);
+    expect(await page.getByTestId('export-why').count()).toBe(0);
+    await expect.poll(() => page.evaluate(`document.activeElement !== document.body`)).toBe(true);
+  });
+
   it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {
     await open(1100, 700);
     await page.getByTestId('export-sample-contacts').getByRole('button', { name: 'Review' }).click();
