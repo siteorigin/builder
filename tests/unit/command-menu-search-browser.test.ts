@@ -23,6 +23,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
   `import { ShareControl } from ${renderer('panels/SharePopover')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -30,16 +31,15 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace }; };',
-  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false }));",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
+  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
-  // The sections asked to open (Site styles' own sections take the request; it is not drawn here).
-  'window.__sections = [];',
-  "window.addEventListener('inspector-open-section', (e) => void window.__sections.push(e.detail));",
+  // Site settings, built once the menu opens it, so where a row lands can be read.
+  "function Centre() { const on = useStore((s) => s.workspace === 'site'); return on ? h('div', { style: { height: '600px', display: 'flex' } }, h(SiteSettingsView, { shown: true })) : null; }",
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
   // The toolbar's Share button, at its compact size, with the popover it opens.
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ShareControl, { compact: true }), h(Modals))));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ShareControl, { compact: true }), h(Modals), h(Centre))));"
 ].join('\n');
 
 /**
@@ -90,7 +90,7 @@ function withAccentedPages(state: ProjectState): ProjectState {
   return state;
 }
 
-type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean; workspace: string | null };
+type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean; workspace: string | null; group: string; section: string | null; focused: string | null };
 
 describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -165,14 +165,13 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it('"Redirects" opens Site styles at its Redirects section, from a closed dock', async () => {
-    await page.evaluate('window.__sections.length = 0');
+  it('"Redirects" opens Site settings at its Redirects group, from a closed dock', async () => {
     const seen = await pick('Redirects');
     expect(seen.modal).toBeNull();
-    expect(seen.rightTab).toBe('styles');
-    expect(seen.dockOpen).toBe(true);
+    expect(seen.workspace).toBe('site');
+    expect(seen.group).toBe('redirects');
     // A redirect being written takes focus, else Add redirect.
-    await expect.poll(() => page.evaluate('window.__sections')).toEqual([{ id: 'site-redirects', scroll: true, focus: '.so-redirect-form input, #site-redirects-add' }]);
+    await expect.poll(async () => (await page.evaluate('window.__store()')) as Seen).toMatchObject({ section: 'site-redirects', focused: 'site-redirects-add' });
     expect(errors).toEqual([]);
   });
 
@@ -193,21 +192,24 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  // Each of the twelve sections is in Site settings (#2896), in the group that holds it.
   it.each([
-    ['Plausible', 'site-integrations'],
-    ['Google Search Console', 'site-verification'],
-    ['msvalidate', 'site-verification'],
-    ['Head HTML', 'site-code'],
-    ['SearchSocket', 'site-search'],
-    ['llms.txt', 'site-agents'],
-    ['robots.txt', 'site-crawlers'],
-    ['Translations', 'site-visitor-text'],
-    ['404', 'site-not-found']
-  ])('"%s" opens Site styles at its section', async (query, id) => {
-    await page.evaluate('window.__sections.length = 0');
+    ['Plausible', 'code', 'site-integrations'],
+    ['Google Search Console', 'visibility', 'site-verification'],
+    ['msvalidate', 'visibility', 'site-verification'],
+    ['Head HTML', 'code', 'site-code'],
+    ['SearchSocket', 'search', 'site-search'],
+    ['llms.txt', 'visibility', 'site-agents'],
+    ['robots.txt', 'visibility', 'site-crawlers'],
+    ['Translations', 'text', 'site-visitor-text'],
+    ['404', 'text', 'site-not-found']
+  ])('"%s" opens Site settings at its section, expanded and focused', async (query, group, section) => {
     const seen = await pick(query);
-    expect(seen.rightTab).toBe('styles');
-    await expect.poll(() => page.evaluate('window.__sections.map((s) => s.id)')).toEqual([id]);
+    expect(seen.workspace).toBe('site');
+    expect(seen.group).toBe(group);
+    // Its own section, with focus in it (on its control, or its heading where it has no control to name).
+    await expect.poll(async () => ((await page.evaluate('window.__store()')) as Seen).section).toBe(section);
+    expect(await page.locator(`[data-section="${section}"] .section-head`).getAttribute('aria-expanded')).toBe('true');
     expect(errors).toEqual([]);
   });
 

@@ -532,11 +532,11 @@ describe('A question about syncing and custom code is grounded in what an export
     expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
     expect(system).toMatch(/generated comment|start with a comment/);
     expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
-    expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site styles|`src\/routes\/api\/`, made in Site styles under API endpoints/);
+    expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site settings|`src\/routes\/api\/`, made in Site settings under API endpoints/);
     expect(system).toMatch(/`src\/hooks\.server\.ts`[^;]*`(handle = )?sequence\(siteoriginHandle, \w+\)`/);
     expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
     expect(system).toMatch(/Edit code/);
-    expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
+    expect(system).toMatch(/Custom code in Site settings for head code and CSS|head code and CSS in Site settings under Custom code/);
     expect(system).toMatch(/published with a server|on a site with a server/);
     expect(system).toMatch(/Developer mode/);
     expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);

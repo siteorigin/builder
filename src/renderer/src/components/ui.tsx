@@ -711,7 +711,7 @@ export function Section({ title, children, defaultOpen = true, actions, id, scop
     return () => cancelAnimationFrame(frame);
   }, [landing]);
   return (
-    <div className="section" ref={rootRef}>
+    <div className="section" ref={rootRef} data-section={id}>
       <div className="row" role={level ? 'heading' : undefined} aria-level={level}>
         <button
           className="section-head grow"
@@ -760,13 +760,7 @@ function revealable(el: HTMLElement, reveal?: () => void): Refocusable {
   };
 }
 
-/**
- * Open (and scroll to) a collapsible Section by its id. `scroll: false` only opens it; `focus`, a selector
- * inside it, names the control to scroll to and focus instead of the section's heading.
- */
-export function openSection(id: string, opts: { scroll?: boolean; focus?: string } = {}) {
-  window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id, scroll: opts.scroll ?? true, focus: opts.focus } }));
-}
+export { openSection } from '../lib/open-section';
 
 /** What an info button is named after: its field's label when that is text, else a plain fallback. */
 const infoName = (label: ReactNode) => (typeof label === 'string' ? label : 'this setting');

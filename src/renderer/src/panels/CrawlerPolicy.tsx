@@ -25,9 +25,9 @@ import {
 } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
 import type { Checked } from '@shared/site-identity';
-import { DraftInput, Field, SwitchRow, openSection, type DraftProblem } from '../components/ui';
+import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import { useStore } from '../store';
-import { openSiteStyles } from '../lib/actions';
+import { revealSiteSection } from '../lib/site-settings';
 
 const PRESET_HINTS: Record<CrawlerPreset, string> = {
   'allow-all': 'Every crawler may read every page: search engines, AI search engines and AI training crawlers alike.',
@@ -44,10 +44,7 @@ const isPreset = (v: string): v is CrawlerPreset => (CRAWLER_PRESETS as readonly
 const isFixed = (v: string): v is FixedCrawlerPreset => (FIXED_CRAWLER_PRESETS as readonly string[]).includes(v);
 
 /** Shows the section, which may be closed, before leaving the project's Keep editing returns to a field in it. */
-const revealCrawlers = () => {
-  openSiteStyles();
-  openSection('site-crawlers', { scroll: false });
-};
+const revealCrawlers = () => revealSiteSection('site-crawlers');
 
 /** The crawlers Custom keeps out that no list above names, one per line, as the field shows them. */
 const extraTokens = (rules: CrawlerRules) =>
@@ -98,7 +95,7 @@ function CheckedLines({ id, label, hint, info, value, placeholder, toPatch, toLi
 }
 
 /**
- * Site styles' Crawlers section: which crawlers the website's robots.txt keeps out (see shared/crawler-policy.ts),
+ * Site settings' Crawlers section: which crawlers the website's robots.txt keeps out (see shared/crawler-policy.ts),
  * whether its pages ask AI services not to train on them, and the robots.txt it writes, shown as it will be while
  * Custom's lines are typed. Each control saves on its own, changing only its part of the policy.
  */

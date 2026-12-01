@@ -20,7 +20,7 @@ import { publisherDetailNotes, type BusinessDetail } from '@engine/business-deta
 import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
 
 /** Site details, wherever the author has gone since: Keep editing returns to a field in it. */
-const revealSiteDetails = () => void openSiteSettings();
+const revealSiteDetails = () => void openSiteSettings(null, { group: 'details' });
 
 /** What the Public URL field is for, and how a site served from a folder (#2916) or on a private network is set. */
 const PUBLIC_URL_INFO =

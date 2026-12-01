@@ -48,7 +48,7 @@ const ENTRY = [
   'window.writer = () => { const host = document.body.appendChild(document.createElement("div")); host.id = "writer"; flushSync(() => createRoot(host).render(h(PostWriter, { hidden: false }))); };',
   'window.editor = () => {',
   '  const s = useStore.getState();',
-  '  return { leftTab: s.leftTab, mode: s.mode, postView: s.postView, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text) };',
+  '  return { group: s.siteSettingsGroup, workspace: s.workspace, leftTab: s.leftTab, mode: s.mode, postView: s.postView, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text) };',
   '};',
   'window.mount = (state, subject) => {',
   '  flushSync(() => useStore.setState({',
@@ -104,6 +104,8 @@ interface Win {
 }
 
 interface Editor {
+  group: string;
+  workspace: string | null;
   leftTab: string | null;
   mode: string;
   postView: string;
@@ -459,5 +461,19 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await postView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     const archive = await copyEditor(category);
     expect(await toggle(archive).isDisabled()).toBe(true);
+  });
+
+  it('links to the search visibility settings, from the overview and from a document, since what crawlers and search engines see is set there (#2896)', async () => {
+    const page = await open(null);
+    const link = page.getByRole('button', { name: 'Search visibility settings' });
+    expect(await link.count()).toBe(1);
+    await link.click();
+    await left(page);
+    expect(await editor(page)).toMatchObject({ leftTab: 'site', workspace: 'site', group: 'visibility' });
+    const inDocument = await open(services);
+    expect(await inDocument.getByRole('button', { name: 'Search visibility settings' }).count()).toBe(1);
+    await inDocument.getByRole('button', { name: 'Search visibility settings' }).click();
+    await left(inDocument);
+    expect(await editor(inDocument)).toMatchObject({ leftTab: 'site', group: 'visibility' });
   });
 });

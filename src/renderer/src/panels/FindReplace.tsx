@@ -62,7 +62,7 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
     if (!at) return toast('That entry is no longer on the site.', 'error');
     return openEntryField(at.collectionId, at.entryId, at.field, undefined, text, at.valueName);
   }
-  // The site's details open in Site styles, a page's search settings in its Search & sharing, each at the field.
+  // The site's details open in Site settings, a page's search settings in its Search & sharing, each at the field.
   if (field.destination) return openEditorDestination(field.destination);
   const target = contentTarget(state, field, s.pageId);
   if (!target) return toast('That content is no longer on the site.', 'error');

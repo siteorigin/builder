@@ -1156,7 +1156,7 @@ export function searchSocketNote(state: ProjectState): ExportNote | null {
   if (!service || service.endpoint || !showsSiteSearch(state)) return null;
   const raw = state.site.search && typeof state.site.search === 'object' ? state.site.search.endpoint : undefined;
   const check = typeof raw === 'string' && raw.trim() ? checkSearchEndpoint(raw) : null;
-  const fix = 'Set the Search address, or choose This site’s own index, in Site styles › Site search, then export again.';
+  const fix = 'Set the Search address, or choose This site’s own index, in Site settings › Site search, then export again.';
   const message =
     check && !check.ok
       ? `Site search asks SearchSocket at an address that can’t be used, so every search on the website fails. ${check.message} ${fix}`

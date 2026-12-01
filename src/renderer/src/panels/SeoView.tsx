@@ -2,12 +2,13 @@ import './SeoView.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { pageDirection, pageLanguage } from '@shared/languages';
 import { ContentLanguageContext } from '../lib/content-language';
-import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, Newspaper, PencilLine, Search, SearchCheck, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, Newspaper, PencilLine, Search, SearchCheck, Settings2, TriangleAlert } from 'lucide-react';
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
+import { openSiteSettings, siteSettingsGroups } from '../lib/site-settings';
 import { SEO_KIND_SCOPES, archiveOwnDescription, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoFiltering, seoMatches, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoDocumentGroup, type SeoViewSubject } from '../lib/seo-view';
 import { openFromSeoView, seoOpenLabel } from '../lib/actions';
 import { contentMode } from '../lib/content-mode';
@@ -1041,6 +1042,8 @@ export function SeoView({ shown }: { shown: boolean }) {
   );
   const snap = useStore((s) => s.snapshot);
   const guest = useStore(isRemoteShell);
+  // Search visibility settings are a link only where Site settings is offered (not in Content mode, not to every guest).
+  const siteSettings = useStore((s) => siteSettingsGroups(s).includes('visibility'));
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
   const readOnly = snap?.readOnly ?? null;
@@ -1163,6 +1166,13 @@ export function SeoView({ shown }: { shown: boolean }) {
           <button type="button" className="btn btn-sm seo-edit" onMouseDown={(e) => e.preventDefault()} onClick={() => void openFromSeoView(doc.subject, root.current)}>
             {openLabel === 'Open in editor' ? <PencilLine aria-hidden="true" /> : <LayoutList aria-hidden="true" />}
             {openLabel}
+          </button>
+        )}
+        {/* What crawlers and search engines may see is set in Site settings, not per page (#2896). */}
+        {siteSettings && (
+          <button type="button" className="btn btn-sm seo-visibility" title="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings" onClick={() => openSiteSettings(null, { group: 'visibility', control: '#site-settings-visibility' })}>
+            <Settings2 aria-hidden="true" />
+            <span className="seo-leave-words">Search visibility settings</span>
           </button>
         )}
         {/* Escape steps back to the overview from a document first, so only the overview's Close says it. */}

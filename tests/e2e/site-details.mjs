@@ -41,6 +41,9 @@ const focused = (name) => input(name).evaluate((el) => el === document.activeEle
 const expand = async () => {
   if (!(await details().isVisible())) await railButton().click();
   await details().waitFor();
+  // The group last shown stays chosen: Site details is where its fields are.
+  if (await details().locator('.ssv-group[data-ssv-group="details"]').isHidden()) await win.getByRole('button', { name: /^Site details/ }).click();
+  await details().locator('.ssv-group[data-ssv-group="details"]').waitFor();
 };
 /** Site settings left by its Close button, back to the page. */
 const leaveDetails = () => details().getByRole('button', { name: 'Close' }).click();
@@ -255,16 +258,16 @@ await eventually(async () => assert.equal(await status().innerText(), 'Saved', '
 
 step('Redirects lists, adds, changes and removes old addresses, with the host rules written beside the website (#581)');
 {
-  // Redirects are still in Site styles.
-  await leaveDetails();
-  await win.locator('.dock-tab', { hasText: 'Styles' }).click();
-  await win.locator('#dock-panel-styles').waitFor();
-  const section = () => win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: /^Redirects/ }) });
+  // Redirects are in Site settings (#2896), in their own group.
+  await win.getByRole('button', { name: /^Redirects/ }).click();
+  await details().locator('.ssv-group[data-ssv-group="redirects"]').waitFor();
+  const section = () => details().locator('.section').filter({ has: win.locator('button.section-head', { hasText: /^Redirects/ }) });
   const rules = () => readFileSync(join(dir, 'static/_redirects'), 'utf8');
   const hasRules = () => existsSync(join(dir, 'static/_redirects'));
   const row = (from) => section().locator('.so-redirect').filter({ has: win.locator('code', { hasText: from }) });
   const contact = site().pageOrder.find((id) => JSON.parse(readFileSync(join(dir, `siteorigin/pages/${id}.json`), 'utf8')).route === '/contact/');
-  await section().locator('button.section-head').click();
+  // A group with one section shows it open.
+  assert.equal(await section().locator('button.section-head').getAttribute('aria-expanded'), 'true');
   assert.match(await section().innerText(), /No redirects yet/, 'a new site keeps no old address');
   assert.equal(await section().locator('#site-redirect-host').inputValue(), 'cloudflare', 'rules are written for Cloudflare Pages by default');
   await section().getByRole('button', { name: 'Add redirect' }).click();
@@ -325,7 +328,7 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await eventually(() => assert.equal(hasRules(), false, 'with no redirect left, no rules are written'));
   await section().locator('#site-redirect-host').selectOption('cloudflare');
   await eventually(() => assert.equal(site().redirectHost, undefined));
-  await section().locator('button.section-head').click();
+  await leaveDetails();
 }
 
 step('leaving the project with a refused draft asks first, and Keep editing shows Site details and returns to it');

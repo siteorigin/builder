@@ -13,7 +13,7 @@ import { DE, ES, FR, IT, JA, KO, NL, PT, ZH, ZH_HANT } from './visitor-text-tran
 
 export interface VisitorTextField {
   key: VisitorTextKey;
-  /** What the field is called in Site styles. */
+  /** What the field is called in Site settings. */
   label: string;
   /** Where visitors meet it. */
   hint: string;
@@ -150,7 +150,7 @@ export const VISITOR_TEXT_LIMIT = 300;
 
 /**
  * The not-found page's wording (heading, message and link home), kept with the rest of what the site says in each
- * language but edited in Site styles > Not-found page, so it is in no group of VISITOR_TEXT_GROUPS.
+ * language but edited in Site settings > Not-found page, so it is in no group of VISITOR_TEXT_GROUPS.
  */
 export const NOT_FOUND_TEXT_KEYS = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'] as const;
 export type NotFoundTextKey = (typeof NOT_FOUND_TEXT_KEYS)[number];
@@ -177,7 +177,7 @@ export function clipText(text: string, limit: number): string {
   return out;
 }
 
-/** The fields as Site styles lists them, in groups. */
+/** The fields as Site settings lists them, in groups. */
 export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextField[] }> = [
   {
     label: 'Header and navigation',
@@ -339,7 +339,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
   {
     label: 'Privacy',
     fields: [
-      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site styles > Integrations).' },
+      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site settings > Integrations and code > Integrations).' },
       { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
       { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets what waits load.' },
       { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
@@ -709,7 +709,7 @@ const HE: VisitorText = {
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
 const BUILT_IN: Record<BuiltInLanguage, VisitorText> = { en: EN, ar: AR, he: HE, es: ES, fr: FR, de: DE, pt: PT, it: IT, nl: NL, ja: JA, zh: ZH, 'zh-Hant': ZH_HANT, ko: KO };
 
-/** The languages with built-in wording, as Site styles names them. */
+/** The languages with built-in wording, as Site settings names them. */
 export const VISITOR_TEXT_LANGUAGES: readonly string[] = BUILT_IN_LANGUAGES;
 
 /** A language code as visitor text is kept under it: lower case, so "ar-EG" and "ar-eg" share their wording. */

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { checkSearchEndpoint, checkSearchPathPrefix, searchProvider, searchSocketSettings, SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX, SEARCH_PROVIDERS, type SearchSettingCheck } from '@shared/site-search';
-import { openSiteStyles } from '../lib/actions';
-import { ChoiceField, DraftInput, Field, SwitchRow, openSection, type DraftProblem } from '../components/ui';
+import { revealSiteSection } from '../lib/site-settings';
+import { ChoiceField, DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 
 /** The section's closed heading: which search the website runs. */
 export function siteSearchScope(site: SiteDoc): string {
@@ -16,10 +16,7 @@ const stored = (site: SiteDoc, key: 'endpoint' | 'pathPrefix'): string => {
   const v = site.search && typeof site.search === 'object' ? site.search[key] : undefined;
   return typeof v === 'string' ? v : '';
 };
-const revealSearch = () => {
-  openSiteStyles();
-  openSection('site-search', { scroll: false });
-};
+const revealSearch = () => revealSiteSection('site-search');
 
 /**
  * Site settings' Site search section (shared/site-search.ts): whether the Site search sections of the website search

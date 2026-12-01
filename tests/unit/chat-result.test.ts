@@ -124,7 +124,7 @@ describe('AI result card', () => {
     const asset = { id: 'as_office', name: 'Office photo', file: 'static/assets/office-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 1600, height: 900, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
     state = applyOperations(state, [{ type: 'asset.add', asset }]).state;
     const brand = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.brand' };
-    for (const view of [brand, { kind: 'siteStyles' as const, section: 'site-redirects' as const }, { kind: 'assets' as const, assetId: 'as_office' }, { kind: 'assets' as const }, { kind: 'brief' as const }]) {
+    for (const view of [brand, { kind: 'siteSettings' as const, group: 'redirects' as const, section: 'site-redirects' as const }, { kind: 'assets' as const, assetId: 'as_office' }, { kind: 'assets' as const }, { kind: 'brief' as const }]) {
       expect(canOpen({ label: 'x', view })).toBe(true);
       expect(changeTarget(state, home, { label: 'x', view })).toEqual({ view });
     }

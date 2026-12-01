@@ -102,7 +102,7 @@ function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: bool
 type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown; opening?: string; readOnly?: boolean };
 
 /**
- * Site styles' Site visibility section: who can see the site (shared/site-visibility.ts) and the holding page Coming
+ * Site settings' Site visibility section: who can see the site (shared/site-visibility.ts) and the holding page Coming
  * soon and Maintenance show, then the site-wide Hide from search engines (shared/seo.ts siteNoindex), for a staging
  * site or an intranet (Public's), or the holding modes' own while held (visibilityNoindex). Hiding from search engines asks; it never restricts who can open the site, and the section says
  * so. While the site is held, the switch is the holding modes' own, on by default; Public's is kept for its return.

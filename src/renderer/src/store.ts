@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -369,6 +369,8 @@ export interface State {
    * Kept in step with `leftTab` by every write (see withWorkspace): hiding the sidebar keeps it, another list leaves it.
    */
   workspace: CentreWorkspace | null;
+  /** The group Site settings shows (#2896): its sidebar list's choice, which a way into one of its sections sets too. */
+  siteSettingsGroup: SiteSettingsGroup;
   /** What the Layers panel shows for a page: its layers, or the outline of the headings it renders. */
   layersView: 'layers' | 'outline';
   rightTab: RightTab;
@@ -685,6 +687,7 @@ const live = create<State>((set) => ({
   mode: 'edit',
   leftTab: 'pages',
   workspace: null,
+  siteSettingsGroup: 'details',
   layersView: 'layers',
   rightTab: 'inspect',
   frameReady: false,
