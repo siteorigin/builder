@@ -329,7 +329,7 @@ export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string 
     if (from) return `Whole site · from ${from}`;
   }
   // An entry's request reaches that entry alone, which its target names.
-  if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx, state);
+  if (ctx.post !== undefined) return ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string' ? targetOf(ctx, state) : postEntryNoun(ctx.post, state);
   // So does a layout's.
   if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
@@ -536,7 +536,7 @@ export function Chat() {
   // Scrolled back far enough that the latest turn is out of sight: offer the way back.
   const [away, setAway] = useState(false);
   const jumping = useRef(false);
-  const frozenScope = useRef<{ run: string | null; text: string }>({ run: null, text: '' });
+  const frozenScope = useRef<{ run: string | null; text: string; from: string }>({ run: null, text: '', from: '' });
   const menu = useMenu();
   const attachMenu = useMenu();
   const scopeMenu = useMenu();
@@ -1003,10 +1003,11 @@ export function Chat() {
   // What the run may change, as it stands: once the author allows a wider change, that is the whole site.
   const widened = !!working && turnQuestions(working).some((q) => grantsWider(q, q?.answered));
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
-  if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId) frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st) };
+  if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId)
+    frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st), from: openFrom(workingUser.context, st) ?? workingUser.context.pageTitle ?? '' };
   const sentScope = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.text : '';
   // Widened from an entry or a layout, the strip names it, never the page behind it.
-  const sentFrom = workingUser?.context ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle) : '';
+  const sentFrom = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.from : workingUser?.context ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle) : '';
   const sentText = workingUser?.context ? (widened && sentFrom ? `Whole site · from ${sentFrom}` : sentScope || scopeOf(workingUser.context, st)) : '';
   // A question changes nothing, which its line says first, as its message's caption does.
   const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
@@ -1160,7 +1161,7 @@ export function Chat() {
     : scope.empty
     ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
       // the writer (#895, #1424), and a question reads the site.
-      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its posts and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
+      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its entries and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
     : scope.template
     ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
       [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]

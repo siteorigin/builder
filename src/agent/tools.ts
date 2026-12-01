@@ -21,7 +21,6 @@ import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/col
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
-import { entryNounLower } from '@shared/collections';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -872,8 +871,6 @@ export interface RunTools {
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
-  /** How one entry of the pinned collection is called in a sentence ("post", "project", "entry"). */
-  entryNoun?: string;
 }
 
 /**
@@ -1357,7 +1354,6 @@ function runTools(opts: {
   // ask for more. Nothing names another entry, nor creates one.
   if (opts.entry) {
     const pinned = collectionToolSchemas(state, opts.entry);
-    const collection = Object.hasOwn(state.collections ?? {}, opts.entry.collectionId) ? state.collections[opts.entry.collectionId] : undefined;
     return {
       tools: [
         { name: 'read_collection_entry', ...describe('read_collection_entry'), parameters: pinned.read },
@@ -1367,8 +1363,7 @@ function runTools(opts: {
         plainTool('request_clarification')
       ],
       mode: 'entry',
-      focused,
-      entryNoun: collection ? entryNounLower(collection) : 'entry'
+      focused
     };
   }
   // A new component is built with the general tools, which the page and selection tools cannot replace; a small model

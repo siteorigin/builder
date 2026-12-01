@@ -905,8 +905,7 @@ export const OPEN_COLLECTION_ID = 'The collection\'s ID: one read_project lists,
 function collectionChoice(state: ProjectState, only?: string, open = false): Record<string, unknown> {
   if (open && only === undefined) return { type: 'string', description: OPEN_COLLECTION_ID };
   const ids = only !== undefined ? [only] : Object.keys(state.collections ?? {}).sort();
-  const noun = only !== undefined && Object.hasOwn(state.collections ?? {}, only) ? entryNounLower(state.collections[only]) : 'entry';
-  return { type: 'string', enum: ids, ...(only !== undefined ? { description: `This request may change only this ${noun}.` } : {}) };
+  return { type: 'string', enum: ids, ...(only !== undefined ? { description: 'This request may change only this entry.' } : {}) };
 }
 
 /**
@@ -922,8 +921,7 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
   read.properties.collectionId = choice;
   upsert.properties.collectionId = choice;
   if (pin) {
-    const noun = Object.hasOwn(state.collections ?? {}, pin.collectionId) ? entryNounLower(state.collections[pin.collectionId]) : 'entry';
-    const only = { type: 'string', enum: [pin.entryId], description: `This request may change only this ${noun}.` };
+    const only = { type: 'string', enum: [pin.entryId], description: 'This request may change only this entry.' };
     read.properties.entryId = only;
     upsert.properties.entryId = only;
     // A run limited to one post changes it, and never deletes it.

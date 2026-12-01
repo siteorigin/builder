@@ -537,9 +537,16 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       { type: 'entry.create', collectionId: 'rd', entryId: 'en_lab', title: 'North poster', draft: false }
     ]).state;
 
-    const projectCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'projects', entryId: 'en_river' } }), { enabled, viewport: 1280 });
-    const recordCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'records', entryId: 'en_item' } }), { enabled, viewport: 1280 });
-    const rdCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'rd', entryId: 'en_lab' } }), { enabled, viewport: 1280 });
+    const projectScope = composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'projects', entryId: 'en_river' } });
+    const recordScope = composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'records', entryId: 'en_item' } });
+    const rdScope = composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'rd', entryId: 'en_lab' } });
+    expect(projectScope.post?.noun).toBe('Project');
+    expect(recordScope.post?.noun).toBe('Entry');
+    expect(rdScope.post?.noun).toBe('R&D Project');
+
+    const projectCtx = chatContextFor(state, projectScope, { enabled, viewport: 1280 });
+    const recordCtx = chatContextFor(state, recordScope, { enabled, viewport: 1280 });
+    const rdCtx = chatContextFor(state, rdScope, { enabled, viewport: 1280 });
 
     expect(targetOf(projectCtx)).toBe('Project · River book');
     expect(targetOf(recordCtx)).toBe('Entry · Alpha record');
@@ -559,12 +566,14 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     expect(targetOf(projectCtx, deleted)).toBe('Project · River book');
     expect(targetOf(rdCtx, deleted)).toBe('R&D Project · North poster');
 
-    // Malformed or blank noun snapshots fall back cleanly, and malformed post objects stay non-actionable.
+    // Malformed or blank noun snapshots fall back cleanly; live entries repair a malformed noun on Continue/retry.
     const blankNoun: ChatContext = { ...legacyProject, post: { ...legacyProject.post!, noun: '   ' } };
     expect(targetOf(blankNoun, state)).toBe('Project · River book');
     const badNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: 7 } } as unknown as ChatContext;
     expect(targetOf(badNoun, state)).toBe('Project · River book');
-    expect(continueContext(user('u', badNoun), state, 1280)).toEqual({ error: 'That project is no longer in the site. Open a project, then send "Continue".' });
+    expect(continueContext(user('u', badNoun), state, 1280)).toMatchObject({ ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } } });
+    expect(retryView(state, badNoun, { pageId: home, definitionMode: null })).toMatchObject({ post: { collectionId: 'projects', entryId: 'en_river' }, missing: null });
+    expect(continueContext(user('u', projectCtx), state, 1280)).toEqual({ ctx: projectCtx });
     expect(retryView(state, { ...legacyProject, post: null } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The entry' });
     expect(retryView(state, { ...legacyProject, post: { collectionId: 'projects' } } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The project' });
 

@@ -204,19 +204,21 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
 
     // Composer chip uses the singular noun and sends the captured noun in ChatContext.post.
     await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: River book · this project');
+    await expect.poll(async () => chip().locator('.scope-where').textContent()).toBe('this project');
     const narrow = (await sendNext('Tighten the summary')) as { post?: { collectionId: string; entryId: string; title: string; noun?: string }; scope?: string };
     expect(narrow.post).toEqual({ collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' });
     expect(narrow.scope).toBeUndefined();
 
     // Explicit Whole site from the entry names the project in the chip menu and sends scope: 'site'.
     await chip().click();
-    await page.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Whole site · from the project “River book”' }).click();
     await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: Whole site · from the project “River book”');
     const wide = (await sendNext('Show credit on shared project pages')) as { post?: { collectionId: string; entryId: string; title: string; noun?: string }; scope?: string };
     expect(wide.scope).toBe('site');
     expect(wide.post).toEqual({ collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' });
 
-    // Rendered transcript captions, widened run strip, and surviving captions after collection deletion.
+    // Rendered transcript captions and widened run strip work both for legacy contexts without `noun` (via live state)
+    // and for deleted collections via captured `noun`, and a damaged `post: null` never renders as Whole site.
     const deleted = structuredClone(start);
     delete deleted.collections.rd;
     await page.evaluate(
@@ -232,10 +234,13 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
             title: 'Projects',
             createdAt: '2026-12-01T00:00:00.000Z',
             messages: [
-              { id: 'u1', role: 'user', text: 'Tighten summary', time: '12:00', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } } },
+              // Legacy context with no saved `noun`: resolves `Project` from live state for both caption and widened strip.
+              { id: 'u1', role: 'user', text: 'Tighten summary', time: '12:00', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } } },
               { id: 'a1', role: 'assistant', runId: 'run_1', text: '', time: '12:00', questions: [{ id: 'q1', text: 'Allow wider changes?', choices: ['Yes, allow changes across the whole site', 'No, only change the project “River book”'], widen: true, answered: 'Yes, allow changes across the whole site' }] },
-              { id: 'u2', role: 'user', text: 'Update shared layout', time: '12:01', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, scope: 'site', post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } },
-              { id: 'u3', role: 'user', text: 'Check deleted collection badge', time: '12:02', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } }
+              { id: 'u2', role: 'user', text: 'Legacy wide from live project', time: '12:01', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, scope: 'site', post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } } },
+              { id: 'u3', role: 'user', text: 'Update shared layout', time: '12:02', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, scope: 'site', post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } },
+              { id: 'u4', role: 'user', text: 'Check deleted collection badge', time: '12:03', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } },
+              { id: 'u5', role: 'user', text: 'Damaged null post', time: '12:04', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: null } }
             ]
           }
         });
@@ -244,7 +249,22 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     );
 
     const targets = await page.locator('.msg-user .ctx').allTextContents();
-    expect(targets).toEqual(['Project · River book', 'Whole site · from the R&D project “North poster”', 'R&D Project · North poster']);
+    expect(targets).toEqual([
+      'Project · River book',
+      'Whole site · from the project “River book”',
+      'Whole site · from the R&D project “North poster”',
+      'R&D Project · North poster',
+      'Entry'
+    ]);
+    await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Whole site · from the project “River book”');
+
+    // Renaming the collection mid-run does not rewrite the frozen widened run strip origin.
+    const renamedMidRun = applyOperations(deleted, [{ type: 'collection.update', collectionId: 'projects', singularName: 'Case Study' }]).state;
+    await page.evaluate((st) => {
+      (globalThis as unknown as { so: { setState(p: unknown): void } }).so.setState({
+        snapshot: { workspaceKey: 'w', dir: '/project', state: st, revision: 3, history: { canUndo: false, canRedo: false, entries: [] } }
+      });
+    }, renamedMidRun as unknown);
     await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Whole site · from the project “River book”');
   });
 });
