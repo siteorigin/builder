@@ -36,13 +36,20 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/**
+ * The preload bridge: every call answers nothing, but those the Publish dialog's Git destination makes as it opens,
+ * which answer no repository.
+ */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })
+    : key === 'gitPublicationAuthor' ? async () => ({ ok: true, saved: null, suggested: {} })
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -96,10 +103,18 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
     // The menu closes, Export opens, and nothing follows it.
     expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
-    // The case is the real one: Export lists Project health's notes, and opened on the link to them.
+    // The dialog opened on its first control, Publish to web, with Project health's notes folded under Before you
+    // publish: the same Enter neither left Publish to web nor unfolded them.
     expect(await page.getByTestId('export-health-summary').count()).toBe(1);
-    expect(await page.evaluate('document.activeElement?.classList.contains("export-health-go")')).toBe(true);
-    // The link itself still works: Enter pressed again, on purpose, opens Project health.
+    expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe('Publish to web');
+    expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
+    const review = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    expect(await review.getAttribute('aria-expanded')).toBe('false');
+    // Enter pressed again, on purpose, works: it unfolds them, and on the link to them opens Project health.
+    await review.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => review.getAttribute('aria-expanded')).toBe('true');
+    await page.getByTestId('export-health-summary').getByRole('button', { name: 'Review in Project health' }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export', 'health']);
     expect(errors).toEqual([]);

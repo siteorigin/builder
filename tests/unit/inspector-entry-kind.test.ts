@@ -173,7 +173,7 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
 
   it('names the previewed entry, and the one a visitor’s link went on to from another collection', async () => {
     const preview = { postView: 'preview', mode: 'preview', leftTab: null, post: REFS.project };
-    expect(await show(preview)).toEqual({ kind: 'Draft project · preview', note: 'Showing the project as visitors see it. Back to writing to change it.' });
+    expect(await show(preview)).toEqual({ kind: 'Draft project · preview', note: 'Previewing a draft project. Visitors can’t see it until it is published. Back to writing to change it.' });
     // The destination is named by its own collection, and the note names the entry the writer has open.
     const onward = { note: 'A visitor’s link went on from “Town hall”. Back to writing returns to it.' };
     expect(await show({ ...preview, postPreviewAt: '/blog/winter-hours/' })).toEqual({ kind: 'Published post · preview', ...onward });

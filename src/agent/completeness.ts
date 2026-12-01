@@ -17,6 +17,59 @@ const WANTS_STUB = /\b(blank|empty|placeholder|stub|skeleton|bare|just (a|the) (
 /** Words that ask for an existing page to be built out, as opposed to a small edit ("add a sentence to Services"). */
 const BUILD_INTENT = /\b(build|flesh|fill|finish|complete|generate)\b/i;
 
+/** What a page or an image holds about itself: filling these in is no page building (#2749). */
+const FIELDS = /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)(?:[ -]preview)?[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
+/** Where a verb's object ends: what follows says where, from what, what else, or what to do next. */
+const OBJECT_END = /[.;:!?\n()]|\s[-–—]\s|\bthen\b|(?:,|\band\b)(?=\s*(?:(?:also|please)\s+)?(?:build|flesh|fill|finish|complete|generate|create|make|write|add)\b)|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
+/** The words in an object that mean page content, besides a page's own name. */
+const PAGE_WORDS = /\b(?:pages?|sections?|content|copy|body|site|website)\b/gi;
+
+const lastIndex = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1)?.index ?? -1;
+
+/** What one build verb asks for, from the text after it: page work, only fields, or nothing it names. */
+function objectOf(after: string, pages: PageDoc[]): 'page' | 'fields' | 'none' {
+  const text = after.replace(/^\s*(?:(?:in|out|up)\b)?\s*:?/i, '').replace(/\b(?:all|each|any|some|one|both|rest|remainder) of\b/gi, '');
+  const object = text.slice(0, OBJECT_END.exec(text)?.index ?? text.length).trim();
+  if (!object) return 'none';
+  if (lastIndex(object, FIELDS) < 0) return 'page';
+  const items = object.split(/,|&|\band\b|\bplus\b/i).map((item) => item.trim());
+  const pageWork = items.some((item, i) => {
+    // A page word or name that no field follows: "the About page", not "About's meta description".
+    const field = lastIndex(item, FIELDS);
+    const rest = item.replace(FIELDS, (m) => ' '.repeat(m.length));
+    if (lastIndex(rest, PAGE_WORDS) > field) return true;
+    if (field >= 0 || !pages.some((p) => named(rest, p))) return false;
+    // "Home and About meta descriptions" shares one object; "About and its meta description" asks for both.
+    const next = items.slice(i + 1).find((later) => lastIndex(later, FIELDS) >= 0);
+    return !next || /^(?:its|their|the|a|an|add)\b/i.test(next);
+  });
+  return pageWork ? 'page' : 'fields';
+}
+
+/**
+ * Whether any build verb asks for page work. Filling in fields is none (#2749), and beside such a verb neither is one
+ * that only describes ("how we build kitchens", "so each page is complete") or is part of a page's name.
+ */
+function asksToBuild(request: string, pages: PageDoc[]): boolean {
+  const titles = pages.filter((p) => /\s/.test(p.title) && BUILD_INTENT.test(p.title)).map((p) => p.title.toLowerCase());
+  const inTitle = (at: number) => titles.some((t) => {
+    const from = request.toLowerCase().lastIndexOf(t, at);
+    return from >= 0 && at < from + t.length;
+  });
+  const verbs = [...request.matchAll(new RegExp(BUILD_INTENT, 'gi'))].map((m) => ({
+    at: m.index,
+    before: request.slice(0, m.index),
+    object: objectOf(request.slice(m.index + m[0].length), pages)
+  }));
+  if (!verbs.some((v) => v.object === 'fields')) return verbs.length > 0;
+  return verbs.some(({ at, before, object }) => {
+    if (object === 'fields' || inTitle(at)) return false;
+    // With nothing named after it, only an instruction counts ("Please flesh out.").
+    if (object === 'none') return /(?:^|[.;:!?\n,]|\b(?:please|then|and|also))\s*$/i.test(before);
+    return !/\b(?:that|which|who|how|what|why)(?:\s+(?:we|they|i))?\s+$/i.test(before);
+  });
+}
+
 /** No content yet: nothing at all, or only an opening section (a hero or page introduction). */
 function isStub(state: ProjectState, page: PageDoc): boolean {
   if (!page.rootIds.length) return true;
@@ -34,14 +87,14 @@ export const named = (request: string, page: PageDoc): boolean => {
 
 /**
  * Pages this request should have filled but did not: pages the run created, and existing pages it was asked
- * by name to build.
+ * by name to build. Filling in their titles, descriptions or alt text is not building them.
  */
 export function findStubPages(before: ProjectState, after: ProjectState, request: string): StubPage[] {
   // "Add a blank Coming Soon page and build Services": the exception covers only the clause that asks for it.
   const clauses = request.split(/[.;!?]|\band (?:then |also )?(?=build|create|make|write|add|finish)/i);
   const stubClauses = clauses.filter((c) => WANTS_STUB.test(c));
   const wantedBlank = (page: PageDoc) => stubClauses.some((c) => named(c, page)) || (stubClauses.length > 0 && !named(request, page));
-  const build = BUILD_INTENT.test(request);
+  const build = asksToBuild(request, Object.values(after.pages));
   const out: StubPage[] = [];
   for (const id of after.site.pageOrder) {
     const page = after.pages[id];

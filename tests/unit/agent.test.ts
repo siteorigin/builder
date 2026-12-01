@@ -12,7 +12,7 @@ import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -789,6 +789,9 @@ describe('opening entries, sections and editor views, and saving versions, from 
     expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { name: 'Before spring launch' } });
     expect(lastResult(adapter, 2)).toMatchObject({ ok: true, opened: { view: 'export' } });
     expect(lastResult(adapter, 2).note).toMatch(/Nothing was exported/);
+    // #2795: the toolbar button is Publish, so the opened view is named that and never a removed Export control.
+    expect(lastResult(adapter, 2).opened).toMatchObject({ label: 'the Publish dialog' });
+    expect(adapter.requests[0].system).not.toMatch(/the Project brief, Export,/);
     expect(openings(events)).toEqual([{ kind: 'view', view: 'export' }]);
     expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Before spring launch']);
     expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, versionsSaved: ['Before spring launch'] });
@@ -1698,6 +1701,8 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     'Select the hero section',
     'go to Versions',
     'Show Site Styles',
+    'Open Publish',
+    'Go to Publish',
     'Select Testimonials',
     'Open en_bastide01',
     'Open the hero section',
@@ -1705,7 +1710,7 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   ])('hears "%s" as opening something in the editor', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(true);
   });
-  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery'])('hears "%s" as no request to open anything', (text) => {
+  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery', 'Write a publish date for the post'])('hears "%s" as no request to open anything', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(false);
   });
   it('hears an entry by its title, and a collection by what one entry is called', () => {
@@ -1837,6 +1842,35 @@ describe('read-only questions (#203)', () => {
     const clarify = adapter.requests[0].tools.find((t) => t.name === 'request_clarification')!;
     expect(Object.keys((clarify.parameters as { properties: object }).properties)).not.toContain('widenScope');
     expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('is told what importing posts again does with what an earlier import brought, and only when asked about importing (#2796)', async () => {
+    const questions = [
+      'Explain whether importing another WordPress export updates existing content or creates new items in this build. Do not import or edit anything.',
+      'Will a second Markdown import overwrite my edits?',
+      'If I re-import my blog, do I get duplicates?',
+      'If I import the same folder again, will it duplicate my entries?'
+    ];
+    for (const text of questions) {
+      const { run, adapter } = await setup([() => finish('Answered.')]);
+      await run(text, { mode: 'ask' });
+      const system = adapter.requests[0].system;
+      expect(system, text).toMatch(/read-only question/);
+      expect(system, text).toMatch(/Already here/);
+      expect(system, text).toMatch(/Skip them \(the default\)/);
+      expect(system, text).toMatch(/Update them from the export \(from the folder, for Markdown\)/);
+      expect(system, text).toMatch(/Nothing is imported until the author confirms the review, and one Undo takes the whole import back/);
+      expect(system, text).toMatch(/never item by item/);
+      expect(system, text).toMatch(/never merges the author's edits with the source's/);
+      expect(system, text).toMatch(/a WordPress post \(or page\) by its site and post ID, a Markdown post by its file's place in the same folder/);
+      expect(system, text).toMatch(/sections the author added to a page stay/);
+      expect(system, text).toMatch(/a copy of the folder in another place comes in as new/);
+      expect(system, text).toMatch(/Asked how importing works, answer it: open the import only when the author asks to import/);
+    }
+    const { run, adapter } = await setup([() => finish('Monday to Friday.')]);
+    await run('What are the studio hours?', { mode: 'ask' });
+    expect(adapter.requests[0].system).not.toMatch(/Importing posts again/);
+    for (const text of ['Import a font for the headings', 'Import this component package', 'Write a blog post about our new hours']) expect(asksAboutImportingPosts(text), text).toBe(false);
   });
 
   it('lets the author edit while it reads, and answers from the site as it was asked about', async () => {
@@ -5898,6 +5932,28 @@ describe('a code component part reaches the text its code marks inside it (#1416
     // The model is told what the part shows.
     const context = JSON.stringify(env.adapter.requests[0].items);
     expect(context).toContain('the text it shows (primaryLabel, secondaryLabel)');
+  });
+
+  it('styles the picture inside the selected Container of a Split hero without asking to widen (#2739)', async () => {
+    let session!: ProjectSession;
+    let heroId = '';
+    const env = await setup([
+      () => [call('s1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setStyle', owner: { kind: 'page', id: homeId(session.state) }, nodeId: heroId, partId: 'media', scope: 'base', property: 'objectFit', value: 'contain' }] })],
+      () => finish('The whole picture shows now.')
+    ]);
+    session = env.session;
+    heroId = await place(session, 'hero.split');
+    const { result } = await env.run('show the whole image without cropping', partSelection(session.state, heroId, 'container', 'Container in Split hero'));
+    expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true });
+    const media = (session.state.pages[homeId(session.state)].nodes[heroId] as InstanceNode).overrides?.media;
+    expect(JSON.stringify(media)).toContain('"objectFit":"contain"');
+    expect(result?.status).toBe('completed');
+    const turn = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message;
+    expect(turn?.questions ?? []).toEqual([]);
+    // The style tool offers the parts inside the container, and the model is told it may style them.
+    const tool = env.adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
+    expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['container', 'media']));
+    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (actions, eyebrow, heading, lead, media)');
   });
 
   it('refuses text outside the selected part, telling the model why and the author in plain words', async () => {

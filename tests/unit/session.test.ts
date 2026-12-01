@@ -107,6 +107,31 @@ describe('project session', () => {
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).name).toBe('Persist');
   });
 
+  it('#2755: names the project file as the site is called through a rename, Undo, Redo and a restored version', async () => {
+    const { dir, s } = await make(createStarterState('blank', 'Amber Joinery', false));
+    const onDisk = () => JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { name: string; editingMode?: string };
+    const saved = await s.saveVersion('Amber');
+    expect(saved.ok).toBe(true);
+    await s.apply({ operations: [{ type: 'site.update', name: 'Blue Finch Ceramics' }] }, { label: 'Rename site' });
+    expect(onDisk().name).toBe('Blue Finch Ceramics');
+    await s.undo();
+    expect([s.state.manifest.name, onDisk().name]).toEqual(['Amber Joinery', 'Amber Joinery']);
+    await s.redo();
+    expect([s.state.manifest.name, onDisk().name]).toEqual(['Blue Finch Ceramics', 'Blue Finch Ceramics']);
+    // Content mode, saved outside History, turned on and off since leaves the rename free to undo.
+    expect((await s.setEditingMode('content')).ok).toBe(true);
+    expect((await s.setEditingMode('full')).ok).toBe(true);
+    expect((await s.undo()).ok).toBe(true);
+    expect(onDisk().name).toBe('Amber Joinery');
+    expect((await s.redo()).ok).toBe(true);
+    // A version saved before the rename brings its site's name back to the project file, and nothing else of it.
+    const review = await s.reviewVersion(saved.id!);
+    const restored = await s.restoreVersion(saved.id!, review.review!.revision);
+    expect(restored.ok).toBe(true);
+    expect([s.state.site.name, s.state.manifest.name, onDisk().name]).toEqual(['Amber Joinery', 'Amber Joinery', 'Amber Joinery']);
+    expect(s.state.manifest.projectId).toBe(JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')).projectId);
+  });
+
   it('undoes definition and token operations like any other edit', async () => {
     const { s } = await make();
     const r = await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' });

@@ -1742,6 +1742,8 @@ export interface PostImportPreview {
   redirectsLost?: number;
   /** New posts that bring search settings of their own from the site's SEO plugin (a search title, description, canonical address or noindex). */
   searchSettings: number;
+  /** New pages that bring search settings of their own from the site's SEO plugin, the same way (#2775). */
+  pageSearchSettings: number;
   /**
    * The old site's category and tag archive addresses (`/category/<slug>/`, `/tag/<slug>/`): how many are kept
    * working, of those how many start working once a post filed under their term is published, and each that can't, with why.
@@ -1770,6 +1772,8 @@ export interface PostImportPreview {
 export interface PostImportDownloads {
   offered: number;
   hosts: string[];
+  /** What shows the pictures offered: the posts, the pages, or both. */
+  from: 'posts' | 'pages' | 'both';
   downloaded: number;
   failed: number;
 }

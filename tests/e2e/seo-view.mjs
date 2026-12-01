@@ -941,11 +941,11 @@ await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.des
 await eventually(async () => assert.match(await toasts(), /Saved as a draft\./, 'and says it saved'));
 assert.notEqual((await entryNow('en_winter')).draft, false, 'the post is still a draft');
 await eventually(async () => assert.equal(await writerField('Description').inputValue(), 'Long nights at the wheel.', 'the writer shows the description'));
-// Publish, pressed the same way, publishes the post with the title typed in the view.
+// Publish post, pressed the same way, publishes the post with the title typed in the view.
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await viewField('Search title').fill('Winter hours, shorter days');
-assert.equal(await pressInWriterWhileTyping('Publish'), true, 'the title was still being typed in the view');
+assert.equal(await pressInWriterWhileTyping('Publish post'), true, 'the title was still being typed in the view');
 await eventually(async () => assert.equal((await entryNow('en_winter')).draft, false, 'Publish publishes the post'));
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'with the title typed in the view');
 // History names the step once it has recorded it, which can be just after the post itself changed.

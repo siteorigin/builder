@@ -43,6 +43,7 @@ import { HostingError, type AdapterLiveDeployment, type DeployFile, type DeployO
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
+import { isWorkerGate, WORKER_SITE_MODULE } from '../password-gate-worker';
 import {
   assetKey,
   busy,
@@ -617,6 +618,13 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
     const problem = unavailableModule(graph, (path, spec) => ownImport(maps.get(path) ?? null, spec));
     if (problem) throw new HostingError('failed', problem);
+    // Password protected (#2619): the Worker's entry is the password check, the site's own Worker beside it, and it runs
+    // before the static assets, or nothing goes up: the assets would be sent to anyone.
+    if (request.passwordGate) {
+      const entry = modules.find((m) => m.path === artifact.server.entries[0]);
+      if (!entry || !isWorkerGate(entry.bytes.toString('utf8')) || !modules.some((m) => m.path === WORKER_SITE_MODULE && m.type === ESM) || settings.assetConfig.run_worker_first !== true)
+        throw new HostingError('failed', 'Password protected is on, but the website’s Worker was built without its password check in front of its files, so nothing was published. Publish again.');
+    }
 
     // 2. The address it will be served at: the account's workers.dev subdomain, and whether the Worker's route is on.
     let url: string;

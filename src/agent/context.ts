@@ -1451,6 +1451,8 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
   const codeReach = def && !def.tree && ref.instancePath.length === 1 ? codePartReach(def, { partId: ref.partId, itemId: selectedItem }, opts.texts, inst) : null;
   // A property shown in a part repeated per item shows in every item: not the selected item's to change.
   const codeTexts = codeReach ? [...(selectedItem !== undefined && codeReach.repeated ? [] : codeReach.props), ...[...codeReach.itemFields].flatMap(([list, fields]) => [...fields].map((f) => `${list}.${f}`))] : [];
+  // The parts its code shows only inside it, which it may style too (#2739).
+  const innerStyles = codeReach?.parts?.size ? ` and those of the parts inside it (${[...codeReach.parts].sort().join(', ')})` : '';
   return {
     owner: ref.owner,
     instanceNodeId: instId,
@@ -1492,8 +1494,8 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
               ? 'Nothing on its own: this part is inside another component placed here. Any change needs the user to approve a wider change first.'
               : !def.tree
                 ? codeTexts.length
-                  ? `Only this part: the text it shows (${codeTexts.join(', ')}${selectedItem !== undefined && codeReach!.itemFields.size ? `, for the selected item "${selectedItem}"` : ''}) and its own styles. Anything else in the component (other parts, its variants${selectedItem !== undefined ? ', other items' : ''}) needs the user to approve a wider change first.`
-                  : 'Only this part\'s own styles: its code marks no text inside it that only it shows. Anything else needs the user to approve a wider change first.'
+                  ? `Only this part: the text it shows (${codeTexts.join(', ')}${selectedItem !== undefined && codeReach!.itemFields.size ? `, for the selected item "${selectedItem}"` : ''}) and its own styles${innerStyles}. Anything else in the component (other parts, its variants${selectedItem !== undefined ? ', other items' : ''}) needs the user to approve a wider change first.`
+                  : `Only this part's own styles${innerStyles}: its code marks no text inside it that only it shows. Anything else needs the user to approve a wider change first.`
                 : `Only this part: the content it shows${selectedItem !== undefined ? ` for the selected item "${selectedItem}"` : ''} and its own styles. Anything else in the component (other parts, its variants${selectedItem !== undefined ? ', other items' : ''}) needs the user to approve a wider change first.`
         }
       : {})

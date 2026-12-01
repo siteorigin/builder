@@ -368,7 +368,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         additionalProperties: false
       }
     });
-  const parts = r.def ? Object.keys(r.def.parts).filter((p) => !reach || p === target.partId || reach.nodes.has(r.def!.parts[p].nodeId)) : [];
+  const parts = r.def ? Object.keys(r.def.parts).filter((p) => !reach || p === target.partId || reach.nodes.has(r.def!.parts[p].nodeId) || reach.parts?.has(p)) : [];
   // Parts shown once per list item, which can be styled for one item alone.
   const perItem = r.def ? parts.filter((p) => repeatedPartList(r.def!, p)) : [];
   // With one item selected, its part is styled for that item alone unless the user widens the request.

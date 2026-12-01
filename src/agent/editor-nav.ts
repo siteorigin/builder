@@ -40,7 +40,7 @@ export function namedIn(text: string): (name: unknown) => boolean {
  * "find the phone number and replace it", "change the layout of the hero"), never a place.
  */
 const VIEW_NAMES =
-  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|publish\s+(?:dialog|panel|window)|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|publish(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
 /** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
 const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
 /** "Open Insert": the panel, named alone right after opening it. */
@@ -56,6 +56,15 @@ const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(
 const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b/iu;
 /** Whether a request asks to import posts (IMPORT_POSTS): open_in_editor is offered with the import's view (#1964). */
 export const asksToImportPosts = (text: string): boolean => IMPORT_POSTS.test(text);
+/** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
+const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
+const POSTS_WORD = String.raw`\b(?:posts?|blog|articles?|wordpress|markdown|wxr|exports?|folders?)\b`;
+const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_WORD}|${POSTS_WORD}[^.?!\n]{0,60}?${IMPORT_WORD}`, 'iu');
+/**
+ * Whether a request is about importing posts from a WordPress export or a folder of Markdown posts at all, a question
+ * about how it works included (#2796): the run is told what importing again does with what it brought before.
+ */
+export const asksAboutImportingPosts = (text: string): boolean => ABOUT_IMPORT.test(text);
 /** A question about how to do something asks for directions, not to be taken there. */
 const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */

@@ -81,7 +81,10 @@ const BRIDGE = `
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
-    reviewEditions: async () => []
+    reviewEditions: async () => [],
+    // Git, the destination beside the hosts, reads its connection and author as the dialog opens: none here.
+    gitRemoteStatus: async () => ({ ok: true, remote: null }),
+    gitPublicationAuthor: async () => ({ ok: true, saved: null, suggested: {} })
   };
   const project = new Proxy({}, { get: (_, key) => calls[key] ?? any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
@@ -121,7 +124,10 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(errors).toEqual([]);
   });
 
-  /** `choose`: show Vercel by its radio; false leaves the host the dialog shows by itself. */
+  /**
+   * `choose`: show Vercel's card, by its radio or, for a project that already publishes there, by Change on the target
+   * (where the destinations fold once one is chosen); false leaves the host the dialog shows by itself.
+   */
   const open = async (setup = '', choose = true) => {
     page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
@@ -133,14 +139,23 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project}; if (window.__protect) Object.assign(window.__project.site, { visibility: 'password', baseUrl: 'https://harbour-lane.vercel.app' });</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
-    await (choose ? showVercel() : card().waitFor());
+    await (choose ? showVercel(setup.includes('window.__binding = {')) : card().waitFor());
   };
   const card = () => page.getByTestId('vercel-host');
-  /** Vercel shows by itself only where the project publishes there, or it is the first host connected: chosen here. */
-  const showVercel = async () => {
-    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
+  /**
+   * Vercel shows by itself only where the project publishes there, or it is the first host connected: chosen here. A
+   * target that can be published to folds the destinations behind its Change, which opens them on its own host.
+   */
+  const showVercel = async (bound = false) => {
+    if (bound) await change();
+    else await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
     await card().waitFor();
   };
+  const change = () => page.getByTestId('publish-target').getByRole('button', { name: 'Change', exact: true }).click();
+  /** The projects listed, by name, and the one this project publishes to. */
+  const projects = () => card().getByTestId('vercel-projects');
+  const projectNames = () => projects().locator('li strong').allInnerTexts();
+  const inUse = () => projects().locator('li.is-bound strong').innerText();
   const account = () => page.getByTestId('vercel-account').innerText();
   const button = (name: string) => card().getByRole('button', { name, exact: true });
   const calls = (name: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${name}').map((c) => c.slice(1))`);
@@ -151,7 +166,8 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0e0123456789abcdef012345', provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', receipt: null };";
 
   it('draws the Vercel mark in the text’s colour, light and dark, beside its name', async () => {
-    await open();
+    // The card's head, with its mark, is drawn once connected: before, the destination chosen above names it.
+    await open(CONNECTED);
     const mark = card().locator('svg[data-host-mark="vercel"]');
     expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(await mark.getAttribute('aria-hidden')).toBe('true');
@@ -160,7 +176,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const colours: string[] = [];
     for (const scheme of ['light', 'dark']) {
       await page.evaluate(`void (document.documentElement.dataset.appearance = '${scheme}')`);
-      const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector('[data-testid="vercel-host"] svg[data-host-mark="vercel"] path')).fill, getComputedStyle(document.querySelector('.vercel-head-text strong')).color]`);
+      const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector('[data-testid="vercel-host"] svg[data-host-mark="vercel"] path')).fill, getComputedStyle(document.querySelector('[data-testid="vercel-host"] .host-panel-title strong')).color]`);
       expect(fill).toBe(text);
       colours.push(fill);
       const box = (await mark.boundingBox())!;
@@ -171,17 +187,17 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('connects a token with Enter, links to Vercel’s token settings, and says who is connected', async () => {
     await open();
-    expect(await account()).toBe('Not connected.');
-    await button('Open Vercel’s token settings').click();
+    expect(await account()).toBe('Not connected');
+    await button('Create a token in Vercel').click();
     expect(await calls('open')).toEqual([['https://vercel.com/account/tokens']]);
-    await button('Connect').click();
-    expect(await card().getByRole('alert').innerText()).toContain('Paste your Vercel access token first.');
+    await button('Test and connect').click();
+    expect(await card().getByRole('alert').innerText()).toContain('Paste your Vercel access token, then test it.');
     expect(await calls('connect')).toEqual([]);
     const token = card().getByLabel('Access token');
     expect(await token.getAttribute('type')).toBe('password');
     await token.fill(TOKEN);
     await token.press('Enter');
-    await expect.poll(account).toBe('Connected as ada.');
+    await expect.poll(account).toBe('Connected as ada');
     expect(await calls('connect')).toEqual([['vercel', TOKEN]]);
     // The token field is gone, and the focus is on the account to publish for.
     await expect.poll(focused).toBe('Account or team');
@@ -194,9 +210,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await scope.waitFor();
     // Not the first account the token reaches: the team that holds the project the handover names.
     expect(await scope.inputValue()).toBe('team_harbour');
-    const projects = card().getByLabel('Project', { exact: true });
-    expect(await projects.locator('option').allInnerTexts()).toEqual(['harbour-lane (where this project was published)', 'harbour-docs']);
-    expect(await projects.inputValue()).toBe('prj_harbour');
+    // First, marked, and ready to use: nothing is chosen until it is.
+    await expect.poll(projectNames).toEqual(['harbour-lane', 'harbour-docs']);
+    expect(await projects().locator('li').first().getByTestId('vercel-was-published').innerText()).toBe('Where this project was published');
+    expect(await projects().getByTestId('vercel-was-published').count()).toBe(1);
+    expect(await button('Use harbour-lane').count()).toBe(1);
+    expect(await calls('bind')).toEqual([]);
     expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
   });
 
@@ -206,41 +225,45 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const missing = card().getByTestId('vercel-published-missing');
     expect(await missing.innerText()).toContain('old-shop');
     expect(await missing.innerText()).toContain('invited to the account that holds it');
-    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+    await expect.poll(projectNames).toEqual(['ada-notes']);
+    expect(await projects().getByTestId('vercel-was-published').count()).toBe(0);
   });
 
   it('marks nothing and says nothing without a handover (#2655)', async () => {
     await open(CONNECTED);
     await card().getByLabel('Account or team').waitFor();
     expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
-    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+    await expect.poll(projectNames).toEqual(['ada-notes']);
+    expect(await projects().getByTestId('vercel-was-published').count()).toBe(0);
   });
 
   it('keeps a refused token in the field and says why', async () => {
     await open("window.__connectFails = { ok: false, code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };");
     await card().getByLabel('Access token').fill(TOKEN);
-    await button('Connect').click();
+    await button('Test and connect').click();
     await expect.poll(() => card().getByRole('alert').innerText()).toContain('Vercel refused the token');
     expect(await card().getByLabel('Access token').inputValue()).toBe(TOKEN);
-    expect(await account()).toBe('Not connected.');
+    expect(await account()).toBe('Not connected');
   });
 
   it('lists each account’s own projects, and publishes to the one chosen', async () => {
     await open(CONNECTED);
     const scope = card().getByLabel('Account or team');
     await scope.waitFor();
-    const projects = card().getByLabel('Project', { exact: true });
-    expect(await projects.locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+    await expect.poll(projectNames).toEqual(['ada-notes']);
     await scope.selectOption('team_harbour');
-    expect(await projects.locator('option').allInnerTexts()).toEqual(['Choose a project', 'harbour-docs', 'harbour-lane']);
-    await projects.selectOption('prj_harbour');
-    // Picking it in the list chooses nothing yet.
+    await expect.poll(projectNames).toEqual(['harbour-docs', 'harbour-lane']);
+    // Listing them chooses nothing.
     expect(await calls('bind')).toEqual([]);
-    await button('Use this project').click();
+    await button('Use harbour-lane').click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
     // With the connection the projects were listed with.
     expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', accountName: 'Harbour Team', connectionId: 'hc_0e0123456789abcdef012345' }]]);
-    await expect.poll(() => button('In use').getAttribute('aria-disabled')).toBe('true');
+    // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
+    await change();
+    await expect.poll(inUse).toBe('harbour-lane');
+    expect(await projects().locator('li.is-bound').innerText()).toContain('Publishing here');
+    expect(await button('Use harbour-lane').count()).toBe(0);
   });
 
   const CLIENT_ID = 'hc_0c0123456789abcdef012345';
@@ -252,18 +275,18 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await open(TWO + BOUND);
     await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada (this project publishes with it)', 'Client Co']);
     expect(await accountPicker().inputValue()).toBe('hc_0e0123456789abcdef012345');
-    await expect.poll(account).toBe('Connected as ada · 2 accounts.');
+    await expect.poll(account).toBe('Connected as ada · 2 accounts');
     // The card names the account and the site it publishes to.
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
-    await expect.poll(() => card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_harbour');
+    await expect.poll(inUse).toBe('harbour-lane');
 
     // The client's account: its own projects, listed with its connection; nothing of Ada's is shown or chosen.
     await accountPicker().selectOption(CLIENT_ID);
-    await expect.poll(() => card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'client-site']);
+    await expect.poll(projectNames).toEqual(['client-site']);
     expect((await calls('list')).at(-1)).toEqual(['vercel', CLIENT_ID]);
     expect(await page.getByTestId('vercel-missing').count()).toBe(0);
-    await card().getByLabel('Project', { exact: true }).selectOption('prj_client');
-    await button('Use this project').click();
+    expect(await projects().locator('li.is-bound').count()).toBe(0);
+    await button('Use client-site').click();
     expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', accountName: 'Client team', connectionId: CLIENT_ID }]);
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Client Co’s Vercel');
     expect(await publish().getAttribute('aria-disabled')).toBeNull();
@@ -272,11 +295,11 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('disconnects the account shown alone, and asks for a connected account for a project bound to it', async () => {
     await open(TWO + BOUND.replace('hc_0e0123456789abcdef012345', CLIENT_ID).replace("'team_harbour'", "'team_client'").replace("'prj_harbour'", "'prj_client'").replace("'harbour-lane'", "'client-site'"));
     await expect.poll(() => accountPicker().inputValue()).toBe(CLIENT_ID);
-    await expect.poll(() => card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_client');
+    await expect.poll(inUse).toBe('client-site');
     await button('Disconnect').click();
     expect(await calls('disconnect')).toEqual([['vercel', CLIENT_ID]]);
     // Ada's account stays connected, and is shown next with its own projects.
-    await expect.poll(account).toBe('Connected as ada.');
+    await expect.poll(account).toBe('Connected as ada');
     expect(await accountPicker().count()).toBe(0);
     await expect.poll(() => card().getByLabel('Account or team').inputValue()).toBe('user-1');
     expect((await calls('list')).at(-1)).toEqual(['vercel', 'hc_0e0123456789abcdef012345']);
@@ -309,7 +332,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('opens on the account of the project in use, and says when the token no longer reaches it', async () => {
     await open(CONNECTED + BOUND);
     await expect.poll(() => card().getByLabel('Account or team').inputValue()).toBe('team_harbour');
-    expect(await card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_harbour');
+    await expect.poll(inUse).toBe('harbour-lane');
     expect(await page.getByTestId('vercel-missing').count()).toBe(0);
     await page.context().close();
     await open(CONNECTED + BOUND + 'window.__sites = window.__sites.slice(0, 1);');
@@ -318,17 +341,19 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('makes a project named from the website and publishes to it', async () => {
     await open(CONNECTED);
-    const name = card().getByLabel('New project name');
+    const name = card().getByLabel('New project', { exact: true });
     expect(await name.inputValue()).toBe('harbour-lane-studio');
     await name.press('Enter');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on ada’s Vercel');
     expect(await calls('create')).toEqual([['vercel', 'user-1', 'harbour-lane-studio', 'site']]);
-    expect(await card().getByLabel('Project', { exact: true }).inputValue()).toBe('prj_new');
+    // Listed, and the one in use.
+    await change();
+    await expect.poll(inUse).toBe('harbour-lane-studio');
   });
 
   it('says when a project’s name is taken, choosing nothing', async () => {
     await open(CONNECTED + "window.__createFails = { ok: false, code: 'invalid', message: 'This Vercel team already has a project named harbour-lane-studio.' };");
-    await button('Create project').click();
+    await button('Create and use').click();
     await expect.poll(() => card().getByRole('alert').innerText()).toContain('already has a project named');
     expect(await calls('bind')).toEqual([]);
   });
@@ -346,18 +371,17 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('reads the projects again when asked, for one made at Vercel meanwhile', async () => {
     await open(CONNECTED);
-    const projects = card().getByLabel('Project', { exact: true });
-    await projects.waitFor();
+    await projects().waitFor();
     await page.evaluate("window.__sites = [...window.__sites, { id: 'prj_late', name: 'made-meanwhile', accountId: 'user-1', kind: 'site', url: null }]");
-    await button('Refresh projects').click();
-    await expect.poll(() => projects.locator('option').allInnerTexts()).toContain('made-meanwhile');
+    await button('Refresh').click();
+    await expect.poll(projectNames).toContain('made-meanwhile');
   });
 
   it('leaves the focus where the author moved it while the projects are read', async () => {
     await open("window.__hold = ['list'];");
     await card().getByLabel('Access token').fill(TOKEN);
     await card().getByLabel('Access token').press('Enter');
-    await expect.poll(account).toBe('Connected.');
+    await expect.poll(account).toBe('Connected');
     await button('Disconnect').focus();
     await page.evaluate("window.__release('list')");
     await card().getByLabel('Account or team').waitFor();
@@ -397,15 +421,16 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     // A fresh dialog asks again.
     await confirm.check();
     await page.evaluate('window.__reopen()');
-    await showVercel();
+    // On the target, above the destinations folded behind Change.
+    await confirm.waitFor();
     expect(await confirm.isChecked()).toBe(false);
   });
 
   it('holds Publish back while the project is being chosen', async () => {
     await open(CONNECTED + BOUND + "window.__hold = ['create'];");
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
-    await card().getByLabel('New project name').fill('harbour-two');
-    await button('Create project').click();
+    await card().getByLabel('New project', { exact: true }).fill('harbour-two');
+    await button('Create and use').click();
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
     await publish().click({ force: true });
     // Longer than a publish takes to save its edits and ask the main process.
@@ -419,16 +444,19 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('shows a connection that finishes after the dialog is closed and opened again', async () => {
     await open("window.__hold = ['connect'];");
     await card().getByLabel('Access token').fill(TOKEN);
-    await button('Connect').click();
+    await button('Test and connect').click();
     await page.evaluate('window.__reopen()');
-    await showVercel();
-    await expect.poll(account).toBe('Not connected.');
-    // No second token is sent while the first is still being checked.
-    await expect.poll(() => button('Connect').getAttribute('aria-disabled')).toBe('true');
-    await button('Connect').click({ force: true });
+    // No second token is sent while the first is still being checked: the dialog opened again holds every destination,
+    // Vercel's among them, until it lands.
+    const vercel = page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' });
+    await expect.poll(() => vercel.isDisabled()).toBe(true);
+    await vercel.click({ force: true });
     expect(await calls('connect')).toHaveLength(1);
     await page.evaluate("window.__release('connect')");
-    await expect.poll(account).toBe('Connected as ada.');
+    // Then shown by itself, as the host connected.
+    await card().waitFor();
+    await expect.poll(account).toBe('Connected as ada');
+    expect(await calls('connect')).toHaveLength(1);
   });
 
   it('holds Publish in a dialog opened again while a disconnect is still under way', async () => {
@@ -441,42 +469,49 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.waitForTimeout(500);
     expect(await calls('publish')).toEqual([]);
     await page.evaluate("window.__release('disconnect')");
-    await expect.poll(account).toBe('Not connected.');
+    await expect.poll(account).toBe('Not connected');
   });
 
   it('keeps a project made while the projects were being read again', async () => {
     await open(CONNECTED);
-    const projects = card().getByLabel('Project', { exact: true });
-    await projects.waitFor();
+    await projects().waitFor();
     await page.evaluate("window.__hold = ['list']");
-    await button('Refresh projects').click();
-    await button('Create project').click();
+    await button('Refresh').click();
+    await button('Create and use').click();
     await expect.poll(() => done('bind')).toBe(1);
     await page.evaluate("window.__release('list')");
     await page.waitForTimeout(100);
-    expect(await projects.inputValue()).toBe('prj_new');
+    await change();
+    expect(await inUse()).toBe('harbour-lane-studio');
   });
 
-  it('takes no second change from a card shown again while a choice is still being saved', async () => {
+  it('takes no second change, and shows no other host, while a choice is still being saved', async () => {
     await open(CONNECTED + BOUND + "window.__hold = ['bind'];");
-    await button('Create project').click();
+    await button('Create and use').click();
     await expect.poll(() => calls('bind').then((c) => c.length)).toBe(1);
+    // No other destination can be shown meanwhile, so the card is never shown again with the choice still on its way.
     const hosts = page.getByTestId('publish-hosts');
-    await hosts.getByRole('radio', { name: 'Netlify' }).click();
-    await hosts.getByRole('radio', { name: 'Vercel' }).click();
+    expect(await hosts.getByRole('radio', { name: 'Netlify' }).isDisabled()).toBe(true);
+    expect(await hosts.getByRole('radio', { name: 'Vercel' }).getAttribute('aria-checked')).toBe('true');
     await expect.poll(() => button('Disconnect').getAttribute('aria-disabled')).toBe('true');
     await button('Disconnect').click({ force: true });
     expect(await calls('disconnect')).toEqual([]);
     await page.evaluate("window.__release('bind')");
+    // Chosen: the destinations fold, and open again on Vercel with its controls free.
+    await change();
     await expect.poll(() => button('Disconnect').getAttribute('aria-disabled')).toBeNull();
+    expect(await hosts.getByRole('radio', { name: 'Netlify' }).isDisabled()).toBe(false);
   });
 
-  it('chooses nothing once another host is shown while a project is being made', async () => {
+  it('shows no other host while a project is being made, and chooses nothing once its card is gone', async () => {
     await open(CONNECTED + "window.__hold = ['create'];");
-    await button('Create project').click();
+    await button('Create and use').click();
     await expect.poll(() => calls('create').then((c) => c.length)).toBe(1);
-    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
-    await card().waitFor({ state: 'detached' });
+    expect(await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).isDisabled()).toBe(true);
+    // The card goes with the dialog, closed and opened again.
+    const gone = await card().elementHandle();
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => gone!.evaluate((el) => (el as { isConnected?: boolean }).isConnected)).toBe(false);
     await page.evaluate("window.__release('create')");
     await expect.poll(() => done('create')).toBe(1);
     await page.waitForTimeout(100);
@@ -487,7 +522,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await open(CONNECTED + BOUND);
     await card().getByLabel('Account or team').waitFor();
     await page.evaluate("window.__hold = ['list', 'status']");
-    await button('Refresh projects').click();
+    await button('Refresh').click();
     await button('Disconnect').click();
     await expect.poll(() => done('disconnect')).toBe(1);
     // The token is gone, and the shell has not heard yet: nothing is published meanwhile.
@@ -496,7 +531,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.waitForTimeout(100);
     expect(await card().getByLabel('Account or team').count()).toBe(0);
     await page.evaluate("window.__release('status')");
-    await expect.poll(account).toBe('Not connected.');
+    await expect.poll(account).toBe('Not connected');
     expect(await calls('disconnect')).toEqual([['vercel', 'hc_0e0123456789abcdef012345']]);
     await expect.poll(focused).toBe('Access token');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Connect Vercel below');
@@ -506,7 +541,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('keeps Vercel shown once disconnected, though shown only for being connected', async () => {
     await open(CONNECTED, false);
     await button('Disconnect').click();
-    await expect.poll(account).toBe('Not connected.');
+    await expect.poll(account).toBe('Not connected');
     expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('vercel');
   });
 });

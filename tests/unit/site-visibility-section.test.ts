@@ -80,8 +80,12 @@ describe('Site visibility', () => {
     expect(html).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/);
     expect(html).toContain('No password is set yet: the site can’t be exported until one is.');
     expect(html).toContain('placeholder="This site is private"');
-    // A static site is told it can't check a password, in the words #2362 gives it.
-    expect(html.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1]).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+    // A static site written for Cloudflare (the default) is told Pages checks the password, and what that costs (#2619).
+    const note = (h: string) => h.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
+    expect(note(html)).toContain('Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file');
+    expect(note(html)).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
+    // One written for another host is told it can't check a password, in the words #2362 gives it.
+    expect(note(shown({ visibility: 'password', redirectHost: 'netlify' }))).toContain('A static website is plain files, so it can’t check a password on the host chosen under Redirects.');
     const set = shown({ visibility: 'password', deployTarget: 'node', password: { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } });
     expect(set).toContain('A password is set. Enter a new one to change it.');
     expect(set).not.toContain('AAAAAAAAAAAAAAAAAAAAAA');
@@ -125,7 +129,7 @@ describe('Site visibility', () => {
     const note = (html: string) => html.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
     for (const redirectHost of ['vercel', 'netlify', 'apache'] as const) {
       const html = shown({ visibility: 'password', redirectHost });
-      expect(note(html)).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+      expect(note(html)).toBe('A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, publish to Cloudflare Pages from SiteOrigin Builder (or choose it under Redirects to export for it), or build the site as a Node.js server.');
       expect(html).toContain('data-testid="password-host-vercel"');
       expect(html).toContain('data-testid="password-host-netlify"');
       expect(html).toContain('Standard Protection leaves the production address open');

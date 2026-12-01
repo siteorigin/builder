@@ -10,14 +10,14 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
-import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
+import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
@@ -301,6 +301,13 @@ let lastSort: PostSort = 'newest';
 /** Whether the list shows each title in full rather than in two lines, as chosen last (in the collection's options). */
 let lastFullTitles = false;
 
+/** The preview banner's note: for the entry the canvas shows (a visitor's link may have gone on to another), a draft said to be one. */
+function previewBanner(state: ProjectState, post: PostRef, at: string | null): string {
+  const shown = postShown(state, 'preview', post, at);
+  const entry = shown.kind === 'post' && shown.ref ? shown : null;
+  return previewShowingNote(state.collections[(entry?.ref ?? post).collectionId], !!entry?.draft);
+}
+
 /** Starters and a collection of the author's own, offered with no collection yet and from Add a collection. */
 function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMade: (collectionId: string) => void; onCancel?: () => void }) {
   const uid = useId();
@@ -420,6 +427,7 @@ export function PostsPanel() {
   const snap = useStore((s) => s.snapshot);
   const post = useStore((s) => s.post);
   const previewing = useStore((s) => s.postView === 'preview');
+  const previewAt = useStore((s) => s.postPreviewAt);
   /** The collection the list was turned to: in the store, since the toolbar, Inspector, composer and writer name it too. */
   const listed = useStore((s) => s.contentCollection);
   const [query, setQuery] = useState('');
@@ -1567,7 +1575,7 @@ export function PostsPanel() {
         )}
         {previewing && post && (
           <div className="posts-previewing" role="status">
-            <span>Showing the {entryNounLower(state.collections[post.collectionId])} as visitors see it.</span>
+            <span>{previewBanner(state, post, previewAt)}</span>
             <button className="btn btn-sm btn-primary" onClick={() => setState({ postView: 'write' })}>
               <ArrowLeft aria-hidden="true" /> Back to writing
             </button>

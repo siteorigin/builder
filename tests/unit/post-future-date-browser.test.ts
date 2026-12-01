@@ -23,10 +23,11 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PublishButton } from ${src('renderer/src/panels/PublishChanges')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
-  '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }));',
+  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishButton, { keys: (k) => k, unpublished: false, unpublishedNote: "" })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" })));',
   '}',
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
@@ -79,6 +80,7 @@ const site = (publishedAt: string, draft = false): ProjectState =>
   run(createStarterState('blank', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft });
 
 const BACKDATE = 'A date in the past backdates the post.';
+const DRAFT = 'This post stays a draft until it is published. A future date doesn’t schedule publishing.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -143,8 +145,24 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await announced()).toBe('');
   });
 
+  // #2808: a draft dated ahead is told the date schedules nothing, without the published post's warning or badge.
+  it('says a draft dated after today stays a draft, until its date is moved back', async () => {
+    await mount(site('2099-01-01', true));
+    await openDetails();
+    expect(await note()).toBe(DRAFT);
+    expect(await page.locator('#writer .field-warning').count()).toBe(0);
+    expect(await badge().count()).toBe(0);
+    expect(await announced()).toBe('');
+    await change(site(todayArticleDate(), true));
+    expect(await note()).toBe(BACKDATE);
+    await change(site('2099-01-01', true));
+    expect(await note()).toBe(DRAFT);
+    await change(site('2001-06-01', true));
+    expect(await note()).toBe(BACKDATE);
+  });
+
   it.each([
-    ['a draft dated after today, which stays off the website', () => site('2099-01-01', true)],
+    ['a draft dated before today', () => site('2001-06-01', true)],
     ['a published post dated today', () => site(todayArticleDate())]
   ])('says nothing of the future for %s', async (_, state) => {
     const made = state();
@@ -154,5 +172,23 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await note()).toBe(BACKDATE);
     expect(await badge().count()).toBe(0);
     expect(await announced()).toBe('');
+  });
+
+  // #2782: the toolbar's Publish opens the website's dialog, the writer's publishes the entry at once.
+  it.each([
+    ['a blog post', undefined, 'Publish post'],
+    ['an entry of a collection with a noun of its own', 'Case Study', 'Publish case study']
+  ])('names what the writer’s Publish publishes for %s, apart from the toolbar’s', async (_, singularName, label) => {
+    const made = site('2001-06-01', true);
+    if (singularName) made.collections.posts.settings.singularName = singularName;
+    await mount(made);
+    const entry = page.locator('#writer .post-bar-actions .btn-primary');
+    expect((await entry.innerText()).trim()).toBe(label);
+    expect(await page.getByRole('button', { name: label, exact: true }).and(entry).count()).toBe(1);
+    const toolbar = page.getByTestId('publish-button');
+    expect((await toolbar.innerText()).trim()).toBe('Publish');
+    // Page-wide: the toolbar's is the only button still called just "Publish".
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).and(toolbar).count()).toBe(1);
   });
 });

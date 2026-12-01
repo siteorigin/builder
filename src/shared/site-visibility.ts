@@ -1,12 +1,14 @@
 /**
  * Who can see the site (Site styles › Site visibility, #2616): Public, one of the two holding modes, Coming soon and
  * Maintenance, in which the website holds only its holding page (generator/holding.ts), or Password protected (#2618),
- * in which the whole website is delivered behind a password its server checks (main/password-gate.ts). The holding
+ * in which the whole website is delivered behind a password its server checks (main/password-gate.ts), or Cloudflare
+ * checks in front of it (main/password-gate-worker.ts, #2619). The holding
  * page's title and message are the author's, shared by every mode that shows a page in its place (the lock page too),
  * with defaults that suit the mode while they are left empty.
  *
  * Plain data, read alike by the editor, the generator, the export and the AI tools.
  */
+import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from './hosting';
 import type { SiteDoc } from './types';
 
 /** The two modes in which visitors see only the holding page. */
@@ -93,11 +95,12 @@ export function visibilityNoindex(site: Partial<Pick<SiteDoc, 'noindex' | 'visib
 
 /**
  * The status line the Export and Publish tabs show while the site is not Public. A Password protected static website
- * says what Site visibility says: its files check no password (#2620).
+ * written for another host than Cloudflare says what Site visibility says: its files check no password (#2620); one
+ * written for Cloudflare carries the check Pages runs (#2619).
  */
-export function holdingStatus(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
+export function holdingStatus(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget' | 'redirectHost'>> | undefined): string | null {
   const mode = siteVisibility(site);
-  if (mode === 'password') return `${SITE_VISIBILITY_LABELS.password} is on${site?.deployTarget === 'node' ? ': visitors need the password to see the site.' : `. ${STATIC_PASSWORD_NOTE}`}`;
+  if (mode === 'password') return `${SITE_VISIBILITY_LABELS.password} is on${passwordLeftToHost(site) ? `. ${STATIC_PASSWORD_NOTE}` : ': visitors need the password to see the site.'}`;
   return mode === 'public' ? null : `${SITE_VISIBILITY_LABELS[mode]} is on: visitors see one page.`;
 }
 
@@ -227,46 +230,67 @@ export const isPasswordHost = (host: unknown): host is PasswordHost => host === 
 
 /**
  * Whether the website exported as static files leaves the password to its host (#2620): Password protected, built as a
- * static website, and written (SiteDoc.redirectHost) for a host other than Cloudflare. Its files hold no gate.
+ * static website, and written (SiteDoc.redirectHost) for a host other than Cloudflare, whose Pages would check it in
+ * front of the files (#2619). Its files hold no gate.
  */
 export function passwordLeftToHost(site: Partial<Pick<SiteDoc, 'visibility' | 'deployTarget' | 'redirectHost'>> | undefined): boolean {
-  return passwordProtected(site) && site?.deployTarget !== 'node' && (site?.redirectHost === 'vercel' || site?.redirectHost === 'netlify' || site?.redirectHost === 'apache');
+  return passwordProtected(site) && site?.deployTarget !== 'node' && !passwordOnCloudflare(site);
+}
+
+/** Whether a static website export is written for Cloudflare Pages, which checks the password in front of it (#2619). */
+function passwordOnCloudflare(site: Partial<Pick<SiteDoc, 'redirectHost'>> | undefined): boolean {
+  const host = site?.redirectHost;
+  return host !== 'netlify' && host !== 'vercel' && host !== 'apache';
 }
 
 /** That a static website checks no password, and what does, as Site visibility and Export say it. */
 export const STATIC_PASSWORD_NOTE = 'A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.';
 
+/** What it costs to check the password on Cloudflare (#2619), said wherever it is offered there. */
+export const CLOUDFLARE_PASSWORD_COST = 'Every visit to a page or file runs the password check, which counts against Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers. Past that, visitors get an error page until the next day, unless the account is on Workers Paid.';
+
 /**
- * Why the website can't be delivered as asked while it is Password protected (#2618), or null when it can: SiteOrigin
- * Builder's own check runs only on a Node.js server so far, and only once a password is set. A static website written
- * for another host leaves it to that host (passwordLeftToHost). `how`: a static website export, a Node.js server
- * export, a publish to a host (`host` names it), or a publication to a Git repository a host builds from.
+ * Why the website can't be delivered as asked while it is Password protected (#2618, #2619), or null when it can: where
+ * SiteOrigin Builder's own check runs, a Node.js server or Cloudflare (a static website's `_worker.js` on Pages, a full
+ * site's Worker), and only once one is set. A static website written for another host leaves it to that host
+ * (passwordLeftToHost, #2620). `how`: a static website export (written for the host Redirects names, which is Cloudflare
+ * unless another is chosen), a Node.js server export, a publish to `host`, or a publication to a Git repository a host
+ * builds from.
  */
-export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: string): string | null {
+export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password' | 'deployTarget' | 'redirectHost'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: HostingProviderId): string | null {
   if (!passwordProtected(site)) return null;
-  if (how === 'static') return passwordLeftToHost(site) ? null : 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, choose Vercel, Netlify or Apache under Redirects if the site goes there, to protect it with the host’s own password, or make the site Public under Site visibility.';
-  if (how === 'host') return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ?? 'this host'} yet, so nothing was published. Export the site as a Node.js server, or make the site Public under Site visibility.`;
-  if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Export the site as a Node.js server, or make the site Public under Site visibility.';
-  return sitePassword(site) ? null : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
+  if (how === 'static' && !passwordOnCloudflare(site))
+    return passwordLeftToHost(site) ? null : 'Password protected is on, but a static website is plain files, so it can’t check a password on the host chosen under Redirects, and it wasn’t exported. Choose Cloudflare Pages under Redirects in Site settings, export a Full site as a Node.js server, or make the site Public under Site visibility.';
+  if (how === 'host' && host !== 'cloudflare')
+    return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ? HOSTING_PROVIDER_LABELS[host] : 'this host'} yet, so nothing was published. Publish to Cloudflare, export the site as a Node.js server, or make the site Public under Site visibility.`;
+  if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Publish it to Cloudflare from SiteOrigin Builder, export it as a Node.js server, or make the site Public under Site visibility.';
+  if (sitePassword(site)) return null;
+  return how === 'host' ? 'Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.' : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
 }
 
 /**
- * Why a Password protected site can't be published to `provider`, or null when it can: Vercel and Netlify check the
- * password with their own protection (#2620), so only once the author has confirmed it is on (`confirmed`). Any other
- * host would put it live open.
+ * Why a Password protected site can't be published to `provider`, or null when it can: Cloudflare checks the password
+ * SiteOrigin Builder builds into the website (#2619), once one is set; Vercel and Netlify check it with their own
+ * protection (#2620), so only once the author has confirmed it is on (`confirmed`). Any other host would put it live open.
  */
-export function passwordPublishStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, provider: string, label: string, confirmed: boolean): string | null {
+export function passwordPublishStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, provider: HostingProviderId, label: string, confirmed: boolean): string | null {
   if (!passwordProtected(site)) return null;
-  if (!isPasswordHost(provider)) return passwordDeliveryStop(site, 'host', label);
+  if (!isPasswordHost(provider)) return passwordDeliveryStop(site, 'host', provider);
   return confirmed ? null : `Password protected is on, and only ${label}’s own protection can check a password for this website, so nothing was published. Turn it on at ${label}, confirm that under Publish to web, then publish again.`;
 }
 
 /** What an export of a Password protected static website says with its files (#2620). */
 export const HOST_PASSWORD_EXPORT_NOTE = `Password protected is on, but these files check no password: anyone who can reach them can open the site. ${STATIC_PASSWORD_NOTE}`;
 
-/** What Site visibility says about where a password is checked, by how the site is built (SiteDoc.deployTarget). */
-export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
+/**
+ * What Site visibility says about where a password is checked, by how the site is built (SiteDoc.deployTarget) and,
+ * for a static website, the host its files are written for (SiteDoc.redirectHost).
+ */
+export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget' | 'redirectHost'>> | undefined): string | null {
   if (!passwordProtected(site)) return null;
-  if (site?.deployTarget !== 'node') return STATIC_PASSWORD_NOTE;
-  return 'Exported as a Node.js server, the website asks for the password before it sends any page, file or API endpoint. Published to Vercel or Netlify, only the host’s own protection can check one: turn it on, then confirm that as you publish. Publishing to Cloudflare waits until the site is Public.';
+  if (site?.deployTarget === 'node')
+    return `Exported as a Node.js server, or published to a Cloudflare Worker, the website asks for the password before it sends any page, file or API endpoint. Published to Vercel or Netlify, only the host’s own protection can check one: turn it on, then confirm that as you publish. On Cloudflare: ${CLOUDFLARE_PASSWORD_COST}`;
+  if (!passwordOnCloudflare(site))
+    return 'A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, publish to Cloudflare Pages from SiteOrigin Builder (or choose it under Redirects to export for it), or build the site as a Node.js server.';
+  return `Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file: its _worker.js checks every visit. ${CLOUDFLARE_PASSWORD_COST} Publishing from SiteOrigin Builder sets the Pages project to Fail closed, so its files stay locked then too; set it yourself for a project you upload to by hand. Earlier deployments keep their own addresses at Cloudflare: delete them there to take them down.`;
 }

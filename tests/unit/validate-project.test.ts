@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
 import { catalogueComponent } from '@catalogue/index';
 import { executeTool, toolDefinitions, toolsForRun, type ToolHost } from '@agent/tools';
 import { validateState, type Diagnostic } from '@engine/validate';
@@ -383,6 +385,19 @@ describe('validate_project preview profile (#756)', () => {
     const named = fixture({ pages: ['vcontact', 'vabout'], changed: ['pg_vabout'] });
     await named.validate({ profile: 'preview', pageIds: ['/vcontact/'] });
     expect(named.calls.inspected).toEqual([['pg_vcontact', 390]]);
+  });
+
+  it("measures a changed entry layout on the published entry's page the run would check (#2738)", async () => {
+    const prepare = (s: ProjectState) => {
+      const next = applyOperations(s, [
+        { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', hasBody: false, route: '/team/', pages: { detail: true, archive: false } },
+        { type: 'entry.create', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Wells', slug: 'hannah-wells', publishedAt: '2026-01-02', draft: false }
+      ] as EditOperation[]).state;
+      s.collections = next.collections;
+    };
+    const { validate, calls } = fixture({ changed: ['/team/hannah-wells/', '/team/gone/'], prepare });
+    expect((await validate({ profile: 'preview' })).ok).toBe(true);
+    expect(calls.inspected).toEqual([['/team/hannah-wells/', 390]]);
   });
 
   it('measures at most three pages a call, and continues with the same selection', async () => {
