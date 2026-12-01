@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
+import { SCHEMA_VERSION } from '@shared/types';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -715,6 +716,72 @@ describe('publishing straight to a host', () => {
     expect(await other.c.hostingBinding()).toEqual({ ok: true, binding: null });
     expect(await publish(other.c, 'p2')).toMatchObject({ ok: false, code: 'not-bound' });
     expect(other.host.deploys).toEqual([]);
+  });
+
+  it('says in an editable export’s handover note, and its README, where the site is published: names and address, never an ID or the token (#2655)', async () => {
+    const { c } = await bound();
+    expect(await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), accountName: 'Harbour Team' })).toMatchObject({ ok: true });
+    const bindingId = (await c.hostingBinding()) as { ok: true; binding: { id: string } };
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const unzip = async (name: string, options?: { publishedOnly?: boolean }) => {
+      const zip = join(temp(name), 'bookshop.zip');
+      expect(await c.exportSourceTo(zip, 'zip', undefined, options)).toMatchObject({ ok: true });
+      const found = await readProjectZip(zip);
+      if (found.kind !== 'project') throw new Error('not a project ZIP');
+      return unpackProject(zip, found, temp(`${name}-unzipped`), 'bookshop');
+    };
+    for (const options of [undefined, { publishedOnly: true }]) {
+      const unpacked = await unzip('zip', options);
+      const note = JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'));
+      expect(note.note).toBe('');
+      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//) });
+      const text = readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8') + readFileSync(join(unpacked, 'README.md'), 'utf8');
+      expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).toMatch(/- Published at: Netlify, account Harbour Team, site bookshop \(https:\/\//);
+      for (const secret of ['team_books', 'site-1', bindingId.binding.id, TOKEN]) expect(text).not.toContain(secret);
+    }
+  });
+
+  it('hands on only the fields of an imported note’s record, and never an account ID in place of a name (#2655)', async () => {
+    const dir = temp('project');
+    const state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    // As an imported note may hold it: the record with fields it should not have.
+    state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Hi', published: { provider: 'vercel', kind: 'site', siteName: 'old-shop', token: TOKEN, accountId: 'acct-9' } as never };
+    await (await ProjectSession.create(dir, state)).close();
+    const { c } = await open(dir);
+    const exported = async (name: string) => {
+      const zip = join(temp(name), 'bookshop.zip');
+      const r = await c.exportSourceTo(zip, 'zip');
+      expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
+      const found = await readProjectZip(zip);
+      if (found.kind !== 'project') throw new Error('not a project ZIP');
+      return unpackProject(zip, found, temp(`${name}-unzipped`), 'bookshop');
+    };
+    // No target of its own: the imported record goes on as its own fields alone.
+    let unpacked = await exported('first');
+    expect(JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'))).toMatchObject({ note: 'Hi', published: { provider: 'vercel', kind: 'site', siteName: 'old-shop' } });
+    expect(holds(unpacked, TOKEN)).toEqual([]);
+    expect(holds(unpacked, 'acct-9')).toEqual([]);
+    // A target of its own wins, and an account name that is only the account's ID is no name.
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    expect(await c.hostingSetBinding({ ...netlifySite(made.site.id, made.site.name), accountName: 'team_books' })).toMatchObject({ ok: true });
+    unpacked = await exported('second');
+    const note = JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'));
+    expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop' });
+    expect(note.note).toBe('Hi');
+  });
+
+  it('leaves the handover note and README alone when the project has no site it publishes to (#2655)', async () => {
+    const { c } = await site();
+    const zip = join(temp('zip'), 'bookshop.zip');
+    expect(await c.exportSourceTo(zip, 'zip')).toMatchObject({ ok: true });
+    const found = await readProjectZip(zip);
+    if (found.kind !== 'project') throw new Error('not a project ZIP');
+    const unpacked = await unpackProject(zip, found, temp('unzipped'), 'bookshop');
+    expect(existsSync(join(unpacked, 'siteorigin/handover.json'))).toBe(false);
+    expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).not.toContain('Published at');
   });
 
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {

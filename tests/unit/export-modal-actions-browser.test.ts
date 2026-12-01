@@ -2790,7 +2790,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // A Netlify site chosen from Full site is the full site's target: the static site's is kept as it was.
     await page.getByTestId('publish-netlify').getByLabel('Site', { exact: true }).selectOption('site-2');
     await page.getByTestId('publish-netlify').getByRole('button', { name: 'Use this site' }).click();
-    await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full' }]]);
+    await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full', accountName: 'Test team' }]]);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     // Back to Static site from the dialog: the reverse edit, checked for endpoints first, and the static site's own target.
@@ -3129,7 +3129,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', connectionId: 'hc_0f0123456789abcdef012345' }]]);
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
       await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -3275,7 +3275,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
         await page.evaluate('window.__cf.release.bind()');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
-        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full' }]]);
+        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full', accountName: 'Studio' }]]);
         expect(await page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
         expect(await page.getByTestId('publish-other-target').count()).toBe(0);
         await expect.poll(() => workerRow('studio-site').innerText()).toContain('Chosen');
@@ -3450,7 +3450,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await picker.selectOption('site-2');
     expect(await calls('bind')).toEqual([]);
     await use.click();
-    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' });
+    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     await netlify().getByRole('button', { name: 'Disconnect' }).click();
@@ -3483,7 +3483,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
     await page.getByTestId('publish-replace-target').getByRole('button', { name: 'Use and replace live site' }).click();
     await expect.poll(() => calls('bind')).toHaveLength(3);
-    expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' }, { replaceLive: 'dpl_theirs' }]);
+    expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' }, { replaceLive: 'dpl_theirs' }]);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
     expect(await page.getByTestId('publish-replace-target').count()).toBe(0);

@@ -119,6 +119,7 @@ export function bindingOk(v: unknown): v is HostingBinding {
     HOSTING_CONNECTION_ID_RE.test(v.connectionId) &&
     isHostingProvider(v.provider) &&
     opaqueOk(v.accountId) &&
+    (v.accountName === undefined || opaqueOk(v.accountName)) &&
     isHostingTargetKind(v.kind) &&
     opaqueOk(v.siteId) &&
     opaqueOk(v.siteName) &&
@@ -144,6 +145,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   connectionId: b.connectionId,
   provider: b.provider,
   accountId: b.accountId,
+  ...(b.accountName ? { accountName: b.accountName } : {}),
   kind: b.kind,
   siteId: b.siteId,
   siteName: b.siteName,

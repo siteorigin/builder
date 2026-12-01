@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
 import { sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
@@ -153,14 +154,19 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const bind = async (site: HostingSite): Promise<string | null> => {
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
-    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode, ...withConnection(rowsWith.current.get(`${site.accountId} ${site.id}`)) });
+    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode, ...(listed?.accounts.find((a) => a.id === site.accountId)?.name ? { accountName: listed.accounts.find((a) => a.id === site.accountId)!.name } : {}), ...withConnection(rowsWith.current.get(`${site.accountId} ${site.id}`)) });
     // A project serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
     return r.ok || r.code === 'live-elsewhere' ? null : r.message;
   };
 
-  const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts[0]) : undefined;
-  const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => a.name.localeCompare(b.name)) : [];
-  const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId);
+  // Where the handover note says the project was published (#2655): its account is shown, and it leads the projects.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'vercel' && published.kind === 'site' ? published : null;
+  const wasPublished = publishedHere && listed ? publishedSiteIn(publishedHere, 'vercel', listed.sites, new Map(listed.accounts.map((a) => [a.id, a.name]))) : null;
+  const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts.find((a) => a.id === wasPublished?.accountId) ?? listed.accounts[0]) : undefined;
+  const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished) || a.name.localeCompare(b.name)) : [];
+  const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId) ?? (wasPublished && projects.includes(wasPublished) ? wasPublished : undefined);
   // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
   const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${project.accountId} ${project.id}`));
   // Only of the account the target publishes with: another account's projects never have it.
@@ -247,6 +253,11 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
           {listed && !account && <p className="vercel-note">This token reaches no account or team. Disconnect, then connect with a token whose scope includes one.</p>}
           {listed && account && (
             <>
+              {publishedHere && !wasPublished && (
+                <p className="vercel-note" data-testid="vercel-published-missing">
+                  This project was published to {publishedHere.siteName} on Vercel{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the projects this token reaches. You may need to be invited to the account that holds it.
+                </p>
+              )}
               {missing && (
                 <p className="vercel-note" data-testid="vercel-missing">
                   {binding!.siteName}, the project this website publishes to, isn’t among the projects this token reaches. Choose another, or connect with a token that reaches it.
@@ -281,6 +292,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
                     {projects.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
+                        {s === wasPublished ? ' (where this project was published)' : ''}
                       </option>
                     ))}
                   </select>
