@@ -258,12 +258,12 @@ describe('connecting to a hosting provider', () => {
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
     // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true } } });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
   });
 });
 
