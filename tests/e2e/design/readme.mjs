@@ -175,9 +175,11 @@ const setDockWidth = async (width) => {
   await pause(400);
 };
 const rightPanel = async (open) => {
-  const b = win.locator('.rail-right [data-rail="inspect"]');
-  const pressed = (await b.getAttribute('aria-pressed')) === 'true';
-  if (pressed !== open) await b.click();
+  // Whichever of its views shows: the pressed one hides the panel, the Inspector's button shows it.
+  const shown = win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]');
+  const pressed = (await shown.count()) > 0;
+  if (pressed && !open) await shown.first().click();
+  else if (!pressed && open) await win.locator('.rail-right [data-rail="inspect"]').click();
   await pause(500);
 };
 await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));

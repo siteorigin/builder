@@ -163,7 +163,6 @@ export function EditorSkeleton({ name }: { name: string | null }) {
       <div className={`sk-toolbar${mac ? ' mac' : ''}`} data-tier={toolbarTier(windowWidth, chrome)}>
         {/* What is known already is shown as itself: the project's name, where the toolbar will put it. */}
         <div className="sk-toolbar-start">
-          <span className="sk-bar sk-switcher" />
           <span className="sk-bar sk-icon" />
           {name ? <span className="sk-name">{name}</span> : <span className="sk-bar sk-title" />}
         </div>

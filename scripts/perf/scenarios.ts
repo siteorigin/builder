@@ -1150,7 +1150,7 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
 /** The sidebar's views and the dock's, each as its rail button chooses it (the right rail's for the dock, #2965), in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
   ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
-  // The AI has a column of its own (#2895), shown by its toolbar toggle.
+  // The AI has a column of its own (#2895), shown by the right rail's AI button.
   { id: 'chat' as const, trigger: '.rail-right [data-rail="ai"]', shown: '#editor-ai .ai-column-body > *' },
   ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `.rail-right [data-rail="${id}"]`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
 ];
@@ -3395,7 +3395,7 @@ async function showSideView(win: Page, id: (typeof PANEL_SIDE_VIEWS)[number]): P
   if (covering) await win.locator(covering).waitFor({ state: 'visible', timeout: 15_000 });
 }
 
-/** The AI column shown (#2895), by its toolbar toggle, unless it already shows. */
+/** The AI column shown (#2895), by the right rail's AI button, unless it already shows. */
 async function showAi(win: Page): Promise<void> {
   const toggle = win.locator('.rail-right [data-rail="ai"]');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();

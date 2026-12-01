@@ -131,8 +131,11 @@ const openRail = async (name, open = true) => {
 // The right panel's views are shown from the right rail (#2965).
 const dockTab = (name) => win.locator(`.rail-right [aria-label="${name}"]`);
 const setDock = async (open) => {
-  const b = win.locator('.rail-right [data-rail="inspect"]');
-  if (((await b.getAttribute('aria-pressed')) === 'true') !== open) await b.click();
+  // Whichever of its views shows: the pressed one hides the panel, the Inspector's button shows it.
+  const shown = win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]');
+  const pressed = (await shown.count()) > 0;
+  if (pressed && !open) await shown.first().click();
+  else if (!pressed && open) await win.locator('.rail-right [data-rail="inspect"]').click();
   await pause(400);
 };
 
