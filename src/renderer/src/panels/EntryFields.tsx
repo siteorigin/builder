@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 import type { Collection, ConditionValue, GraphNode, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, isEntryDateField } from '@shared/entry-fields';
+import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, type BindField } from '@engine/schema';
@@ -100,7 +100,9 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
 export function EntryFieldsSection({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
   const reader = readerFor(state, owner, node);
   if (!reader) return null;
-  const { collection, fields, key } = reader;
+  const { collection, key } = reader;
+  // A list field's rows are offered to no placed section until one can show them (#2936).
+  const fields = Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
   const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
   const places = placesOf(state, node, fields);

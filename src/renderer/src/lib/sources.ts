@@ -41,7 +41,8 @@ export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, '
 /** The kinds of custom field a sync never fills in, and why, as the dialog says it beside their boxes. */
 export const UNSYNCED_FIELDS: Readonly<Record<string, string>> = {
   reference: 'A sync doesn’t fill in links to other entries.',
-  gallery: 'A sync doesn’t bring a gallery’s photos in.'
+  gallery: 'A sync doesn’t bring a gallery’s photos in.',
+  list: 'A sync doesn’t bring a list’s rows in.'
 };
 
 /** Everything the Connect dialog edits, as text the author types. */

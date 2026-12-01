@@ -15,7 +15,7 @@ import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, 
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
 import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isCollectionLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { validateRoute } from '@shared/routes';
 import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
@@ -1309,7 +1309,7 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
       continue;
     }
     // A gallery's photos fill a list of pictures (see shared/gallery-field.ts), not one a collection fills.
-    const fit = slot.field === 'prop' && schema.type === 'list' ? galleryFitProblem(schema, nested?.[slot.prop!]) : null;
+    const fit = slot.field === 'prop' && schema.type === 'list' ? (entryRowsBindingProblem(collection, b.$entry) ?? galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows "${schema.label}" in "${slot.prop}", but ${fit}`);
       continue;

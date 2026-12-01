@@ -12,7 +12,7 @@ import { rowFieldSchema } from '@shared/collection-rows';
 import { loopCollection, loopMembers } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { codeImports } from './code-imports';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
@@ -999,7 +999,7 @@ function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { t
   if (choice) fail(`"${schema.label}" ${choice}`);
   // A gallery's photos fill a list of pictures, item by item; a list filled from a collection shows its entries instead.
   if (field === 'prop' && schema.type === 'list') {
-    const fit = galleryFitProblem(schema, nested);
+    const fit = entryRowsBindingProblem(collection, read) ?? galleryFitProblem(schema, nested);
     if (fit) fail(fit);
     if (own((node as InstanceNode).listSources, op.prop!) !== undefined) fail(`${describeNode(node)} shows entries of a collection as “${nested?.label ?? op.prop}”. Disconnect it from the collection first.`);
   }

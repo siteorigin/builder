@@ -4,8 +4,8 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
-import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
+import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
   RESERVED_GROUPING_IDS,
@@ -48,7 +48,9 @@ import { starterArchiveLayout } from './collection-sources';
 import { MAX_ENTRY_CHARS, normalizeImage, normalizeLink, normalizeRichText, normalizeScalar, richTextChars } from './values';
 import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
+import { isCellValue, listFieldRows } from '@shared/list-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
+import { listFieldValue, normalizeListField } from './list-field';
 import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
@@ -482,6 +484,8 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   checkPropName(name, 'Field');
   const type = raw?.type;
   if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
+  // A list of rows, each of single values (#2934).
+  if (type === 'list') return normalizeListField(name, raw, state);
   if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
     // A day is a collection's own date field, which its layouts and lists read as one: never a text field's format.
     if (raw?.format !== undefined) fail(`Field "${name}": a date is a field of type date, not a text format.`);
@@ -594,6 +598,8 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
       return referenceValue(state, schema, v, label);
     case 'gallery':
       return galleryValue(state, v, label, stored);
+    case 'list':
+      return listFieldValue(state, schema, v, label, stored);
     case 'link':
       return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label);
     case 'richtext':
@@ -624,6 +630,11 @@ function settleEntries(state: ProjectState, collection: Collection, taxonomies: 
       // is refused like one it does not take at all.
       // A value kept while unchanged is only kept by a field of the same kind: under another, it is read again.
       const before = own(collection.settings.fields ?? {}, name);
+      // A list's rows follow its cells: one added takes its default in each row, one removed goes from each.
+      if (before?.type === 'list' && fields[name].type === 'list') {
+        values[name] = settleListRows(state, before, fields[name], v, `“${entry.title}” → ${fields[name].label}`);
+        continue;
+      }
       let kept: unknown;
       try {
         kept = fieldValue(state, fields[name], v, name, before?.type === fields[name].type ? v : undefined);
@@ -636,6 +647,48 @@ function settleEntries(state: ProjectState, collection: Collection, taxonomies: 
     }
     entry.values = values;
   }
+}
+
+/**
+ * The rows `v` of a list field, as the field's schema changes from `before` to `after`: the same rows in the same
+ * order, each with its ID, without the cells `after` no longer has and with each cell it adds at its default (a
+ * required cell it adds is refused while rows hold none, as it must be filled in each). Every
+ * cell both have keeps its value exactly, so a change that would read one differently (a narrower number, a choice
+ * removed while a row has it, text run onto one line) is refused, as are rows `after` no longer counts as enough or as
+ * too many.
+ */
+function settleListRows(state: ProjectState, before: ListFieldSchema, after: ListFieldSchema, v: unknown, label: string): ListItem[] {
+  const retry = `Change that entry's rows first, or remove the field and add it again.`;
+  if (!Array.isArray(v)) fail(`${label} is not a list of rows that the changed field can keep. ${retry}`);
+  const gone = Object.keys(before.fields ?? {}).filter((k) => !Object.hasOwn(after.fields, k));
+  const rows = (v as unknown[]).map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const r = { ...(row as Record<string, unknown>) };
+    for (const k of gone) delete r[k];
+    return r;
+  });
+  // A kept cell keeps a value saved under older rules while it is the same kind of cell; one that changes kind is read
+  // again, and a required cell it adds must be filled in each row first.
+  const retyped = Object.keys(after.fields).filter((k) => Object.hasOwn(before.fields ?? {}, k) && before.fields[k]?.type !== after.fields[k].type);
+  const stored = rows.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const r = { ...(row as Record<string, unknown>) };
+    for (const k of retyped) delete r[k];
+    return r;
+  });
+  let out: ListItem[];
+  try {
+    out = listFieldValue(state, after, rows, label, stored);
+  } catch (e) {
+    if (!(e instanceof EngineError)) throw e;
+    fail(`${e.message} The changed field would not keep it as it is. ${retry}`);
+  }
+  const changed = out.findIndex((row, i) => {
+    const was = rows[i] as Record<string, unknown>;
+    return row.id !== was.id || Object.keys(after.fields).some((k) => Object.hasOwn(was, k) && !sameValue(was[k], row[k]));
+  });
+  if (changed >= 0) fail(`${label} → ${after.itemLabel} ${changed + 1} has a value that the changed field would not keep as it is. ${retry}`);
+  return out;
 }
 
 /** The pages a collection asks for, as given: an archive lists its entries' pages, so it needs them. */
@@ -1171,6 +1224,20 @@ function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, 
   });
 }
 
+/** A list field's rows as settleEntries leaves them when its cells go from `from`'s to `to`'s: the cells gone left out, those a row lacks at their defaults. */
+function rowsUnder(v: unknown, from: ListFieldSchema, to: ListFieldSchema): unknown {
+  if (!Array.isArray(v)) return v;
+  const cells = to.fields ?? {};
+  return v.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(row)) if (k === 'id' || !Object.hasOwn(from.fields ?? {}, k) || Object.hasOwn(cells, k)) out[k] = x;
+    // A cell a row leaves out takes its default, as settleEntries gives it.
+    for (const [k, f] of Object.entries(cells)) if (!Object.hasOwn(out, k)) out[k] = structuredClone(f.default);
+    return out;
+  });
+}
+
 /**
  * Whether `less` is `full` with only what fields and groupings `fullSettings` has and `lessSettings` does not held
  * taken from its entries (see settleEntries): the same entries, each holding what it held but for the values of those
@@ -1187,7 +1254,14 @@ function lessRetired(full: Collection, less: Collection): boolean {
   return ids.every((id) => {
     const f = own(full.entries, id);
     if (!f) return false;
-    const values = Object.fromEntries(Object.entries(f.values ?? {}).filter(([name]) => !(Object.hasOwn(fields, name) && !Object.hasOwn(kept, name))));
+    const values = Object.fromEntries(
+      Object.entries(f.values ?? {})
+        .filter(([name]) => !(Object.hasOwn(fields, name) && !Object.hasOwn(kept, name)))
+        .map(([name, v]) => {
+          const [from, to] = [own(fields, name), own(kept, name)];
+          return [name, from?.type === 'list' && to?.type === 'list' ? rowsUnder(v, from, to) : v];
+        })
+    );
     // Filed under nothing, a grouping says what no filing there does, on either side.
     const filed = (terms: EntryDoc['terms'], keep: (tax: string, t: string) => boolean) =>
       Object.fromEntries(
@@ -1804,6 +1878,19 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
             });
           continue;
         }
+        if (f.type === 'list') {
+          // The rows it can read still show; a damaged one is left out, and a cell of another kind shows its default.
+          // What its pictures and links go to is checked with every other use of them (#2935).
+          const rows = listFieldRows(f, v);
+          const cells = Object.entries(f.fields);
+          const whole =
+            Array.isArray(v) &&
+            rows.length === v.length &&
+            v.length <= Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) &&
+            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || isCellValue(cell, row[c])));
+          if (!whole) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of rows the field takes, so the rows or cells that are not show nothing.`, owner: eo, site: `values|${k}` });
+          continue;
+        }
         const fits =
           f.type === 'string'
             ? typeof v === 'string'
@@ -1919,6 +2006,16 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isArticleDate(f.default));
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
+  // Nor does a list, whose rows hold single values (see engine/list-field.ts).
+  if (f.type === 'list')
+    return (
+      !Array.isArray(f.default) ||
+      f.default.length > 0 ||
+      !f.fields ||
+      typeof f.fields !== 'object' ||
+      !Object.keys(f.fields).length ||
+      !Object.values(f.fields).every((c) => c && typeof c === 'object' && (LIST_FIELD_CELL_TYPES as readonly unknown[]).includes(c.type) && isCellValue(c, c.default))
+    );
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
   // A recording field plays nothing by default (see normalizeField).
   if (f.type === 'audio') return JSON.stringify(f.default) !== JSON.stringify(EMPTY_AUDIO);
