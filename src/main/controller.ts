@@ -9537,6 +9537,11 @@ export class Controller {
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
+          },
+          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile.
+          beforeRetry: () => {
+            const unconfirmed = passwordStop(s.state.site);
+            if (unconfirmed) throw new HostingError('failed', unconfirmed);
           }
         });
         if (!d.ok) {

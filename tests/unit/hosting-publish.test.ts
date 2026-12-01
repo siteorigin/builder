@@ -2887,7 +2887,8 @@ describe('publishing a Password protected site to a host that checks the passwor
     if (!made.ok) throw new Error(made.message);
     const set = await at.c.hostingSetBinding({ provider, accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode });
     if (!set.ok || !set.binding) throw new Error(set.ok ? 'not bound' : set.message);
-    const protect = async () => expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'password' }] })).ok).toBe(true);
+    // Left open to search engines, so Public and protected build the same files.
+    const protect = async () => expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'password', noindex: false }] })).ok).toBe(true);
     const go = (extra: Record<string, unknown> = {}) => at.c.hostingPublish({ bindingId: set.binding!.id, mode, id: 'locked', ...extra });
     const sent = () => host.deploys.length + host.servers.length;
     return { ...at, host, live, protect, go, sent, mode };
@@ -2951,6 +2952,25 @@ describe('publishing a Password protected site to a host that checks the passwor
     };
     expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
     expect(looks).toBeGreaterThanOrEqual(2);
+    expect(at.sent()).toBe(0);
+  }, 60_000);
+
+  it('uploads nothing of a site protected during the last look before it goes live, nor sends it again', async () => {
+    const at = await protectedAt('netlify');
+    const deploy = at.host.adapter.deployFiles.bind(at.host.adapter);
+    let retried: unknown;
+    at.host.adapter.deployFiles = async (token, request) => {
+      // Protected once the upload is under way: the next request that could put it live is never made.
+      await at.protect();
+      try {
+        request.beforeRetry!();
+      } catch (e) {
+        retried = e;
+      }
+      return deploy(token, request);
+    };
+    expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
+    expect(retried).toMatchObject({ message: expect.stringContaining('so nothing was published') });
     expect(at.sent()).toBe(0);
   }, 60_000);
 
