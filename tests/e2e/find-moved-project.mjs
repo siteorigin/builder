@@ -67,10 +67,22 @@ await createProject(win, { name: 'Mill Road', parentDir: clients, starter: 'blan
 await closeProject();
 await createProject(win, { name: 'Mill Road', parentDir: another, starter: 'blank', sampleImages: false });
 await closeProject();
+/** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away. */
+const tipOver = async (target) => {
+  // A press on the control keeps its tooltip away until the pointer has left it.
+  await win.mouse.move(2, 2);
+  await target.hover();
+  const tip = win.locator('.tip');
+  await tip.waitFor();
+  const text = await tip.innerText();
+  await win.keyboard.press('Escape');
+  await tip.waitFor({ state: 'detached' });
+  return text;
+};
 const old = realpathSync(join(clients, 'mill-road'));
 const other = realpathSync(join(another, 'mill-road'));
 await win.locator('.recent-card').first().waitFor();
-assert.equal(await win.locator('.recent-card').first().getAttribute('title'), `Mill Road\n${other}`);
+assert.equal(await tipOver(win.locator('.recent-card').first()), `Mill Road\n${other}`);
 await win.locator('.recent-item').first().locator('.icon-btn.remove').click();
 await eventually(async () => assert.deepEqual(await listed(), [[old, false]]));
 
@@ -106,7 +118,7 @@ await eventually(async () => assert.match(await missingCard().innerText(), /Fold
 renameSync(away, old);
 await focusWindow();
 await eventually(async () => assert.equal(await missingCard().count(), 0));
-assert.equal(await normalCard().first().getAttribute('title'), `Mill Road\n${old}`, 'the same card, at its own folder');
+assert.equal(await tipOver(normalCard().first()), `Mill Road\n${old}`, 'the same card, at its own folder');
 
 step('Mill Road is moved to delivered work while the app is closed');
 allErrors.push(...errors);
@@ -121,7 +133,7 @@ assert.deepEqual(await listed(), [[old, true]]);
 const card = missingCard();
 assert.match(await card.innerText(), /Folder not found/);
 assert.match(await card.innerText(), /Find folder…/);
-assert.equal(await card.locator('.recent-card').getAttribute('title'), `Mill Road\n${old}`, 'the card names its old folder');
+assert.equal(await tipOver(card.locator('.recent-card')), `Mill Road\n${old}`, 'the card names its old folder');
 assert.match(await card.locator('.where .sr-only').innerText(), /clients/, 'the old place is said, so two Mill Roads can be told apart');
 const remove = card.getByRole('button', { name: /^Remove Mill Road.* from recent projects$/ });
 assert.equal(await remove.isEnabled(), true, 'Remove stays available beside Find folder…');
@@ -219,8 +231,8 @@ assert.deepEqual(await listed(), [
   [archived, false],
   [other, true]
 ]);
-assert.equal(await win.locator('.recent-card').first().getAttribute('title'), `Mill Road\n${archived}`);
-assert.equal(await missingCard().locator('.recent-card').getAttribute('title'), `Mill Road\n${other}`);
+assert.equal(await tipOver(win.locator('.recent-card').first()), `Mill Road\n${archived}`);
+assert.equal(await tipOver(missingCard().locator('.recent-card')), `Mill Road\n${other}`);
 await missingCard().getByRole('button', { name: /^Remove Mill Road.* from recent projects$/ }).click();
 await eventually(async () => assert.deepEqual(await listed(), [[archived, false]]));
 await eventually(async () => assert.equal(await missingCard().count(), 0, 'the missing card is gone'));

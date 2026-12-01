@@ -114,11 +114,23 @@ for (const [themeSource, scheme] of [[other, other], ['system', system]]) {
 
 step('Welcome’s toggle switches the editor between light and dark in one click, saved as the Appearance (#554)');
 const saved = () => win.evaluate(() => window.builder.app.getSettings().then((s) => s.appearance));
+/** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away. */
+const tipOver = async (target) => {
+  // A press on the control keeps its tooltip away until the pointer has left it.
+  await win.mouse.move(2, 2);
+  await target.hover();
+  const tip = win.locator('.tip');
+  await tip.waitFor();
+  const text = await tip.innerText();
+  await win.keyboard.press('Escape');
+  await tip.waitFor({ state: 'detached' });
+  return text;
+};
 /** The toggle shows the scheme the editor is drawn in, and the Appearance saved is that scheme, never System. */
 const toggledTo = async (scheme, what) => {
   await drawnIn(scheme, what, { previewed: false });
   await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(scheme === 'dark'), `${what}: the toggle shows ${scheme}`));
-  assert.equal(await toggle().getAttribute('title'), `Switch to ${scheme === 'dark' ? 'light' : 'dark'} appearance`, `${what}: the toggle says what a click does`);
+  assert.equal(await tipOver(toggle()), `Switch to ${scheme === 'dark' ? 'light' : 'dark'}`, `${what}: the toggle says what a click does`);
   assert.equal(await saved(), scheme, `${what}: ${label(scheme)} is the saved Appearance`);
 };
 /** Inside the main pane's window drag strip, top right, and a control there: a press reaches it rather than moving the window. */

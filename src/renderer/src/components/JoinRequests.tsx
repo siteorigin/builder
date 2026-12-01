@@ -6,6 +6,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { api, getState, setState, toast, useStore } from '../store';
 import { liveCommand, shownLive } from '../lib/live-host';
 import { admittedGuests, liveRun, waitingGuests, type WaitingGuest } from '../lib/live-session';
+import { Tooltip } from './Tooltip';
 
 /** Commands in flight, by what they are for, so a second press of the same button does nothing until the first is back. */
 export function useBusy() {
@@ -344,28 +345,29 @@ export function JoinRequestList({ live, hidden, settling, onHide }: { live: Live
           )}
         </div>
         {onHide && (
-          <button
-            type="button"
-            className="toast-dismiss"
-            aria-label={waiting.length === 1 ? `Hide ${waiting[0].displayName}’s request` : 'Hide these requests'}
-            title="Hide. They keep waiting in Share."
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onHide(waiting.map((g) => g.guestId))}
-            // Enter hides it as the key is let go, as Space does (and as the other notices do): hiding moves focus, and
-            // a held key's repeats would otherwise press whatever took it.
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              if (!e.repeat) pressedHide.current = e.currentTarget;
-            }}
-            onKeyUp={(e) => {
-              if (e.key !== 'Enter' || pressedHide.current !== e.currentTarget) return;
-              pressedHide.current = null;
-              e.currentTarget.click();
-            }}
-          >
-            <X />
-          </button>
+          <Tooltip label="Hide" state="They keep waiting in Share.">
+            <button
+              type="button"
+              className="toast-dismiss"
+              aria-label={waiting.length === 1 ? `Hide ${waiting[0].displayName}’s request` : 'Hide these requests'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onHide(waiting.map((g) => g.guestId))}
+              // Enter hides it as the key is let go, as Space does (and as the other notices do): hiding moves focus, and
+              // a held key's repeats would otherwise press whatever took it.
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (!e.repeat) pressedHide.current = e.currentTarget;
+              }}
+              onKeyUp={(e) => {
+                if (e.key !== 'Enter' || pressedHide.current !== e.currentTarget) return;
+                pressedHide.current = null;
+                e.currentTarget.click();
+              }}
+            >
+              <X />
+            </button>
+          </Tooltip>
         )}
       </div>
     </div>

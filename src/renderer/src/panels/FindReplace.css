@@ -44,10 +44,10 @@
   .find-status .btn svg { width: 14px; height: 14px; }
   .find-jump { display: flex; flex-wrap: wrap; gap: 6px; flex: none; max-height: 64px; margin: -3px -3px -5px; padding: 3px; overflow-y: auto; scroll-padding-block: 3px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .find-jump-item { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 26px; padding: 0 9px 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 500; }
-  .find-jump-item:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+  .find-jump-item:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); background: var(--panel-2); }
   .find-jump-item svg { width: 13px; height: 13px; flex: none; }
   .find-jump-item.shared { border-color: var(--green); background: var(--green-soft); color: var(--green); }
-  .find-jump-item.shared:hover:not(:disabled) { color: var(--green); background: color-mix(in srgb, var(--green) 18%, var(--raised)); }
+  .find-jump-item.shared:hover:not(:disabled, [aria-disabled='true']) { color: var(--green); background: color-mix(in srgb, var(--green) 18%, var(--raised)); }
   .find-jump-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Chips with addresses are long: with the height for it, a third row shows more places before the strip scrolls. A
      short window (or a zoomed one) keeps two, so the results keep their room. */
@@ -93,7 +93,7 @@
   .find-match:is(:hover, .recent, .refused) .find-kind:not(.find-recent) { background: var(--raised); }
   @media (forced-colors: none) { .find-match:is(:hover, .recent, .refused) .find-check input:not(:checked, :indeterminate, :disabled) { border-color: var(--text-2); } }
   .find-match > .btn { flex: none; color: var(--text-2); }
-  .find-match > .btn:hover:not(:disabled) { color: var(--text); }
+  .find-match > .btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .find-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; margin-left: -4px; }
   .find-lock { color: var(--text-2); }
   .find-lock svg { width: 15px; height: 15px; }

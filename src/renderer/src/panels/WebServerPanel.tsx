@@ -16,6 +16,7 @@ import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
+import { Tooltip } from '../components/Tooltip';
 import './WebServerPanel.css';
 
 /** What the form holds: the password, key and passphrase only until it is saved. */
@@ -412,9 +413,11 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
       ) : (
         <>
           <div className="web-server-browser-head">
-            <button type="button" className="btn btn-sm" aria-label="Up one folder" title="Up one folder" aria-disabled={off || up === null || browse.status === 'loading' || undefined} onClick={() => !off && up !== null && browse.status !== 'loading' && open(up)}>
-              <ArrowUp size={13} aria-hidden />
-            </button>
+            <Tooltip label="Up one folder">
+              <button type="button" className="btn btn-sm" aria-label="Up one folder" aria-disabled={off || up === null || browse.status === 'loading' || undefined} onClick={() => !off && up !== null && browse.status !== 'loading' && open(up)}>
+                <ArrowUp size={13} aria-hidden />
+              </button>
+            </Tooltip>
             <span className="web-server-trail" data-testid="web-server-trail">
               {trail}
             </span>

@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formEndpointRoutes } from '@shared/form-contract';
 import { api, useStore } from '../store';
+import { Tooltip } from '../components/Tooltip';
 
 export function FormEndpointPicks({ value, onPick }: { value: unknown; onPick: (route: string) => void }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -97,9 +98,11 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
           {list.routes.map((route, i) => (
             <span key={route}>
               {i > 0 && ', '}
-              <button type="button" className="link-btn" aria-pressed={route === current} disabled={refreshing} onClick={() => (onPick(route), close())} title={`Send this form to ${route}`}>
-                {route}
-              </button>
+              <Tooltip state="Send this form to this endpoint">
+                <button type="button" className="link-btn" aria-pressed={route === current} disabled={refreshing} onClick={() => (onPick(route), close())}>
+                  {route}
+                </button>
+              </Tooltip>
             </span>
           ))}
         </>

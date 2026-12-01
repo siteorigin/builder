@@ -19,6 +19,7 @@ import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
+import { Tooltip } from './components/Tooltip';
 
 export function BrandMark() {
   return (
@@ -45,9 +46,11 @@ export function AppearanceToggle({ disabled = false }: { disabled?: boolean }) {
     }
   };
   return (
-    <button type="button" className="icon-btn appearance-toggle no-drag" role="switch" aria-checked={dark} aria-label="Dark appearance" title={dark ? 'Switch to light appearance' : 'Switch to dark appearance'} disabled={disabled} onClick={() => void toggle()}>
-      {dark ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
-    </button>
+    <Tooltip label={dark ? 'Switch to light' : 'Switch to dark'}>
+      <button type="button" className="icon-btn appearance-toggle no-drag" role="switch" aria-checked={dark} aria-label="Dark appearance" disabled={disabled} onClick={() => void toggle()}>
+        {dark ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -438,7 +441,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     return (
       <li key={r.dir} className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}>
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <button className="recent-card" data-warm={r.missing ? undefined : r.dir} disabled={!!opening} aria-busy={busy || undefined} title={r.description ? `${r.name}\n${r.description}\n${r.dir}` : `${r.name}\n${r.dir}`} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
+        <Tooltip label={r.name} state={r.description ? `${r.description} · ${r.dir}` : r.dir} side="top">
+        <button className="recent-card" data-dir={r.dir} data-warm={r.missing ? undefined : r.dir} disabled={!!opening} aria-busy={busy || undefined} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
           {/* The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone. */}
           <span className="recent-thumb" aria-hidden="true">
             {busy ? <Spinner decorative /> : icon ? <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} /> : initials(r.name)}
@@ -499,7 +503,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               ) : (
                 <>
                   {enterTarget && (
-                    <kbd className="kbd recent-enter" aria-hidden="true" title={r.missing ? "Enter finds this project's folder" : 'Enter opens this project'}>
+                    <kbd className="kbd recent-enter" aria-hidden="true">
                       ↵
                     </kbd>
                   )}
@@ -517,27 +521,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </span>
           )}
         </button>
+        </Tooltip>
         <span className="recent-tools">
           {/* Pinned, a project stays listed above the rest however many others are opened after it (#259). */}
-          <button
-            className="icon-btn pin"
-            aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`}
-            aria-pressed={r.pinned === true}
-            title={r.pinned ? 'Unpin project' : 'Pin project'}
-            disabled={!!opening}
-            onClick={() => void pinProject(r)}
-          >
-            <Pin />
-          </button>
-          <button
-            className="icon-btn remove"
-            aria-label={twin ? `Remove ${r.name} (${where}) from recent projects` : `Remove ${r.name} from recent projects`}
-            title={r.missing ? 'Remove from this list' : 'Remove from this list (the folder is not deleted)'}
-            disabled={!!opening}
-            onClick={() => void removeProject(r)}
-          >
-            <X />
-          </button>
+          <Tooltip label={r.pinned ? 'Unpin' : 'Pin'}>
+            <button className="icon-btn pin" aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`} aria-pressed={r.pinned === true} disabled={!!opening} onClick={() => void pinProject(r)}>
+              <Pin />
+            </button>
+          </Tooltip>
+          <Tooltip label="Remove from list" state={r.missing ? undefined : 'The folder is not deleted.'}>
+            <button className="icon-btn remove" aria-label={twin ? `Remove ${r.name} (${where}) from recent projects` : `Remove ${r.name} from recent projects`} disabled={!!opening} onClick={() => void removeProject(r)}>
+              <X />
+            </button>
+          </Tooltip>
         </span>
       </li>
     );
@@ -744,9 +740,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     }}
                   />
                   {filter && (
-                    <button className="icon-btn sm clear" aria-label="Clear filter" title="Clear filter (Esc)" disabled={!!opening} onClick={clearFilter}>
-                      <X />
-                    </button>
+                    <Tooltip label="Clear filter">
+                      <button className="icon-btn sm clear" aria-label="Clear filter" disabled={!!opening} onClick={clearFilter}>
+                        <X />
+                      </button>
+                    </Tooltip>
                   )}
                 </div>
               )}
@@ -878,7 +876,7 @@ function SiteSketch() {
 
 /** The card of the listed project in `dir`, wherever it is shown. */
 function cardOf(dir: string) {
-  return [...document.querySelectorAll<HTMLElement>('.recent-card')].find((b) => b.title.endsWith(`\n${dir}`));
+  return [...document.querySelectorAll<HTMLElement>('.recent-card')].find((b) => b.dataset.dir === dir);
 }
 
 /** A path that wraps only after a separator, never inside a folder name such as "old-brochure-site". */

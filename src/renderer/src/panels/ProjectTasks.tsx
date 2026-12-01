@@ -21,6 +21,7 @@ import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/Block
 import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { openTaskTarget, taskGroups, taskLinkChoices, taskTargetLabel } from '../lib/project-tasks';
+import { Tooltip } from '../components/Tooltip';
 
 /** Unsubmitted new-task text and optional target, lifted so closing and reopening a popover keeps it for the opening. */
 export interface TaskDraft {
@@ -261,40 +262,44 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
             </div>
           )}
           {link && task.target && (
-            <button
-              type="button"
-              className={`task-link${link.gone ? ' gone' : ''}`}
-              title={link.gone ? undefined : `Open ${link.text}`}
-              onClick={() => {
-                const startOpening = useStore.getState().snapshot?.workspaceKey;
-                const still = () => alive.current && useStore.getState().snapshot?.workspaceKey === startOpening && !useStore.getState().modal;
-                void openTaskTarget(task.target!, still).then((ok) => {
-                  if (ok && still()) onNavigate?.();
-                });
-              }}
-            >
-              {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
-              <span>{link.text}</span>
-            </button>
+            <Tooltip label={link.gone ? undefined : `Open ${link.text}`}>
+              <button
+                type="button"
+                className={`task-link${link.gone ? ' gone' : ''}`}
+                onClick={() => {
+                  const startOpening = useStore.getState().snapshot?.workspaceKey;
+                  const still = () => alive.current && useStore.getState().snapshot?.workspaceKey === startOpening && !useStore.getState().modal;
+                  void openTaskTarget(task.target!, still).then((ok) => {
+                    if (ok && still()) onNavigate?.();
+                  });
+                }}
+              >
+                {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
+                <span>{link.text}</span>
+              </button>
+            </Tooltip>
           )}
         </div>
         {!locked && (
           <div className="task-actions">
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={task.target ? 'Change link' : 'Link to a page, post or setting'}
-              title={task.target ? 'Change link' : 'Link'}
-              aria-disabled={hold ? true : undefined}
-              aria-describedby={held}
-              {...menu.triggerProps(`link:${task.id}`)}
-              onClick={(e) => (hold ? toast(hold.text, 'info') : linkMenu(task.target, e.currentTarget, (t) => setTarget(task, t)))}
-            >
-              <Link2 />
-            </button>
-            <button type="button" className="icon-btn sm" aria-label="Task actions" title="More" aria-disabled={hold ? true : undefined} aria-describedby={held} {...menu.triggerProps(`more:${task.id}`)} onClick={(e) => (hold ? toast(hold.text, 'info') : moreMenu(task, e.currentTarget))}>
-              <Ellipsis />
-            </button>
+            <Tooltip label={task.target ? 'Change link' : 'Link'}>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={task.target ? 'Change link' : 'Link to a page, post or setting'}
+                aria-disabled={hold ? true : undefined}
+                aria-describedby={held}
+                {...menu.triggerProps(`link:${task.id}`)}
+                onClick={(e) => (hold ? toast(hold.text, 'info') : linkMenu(task.target, e.currentTarget, (t) => setTarget(task, t)))}
+              >
+                <Link2 />
+              </button>
+            </Tooltip>
+            <Tooltip label="More">
+              <button type="button" className="icon-btn sm" aria-label="Task actions" aria-disabled={hold ? true : undefined} aria-describedby={held} {...menu.triggerProps(`more:${task.id}`)} onClick={(e) => (hold ? toast(hold.text, 'info') : moreMenu(task, e.currentTarget))}>
+                <Ellipsis />
+              </button>
+            </Tooltip>
           </div>
         )}
       </li>
@@ -442,16 +447,17 @@ function Composer({
             }
           }}
         />
-        <button
-          type="button"
-          className="icon-btn sm"
-          aria-label={target ? 'Change the new task’s link' : 'Link the new task to a page, post or setting'}
-          title="Link"
-          {...triggerProps('link:new')}
-          onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined, targetRev: (cur.targetRev ?? 0) + 1 })))}
-        >
-          <Link2 />
-        </button>
+        <Tooltip label="Link">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label={target ? 'Change the new task’s link' : 'Link the new task to a page, post or setting'}
+            {...triggerProps('link:new')}
+            onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined, targetRev: (cur.targetRev ?? 0) + 1 })))}
+          >
+            <Link2 />
+          </button>
+        </Tooltip>
         <button type="button" className="btn btn-sm" aria-disabled={hold || !text.trim() ? true : undefined} aria-describedby={held} onClick={() => void add()}>
           Add
         </button>
@@ -460,9 +466,11 @@ function Composer({
         <div className="task-composer-link">
           <ArrowUpRight aria-hidden="true" />
           <span>{link.text}</span>
-          <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" title="Remove link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined, targetRev: (cur.targetRev ?? 0) + 1 }))}>
-            <X />
-          </button>
+          <Tooltip label="Remove link">
+            <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined, targetRev: (cur.targetRev ?? 0) + 1 }))}>
+              <X />
+            </button>
+          </Tooltip>
         </div>
       )}
       {problem && (

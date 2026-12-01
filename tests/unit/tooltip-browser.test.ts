@@ -66,6 +66,10 @@ const ENTRY = [
   '      h(Seam),',
   // A row that acts when pressed, with a tooltip over some of its text (History's rows).
   '      h("div", { id: "row", onClick: () => window.clicks.push("row") }, h(Tooltip, { label: "Full name of the row" }, h("span", { id: "row-text" }, "Full na…"))),',
+  // Nothing to say, and unavailable: it stays natively disabled, not kept focusable for a reason it has none of.
+  '      h(Tooltip, { label: undefined }, button("quietoff", "Quiet off", { disabled: true })),',
+  // A disclosure that only shows more of the page is expanded and still names itself; one that opens a popup gives way.
+  '      h(Tooltip, { label: "Fold" }, button("fold", "Fold", { "aria-expanded": true })),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   '    h("div", { style: { position: "absolute", top: "40px", left: "20px", display: "flex", gap: "6px", alignItems: "flex-start" } },',
   '      h(Tooltip, { label: "W".repeat(200) }, button("wide", "Wide")),',
@@ -210,6 +214,14 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       w.mount();
     });
     await rest();
+  });
+
+  it('shows for a disclosure that is expanded, and leaves a nameless unavailable button natively disabled', async () => {
+    await hover('fold');
+    await wait(times.delay + 100);
+    expect(await tipText()).toBe('Fold');
+    expect(await page.locator('#quietoff').getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator('#quietoff').isDisabled()).toBe(true);
   });
 
   it('waits a short hover delay, about 350–400 ms', async () => {

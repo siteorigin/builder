@@ -14,6 +14,7 @@ import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, li
 import type { SampleContactKind } from '@shared/sample-contact';
 import { pagesShowing } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
+import { Tooltip } from '../components/Tooltip';
 import './FindReplace.css';
 
 /** The reveal waiting for the inspector, so a newer one replaces it. */
@@ -674,7 +675,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   /** Enter in Find goes to the results (or on to the replacement); Enter in Replace with goes to the action. */
   const toResults = () => {
     const list = listRef.current;
-    (list?.querySelector<HTMLElement>('ul:not([hidden]) .find-match :is(button, input):not(:disabled)') ?? list?.querySelector<HTMLElement>('.find-toggle'))?.focus();
+    (list?.querySelector<HTMLElement>('ul:not([hidden]) .find-match :is(button, input):not(:disabled, [aria-disabled="true"])') ?? list?.querySelector<HTMLElement>('.find-toggle'))?.focus();
   };
   // Enter pressed while the search is still settling is honoured once the results it asked for are there.
   const enterWaiting = useRef(false);
@@ -869,13 +870,17 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
             Close
           </button>
           {replacing ? (
-            <button ref={actionRef} className="btn btn-primary" disabled={!canReplace} onClick={() => void replace()} aria-describedby={[block && `${footId}-held`, footNote && footId].filter(Boolean).join(' ') || undefined} title={`${verb} the chosen matches (${mod}↩)`}>
-              {busy ? (removing ? 'Removing…' : 'Replacing…') : `${verb} ${matchCount(effective)}`}
-            </button>
+            <Tooltip state={`${verb} the chosen matches. ${mod}↩ does it from anywhere in the dialog.`}>
+              <button ref={actionRef} className="btn btn-primary" disabled={!canReplace} onClick={() => void replace()} aria-describedby={[block && `${footId}-held`, footNote && footId].filter(Boolean).join(' ') || undefined}>
+                {busy ? (removing ? 'Removing…' : 'Replacing…') : `${verb} ${matchCount(effective)}`}
+              </button>
+            </Tooltip>
           ) : (
-            <button className="btn btn-primary" disabled={!replaceable || !settled || finished?.phase === 'undoing'} onClick={startReplacing} aria-describedby={footNote ? footId : undefined} title={`Choose matches and what replaces them (${mod}↩)`}>
-              Replace…
-            </button>
+            <Tooltip state={`Choose matches and what replaces them. ${mod}↩ does it from anywhere in the dialog.`}>
+              <button className="btn btn-primary" disabled={!replaceable || !settled || finished?.phase === 'undoing'} onClick={startReplacing} aria-describedby={footNote ? footId : undefined}>
+                Replace…
+              </button>
+            </Tooltip>
           )}
         </>
       }
@@ -1021,12 +1026,14 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               const JumpIcon = allLocked ? Lock : g.entry ? Newspaper : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
               const at = addresses.get(g.key);
               return (
-                <button key={g.key} className={`find-jump-item${g.shared ? ' shared' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} title={placeName(g)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? `, ${lockedSay(g, 'all')}` : ''}`}>
-                  <JumpIcon aria-hidden />
-                  <span className="find-jump-name">{g.where}</span>
-                  {at && <span className="find-address">{at}</span>}
-                  <span className="find-jump-count">{g.matches.length}</span>
-                </button>
+                <Tooltip key={g.key} label={placeName(g)} side="right">
+                  <button className={`find-jump-item${g.shared ? ' shared' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? `, ${lockedSay(g, 'all')}` : ''}`}>
+                    <JumpIcon aria-hidden />
+                    <span className="find-jump-name">{g.where}</span>
+                    {at && <span className="find-address">{at}</span>}
+                    <span className="find-jump-count">{g.matches.length}</span>
+                  </button>
+                </Tooltip>
               );
             })}
           </nav>
@@ -1208,9 +1215,11 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                               </span>
                             )}
                           </div>
-                          <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing' || !opens(m)} aria-label={m.field.entry ? `Open ${name} in the post writer` : `Open ${name} in the inspector`} aria-describedby={rowId} onClick={() => openMatch(m)} title={!opens(m) ? GUEST_CANT_OPEN : m.field.entry ? 'Show it in the post writer' : 'Show it on the page and in the inspector'}>
-                            <PanelRightOpen /> Open
-                          </button>
+                          <Tooltip state={!opens(m) ? GUEST_CANT_OPEN : m.field.entry ? 'Show it in the post writer' : 'Show it on the page and in the inspector'}>
+                            <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing' || !opens(m)} aria-label={m.field.entry ? `Open ${name} in the post writer` : `Open ${name} in the inspector`} aria-describedby={opens(m) ? rowId : undefined} onClick={() => openMatch(m)}>
+                              <PanelRightOpen /> Open
+                            </button>
+                          </Tooltip>
                         </li>
                       );
                     })}

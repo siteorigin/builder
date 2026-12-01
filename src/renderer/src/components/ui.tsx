@@ -198,9 +198,11 @@ export function Modal({ title, icon, onClose, children, footer, wide, describedB
               {title}
             </h2>
             {actions}
-            <button className="icon-btn" onClick={close} disabled={busy} aria-label="Close" title={busy ? undefined : 'Close (Esc)'}>
-              <X />
-            </button>
+            <Tooltip label={busy ? undefined : 'Close'}>
+              <button className="icon-btn" onClick={close} disabled={busy} aria-label="Close">
+                <X />
+              </button>
+            </Tooltip>
           </div>
           {/* Scrolled, the dialog is marked so its header draws a rule over the content that has gone under it. */}
           <div className="modal-body" onScroll={(e) => ref.current?.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}>
@@ -990,6 +992,22 @@ export function Field({ label, children, hint, info, infoLabel, error, extra, co
   );
 }
 
+/**
+ * What the tooltip of an option with only a `title` says: an icon-only option is named by it, with whatever its `title`
+ * adds after the name (a size, a hint) on the state line; an option with a visible label is not named again, so its
+ * `title` (what it does, or why it is unavailable), past that label, is the state line alone.
+ */
+function optionTip<T extends string>(o: SegmentedOption<T>): { label?: string; state?: string } {
+  const past = (title: string, name: string) => (title.startsWith(name) ? title.slice(name.length).replace(/^\s*[,:·]\s*/, '') : title);
+  if (o.label !== undefined && o.label !== null && o.label !== false && o.label !== '') {
+    const visible = o.name ?? (typeof o.label === 'string' ? o.label : undefined);
+    return { state: o.title && visible ? past(o.title, visible) || undefined : o.title };
+  }
+  const label = o.name ?? o.title;
+  if (!o.name || !o.title || o.title === o.name) return { label };
+  return { label, state: past(o.title, o.name) || undefined };
+}
+
 /** One option of a Segmented control. */
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -1063,41 +1081,40 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
         const on = value === o.value;
         const state = tabs ? { role: 'tab', id: o.controls && `${o.controls}-tab`, 'aria-selected': on, 'aria-controls': o.controls } : { role: 'radio', 'aria-checked': on };
         const off = o.disabled ? (o.title ? { 'aria-disabled': true } : { disabled: true }) : {};
+        // The option's own words (`tip`) when it has them, else its `title` split into a name and what follows it.
+        const tip = o.tip ? { label: o.label ? undefined : o.name, shortcut: o.shortcut, state: o.tip } : optionTip(o);
         if (cards)
           return (
-            <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.title} aria-labelledby={`${cardId}-${i}`} aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}>
-              <span className="seg-card-head">
-                {o.icon}
-                <span className="seg-card-label" id={`${cardId}-${i}`}>
-                  {o.name ?? o.label}
+            <Tooltip key={o.value} {...tip}>
+              <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} aria-labelledby={`${cardId}-${i}`} aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}>
+                <span className="seg-card-head">
+                  {o.icon}
+                  <span className="seg-card-label" id={`${cardId}-${i}`}>
+                    {o.name ?? o.label}
+                  </span>
                 </span>
-              </span>
-              {o.detail && (
-                <span className="seg-card-detail" id={`${cardId}-${i}-detail`}>
-                  {o.detail}
+                {o.detail && (
+                  <span className="seg-card-detail" id={`${cardId}-${i}-detail`}>
+                    {o.detail}
+                  </span>
+                )}
+              </button>
+            </Tooltip>
+          );
+        return (
+          <Tooltip key={o.value} {...tip}>
+            <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} aria-label={o.name ?? (o.label ? undefined : o.title)}>
+              {o.icon}
+              {/* A text label reserves its chosen (bold) width, so choosing an option never moves its neighbours. */}
+              {typeof o.label === 'string' ? (
+                <span className="seg-label" data-label={o.label}>
+                  {o.label}
                 </span>
+              ) : (
+                o.label
               )}
             </button>
-          );
-        const button = (
-          <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.tip ? undefined : o.title} aria-label={o.name ?? (o.label ? undefined : o.title)}>
-            {o.icon}
-            {/* A text label reserves its chosen (bold) width, so choosing an option never moves its neighbours. */}
-            {typeof o.label === 'string' ? (
-              <span className="seg-label" data-label={o.label}>
-                {o.label}
-              </span>
-            ) : (
-              o.label
-            )}
-          </button>
-        );
-        return o.tip ? (
-          <Tooltip key={o.value} label={o.label ? undefined : o.name} shortcut={o.shortcut} state={o.tip}>
-            {button}
           </Tooltip>
-        ) : (
-          button
         );
       })}
     </div>
@@ -2678,29 +2695,30 @@ export function Toasts() {
                   {t.action!.label}
                 </button>
               )}
-            <button
-              type="button"
-              className="toast-dismiss"
-              aria-label="Dismiss notice"
-              aria-describedby={`toast-text-${t.id}`}
-              title="Dismiss"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => dismiss(t, e.currentTarget)}
-              // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
-              // would then press whatever took it, which in a dialog can be the button that deletes.
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                e.preventDefault();
-                if (!e.repeat) pressed.current = e.currentTarget;
-              }}
-              onKeyUp={(e) => {
-                if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
-                pressed.current = null;
-                e.currentTarget.click();
-              }}
-            >
-              <X />
-            </button>
+            <Tooltip label="Dismiss">
+              <button
+                type="button"
+                className="toast-dismiss"
+                aria-label="Dismiss notice"
+                aria-describedby={`toast-text-${t.id}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => dismiss(t, e.currentTarget)}
+                // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
+                // would then press whatever took it, which in a dialog can be the button that deletes.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (!e.repeat) pressed.current = e.currentTarget;
+                }}
+                onKeyUp={(e) => {
+                  if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
+                  pressed.current = null;
+                  e.currentTarget.click();
+                }}
+              >
+                <X />
+              </button>
+            </Tooltip>
           </div>
         ))}
       </div>

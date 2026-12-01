@@ -22,7 +22,7 @@ const recentCards = () => win.getByRole('list', { name: 'Recent projects' }).loc
 /** The newest project's card, which leads the list on its own, pinned or not. */
 const latestCard = () => win.getByRole('list', { name: 'Last opened project' }).locator('.recent-card');
 /** The folders of a group's cards, in the order shown. */
-const folders = async (cards) => (await cards.evaluateAll((els) => els.map((e) => e.title))).map((t) => t.split('\n')[1]);
+const folders = (cards) => cards.evaluateAll((els) => els.map((e) => e.querySelector('.where .sr-only')?.textContent));
 const filterInput = () => win.locator('.recent-filter input');
 const filterStatus = () => win.locator('.welcome-main p.sr-only[role="status"]');
 
@@ -109,7 +109,7 @@ step('the two Mill Roads are told apart by their own folders');
 /** What a listed project's card shows of its folder, and what its Pin button is called. */
 const cardFacts = (dir) =>
   win.evaluate((dir) => {
-    const item = [...document.querySelectorAll('.recent-item')].find((li) => li.querySelector('.recent-card')?.title.endsWith(`\n${dir}`));
+    const item = [...document.querySelectorAll('.recent-item')].find((li) => li.querySelector('.where .sr-only')?.textContent === dir);
     return { shown: item?.querySelector('.where bdi')?.textContent, pin: item?.querySelector('.pin')?.getAttribute('aria-label') };
   }, dir);
 const [harbourCard, deliveredCard] = [await cardFacts(millHarbour), await cardFacts(millDelivered)];
@@ -147,7 +147,19 @@ await closeProject();
 await eventually(async () => assert.deepEqual(await folders(latestCard()), [longstanding]));
 assert.deepEqual(await folders(pinnedCards()), [gone], 'the other pinned project keeps its place');
 assert.deepEqual(await folders(recentCards()), beforeReopen, 'every other client is still listed, in the same order');
-assert.equal(await win.locator('.recent-item.latest .recent-card').getAttribute('title'), `Longstanding client\n${longstanding}`, 'it is the project to come back to');
+/** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away. */
+const tipOver = async (target) => {
+  // A press on the control keeps its tooltip away until the pointer has left it.
+  await win.mouse.move(2, 2);
+  await target.hover();
+  const tip = win.locator('.tip');
+  await tip.waitFor();
+  const text = await tip.innerText();
+  await win.keyboard.press('Escape');
+  await tip.waitFor({ state: 'detached' });
+  return text;
+};
+assert.equal(await tipOver(win.locator('.recent-item.latest .recent-card')), `Longstanding client\n${longstanding}`, 'it is the project to come back to');
 
 step('the filter finds projects by name or folder in both groups');
 await filterInput().fill('longstanding');

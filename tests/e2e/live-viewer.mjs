@@ -241,11 +241,23 @@ try {
   const notesButton = win.locator('.status-bar .notes-btn');
   await eventually(async () => assert.equal(await notesButton.getAttribute('aria-label'), 'Notes & tasks: 1 note open', 'the host’s status bar counts the guest’s note'), 10000);
   await notesButton.click();
+  /** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away. */
+  const tipOver = async (target) => {
+    // A press on the control keeps its tooltip away until the pointer has left it.
+    await win.mouse.move(2, 2);
+    await target.hover();
+    const tip = win.locator('.tip');
+    await tip.waitFor();
+    const text = await tip.innerText();
+    await win.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+    return text;
+  };
   const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
   // With the width the viewer wrote it at (#2188).
-  assert.match(await hostNote.locator('.notes-jump').getAttribute('title'), /^Go to About at .+ px$/, 'pinned to the page the viewer was on');
+  assert.match(await tipOver(hostNote.locator('.notes-jump')), /^Go to About at .+ px$/, 'pinned to the page the viewer was on');
   await win.screenshot({ path: join(SHOTS, 'live-viewer-note.png') });
   await win.keyboard.press('Escape');
 

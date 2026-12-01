@@ -393,9 +393,11 @@ function NotesPopover({
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => closeWithFlush('trigger')}>
-          <X />
-        </button>
+        <Tooltip label="Close">
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => closeWithFlush('trigger')}>
+            <X />
+          </button>
+        </Tooltip>
       </div>
       {remote ? (
         <div className="share-body">
@@ -512,24 +514,29 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
   };
   return (
     <li className={`notes-row${note.resolved ? ' resolved' : ''}`}>
-      {manage && <input type="checkbox" aria-label={note.resolved ? 'Resolved: open it again' : 'Resolve'} title={note.resolved ? 'Open again' : 'Resolve'} checked={note.resolved} disabled={busy} onChange={(e) => void run(() => resolveNote(note.id, e.target.checked))} />}
-      <button
-        type="button"
-        className="notes-jump"
-        title={`Go to ${place}${note.viewportWidth !== undefined ? ` at ${noteWidthLabel(note.viewportWidth)}` : ''}`}
-        onClick={() => {
-          onJump();
-          const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
-          if (now.pageId === undefined) void jumpToCollectionNote(now);
-          else jumpToNote(now);
-        }}
-      >
-        <span className="notes-body">{note.text}</span>
-        <span className="notes-meta">
-          {note.authorName} · {noteAge(note.createdAt)} · {place}
-          {note.viewportWidth !== undefined && ` · ${noteWidthLabel(note.viewportWidth)}`}
-        </span>
-      </button>
+      {manage && (
+        <Tooltip label={note.resolved ? 'Open again' : 'Resolve'}>
+          <input type="checkbox" aria-label={note.resolved ? 'Resolved: open it again' : 'Resolve'} checked={note.resolved} disabled={busy} onChange={(e) => void run(() => resolveNote(note.id, e.target.checked))} />
+        </Tooltip>
+      )}
+      <Tooltip label={`Go to ${place}${note.viewportWidth !== undefined ? ` at ${noteWidthLabel(note.viewportWidth)}` : ''}`}>
+        <button
+          type="button"
+          className="notes-jump"
+          onClick={() => {
+            onJump();
+            const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
+            if (now.pageId === undefined) void jumpToCollectionNote(now);
+            else jumpToNote(now);
+          }}
+        >
+          <span className="notes-body">{note.text}</span>
+          <span className="notes-meta">
+            {note.authorName} · {noteAge(note.createdAt)} · {place}
+            {note.viewportWidth !== undefined && ` · ${noteWidthLabel(note.viewportWidth)}`}
+          </span>
+        </button>
+      </Tooltip>
       {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
       {!note.resolved && (note.pageId !== undefined || entryAsk) && (
         <AiHandoffButton
@@ -547,9 +554,11 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         />
       )}
       {manage && (
-        <button type="button" className="icon-btn notes-delete" aria-label="Delete note" title="Delete note" disabled={busy} onClick={() => void run(() => deleteNote(note.id))}>
-          <Trash2 />
-        </button>
+        <Tooltip label="Delete note">
+          <button type="button" className="icon-btn notes-delete" aria-label="Delete note" disabled={busy} onClick={() => void run(() => deleteNote(note.id))}>
+            <Trash2 />
+          </button>
+        </Tooltip>
       )}
     </li>
   );
