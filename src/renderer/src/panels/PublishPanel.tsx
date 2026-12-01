@@ -5,11 +5,15 @@
  * shell publishes to whatever site is chosen, the same way for every host. Above them, the way the website goes out
  * (#2525): a static site, or a full site with its own server code, the same setting as Site settings › Deployment.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type Ref } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
 import { HOSTING_CANCELLED, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS, runsOnNode } from '@shared/deploy-target';
-import { api, getState } from '../store';
+import type { ExportNote } from '@shared/api';
+import { websiteFormNotes, websiteTrees } from '@engine/validate';
+import { publishedState } from '@generator/index';
+import { api, getState, useStore } from '../store';
+import { openEditorDestination } from '../lib/open-destination';
 import { ChoiceField, Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { announceHostingTarget } from '../lib/hosting-target-event';
@@ -19,6 +23,8 @@ import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
+import { ExportNoteLine } from './ExportNoteLine';
+import { noteSiteOnline } from './FirstSteps';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -53,6 +59,8 @@ const newPublishId = () => `pub-${Date.now().toString(36)}-${++runs}`;
 let reports = 0;
 /** Connections and targets being changed, by a dialog open now or one closed since. */
 const changes = new Set<Promise<void>>();
+/** The live receipt a button in it left the dialog with, for the same opening's next dialog (HostingState.keep). */
+let kept: { opening: string; outcome: PublishOutcome & { report: string } } | null = null;
 
 const UNEXPECTED = 'The website could not be published.';
 /** What a publish says when the way the website goes out changed between asking for it and its start. */
@@ -108,7 +116,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
 }
 
 /** What the last publish from this dialog came to. */
-export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; laterEdits: boolean; unverified?: string } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string } | { kind: 'cancelled'; message: string };
+export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string } | { kind: 'cancelled'; message: string };
 
 interface PublishJob {
   id: string;
@@ -144,6 +152,11 @@ export interface HostingState {
   /** The host confirmed it: Cancel publish can no longer stop it. */
   finalizing: boolean;
   outcome: (PublishOutcome & { report: string }) | null;
+  /**
+   * Keep the live receipt shown for the dialog's next opening, said before one of its buttons takes the author to a
+   * setting: coming back, its other notes and next steps are still there.
+   */
+  keep(): void;
   /** `ready` is asked once the edits are saved, just before the main process is; false stops it there. */
   publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean> }): Promise<void>;
   cancel(): void;
@@ -171,7 +184,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const [progress, setProgress] = useState<HostingProgress | null>(null);
   const [stopping, setStopping] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
-  const [outcome, setOutcome] = useState<(PublishOutcome & { report: string }) | null>(null);
+  const [outcome, setOutcome] = useState<(PublishOutcome & { report: string }) | null>(() => (kept && kept.opening === opening ? kept.outcome : null));
+  // Taken once: a dialog closed any other way opens without it, as before.
+  useEffect(() => void (kept = null), []);
   // Targets being chosen: no publish starts meanwhile, which would go to the site being replaced.
   const [choosing, setChoosing] = useState(0);
   const [refused, setRefusedHosts] = useState<readonly HostingProviderId[]>([]);
@@ -310,6 +325,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       setStopping(false);
       setFinalizing(false);
       setOutcome(null);
+      kept = null;
       const cancelled = (): HostingPublishResult => ({ ok: false, code: 'cancelled', message: HOSTING_CANCELLED, warnings: [] });
       // Said only while this is still the dialog's publish: one called off by the dialog going says nothing.
       const say = (o: PublishOutcome) => {
@@ -341,9 +357,12 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         }
         const r = started.value;
         if (!r) return;
-        if (r.ok) say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits });
+        // Live is online, whether or not this dialog is still there to say so.
+        if (r.ok || r.code === 'smoke-failed') noteSiteOnline(at);
+        const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: j.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, laterEdits: !!l.laterEdits });
+        if (r.ok) say(receiptOutcome(r));
         // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
-        else if (r.code === 'smoke-failed') say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits, unverified: r.message });
+        else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
         else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
         else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
         // Only where the host has controls here to replace the token or try again with.
@@ -393,7 +412,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       .catch(again);
   }, []);
 
-  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget, held, hold, refused, setRefused };
+  const keep = () => void (kept = opening && outcome?.kind === 'live' ? { opening, outcome } : null);
+
+  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, keep, refresh, setTarget, held, hold, refused, setRefused };
 }
 
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
@@ -433,6 +454,61 @@ export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt;
           {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
         </span>
       </span>
+    </div>
+  );
+}
+
+/** What a live receipt says about the website, each fixable note leading to its setting. */
+function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disabled: boolean; onLeave: () => void }) {
+  const project = useStore((s) => s.snapshot?.state);
+  const forms = useMemo(() => (project ? websiteFormNotes(project) : []), [project]);
+  const trees = useMemo(() => (project ? websiteTrees(publishedState(project)) : []), [project]);
+  return (
+    <div className="publish-notes" data-testid="publish-notes">
+      {notes.map((note, i) => (
+        <ExportNoteLine key={i} note={note} project={project} forms={forms} trees={trees} disabled={disabled} by="publish" onLeave={onLeave} />
+      ))}
+    </div>
+  );
+}
+
+/** What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address. */
+function FirstPublishSteps({ host, form, disabled, onLeave }: { host: string; form: 'contact' | 'signup' | null; disabled: boolean; onLeave: () => void }) {
+  const titleId = useId();
+  const domainId = useId();
+  return (
+    <div className="publish-next" data-testid="publish-next">
+      <strong id={titleId}>Next steps</strong>
+      <ul aria-labelledby={titleId}>
+        <li>
+          <strong>Open the live site</strong> and look through its pages, on a phone too.
+        </li>
+        {form && (
+          <li>
+            <strong>{form === 'contact' ? 'Send a test enquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
+          </li>
+        )}
+        <li>
+          <span id={domainId}>
+            <strong>Use your own domain</strong> by adding it to the site in {host}’s dashboard. Then set it as the Public URL and publish again.
+          </span>{' '}
+          <button
+            type="button"
+            className="link-btn export-note-go"
+            disabled={disabled}
+            aria-describedby={domainId}
+            onClick={() => {
+              onLeave();
+              openEditorDestination({ kind: 'site', field: 'baseUrl' });
+            }}
+          >
+            Go to Public URL
+          </button>
+        </li>
+        <li>
+          <strong>Share the address</strong>: Copy URL puts it on the clipboard.
+        </li>
+      </ul>
     </div>
   );
 }
@@ -555,12 +631,14 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
             ) : (
               <strong>{outcome.message}</strong>
             )}
-            {outcome.kind !== 'cancelled' &&
+            {outcome.kind === 'failed' &&
               outcome.warnings.map((w, i) => (
                 <span className="export-note-line" key={i}>
                   {w}
                 </span>
               ))}
+            {live && live.notes.length > 0 && <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />}
+            {live?.firstPublish && <FirstPublishSteps host={live.host} form={live.form} disabled={locked} onLeave={hosting.keep} />}
           </div>
         </div>
       )}

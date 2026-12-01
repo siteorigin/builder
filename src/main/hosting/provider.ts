@@ -1,8 +1,9 @@
 /**
  * What a hosting provider's adapter does for the app (#2492): check a token, list the sites it reaches, make a site,
  * and deploy a built static website's files to one. Where it says it can (its capabilities), it also deploys a full
- * site, the build of the host's SvelteKit adapter with the site's own server code (#2522), and reads and sets the
- * environment variables its endpoints read. Each provider's own HTTP calls live in its adapter (sibling issues of
+ * site, the build of the host's SvelteKit adapter with the site's own server code (#2522), reads and sets the
+ * environment variables its endpoints read, and attaches the author's own domains to a target, saying which DNS
+ * records they need and how far each is from serving the site (#2644). Each provider's own HTTP calls live in its adapter (sibling issues of
  * #2490 and #2521); the app reaches them only through this contract, so a fake adapter stands in for every provider in
  * tests.
  *
@@ -11,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import type { HostingAccount, HostingCapabilities, HostingErrorCode, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
+import type { HostingAccount, HostingCapabilities, HostingDomain, HostingErrorCode, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 
 /** A file of the built website, as it is uploaded. */
@@ -88,7 +89,7 @@ export interface ServerDeployRequest extends Omit<DeployRequest, 'files'> {
   artifact: ServerBuildArtifact;
 }
 
-/** A target an environment variable is read or set on. */
+/** A target at a host, as a call about it names it: an environment variable read or set, its address asked, or the author's own domains attached. */
 export interface EnvTarget {
   accountId: string;
   kind: HostingTargetKind;
@@ -123,6 +124,13 @@ export interface HostingProviderAdapter {
   /** Deploy a full site's build to the target, as deployFiles does a static site's: the same errors, cancelling and progress. */
   deployServer?(token: string, request: ServerDeployRequest): Promise<DeployOutcome>;
   /**
+   * The HTTPS address visitors reach the target at (#2640), asked without publishing anything: a custom domain that is
+   * verified and serving HTTPS, else the host's own subdomain for it; null when it has neither. A domain still pending
+   * is never the answer. Throws HostingError when the host does not say, so no answer is mistaken for another:
+   * UnconfirmedAddressError when it said the host's own address but a custom domain could not be checked.
+   */
+  readProductionUrl?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null>;
+  /**
    * Which of `names` are set on the target: only names, never a value. A name the provider has that is not one of
    * `names` is no concern of the app's, and is left out.
    */
@@ -132,6 +140,23 @@ export interface HostingProviderAdapter {
    * value goes to the host and nowhere else: never into a log, an error's message or anything returned.
    */
   setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal): Promise<void>;
+  /*
+   * The author's own domains (#2644): a target's kind claims `domains` only with all four. `name` is always one
+   * hostingDomainName (shared/hosting.ts) returned, and a domain is reported by that same name. Whether a name is an apex
+   * or a subdomain is the adapter's to work out from the host.
+   */
+  /**
+   * Attach `name` to the target, and report it as the host now has it. Attaching one the target already has reports it
+   * again. Throws `domain-in-use` when another target has it, and `managed-dns-required` when the host will not take it
+   * at all until its DNS is managed there; a host that takes it and waits for that reports it with `needsManagedDns`.
+   */
+  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
+  /** Every one of the author's domains on the target: never the host's own address (`*.netlify.app`). */
+  listDomains?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]>;
+  /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
+  getDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
+  /** Detach `name` from the target. Removing one the target does not have is done already, and does nothing. */
+  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<void>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */
@@ -144,5 +169,18 @@ export class HostingError extends Error {
   ) {
     super(message);
     this.name = 'HostingError';
+  }
+}
+
+/**
+ * A target's custom domain could not be checked (readProductionUrl), so which address visitors use is not known;
+ * `hostUrl` is the host's own address for the target, which serves it either way.
+ */
+export class UnconfirmedAddressError extends HostingError {
+  constructor(
+    cause: HostingError,
+    readonly hostUrl: string | null
+  ) {
+    super(cause.code, cause.message);
   }
 }

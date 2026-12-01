@@ -24,7 +24,7 @@ try {
     const accounts = [{ id: 'user-1', name: 'ada' }, { id: 'team_harbour', name: 'Harbour Team' }];
     const sites = [{ id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }];
     hook.use('vercel', {
-      capabilities: { targets: { site: { modes: ['static'], env: false } } },
+      capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
       verifyToken: async (token) => {
         host.token = token;
         return { accounts };
@@ -58,7 +58,7 @@ try {
   await dialog.waitFor();
   const card = dialog.getByTestId('vercel-host');
   await card.waitFor();
-  assert.equal(await card.locator('svg.vercel-mark').count(), 1, 'with its mark');
+  assert.equal(await card.locator('svg[data-host-mark="vercel"]').count(), 1, 'with its mark');
   assert.match(await card.innerText(), /Not connected\./);
   const mark = await desktopCursor(app);
   await card.getByRole('button', { name: 'Open Vercel’s token settings' }).click();

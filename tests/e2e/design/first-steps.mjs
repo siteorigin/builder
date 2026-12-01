@@ -112,7 +112,7 @@ await shot('smallest', list, { themes: LIGHT });
 await win.setViewportSize({ width: 1440, height: 900 });
 await pause(600);
 
-// The colours step and an export: every step done.
+// The colours step and a website export: every step done.
 await win.locator('.gs-step', { hasText: 'name or colors' }).click();
 await pause(900);
 await shot('style-step', '.dock', { themes: LIGHT });
@@ -128,7 +128,7 @@ await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [export
 const src = await withTimeout(win.evaluate(() => window.builder.project.exportSource()), 120000, 'Source export');
 if (!src.ok) throw new Error(`source export failed: ${src.message}`);
 await pause(800);
-if (!(await win.locator('.get-started-count').innerText()).includes('4 of 5')) throw new Error('a source export ticked Export your website');
+if (!(await win.locator('.get-started-count').innerText()).includes('4 of 5')) throw new Error('a source export ticked Put your site online');
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 const ex = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Website export');
 if (!ex.ok) throw new Error(`export failed: ${ex.message}`);

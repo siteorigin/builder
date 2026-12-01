@@ -74,6 +74,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     workersDenied: new Set<string>(),
     /** Each account's workers.dev subdomain: one without has none registered yet. */
     workerSubdomains: new Map<string, string>(),
+    /** Each Pages project's custom domains, by project name, as Cloudflare lists them. */
+    pagesDomains: new Map<string, Record<string, unknown>[]>(),
+    /** Each account's Workers custom domains, as Cloudflare lists them. */
+    workerDomains: new Map<string, Record<string, unknown>[]>(),
     /** Assets Workers' upload sessions took, by key: their bytes and type. */
     workerAssets: new Map<string, { bytes: Buffer; contentType: string }>(),
     /** How many keys Cloudflare puts in a bucket it asks for. */
@@ -161,6 +165,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (rest === '/subdomain' && req.method === 'GET') {
       const sub = cf.workerSubdomains.get(account);
       return sub ? envelope({ subdomain: sub }) : refusal(404, 10007, 'workers.api.error.subdomain_not_found');
+    }
+    if (rest === '/domains' && req.method === 'GET') {
+      const service = new URLSearchParams(req.path.split('?')[1] ?? '').get('service');
+      return envelope((cf.workerDomains.get(account) ?? []).filter((d) => !service || d.service === service));
     }
     if (rest === '/scripts' && req.method === 'GET') return envelope([...scripts.keys()].map((id) => ({ id, created_on: '2026-11-01T00:00:00Z', modified_on: '2026-11-02T00:00:00Z', etag: `etag-${id}` })));
     const m = rest.match(/^\/scripts\/([^/]+)(\/.*)?$/);
@@ -286,6 +294,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!found) return refusal(404, 8000007, 'Project not found. The specified project name does not match any of your existing projects.');
       const rest = m[3] ?? '';
       if (!rest && req.method === 'GET') return envelope(project(found));
+      if (rest === '/domains' && req.method === 'GET') return envelope(cf.pagesDomains.get(found.name) ?? []);
       if (cf.readOnly.has(m[1]) && (rest === '/upload-token' || req.method === 'POST')) return denied();
       if (rest === '/upload-token') {
         const jwt = uploadToken(cf.jwts.length + 1, Math.floor(now() / 1000) + cf.jwtLife);

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { languageDirection } from '@shared/languages';
-import { ISOLATED_DIR, PREVIEW_COMPONENT_STYLES, PREVIEW_KEY, PREVIEW_META, PREVIEW_MODULE, PREVIEW_PROJECT_STYLES, previewKeyOf } from '@shared/component-preview';
+import { ISOLATED_DIR, PREVIEW_COMPONENT_STYLES, PREVIEW_KEY, PREVIEW_META, PREVIEW_MODULE, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, previewKeyOf } from '@shared/component-preview';
 import bridgeSource from './bridge.client.js?raw';
 import { realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
@@ -65,12 +65,12 @@ export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 
 }
 
 /**
- * The module that starts a component preview: the site's tokens and base styles and the preview's component styles,
- * then the preview mounted on its own, then the bridge, which reports ready only once the component is on the page
+ * The module that starts a component preview: the site's tokens and base styles, the preview's component styles and
+ * the site's Custom CSS, then the preview mounted on its own, then the bridge, which reports ready only once the component is on the page
  * (or failed to get there, with the reason). Form sends are held from the start, as on a page (issue #193).
  */
 export function previewEntry(key: string, url: (rel: string) => string): string {
-  const styles = [...PREVIEW_PROJECT_STYLES.map((rel) => `/${rel}`), url(PREVIEW_COMPONENT_STYLES)];
+  const styles = [...PREVIEW_PROJECT_STYLES.map((rel) => `/${rel}`), url(PREVIEW_COMPONENT_STYLES), `/${PREVIEW_SITE_STYLES}`];
   return `// SiteOrigin Builder's isolated component preview. Editor-only: never part of the website.
 ${styles.map((s) => `import ${JSON.stringify(s)};`).join('\n')}
 import { flushSync, mount } from 'svelte';

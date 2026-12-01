@@ -18,7 +18,7 @@ import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
-import { destinationForDiagnostic, destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
@@ -32,6 +32,7 @@ import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import type { HostingPublishMode } from '@shared/hosting';
+import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
 
 type ExportKind = 'static' | 'source';
@@ -492,40 +493,6 @@ function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: bool
         </p>
       )}
     </>
-  );
-}
-
-/** What an export note says once what it describes was put right after the export: the files need exporting again. */
-function fixedSince(note: ExportNote, state: 'fixed' | 'gone'): string {
-  if (note.destination?.kind === 'site' && note.destination.field === 'search') return state === 'gone' ? 'Site search is no longer on the website. Export again to update the files.' : 'Site search set up since this export. Export again so visitors can search.';
-  if (note.destination?.kind === 'site') return 'Public URL set since this export. Export again to publish with the new address.';
-  return state === 'gone' ? 'This form is no longer on the website. Export again to update the files.' : 'Connected since this export. Export again so visitors can send it.';
-}
-
-/**
- * One note about an export. A note about something the author can fix leads to it while it still holds, and once it is
- * fixed says that the files need exporting again: the export itself never changes.
- */
-function NoteLine({ note, project, forms, trees, disabled }: { note: ExportNote; project: ProjectState | undefined; forms: ExportNote[]; trees: ReturnType<typeof websiteTrees>; disabled: boolean }) {
-  const lineId = useId();
-  const now = project ? noteState(project, note, forms, trees) : null;
-  return (
-    <p className="export-note-line">
-      <span id={lineId}>{note.message}</span>
-      {now === 'open' && note.destination && (
-        <>
-          {' '}
-          <button type="button" className="link-btn export-note-go" disabled={disabled} aria-describedby={lineId} onClick={() => openEditorDestination(note.destination!)}>
-            {destinationLabel(note.destination)}
-          </button>
-        </>
-      )}
-      {(now === 'fixed' || now === 'gone') && (
-        <span className="export-note-since">
-          <CircleCheck aria-hidden /> {fixedSince(note, now)}
-        </span>
-      )}
-    </p>
   );
 }
 
@@ -1186,7 +1153,7 @@ export function ExportModal() {
                   {/* Not a list: the history's list items are its exports, one each. */}
                   <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
                     {rowNotes.map((note, n) => (
-                      <NoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
+                      <ExportNoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
                     ))}
                   </div>
                 </div>

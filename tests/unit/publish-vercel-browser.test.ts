@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { HOST_MARK_PATHS } from '@shared/host-marks';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://publish-vercel.test';
@@ -59,7 +60,7 @@ const BRIDGE = `
     { id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }
   ];
   window.__done = [];
-  const connections = () => ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static'], env: false } } } }));
+  const connections = () => ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
   let bindings = 0;
   const calls = {
     hostingStatus: () => answer('status', [], () => ({ ok: true, connections: connections() })),
@@ -137,15 +138,15 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('draws the Vercel mark in the text’s colour, light and dark, beside its name', async () => {
     await open();
-    const mark = card().locator('svg.vercel-mark');
+    const mark = card().locator('svg[data-host-mark="vercel"]');
     expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(await mark.getAttribute('aria-hidden')).toBe('true');
     expect(await page.getByRole('group', { name: 'Vercel' }).count()).toBe(1);
-    expect(await mark.locator('path').getAttribute('d')).toBe('m12 1.608 12 20.784H0Z');
+    expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.vercel);
     const colours: string[] = [];
     for (const scheme of ['light', 'dark']) {
       await page.evaluate(`void (document.documentElement.dataset.appearance = '${scheme}')`);
-      const [fill, text] = await page.evaluate<string[]>("[getComputedStyle(document.querySelector('.vercel-mark path')).fill, getComputedStyle(document.querySelector('.vercel-head-text strong')).color]");
+      const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector('[data-testid="vercel-host"] svg[data-host-mark="vercel"] path')).fill, getComputedStyle(document.querySelector('.vercel-head-text strong')).color]`);
       expect(fill).toBe(text);
       colours.push(fill);
       const box = (await mark.boundingBox())!;

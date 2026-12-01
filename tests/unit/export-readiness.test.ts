@@ -12,7 +12,8 @@ import { FORM_SERVICES } from '@shared/form-contract';
 import { projectDesign } from './fixtures/packs';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
-import { formNameDiagnostics, searchSocketNote, validateState, websiteFormNotes, websiteFormProblems } from '@engine/validate';
+import { formNameDiagnostics, formNameNotes, searchSocketNote, validateState, websiteForm, websiteFormNotes, websiteFormProblems } from '@engine/validate';
+import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { generateProject } from '@generator/index';
 import { headingOutline } from '@generator/checks';
 import { publicUrlNote, publicUrlWarning } from '../../src/main/export';
@@ -415,5 +416,75 @@ describe('a contact form made unique', () => {
     expect(healthForms(made).filter((d) => d.nodeId === node.id).map((d) => d.message)).toEqual(before.map((d) => d.message));
     expect(websiteFormNotes(made).map((n) => n.message)).toEqual(websiteFormNotes(s).map((n) => n.message));
     expect(websiteFormNotes(made)[0].destination).toEqual({ kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' });
+  });
+});
+
+describe('publish notes that lead to a fix (#2664)', () => {
+  const note = (destination: ExportNote['destination'], message = 'Said of the website.'): ExportNote => ({ message, destination });
+
+  it('leads a shared Netlify form name to that form, until each has a name of its own', () => {
+    const { s, node, pageId } = lookbook({ provider: 'netlify', formName: 'enquiry' });
+    const other = place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
+    const [said] = formNameNotes(s);
+    expect(said.destination).toEqual({ kind: 'form', owner: { kind: 'page', id: pageId }, nodeId: node.id, setting: 'formName' });
+    expect(destinationLabel(said.destination!)).toBe('Go to form');
+    expect(noteState(s, said, websiteFormNotes(s))).toBe('open');
+    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: other.id, prop: 'formName', value: 'callback' }]);
+    expect(formNameNotes(renamed)).toEqual([]);
+    expect(noteState(renamed, said, websiteFormNotes(renamed))).toBe('fixed');
+  });
+
+  it('calls no shared form name fixed while other forms still share it', () => {
+    const { s, node, pageId } = lookbook({ provider: 'netlify', formName: 'enquiry' });
+    place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
+    place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
+    const [said] = formNameNotes(s);
+    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }]);
+    expect(noteState(renamed, said, websiteFormNotes(renamed))).toBeNull();
+  });
+
+  it('keeps a form-name note open when the form is renamed to a name another form has', () => {
+    const { s, node, pageId } = lookbook({ provider: 'netlify', formName: 'enquiry' });
+    place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
+    place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'callback' });
+    const [said] = formNameNotes(s);
+    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }]);
+    expect(noteState(renamed, said, websiteFormNotes(renamed))).toBe('open');
+  });
+
+  it('keeps an old address with no redirect open until one is added', () => {
+    const said = note({ kind: 'site', field: 'redirects', from: '/old-services/' });
+    const s = fresh();
+    expect(noteState(s, said, [])).toBe('open');
+    expect(destinationLabel(said.destination!)).toBe('Go to Redirects');
+    expect(noteState(apply(s, [{ type: 'redirect.add', from: '/old-services/', to: '/contact/' }]), said, [])).toBe('fixed');
+  });
+
+  it('keeps a redirect too long for its host open until it is shortened', () => {
+    // Each address is kept, and the two together are too long for a line of Cloudflare's rules (redirects-temporary).
+    const long = 'x'.repeat(440);
+    const from = `/${'a'.repeat(60)}/${'b'.repeat(60)}/`;
+    const s = apply(fresh(), [
+      { type: 'redirect.add', from: '/next/', to: `/about/#${long}` },
+      { type: 'redirect.add', from, to: `/next/?q=${long}` }
+    ]);
+    expect(overlongHostRules(s)).toEqual([from]);
+    const said = note({ kind: 'site', field: 'redirects' }, overlongRuleMessage(from));
+    expect(noteState(s, said, [])).toBe('open');
+    expect(noteState(apply(s, [{ type: 'redirect.remove', from }]), said, [])).toBe('fixed');
+  });
+
+  it('leads the not-found page note to its settings', () => {
+    const said = note({ kind: 'site', field: 'notFound' });
+    expect(noteState(fresh(), said, [])).toBe('open');
+    expect(destinationLabel(said.destination!)).toBe('Go to Not-found page');
+  });
+
+  it('knows a website shows a form only where a visitor reaches one', () => {
+    expect(websiteForm(createStarterState('blank', 'Test Studio', false))).toBeNull();
+    const { s, pageId } = lookbook();
+    expect(websiteForm(s)).toBe('contact');
+    // Installed and placed, but only on a draft.
+    expect(websiteForm(apply(s, [{ type: 'page.update', pageId, draft: true }]))).toBeNull();
   });
 });

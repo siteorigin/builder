@@ -22,7 +22,7 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   style: { title: 'Change name or colors', hint: 'Opens Site styles at Brand color. The site name is under Site.' },
   page: { title: 'Add a page', hint: 'Opens Add page at the top of this list.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
-  export: { title: 'Export your website', hint: 'Opens Export. Choose Website for the files your web host needs.' }
+  publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
 const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading.';
@@ -71,13 +71,13 @@ function go(id: FirstStepId) {
     leaveStudio();
     return setMode('preview');
   }
-  setState({ modal: { kind: 'export', tab: 'files' } });
+  setState({ modal: { kind: 'export', tab: 'publish' } });
 }
 
 /**
  * Notes what the project's own content cannot show: that the author has seen the site in Preview, once its preview is
  * ready (not a loading or failed one), and that a website export finished (an export of the editable project still has
- * to be built, so it is not the step). Mounted with the editor, so neither is missed while the list is folded or the
+ * to be built, so it is not the step); a publish is noted as it succeeds (noteSiteOnline). Mounted with the editor, so neither is missed while the list is folded or the
  * sidebar shows another view.
  */
 export function useFirstStepsTracking() {
@@ -88,10 +88,16 @@ export function useFirstStepsTracking() {
         // Recorded while hidden too, since Show Get started can bring the list back.
         if (!r) return;
         if (!r.previewed && s.mode === 'preview' && !s.definitionMode?.studio && !s.frameStudio && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
-        if (!r.exported && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ exported: true });
+        if (!r.online && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true });
       }),
     []
   );
+}
+
+/** A publish to a host or a Git repository succeeded for the project opened as `opening`: its site is online. */
+export function noteSiteOnline(opening: string | undefined) {
+  const s = getState();
+  if (opening && s.snapshot?.workspaceKey === opening && s.firstSteps && !s.firstSteps.online) update({ online: true });
 }
 
 /** Show Get started again (the command menu): here, and for the projects made after this one. */
@@ -184,7 +190,7 @@ export function FirstSteps() {
       <div id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
-            <p>You’ve done all five steps, including a website export. Hiding this list also hides it in new projects.</p>
+            <p>You’ve done all five steps, including putting your site online. Hiding this list also hides it in new projects.</p>
             <button ref={closeRef} type="button" className="btn btn-sm get-started-close" onClick={hide}>
               Hide this list
             </button>
