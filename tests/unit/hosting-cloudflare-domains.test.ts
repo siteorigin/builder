@@ -103,11 +103,18 @@ describe('Cloudflare Pages custom domains', () => {
     expect(cf.zones[0].records).toHaveLength(1);
     expect(cf.requests.slice(before).filter((r) => r.method === 'POST' && r.path.includes('dns_records'))).toHaveLength(0);
 
-    // An A record at the name is left alone, and nothing is attached.
+    // A CNAME to one of the project's branches routes the name to the project already: it is kept as it is.
+    cf.zones[0].records.push({ id: 'rec-staging', type: 'CNAME', name: 'staging.example.com', content: `staging.${PAGES_DEV}`, proxied: true });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'staging.example.com')).toMatchObject({ records: [] });
+    expect(cf.zones[0].records.filter((r) => r.name === 'staging.example.com')).toHaveLength(1);
+
+    // An A record at the name is left alone, and nothing is attached; nor is the token, were Cloudflare to echo it.
+    cf.zones[0].records.push({ id: 'rec-token', type: 'CNAME', name: 'echo.example.com', content: `${TOKEN}.example`, proxied: false });
+    expect((await failure(adapter.addDomain(TOKEN, TARGET, 'echo.example.com'))).message).toContain('[secret]');
     cf.zones[0].records.push({ id: 'rec-old', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false });
     const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com'));
     expect(e.message).toMatch(/shop\.example\.com already has an? A record .*192\.0\.2\.10.*Remove it/);
-    expect(attached()).toEqual(['www.example.com']);
+    expect(attached()).toEqual(['www.example.com', 'staging.example.com']);
   });
 
   it('treats a subdomain the zone hands to other name servers as outside DNS', async () => {
@@ -119,6 +126,11 @@ describe('Cloudflare Pages custom domains', () => {
       needsManagedDns: false
     });
     expect(cf.zones[0].records.map((r) => r.type)).toEqual(['NS']);
+
+    // An NS record below the delegation is shadowed by it: the name is still below eu.example.com's apex.
+    cf.zones[0].records.push({ id: 'ns2', type: 'NS', name: 'cart.eu.example.com', content: 'ns1.stale.example', proxied: false });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'cart.eu.example.com')).toMatchObject({ needsManagedDns: false, records: [{ type: 'CNAME', value: PAGES_DEV }] });
+    cf.zones[0].records.pop();
 
     // The name handed on itself is the apex of a zone kept elsewhere: Pages takes it only with that zone on the account.
     expect(await adapter.addDomain(TOKEN, TARGET, 'eu.example.com')).toEqual({ name: 'eu.example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
@@ -245,6 +257,20 @@ describe('Cloudflare Pages custom domains', () => {
     expect(readOnly.message).not.toMatch(/stays attached/);
     expect(attached()).toEqual([]);
     expect(cf.zones[0].records).toEqual([]);
+  });
+
+  it('leaves the domain attached when its record was refused and DNS cannot say whether another add made it', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    let reads = 0;
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.includes('dns_records')) return new Response(JSON.stringify({ success: false, errors: [{ code: 81053, message: 'An A, AAAA, or CNAME record with that host already exists.' }] }), { status: 400 });
+      if (req.method === 'GET' && req.path.includes('dns_records?name=') && ++reads > 1) throw new TypeError('fetch failed');
+      return undefined;
+    };
+    const e = await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(e.message).toMatch(/www\.example\.com stays attached to the project/);
+    expect(attached()).toEqual(['www.example.com']);
+    expect(cf.requests.filter((r) => r.method === 'DELETE')).toHaveLength(0);
   });
 
   it('says a domain stays attached when its record could not be added and it could not be taken off', async () => {
