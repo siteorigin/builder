@@ -4,8 +4,8 @@
  * at the default sidebar width (~260 px) and across narrow and wide widths, while the add button stays accessible with
  * its full aria-label and tooltip and the header controls never overflow or overlap.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -14,34 +14,46 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
+// Bundled into the browser fixture below; imported statically too so `vitest --changed` selects this test.
+import '../../src/renderer/src/panels/PostsPanel.css?raw';
+import '../../src/renderer/src/panels/PostsPanel.tsx?raw';
+import '../../src/renderer/src/styles/index.css?raw';
+import '../../src/renderer/src/styles/layout.css?raw';
+import '../../src/renderer/src/styles/primitives.css?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://posts-header-width.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const css = [
-  '@layer tokens, reset, base, primitives, layout, components;',
-  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')),
-  readFileSync(resolve('src/renderer/src/panels/PostsPanel.css'), 'utf8')
-].join('\n');
 
 const ENTRY = [
+  `import ${src('renderer/src/styles/index.css')};`,
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'let root;',
-  'window.mount = (state, assetUsage, collection, width) => {',
-  '  flushSync(() => useStore.setState({',
-  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
-  "    leftTab: 'posts', post: null, postView: 'write', contentCollection: collection",
-  '  }));',
+  'let currentWidth = 260;',
+  'function renderSidebar(width) {',
+  '  currentWidth = width;',
   "  if (!root) root = createRoot(document.getElementById('root'));",
   '  flushSync(() => root.render(',
   "    h('aside', { id: 'editor-sidebar', className: width < 250 ? 'side-panel narrow' : 'side-panel', style: { width: `${width}px`, height: '600px' } },",
   "      h('div', { className: 'side-panel-view' }, h(PostsPanel))",
   '    )',
   '  ));',
+  '}',
+  'window.mount = (state, assetUsage, collection, width) => {',
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    leftTab: 'posts', post: null, postView: 'write', contentCollection: collection",
+  '  }));',
+  '  renderSidebar(width);',
+  '};',
+  'window.resizeSidebar = (width) => renderSidebar(width);',
+  'window.setCollection = (collection) => {',
+  '  flushSync(() => useStore.setState({ contentCollection: collection }));',
+  '  renderSidebar(currentWidth);',
   '};'
 ].join('\n');
 
@@ -53,7 +65,7 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-async function bundle(): Promise<string> {
+async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -63,15 +75,17 @@ async function bundle(): Promise<string> {
       {
         name: 'posts-header-width',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
-  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The panel did not bundle');
-  return chunk.code;
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
 }
 
 function emptyProject(): ProjectState {
@@ -104,8 +118,10 @@ function syncedCollection(name = 'Committee'): ProjectState {
 }
 
 interface HeadMetrics {
+  containerWidth: number;
   headWidth: number;
   headOverflow: boolean;
+  titleWrapWidth: number;
   titleWidth: number;
   titleScrollWidth: number;
   titleCut: boolean;
@@ -126,6 +142,7 @@ interface HeadMetrics {
 describe.skipIf(!browserInstalled)('Content sidebar header keeps collection title readable (#2903)', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
+  let styles: string;
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
@@ -138,8 +155,16 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     );
   }
 
+  async function resizeSidebar(width: number) {
+    await page.evaluate((w) => (globalThis as unknown as { resizeSidebar(w: number): void }).resizeSidebar(w), width);
+  }
+
+  async function setCollection(collection: string) {
+    await page.evaluate((c) => (globalThis as unknown as { setCollection(c: string): void }).setCollection(c), collection);
+  }
+
   async function measureHeader(): Promise<HeadMetrics> {
-    return page.locator('.posts-panel .panel-head').evaluate((head) => {
+    return page.locator('.posts-panel').evaluate((panel) => {
       type Rect = { left: number; right: number; top: number; bottom: number; width: number; height: number };
       type El = {
         scrollWidth: number;
@@ -148,7 +173,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         getAttribute(name: string): string | null;
         querySelector(sel: string): El | null;
       };
-      const el = head as unknown as El;
+      const p = panel as unknown as El;
+      const el = p.querySelector('.panel-head')!;
       const cs = (node: El) =>
         (globalThis as unknown as { getComputedStyle(e: unknown): { display: string; fontSize: string; textOverflow: string; overflowX: string } }).getComputedStyle(node);
       const hr = el.getBoundingClientRect();
@@ -166,8 +192,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const addLabelVisible = !!label && labelStyle!.display !== 'none' && parseFloat(addStyle.fontSize) > 0 && lr!.width > 0;
       const mid = (r: Rect) => r.top + r.height / 2;
       return {
+        containerWidth: p.clientWidth,
         headWidth: hr.width,
         headOverflow: el.scrollWidth > el.clientWidth + 1,
+        titleWrapWidth: tr.width,
         titleWidth: titleText.clientWidth,
         titleScrollWidth: titleText.scrollWidth,
         titleCut: titleText.scrollWidth > titleText.clientWidth + 1,
@@ -188,7 +216,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
   }
 
   beforeAll(async () => {
-    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    const [built, launched] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    script = built.script;
+    styles = built.styles;
+    browser = launched;
   }, 120_000);
   afterAll(async () => {
     await browser?.close();
@@ -205,7 +236,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+            body: `<!doctype html><meta charset="utf-8"><style>${styles}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -222,7 +253,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     expect(m.aligned).toBe(true);
     expect(m.noOverlap).toBe(true);
     expect(m.allInside).toBe(true);
-    expect(m.titleCut).toBe(false);
+    expect(m.titleCut, `Committee cut (${m.titleScrollWidth}px > ${m.titleWidth}px)`).toBe(false);
     expect(m.addLabelVisible).toBe(false);
     expect(m.addWidth).toBe(26);
     expect(m.addAriaLabel).toBe('New committee member');
@@ -231,33 +262,34 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     await expect.poll(() => page.getByLabel('New committee member title').isVisible()).toBe(true);
   });
 
-  it('keeps single-collection and multi-collection headers aligned without overflow across sidebar widths', async () => {
+  it('keeps single-collection and multi-collection headers aligned across sidebar widths and exact 280px container cutoff', async () => {
     for (const [label, state] of [
       ['single', singleCollection('Committee', 'committee member')],
       ['multi', multiCollection('Committee', 'committee member')]
     ] as const) {
-      for (const width of [200, 232, 248, 260, 280, 282, 320, 420]) {
+      // 281px sidebar has a 280px container (1px border-right), the inclusive compact cutoff; 282px has a 281px container.
+      for (const width of [200, 232, 248, 260, 280, 281, 282, 320, 420]) {
         await mount(state, 'committee', width);
         const m = await measureHeader();
         expect(m.headOverflow, `${label} overflow at ${width}px`).toBe(false);
         expect(m.aligned, `${label} aligned at ${width}px`).toBe(true);
         expect(m.noOverlap, `${label} noOverlap at ${width}px`).toBe(true);
         expect(m.allInside, `${label} allInside at ${width}px`).toBe(true);
-        expect(m.titleCut, `${label} title readable at ${width}px`).toBe(false);
+        expect(m.titleCut, `${label} title cut at ${width}px (${m.titleScrollWidth}px > ${m.titleWidth}px)`).toBe(false);
         expect(m.addLabelInside, `${label} label inside button at ${width}px`).toBe(true);
         expect(m.addAriaLabel).toBe('New committee member');
         expect(m.addTitle).toBe('New committee member');
-        if (width <= 280) {
-          expect(m.addLabelVisible, `${label} compact icon at ${width}px`).toBe(false);
+        if (m.containerWidth <= 280) {
+          expect(m.addLabelVisible, `${label} compact icon at ${width}px (container ${m.containerWidth}px)`).toBe(false);
           expect(m.addWidth, `${label} icon width at ${width}px`).toBe(26);
         } else {
-          expect(m.addLabelVisible, `${label} label visible at ${width}px`).toBe(true);
+          expect(m.addLabelVisible, `${label} label visible at ${width}px (container ${m.containerWidth}px)`).toBe(true);
         }
       }
     }
   });
 
-  it('shows short labels in full at 320px and ellipsizes an 80-character singular noun above 280px without pushing Options out', async () => {
+  it('shows short labels in full at 320px, ellipsizes 80-char nouns above 280px, and grows longer titles up to 420px', async () => {
     await mount(multiCollection('Committee', 'committee member'), 'posts', 320);
     const postsAt320 = await measureHeader();
     expect(postsAt320.headOverflow).toBe(false);
@@ -267,25 +299,66 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     expect(postsAt320.addAriaLabel).toBe('New post');
 
     const longNoun = 'W'.repeat(80);
-    for (const state of [singleCollection('Committee', longNoun), multiCollection('Committee', longNoun)]) {
+    for (const [kind, state] of [
+      ['single', singleCollection('Committee', longNoun)],
+      ['multi', multiCollection('Committee', longNoun)]
+    ] as const) {
       for (const width of [282, 420]) {
         await mount(state, 'committee', width);
         const m = await measureHeader();
-        expect(m.headOverflow, `overflow at ${width}px`).toBe(false);
-        expect(m.aligned, `aligned at ${width}px`).toBe(true);
-        expect(m.noOverlap, `noOverlap at ${width}px`).toBe(true);
-        expect(m.allInside, `allInside at ${width}px`).toBe(true);
-        expect(m.titleCut, `title readable at ${width}px`).toBe(false);
-        expect(m.addLabelVisible, `label visible at ${width}px`).toBe(true);
-        expect(m.addLabelCut, `long label truncated at ${width}px`).toBe(true);
-        expect(m.addLabelEllipsis, `long label ellipsizes at ${width}px`).toBe(true);
-        expect(m.addLabelInside, `label stays inside button at ${width}px`).toBe(true);
+        expect(m.headOverflow, `${kind} overflow at ${width}px`).toBe(false);
+        expect(m.aligned, `${kind} aligned at ${width}px`).toBe(true);
+        expect(m.noOverlap, `${kind} noOverlap at ${width}px`).toBe(true);
+        expect(m.allInside, `${kind} allInside at ${width}px`).toBe(true);
+        expect(m.titleCut, `${kind} title cut at ${width}px (${m.titleScrollWidth}px > ${m.titleWidth}px)`).toBe(false);
+        expect(m.addLabelVisible, `${kind} label visible at ${width}px`).toBe(true);
+        expect(m.addLabelCut, `${kind} long label truncated at ${width}px`).toBe(true);
+        expect(m.addLabelEllipsis, `${kind} long label ellipsizes at ${width}px`).toBe(true);
+        expect(m.addLabelInside, `${kind} label stays inside button at ${width}px`).toBe(true);
         expect(m.addAriaLabel).toBe(`New ${longNoun}`);
+        expect(m.addTitle).toBe(`New ${longNoun}`);
       }
     }
+
+    // A longer collection title grows with the sidebar instead of staying pinned when the Add label is wide.
+    await mount(singleCollection('Editorial Board Members', longNoun), 'committee', 282);
+    const at282 = await measureHeader();
+    await resizeSidebar(420);
+    const at420 = await measureHeader();
+    expect(at420.titleWrapWidth).toBeGreaterThan(at282.titleWrapWidth + 50);
+    expect(at420.titleCut, `Editorial Board Members cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
+    expect(at420.headOverflow).toBe(false);
+    expect(at420.allInside).toBe(true);
   });
 
-  it('keeps empty-state Import label visible at 260px and fits synced Read-only headers at 200px', async () => {
+  it('opens the form from a wide ellipsized Add button and keeps Continue draft accessible at compact and expanded widths', async () => {
+    const longNoun = 'W'.repeat(80);
+    await mount(multiCollection('Committee', longNoun), 'committee', 282);
+    await page.getByRole('button', { name: `New ${longNoun}` }).click();
+    const input = page.getByLabel(`New ${longNoun} title`);
+    await expect.poll(() => input.isVisible()).toBe(true);
+    await input.fill('Grace Hopper');
+
+    await setCollection('posts');
+    const resumeName = `Continue draft: new ${longNoun} in Committee`;
+    for (const width of [260, 320]) {
+      await resizeSidebar(width);
+      const m = await measureHeader();
+      expect(m.headOverflow, `Continue draft overflow at ${width}px`).toBe(false);
+      expect(m.aligned, `Continue draft aligned at ${width}px`).toBe(true);
+      expect(m.noOverlap, `Continue draft noOverlap at ${width}px`).toBe(true);
+      expect(m.allInside, `Continue draft allInside at ${width}px`).toBe(true);
+      expect(m.titleCut, `Posts title cut at ${width}px`).toBe(false);
+      expect(m.addAriaLabel).toBe(resumeName);
+      expect(m.addTitle).toBe(resumeName);
+      expect(m.addLabelVisible).toBe(m.containerWidth > 280);
+    }
+
+    await page.getByRole('button', { name: resumeName }).click();
+    await expect.poll(() => page.getByLabel(`New ${longNoun} title`).inputValue()).toBe('Grace Hopper');
+  });
+
+  it('keeps empty-state Import label visible at 260px, collapses it at the 232px container cutoff, and fits synced Read-only headers at 200px', async () => {
     await mount(emptyProject(), null, 260);
     const importAt260 = await page.locator('.posts-panel .panel-head').evaluate((head) => {
       const el = head as unknown as {
@@ -299,11 +372,15 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     });
     expect(importAt260).toEqual({ overflow: false, labelVisible: true });
 
-    await mount(emptyProject(), null, 232);
-    const importAt232 = await page.locator('.posts-panel .panel-head .posts-head-menu .posts-head-label').evaluate((label) => {
-      return (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(label).display;
+    // 233px sidebar has a 232px container (1px border-right), the inclusive cutoff for the narrow Import rule.
+    await mount(emptyProject(), null, 233);
+    const importAt233 = await page.locator('.posts-panel').evaluate((panel) => {
+      const p = panel as unknown as { clientWidth: number; querySelector(s: string): unknown };
+      const label = p.querySelector('.panel-head .posts-head-menu .posts-head-label');
+      const display = (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(label).display;
+      return { containerWidth: p.clientWidth, display };
     });
-    expect(importAt232).toBe('none');
+    expect(importAt233).toEqual({ containerWidth: 232, display: 'none' });
 
     for (const width of [200, 260]) {
       await mount(syncedCollection('Committee'), 'committee', width);
