@@ -311,7 +311,7 @@ function entryListRows(state: ProjectState, loop: Pick<RepeatNode, 'list'>, plac
   if (!f || typeof f !== 'object' || f.type !== 'list') return undefined;
   const schema = f as ListFieldSchema;
   if (!collection || !entry) return { schema, rows: [] };
-  const rows = entryFieldValue({ state, collection, entry }, read as string, 'shown');
+  const rows = entryFieldValue({ state, collection, entry, neighbours: {} }, read as string, 'shown');
   return { schema, rows: Array.isArray(rows) ? (rows as ListItem[]) : [] };
 }
 

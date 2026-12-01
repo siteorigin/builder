@@ -506,7 +506,9 @@ function entryConditionRead(state: ProjectState, owner: OwnerRef, nodeId: string
     const scope = loopScope(state, owner, loop);
     const schema = scope?.field(b.$item);
     const collection = scope?.collection?.settings.id ?? (owner.kind === 'template' ? owner.id : undefined);
-    return scope && schema && collection ? { found: true, node, schema, collection, loop: loop.id } : { found: false, what: 'field' };
+    // A row of a list field is that list's: the same cell of another list the repeat is switched to is another field.
+    const which = scope?.list ? `${loop.id}|${String((loop.list as { $entry?: unknown }).$entry)}` : loop.id;
+    return scope && schema && collection ? { found: true, node, schema, collection, loop: which } : { found: false, what: 'field' };
   }
   if (owner.kind !== 'template' || typeof b.$entry !== 'string') return null;
   const collection = has(state.collections, owner.id);

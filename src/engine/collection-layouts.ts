@@ -222,9 +222,10 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
   // name while it holds, a recording in the theme's audio player. Each cell shows only while the row holds it.
   for (const [name, f] of of('rows')) {
     const bound = { $entry: `field.${name}` };
-    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: label(f), styles: { base: { textStyle: { token: 'text.h3' } } } });
+    // A list with nothing a row can show (a recording alone, in a theme with no player) gets no block at all.
     const cells = rowCells(f as ListFieldSchema, add, player);
     if (!cells.length) continue;
+    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: label(f), styles: { base: { textStyle: { token: 'text.h3' } } } });
     const row = add({ kind: 'element', tag: 'li', name: typeof (f as ListFieldSchema).itemLabel === 'string' && (f as ListFieldSchema).itemLabel.trim() ? (f as ListFieldSchema).itemLabel.trim() : 'Item', children: cells, styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
     const repeat = add({ kind: 'repeat', name: 'Rows', list: bound, children: [row] });
     const list = add({ kind: 'element', tag: 'ul', name: 'List', children: [repeat], styles: { base: { layout: 'stack' } } });

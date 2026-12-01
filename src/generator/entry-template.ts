@@ -168,7 +168,7 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
     }
     // A repeat over the entry's list field with no rows shows nothing, so a container left empty by it collapses. Its
     // rows are written where the page is (see ./collection-loops).
-    if (isEntryListLoop(node)) {
+    if (node.kind === 'repeat' && isEntryListLoop(node)) {
       const field = (node.list as { $entry?: unknown }).$entry;
       const f = typeof field === 'string' && field.startsWith('field.') ? own(collection.settings.fields, field.slice(6)) : undefined;
       if (f?.type !== 'list' || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw'))) hidden.add(node.id);

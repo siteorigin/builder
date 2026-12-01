@@ -63,7 +63,11 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
   }
   const { collection, entry, route } = found;
   const id = collection.settings.id;
-  return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
+  // A repeat at the top of the layout (an entry's list rows, a query's entries) renders its rows with no element of
+  // its own to mark it, as an index's does.
+  const layout = materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id));
+  const tree = { ...layout, rootIds: layout.rootIds.filter((r) => layout.nodes[r]?.kind !== 'repeat') };
+  return { route, ctx: `template:${id}`, tree, parts: [...SHELL_PARTS] };
 }
 
 /**
