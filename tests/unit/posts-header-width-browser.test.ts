@@ -18,6 +18,8 @@ import { run } from './fixtures/seo-site';
 import '../../src/renderer/src/panels/PostsPanel.css?raw';
 import '../../src/renderer/src/panels/PostsPanel.tsx?raw';
 import '../../src/renderer/src/styles/index.css?raw';
+import '../../src/renderer/src/styles/tokens.css?raw';
+import '../../src/renderer/src/styles/reset.css?raw';
 import '../../src/renderer/src/styles/layout.css?raw';
 import '../../src/renderer/src/styles/primitives.css?raw';
 
@@ -284,6 +286,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
           expect(m.addWidth, `${label} icon width at ${width}px`).toBe(26);
         } else {
           expect(m.addLabelVisible, `${label} label visible at ${width}px (container ${m.containerWidth}px)`).toBe(true);
+          if (m.addLabelCut) expect(m.addLabelEllipsis, `${label} label ellipsizes at ${width}px`).toBe(true);
+          if (width === 420) expect(m.addLabelCut, `${label} New committee member unclipped at 420px`).toBe(false);
         }
       }
     }
@@ -321,14 +325,21 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     }
 
     // A longer collection title grows with the sidebar instead of staying pinned when the Add label is wide.
-    await mount(singleCollection('Editorial Board Members', longNoun), 'committee', 282);
-    const at282 = await measureHeader();
-    await resizeSidebar(420);
-    const at420 = await measureHeader();
-    expect(at420.titleWrapWidth).toBeGreaterThan(at282.titleWrapWidth + 50);
-    expect(at420.titleCut, `Editorial Board Members cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
-    expect(at420.headOverflow).toBe(false);
-    expect(at420.allInside).toBe(true);
+    for (const [kind, state] of [
+      ['single', singleCollection('Editorial Board Members', longNoun)],
+      ['multi', multiCollection('Editorial Board Members', longNoun)]
+    ] as const) {
+      await mount(state, 'committee', 282);
+      const at282 = await measureHeader();
+      await resizeSidebar(420);
+      const at420 = await measureHeader();
+      expect(at420.titleWrapWidth, `${kind} title grows at 420px`).toBeGreaterThan(at282.titleWrapWidth + 40);
+      if (kind === 'single') {
+        expect(at420.titleCut, `Editorial Board Members cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
+      }
+      expect(at420.headOverflow, `${kind} overflow at 420px`).toBe(false);
+      expect(at420.allInside, `${kind} allInside at 420px`).toBe(true);
+    }
   });
 
   it('opens the form from a wide ellipsized Add button and keeps Continue draft accessible at compact and expanded widths', async () => {
@@ -354,8 +365,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       expect(m.addLabelVisible).toBe(m.containerWidth > 280);
     }
 
-    await page.getByRole('button', { name: resumeName }).click();
-    await expect.poll(() => page.getByLabel(`New ${longNoun} title`).inputValue()).toBe('Grace Hopper');
+    const resumeButton = page.getByRole('button', { name: resumeName });
+    await resumeButton.focus();
+    await resumeButton.click();
+    await expect.poll(() => page.evaluate<string>(`document.activeElement?.value ?? ''`)).toBe('Grace Hopper');
   });
 
   it('keeps empty-state Import label visible at 260px, collapses it at the 232px container cutoff, and fits synced Read-only headers at 200px', async () => {

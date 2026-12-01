@@ -127,13 +127,12 @@
      line, so the title has the row's whole width (#1520); a row with no such line keeps the … in a slot of its own. */
   .posts-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; container: posts / inline-size; }
   .posts-head-title { flex: 1; min-width: 0; display: flex; }
-  /* Reserve nearly half the header for the collection title so a wide New <entry> label ellipsizes first. */
-  .posts-head-title:has(+ .posts-head-add) { min-width: 48%; }
   .posts-head-title h3 { min-width: 0; }
   .posts-switch { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; }
   .posts-switch:hover, .posts-switch[aria-expanded='true'] { background: var(--hover); }
   .posts-switch svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .posts-head-add { flex: 0 1 auto; min-width: 0; color: var(--text-2); }
+  /* Cap New <entry> above the compact breakpoint so the collection title stays readable while wide labels ellipsize. */
+  .posts-head-add { flex: 0 1 auto; min-width: 0; max-width: min(50%, calc(100% - 150px)); color: var(--text-2); }
   .posts-head-add > .posts-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .posts-head-menu, .posts-head-options { flex: none; color: var(--text-2); }
   .posts-head-add:hover:not(:disabled), .posts-head-menu:hover:not(:disabled) { color: var(--text); }
@@ -300,7 +299,7 @@
   /* Up to 280px the collection title comes first: New <entry> is its icon (its name stays in aria-label and tooltip). */
   @container posts (max-width: 280px) {
     .posts-head-add > .posts-head-label { display: none; }
-    .posts-head-add { width: 26px; padding: 0; justify-content: center; gap: 0; }
+    .posts-head-add { width: 26px; max-width: none; padding: 0; justify-content: center; gap: 0; }
   }
   /* Narrow sidebars (below 232px): the head's buttons are their icons (their names stay in the label and tooltip),
      and the rows tighten so titles keep their room. */
