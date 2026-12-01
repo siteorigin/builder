@@ -8,19 +8,23 @@
  * so the editor's preview selects an element in any row as it does in a component's list. Nothing reads a
  * collection in the visitor's browser.
  *
+ * In a collection's layout, a repeat over a list field of the entry shown (`{ $entry: 'field.<name>' }`, #2937) is
+ * written the same way, its rows being the entry's rows of that field, in their order, each keyed by its own ID.
+ *
  * A query comparing a date with `today` (#2266) is the one exception to a list fixed when the site is generated: its
  * rows are those it could list on some date, each with the dates it is compared by (`today`), and the page picks
  * those listed on the visitor's date (see ./today.ts).
  */
-import type { Collection, ComponentDefinition, Condition, EntryDoc, GraphNode, InstanceNode, ListProp, NodeTree, ProjectState, PropSchema, RepeatNode } from '@shared/types';
-import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop } from '@shared/types';
-import { ENTRY_CONTENT_FIELDS, entryFieldPresent, isEntryDateField } from '@shared/entry-fields';
+import type { Collection, ComponentDefinition, Condition, EntryDoc, GraphNode, InstanceNode, ListFieldSchema, ListItem, ListProp, NodeTree, ProjectState, PropSchema, RepeatNode } from '@shared/types';
+import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop, isEntryListLoop, isRowLoop } from '@shared/types';
+import { ENTRY_CONTENT_FIELDS, entryFieldPresent, entryFieldValue, entryValuePresent, isEntryDateField } from '@shared/entry-fields';
+import { asType } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, queryCollection, todayDates, todayPlan, type DaySelection, type QueryPlace } from '@shared/collection-query';
 import { connectedItems, normalizeConnection, projectField, rowFieldSchema, rowFieldValue } from '@shared/collection-rows';
 import { generationDay, queriedEntries } from './collection-query';
 import { isSubItem, menuGroups, shownUnder } from '@engine/tree';
 import { emptyFor } from './entry-template';
-import { resolveValue, type ResolveContext } from './index';
+import { resolveLink, resolveValue, type ResolveContext } from './index';
 
 /** The rows of one loop, and the list they are items of, whose fields name each place's key, with the entries they show. */
 export interface LoopRows {
@@ -178,18 +182,22 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
   const place: LoopPlace = { ...(rctx.entry ? { entry: rctx.entry } : {}), ...(rctx.archive ? { archive: rctx.archive } : {}) };
   const loops = new Map<string, LoopRows>();
   const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
-  if (!Object.values(nodes).some((n) => isCollectionLoop(n as GraphNode))) return { tree, loops };
+  if (!Object.values(nodes).some((n) => isRowLoop(n as GraphNode))) return { tree, loops };
   // Copied through plain reads: in a cached run the documents are views that record what is read (see ./cache), which
   // structuredClone cannot copy. Documents are JSON, so nothing is lost.
   const copy: Record<string, GraphNode> = JSON.parse(JSON.stringify(nodes));
   for (const loop of Object.values(copy)) {
-    if (!isCollectionLoop(loop) || loop.kind !== 'repeat') continue;
-    const { collection, entries, today } = loopRowsEntries(state, loop, place);
+    if (!isRowLoop(loop) || loop.kind !== 'repeat') continue;
+    const list = isEntryListLoop(loop) ? entryListRows(state, loop, place) : undefined;
+    const { collection, entries, today } = list ? { collection: undefined, entries: [] as EntryDoc[], today: undefined } : loopRowsEntries(state, loop, place);
+    // What each row is read from: an entry of the loop's collection, or a row of the entry's list field.
+    const source: RowSource | undefined = list ? listSource(list.schema, rctx) : collection ? entrySource(state, collection) : undefined;
+    const units: Array<{ id: string; unit: unknown }> = list ? list.rows.map((r) => ({ id: r.id, unit: r })) : entries.map((e) => ({ id: e.id, unit: e }));
     const fields: Record<string, PropSchema> = {};
-    /** How each key's value is read for one entry. */
-    const readers: Array<[string, (entry: EntryDoc) => unknown]> = [];
+    /** How each key's value is read for one row. */
+    const readers: Array<[string, (unit: unknown) => unknown]> = [];
     // Each place's key is its place in the loop (`f0`, `f1`...): the site's rows name no editor node.
-    const keyed = (_place: string, schema: PropSchema, read: (entry: EntryDoc) => unknown) => {
+    const keyed = (_place: string, schema: PropSchema, read: (unit: unknown) => unknown) => {
       const key = `f${readers.length}`;
       fields[key] = schema;
       readers.push([key, read]);
@@ -209,12 +217,12 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
         const field = itemField(ref);
         // A design's own property or UI state decides it as anywhere in the design.
         if (field === undefined && inDesign) continue;
-        // Inside a loop a condition reads an entry field; anything else (a page has no properties) always holds.
-        if (field === undefined || !collection || !rowFieldSchema(collection, field)) {
+        // Inside a loop a condition reads a row's field; anything else (a page has no properties) always holds.
+        if (field === undefined || !source?.schema(field)) {
           delete r[key];
           continue;
         }
-        r[key] = { ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (e) => conditionHolds(c as Condition, rowFieldValue(state, collection, e, field, 'raw'), (v) => entryFieldPresent({ collection, entry: e }, field, v))), eq: true };
+        r[key] = { ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (u) => source.holds(u, field, c as Condition)), eq: true };
       }
       if (n.kind === 'instance') {
         const def = own(state.components, n.definitionId);
@@ -223,13 +231,13 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
           const field = itemField(v);
           const nested = own(def?.properties, prop);
           if (field === undefined && inDesign) continue;
-          if (field === undefined || !nested || !collection || !rowFieldSchema(collection, field)) {
+          if (field === undefined || !nested || !source?.schema(field)) {
             // What a loop's section cannot read shows the section's own default.
             delete (n.props as Record<string, unknown>)[prop];
             continue;
           }
           const pctx = def?.kind === 'code' ? { ...rctx, forCode: true } : rctx;
-          (n.props as Record<string, unknown>)[prop] = keyed(`${n.id}|prop|${prop}`, nested, (e) => resolveValue(nested, projectField(state, collection, e, field, nested), pctx));
+          (n.props as Record<string, unknown>)[prop] = keyed(`${n.id}|prop|${prop}`, nested, (u) => resolveValue(nested, source.project(u, field, nested), pctx));
         }
         // A placement's variant is its own, the same in every row (or, in a design, the design's to choose).
         if (!inDesign) for (const [axis, v] of Object.entries((n as InstanceNode).variants ?? {})) if (isBindingRef(v)) delete (n as InstanceNode).variants![axis];
@@ -247,27 +255,95 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
         if (!isBindingRef(v)) continue;
         const field = itemField(v);
         if (field === undefined && inDesign) continue;
-        if (field === undefined || !collection || !rowFieldSchema(collection, field) || !ENTRY_CONTENT_FIELDS.has(key)) {
+        if (field === undefined || !source?.schema(field) || !ENTRY_CONTENT_FIELDS.has(key)) {
           const empty = emptyFor(n, key);
           if (empty === undefined) delete r[key];
           else r[key] = empty;
           continue;
         }
         const schema = placeSchema(n, key);
-        r[key] = keyed(`${n.id}|${key}`, schema, (e) => {
+        r[key] = keyed(`${n.id}|${key}`, schema, (u) => {
           // A `<time>` states a date as YYYY-MM-DD, and only a date.
-          if (key === 'datetime') return isEntryDateField(collection, field) ? rowFieldValue(state, collection, e, field, 'raw') : '';
-          return resolveValue(schema, projectField(state, collection, e, field, schema), rctx);
+          if (key === 'datetime') return source.date(u, field);
+          return resolveValue(schema, source.project(u, field, schema), rctx);
         });
       }
       if (n.kind === 'element' && Array.isArray(n.children)) n.children.forEach(visit);
       if (n.kind === 'slot' && Array.isArray(n.children)) n.children.forEach(visit);
     };
     if (Array.isArray(loop.children)) loop.children.forEach(visit);
-    const rows = entries.map((e) => Object.fromEntries([['id', e.id], ...readers.map(([key, read]) => [key, read(e)])]));
-    loops.set(loop.id, { rows, schema: { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] }, collection, entries, ...(today ? { today } : {}) });
+    const rows = units.map(({ id, unit }) => Object.fromEntries([['id', id], ...readers.map(([key, read]) => [key, read(unit)])]));
+    const schema: ListProp = list ? { type: 'list', label: list.schema.label, itemLabel: list.schema.itemLabel || 'Item', fields: fields as ListProp['fields'], default: [] } : { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] };
+    loops.set(loop.id, { rows, schema, collection, entries, ...(today ? { today } : {}) });
   }
   return { tree: { ...tree, nodes: copy }, loops };
+}
+
+/** How a loop's places read one of its rows: the field's schema, a condition on it, its value as a place takes it, a date. */
+interface RowSource {
+  schema(field: string): PropSchema | undefined;
+  holds(unit: unknown, field: string, c: Condition): boolean;
+  project(unit: unknown, field: string, target: PropSchema): unknown;
+  date(unit: unknown, field: string): string;
+}
+
+/** A collection loop's rows: each an entry of `collection`, read as any entry field is. */
+function entrySource(state: ProjectState, collection: Collection): RowSource {
+  return {
+    schema: (field) => rowFieldSchema(collection, field),
+    holds: (e, field, c) => conditionHolds(c, rowFieldValue(state, collection, e as EntryDoc, field, 'raw'), (v) => entryFieldPresent({ collection, entry: e as EntryDoc }, field, v)),
+    project: (e, field, target) => projectField(state, collection, e as EntryDoc, field, target),
+    date: (e, field) => (isEntryDateField(collection, field) ? (rowFieldValue(state, collection, e as EntryDoc, field, 'raw') as string) : '')
+  };
+}
+
+/**
+ * The rows of the list field a repeat in a collection's layout shows, for the entry whose page is written: as the
+ * layout reads them (see shared/entry-fields.ts), each with its ID. None outside an entry's page, or for a field
+ * the collection does not have as a list (which validation reports).
+ */
+function entryListRows(state: ProjectState, loop: Pick<RepeatNode, 'list'>, place: LoopPlace): { schema: ListFieldSchema; rows: ListItem[] } | undefined {
+  const read = (loop.list as { $entry?: unknown }).$entry;
+  const at = place.entry;
+  const collection = at ? own(state.collections, at.collectionId) : undefined;
+  const entry = collection && at ? own(collection.entries, at.entryId) : undefined;
+  const f = collection && typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
+  if (!f || typeof f !== 'object' || f.type !== 'list') return undefined;
+  const schema = f as ListFieldSchema;
+  if (!collection || !entry) return { schema, rows: [] };
+  const rows = entryFieldValue({ state, collection, entry }, read as string, 'shown');
+  return { schema, rows: Array.isArray(rows) ? (rows as ListItem[]) : [] };
+}
+
+/**
+ * A list field's rows: each a row of cells, as the entry's layout reads them. A cell holds something while the site
+ * would show it: a link that goes somewhere (a document since removed goes nowhere), a picture, text that is not blank,
+ * any number. A choice shown as words shows its option's label.
+ */
+function listSource(list: ListFieldSchema, rctx: ResolveContext): RowSource {
+  const cells = list.fields && typeof list.fields === 'object' ? list.fields : {};
+  const cellOf = (field: string) => own(cells, field);
+  const value = (unit: unknown, field: string) => {
+    const row = unit as Record<string, unknown>;
+    return Object.hasOwn(row, field) ? row[field] : cellOf(field)?.default;
+  };
+  const present = (field: string, v: unknown) => {
+    const cell = cellOf(field);
+    if (cell?.type === 'link') return resolveLink(v as never, rctx) !== null;
+    if (cell?.type === 'number') return typeof v === 'number' && Number.isFinite(v);
+    return entryValuePresent(v);
+  };
+  return {
+    schema: (field) => cellOf(field) as PropSchema | undefined,
+    holds: (u, field, c) => conditionHolds(c, value(u, field), (v) => present(field, v)),
+    project: (u, field, target) => {
+      const cell = cellOf(field);
+      const v = value(u, field);
+      if (cell?.type === 'enum' && target.type === 'string') return asType('string', cell.options?.find((o) => o?.value === v)?.label ?? v);
+      return asType(target.type, v);
+    },
+    date: () => ''
+  };
 }
 
 /** Whether visitors browse what a collection query's loop shows (see RepeatSource). */

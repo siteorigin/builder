@@ -620,6 +620,10 @@ export const OPERATION_SCHEMAS = {
     bind: z.string().optional().describe('Component definitions only: the list property a "repeat" repeats, or the declared slot a "slot" renders.'),
     query: z.record(z.string(), z.unknown()).optional().describe(`A "repeat" anywhere: the collection loop's query, which it repeats once for each entry it finds. ${COLLECTION_QUERY_TEXT}`),
     archive: z.literal(true).optional().describe("A \"repeat\" in a collection's archive layout: repeat once for each entry the archive page shown lists."),
+    entryList: z
+      .string()
+      .optional()
+      .describe('A "repeat" in a collection\'s layout: the list field of the entry shown ("field.<name>") whose rows it repeats; its elements show each row\'s fields with { "$item": field }.'),
     props: z.record(z.string(), z.unknown()).optional().describe('Initial property values for a component.'),
     variant: z.string().optional().describe('One variant option, found on whichever axis has it.'),
     variants: z.record(z.string(), z.string()).optional().describe('Options by axis, e.g. { "tone": "inverse", "layout": "two-columns" }.'),
@@ -745,12 +749,16 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('node.setRepeatSource'),
       owner,
-      nodeId: z.string().describe('A collection loop: a repeat over a query or over an archive page\'s entries.'),
+      nodeId: z.string().describe("A collection loop (a repeat over a query or over an archive page's entries), or a repeat over a list field of the entry a collection's layout shows."),
       source: z
-        .union([z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST, empty: EMPTY_LIST }).strict(), z.object({ $archive: z.literal(true) }).strict()])
-        .describe("What it repeats: a query's entries, or (in a collection's archive layout) the entries of the archive page shown.")
+        .union([
+          z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST, empty: EMPTY_LIST }).strict(),
+          z.object({ $archive: z.literal(true) }).strict(),
+          z.object({ $entry: z.string().describe('"field.<name>": a list field of the collection.') }).strict()
+        ])
+        .describe("What it repeats: a query's entries, (in a collection's archive layout) the entries of the archive page shown, or (in a collection's layout) the rows of a list field of the entry shown.")
     })
-    .describe('Change which entries a collection loop repeats, keeping what each row shows.'),
+    .describe('Change what a collection loop or a repeated list field repeats, keeping what each row shows.'),
   'node.setStateAction': z
     .object({
       type: z.literal('node.setStateAction'),

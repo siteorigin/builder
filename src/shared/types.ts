@@ -670,9 +670,10 @@ export interface DividerNode extends NodeBase {
  * the entry (see shared/collection-rows.ts): `title`, `field.<name>`, `featuredImage`, `entryLink`, `terms.<taxonomy>`...
  * A query's loop with `browse: true` lets visitors search, filter and sort the entries it shows (as a connected list's
  * does, see ListConnection), the query alone deciding which those are; `empty` is what it shows in place of its rows
- * while the query finds none (see ListConnection.empty).
+ * while the query finds none (see ListConnection.empty). In a collection's layout, `{ $entry: 'field.<name>' }` repeats
+ * the rows of a list field of the entry shown (#2937), each row's elements reading its cells as `{ $item: cell }`.
  */
-export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true };
+export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true } | { $entry: string };
 
 /** The list property a repeat shows, or undefined for a collection loop. */
 export function repeatProp(node: { list?: unknown }): string | undefined {
@@ -684,6 +685,20 @@ export function repeatProp(node: { list?: unknown }): string | undefined {
 export function isCollectionLoop(node: { kind?: unknown; list?: unknown }): boolean {
   const l = node.list as Record<string, unknown> | undefined;
   return node.kind === 'repeat' && !!l && typeof l === 'object' && (Object.hasOwn(l, '$query') || Object.hasOwn(l, '$archive'));
+}
+
+/**
+ * Whether a repeat shows the rows of a list field of the entry its collection's layout is shown for (`{ $entry }`),
+ * rather than a list property or a collection's entries.
+ */
+export function isEntryListLoop(node: { kind?: unknown; list?: unknown }): boolean {
+  const l = node.list as Record<string, unknown> | undefined;
+  return node.kind === 'repeat' && !!l && typeof l === 'object' && Object.hasOwn(l, '$entry');
+}
+
+/** Whether a repeat shows rows its tree does not hold: a collection's entries, or an entry's list field's rows. */
+export function isRowLoop(node: { kind?: unknown; list?: unknown }): boolean {
+  return isCollectionLoop(node) || isEntryListLoop(node);
 }
 
 export interface RepeatNode extends NodeBase {

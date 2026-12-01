@@ -14,7 +14,7 @@ import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, 
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
-import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isCollectionLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
+import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isRowLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { validateRoute } from '@shared/routes';
@@ -1283,6 +1283,8 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     const condition = slot.field === 'when' || slot.field === 'unless';
     const b = condition ? conditionRef(slot.value) : isBindingRef(slot.value) ? slot.value : undefined;
     if (!b || !isEntryBinding(b)) continue;
+    // What a repeat repeats of the entry (its list field's rows) is checked with it (see ./collection-sources).
+    if (slot.field === 'list' && n.kind === 'repeat') continue;
     if (condition ? !conditionShapeValid(slot.value) : !plainBinding(b)) {
       out.push(`reads the entry field "${String(b.$entry).slice(0, 60)}" together with something else as its ${slot.field}; read one of them.`);
       continue;
@@ -1607,7 +1609,7 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
     if (n.kind === 'slot' && !def) out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: slots can only be placed inside a component definition.`, owner, nodeId: n.id });
     // Properties and list items belong to a component: a page or the shared header and footer has none to show. A
     // collection loop shows entries anywhere, and what its elements read of them is checked with it (below).
-    else if (n.kind === 'repeat' && !def && !isCollectionLoop(n)) out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: a repeat shows a component's list, so it can only be placed inside a component definition.`, owner, nodeId: n.id, site: n.id });
+    else if (n.kind === 'repeat' && !def && !isRowLoop(n)) out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: a repeat shows a component's list, so it can only be placed inside a component definition.`, owner, nodeId: n.id, site: n.id });
     else if (!def && bindingSlots(n).some((sl) => !readsEntry(owner.kind, sl) && !(inLoop.has(n.id) && readsRowField(sl)) && (sl.field === 'when' || sl.field === 'unless' ? conditionRef(sl.value) : isBindingRef(sl.value))))
       out.push({
         severity: 'error',

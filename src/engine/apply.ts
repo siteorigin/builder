@@ -2366,10 +2366,11 @@ function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult {
   const landed = slotLanding(state, op.owner, tree, op.parentId, list);
   let nodes: GraphNode[];
   if ((op.shape !== undefined || op.icon !== undefined) && (!op.primitive || op.primitive === 'slot' || op.primitive === 'repeat')) fail('Only a divider has a shape, and only a badge or a divider of shape "icon" starts with an icon.');
-  if ((op.query !== undefined || op.archive) && (op.primitive !== 'repeat' || op.bind !== undefined)) fail('A query (or the archive page\'s entries) is what a collection loop repeats: insert a "repeat" with it, and no "bind".');
-  if (op.primitive === 'repeat' && (op.query !== undefined || op.archive)) {
-    // A collection loop shows entries anywhere: a page, the header or footer, a layout or a component's design.
-    nodes = [loopNode(state, op.owner, { query: op.query, archive: op.archive })];
+  if ((op.query !== undefined || op.archive || op.entryList !== undefined) && (op.primitive !== 'repeat' || op.bind !== undefined)) fail('A query (the archive page\'s entries, or an entry\'s list field) is what a collection loop repeats: insert a "repeat" with it, and no "bind".');
+  if (op.primitive === 'repeat' && (op.query !== undefined || op.archive || op.entryList !== undefined)) {
+    // A collection loop shows entries anywhere: a page, the header or footer, a layout or a component's design. A
+    // repeat over an entry's list field, only in a collection's layout.
+    nodes = [loopNode(state, op.owner, { query: op.query, archive: op.archive, entryList: op.entryList })];
   } else if (op.primitive === 'slot' || op.primitive === 'repeat') {
     nodes = [structuralNode(state, op.owner, op.primitive, op.bind)];
   } else if (op.primitive) {
