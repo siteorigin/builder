@@ -514,9 +514,15 @@ function FailedSyncs({ syncs, held, disabled, flat = false }: { syncs: readonly 
     setState({ modal: null });
     noteContentChoice();
     const choice = contentChoiceCount();
-    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.pageId, s.post?.entryId, s.postView]);
-    const from = view(getState());
-    void openCollectionList(collectionId, () => view(getState()) === from && contentChoiceCount() === choice && !getState().modal);
+    const start = getState();
+    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.post?.entryId, s.postView]);
+    const from = view(start);
+    // Another page chosen, not one that stands in for a page removed meanwhile.
+    const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
+    // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
+    const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+    const closing = new Set(modals());
+    void openCollectionList(collectionId, () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && modals().every((d) => closing.has(d)));
   };
   return (
     <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-source-sync-review" aria-labelledby={`${baseId}-head`}>
