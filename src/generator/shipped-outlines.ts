@@ -15,6 +15,7 @@
 import type { Binding, ButtonAppearance, ComponentDefinition, GraphNode, ProjectState, TextTag } from '@shared/types';
 import { TreeBuilder, item, prop } from '@catalogue/dsl';
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { itemHeadingFor } from '@shared/item-heading';
 import { derived, isTracked } from './cache';
 
 type Build = (b: TreeBuilder) => string;
@@ -43,10 +44,7 @@ const itemTitle = (b: TreeBuilder, id: string, text: Binding, opts: Parameters<T
  * placement's `headingLevel` (`h2` when it has none it can use), and Heading 6 at most. Undefined for any other node.
  */
 export function itemHeadingTag(n: GraphNode, props: Readonly<Record<string, unknown>> | undefined): TextTag | undefined {
-  if (!ITEM_HEADINGS.has(n)) return undefined;
-  const chosen = props?.headingLevel;
-  const level = typeof chosen === 'string' ? /^h([1-6])$/.exec(chosen)?.[1] : undefined;
-  return `h${Math.min(Number(level ?? 2) + 1, 6)}` as TextTag;
+  return ITEM_HEADINGS.has(n) ? (itemHeadingFor(props?.headingLevel) as TextTag) : undefined;
 }
 
 /** The eyebrow, heading and lead most sections open with. */

@@ -6,6 +6,12 @@
  */
 export const ITEM_HEADING = '`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`';
 
+/** The tag ITEM_HEADING gives an item's title for a section's `headingLevel`. */
+export function itemHeadingFor(headingLevel: unknown): string {
+  const level = typeof headingLevel === 'string' ? /^h([1-6])$/.exec(headingLevel)?.[1] : undefined;
+  return `h${Math.min(Number(level ?? 2) + 1, 6)}`;
+}
+
 type AstNode = { type: string; start?: number; end?: number; [key: string]: unknown };
 
 /** Keys of a parsed Svelte source that hold no code. */
