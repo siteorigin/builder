@@ -158,15 +158,24 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   const toggle = (page: Page) => page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
   const left = (page: Page) => page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab !== 'seo');
 
-  it('narrows the list and the overview alike, by title, address, kind and collection', async () => {
+  it('narrows the list and the overview alike from one centre filter bar, with one live count', async () => {
     const page = await open(null);
     const all = await listed(page);
     const pages = all.filter((k) => k?.startsWith('page:'));
-    const search = page.locator('aside input[aria-label="Search by title or address"]');
-    const scope = page.locator('aside select[aria-label="Show"]');
+    // One set of search and filter controls across the whole SEO view, in the centre overview.
+    expect(await page.locator('input[aria-label="Search by title or address"]').count()).toBe(1);
+    expect(await page.locator('select[aria-label="Show"]').count()).toBe(1);
+    expect(await page.locator('aside input[aria-label="Search by title or address"]').count()).toBe(0);
+    expect(await page.locator('aside select[aria-label="Show"]').count()).toBe(0);
+    expect(await page.locator('[aria-live="polite"]').count()).toBe(1);
+    const search = page.locator('.seo-ov input[aria-label="Search by title or address"]');
+    const scope = page.locator('.seo-ov select[aria-label="Show"]');
+    const live = page.locator('.seo-ov [aria-live="polite"]');
     await search.fill('SPRING pottery');
     expect(await listed(page)).toEqual(['entry:posts:en_spring']);
     expect(await rows(page)).toEqual(['entry:posts:en_spring']);
+    expect(await live.textContent()).toBe(`1 of ${all.length} listed`);
+    expect(await page.locator('.seo-ov .seo-filter-count').textContent()).toBe(`1 of ${all.length} listed`);
     // The overview's counts stay the whole site's.
     expect(await page.locator('.seo-ov-summary').textContent()).toContain(`${all.length} pages and posts`);
     // An address, as a browser copies it.
@@ -177,6 +186,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await scope.selectOption('pages');
     expect(await listed(page)).toEqual(pages);
     expect((await rows(page)).sort()).toEqual([...pages].sort());
+    expect(await live.textContent()).toBe(`${pages.length} of ${all.length} listed`);
     // Exactly one of them is in the Tab order.
     expect(pages.length).toBeGreaterThan(1);
     expect(await page.locator('aside .seo-open[tabindex="0"]').count()).toBe(1);
@@ -188,37 +198,76 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await scope.selectOption('pages');
     await search.fill('spring');
     expect(await listed(page)).toEqual([]);
+    expect(await live.textContent()).toBe('No page or post matches');
     await scope.selectOption('collection:posts');
     await search.fill('nothing like it');
     expect(await listed(page)).toEqual([]);
     expect(await page.locator('.seo-ov-empty').textContent()).toContain('No page or post matches.');
     await page.locator('.seo-ov-empty button').click();
     expect(await listed(page)).toEqual(all);
+    expect(await live.textContent()).toBe('');
   });
 
-  it('keeps the chosen document open when the search leaves it out, and Back goes to what left it out', async () => {
-    const page = await open(services);
-    const search = page.locator('aside input[aria-label="Search by title or address"]');
-    await search.fill('summer');
-    expect(await listed(page)).toEqual(['entry:posts:en_summer']);
-    expect(await page.locator('[data-seo-doc="page:pg_services"]').count()).toBe(1);
-    // Escape empties the search first.
-    await search.press('Escape');
-    expect(await search.inputValue()).toBe('');
-    expect((await editor(page)).subject).toEqual(services);
-    await search.fill('summer');
+  it('keeps the chosen document open when a filter leaves it out, restores focus on Back and re-entry, and respects Escape', async () => {
+    const page = await open(null);
+    const search = page.locator('.seo-ov input[aria-label="Search by title or address"]');
+    const scope = page.locator('.seo-ov select[aria-label="Show"]');
+    // Filter by address, open the matching post, then change its slug so the old query no longer matches.
+    await search.fill('/blog/spring-pottery-classes');
+    expect(await rows(page)).toEqual(['entry:posts:en_spring']);
+    await page.locator('.seo-ov-row[data-seo-row="entry:posts:en_spring"] .seo-ov-open').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('[data-seo-doc="entry:posts:en_spring"]').waitFor();
+    await page.locator('#seo-view-address').fill('spring-kiln');
+    await page.locator('#seo-view-address').press('Enter');
+    await page.locator('.seo-address', { hasText: '/blog/spring-kiln/' }).waitFor({ state: 'attached' });
+    // Still open even though the old query no longer lists it in the sidebar.
+    expect(await listed(page)).toEqual([]);
+    expect(await page.locator('[data-seo-doc="entry:posts:en_spring"]').count()).toBe(1);
+    // Back returns to Search (what left it out), with the query intact and zero results announced.
     await page.locator('.seo-back').click();
     await focusIn(page, '.seo-ov .seo-search');
-    const kind = await open(services);
-    await kind.locator('aside select[aria-label="Show"]').selectOption('entries');
-    await kind.locator('.seo-back').click();
-    await focusIn(kind, '.seo-ov .seo-scope');
+    expect(await search.inputValue()).toBe('/blog/spring-pottery-classes');
+    expect(await page.locator('.seo-ov [aria-live="polite"]').textContent()).toBe('No page or post matches');
+    // Leaving and re-entering while the remembered row is excluded keeps the filter without focusing a missing row.
+    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'pages' }));
+    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'seo' }));
+    expect(await search.inputValue()).toBe('/blog/spring-pottery-classes');
+    expect(await rows(page)).toEqual([]);
+    // Escape in the search box empties the search first.
+    await search.focus();
+    await search.press('Escape');
+    expect(await search.inputValue()).toBe('');
+    // Focus a row, leave the SEO view and re-enter: the filter and focused row come back.
+    await scope.selectOption('pages');
+    const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"] .seo-ov-open');
+    await servicesRow.focus();
+    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'pages' }));
+    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'seo' }));
+    expect(await scope.inputValue()).toBe('pages');
+    await focusIn(page, '.seo-ov-row[data-seo-row="page:pg_services"]');
+    // Opening a document excluded by kind (e.g. from another panel) and returning focuses the kind selector.
+    await scope.selectOption('entries');
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
+    await page.locator('.seo-back').click();
+    await focusIn(page, '.seo-ov .seo-scope');
     // Words that match it too: the kind is still what left it out.
-    const both = await open(services);
-    await both.locator('aside select[aria-label="Show"]').selectOption('entries');
-    await both.locator('aside input[aria-label="Search by title or address"]').fill('s');
-    await both.locator('.seo-back').click();
-    await focusIn(both, '.seo-ov .seo-scope');
+    await search.fill('s');
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
+    await page.locator('.seo-back').click();
+    await focusIn(page, '.seo-ov .seo-scope');
+    // Leaving the document without clicking Back (as Escape does in Editor) still restores focus to the row.
+    await search.fill('');
+    await scope.selectOption('all');
+    await page.locator('.seo-ov-row[data-seo-row="page:pg_services"] .seo-ov-open').click();
+    await page.locator('[data-seo-doc="page:pg_services"]').waitFor();
+    await page.evaluate(() => (globalThis as unknown as Win).choose(null));
+    await focusIn(page, '.seo-ov-row[data-seo-row="page:pg_services"]');
+    // Clicking Overview in the sidebar keeps focus on the sidebar button.
+    await page.locator('.seo-ov-row[data-seo-row="page:pg_services"] .seo-ov-open').click();
+    await page.locator('[data-seo-doc="page:pg_services"]').waitFor();
+    await page.locator('aside .seo-open[data-seo="overview"]').click();
+    await focusIn(page, 'aside .seo-open[data-seo="overview"]');
   });
 
   it('changes a page address, refuses one in use, and opens the page once what was typed is saved', async () => {

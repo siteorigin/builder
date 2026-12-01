@@ -54,7 +54,13 @@ assert.equal(await placeShown.innerText(), home.title, 'the toolbar names Home')
 
 step('the Content tab starts the blog in one click, and a new post opens the writer');
 await win.locator('.rail [aria-label="Content"]').click();
-await win.locator('.posts-panel [data-starter="posts"]').click();
+await eventually(async () => assert.equal(await win.locator('.post-writer [data-starter="posts"]').isVisible(), true, 'the centre offers the starters'));
+assert.equal(await win.locator('.posts-panel [data-starter]').count(), 0, 'the sidebar does not repeat the starters');
+assert.equal(await win.locator('[role="group"][aria-label="Add a collection"]').count(), 1, 'one starter chooser across the workspace');
+assert.equal(await win.getByText(/Keep collections of things the site shows/).count(), 1, 'what a collection is is said once');
+assert.equal(await win.locator('.posts-panel [data-testid="posts-import"]').count(), 1, 'Import remains available in the sidebar');
+assert.doesNotMatch(await inspector.innerText(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
+await win.locator('.post-writer [data-starter="posts"]').click();
 await win.locator('.posts-panel').getByRole('button', { name: 'New post' }).click();
 await win.getByLabel('New post title').fill('Opening the kiln');
 await win.getByRole('button', { name: 'Create draft' }).click();

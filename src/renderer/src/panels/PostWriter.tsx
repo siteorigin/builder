@@ -46,6 +46,7 @@ import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from '.
 import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { EntryValueFields } from './EntryValueFields';
+import { AddCollection } from './AddCollection';
 import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 
 const MAX_EXCERPT = 320;
@@ -171,6 +172,10 @@ function unlinkSelection(root: HTMLElement): void {
  * comfortably wide. Stays mounted while hidden (another panel, the preview), so nothing typed, and no caret, is lost.
  */
 export function PostWriter({ hidden }: { hidden: boolean }) {
+  const snap = useStore((s) => s.snapshot);
+  const state = snap?.state;
+  const workspaceKey = snap?.workspaceKey;
+  const guest = useStore(shellRole) !== null;
   const post = useStore((s) => s.post);
   // With nothing open: what to do next, for the collection the list shows (lib/content nothingOpenNote).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
@@ -201,6 +206,17 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
       off();
     };
   }, [opening]);
+  const onCollectionMade = (id: string) => {
+    const cur = getState();
+    if (cur.snapshot?.workspaceKey !== workspaceKey) return;
+    if (!cur.post) setState({ contentCollection: id });
+    requestAnimationFrame(() => {
+      const now = getState();
+      if (now.snapshot?.workspaceKey !== workspaceKey || now.leftTab !== 'posts') return;
+      if (document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary, .posts-panel .posts-head-add')?.focus();
+    });
+  };
   return (
     <div
       className="post-writer"
@@ -214,12 +230,30 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
       <div className="post-hold" inert={!!opening} aria-busy={opening ? true : undefined}>
         {post && keep ? (
           <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
-        ) : (
+        ) : listed ? (
           <div className="post-none">
-            {!listed ? <Library aria-hidden="true" /> : isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
+            {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
             <p>{nothingOpenNote(listed)}</p>
           </div>
-        )}
+        ) : state ? (
+          guest ? (
+            <div className="post-none">
+              <Library aria-hidden="true" />
+              <p>The host’s project has no collections yet. Only the host can add one.</p>
+            </div>
+          ) : (
+            <div className="post-scroll content-start-scroll">
+              <div className="content-start">
+                <div className="content-start-head">
+                  <Library aria-hidden="true" />
+                  <h2>Add a collection</h2>
+                  <p>Keep collections of things the site shows: articles, people, projects or what clients say. Each starts with the fields it needs.</p>
+                </div>
+                <AddCollection state={state} onMade={onCollectionMade} />
+              </div>
+            </div>
+          )
+        ) : null}
       </div>
       {opening && (
         <div className="post-opening">

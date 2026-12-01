@@ -10,6 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
@@ -27,6 +28,8 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('engine/apply')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
   // The writer is put away while the open post is previewed, as the editor does.
   'function Editor() {',
   '  const previewing = useStore((s) => s.postView === "preview");',
@@ -42,11 +45,13 @@ const ENTRY = [
   // Main's side of an edit: checked against the revision it was planned for, applied, the project sent on, then answered.
   // Making an entry waits until the test lets it go; with `lag`, the project arrives after the answer, as it may.
   'window.edit = async (batch) => {',
-  '  const making = batch.operations.some((o) => o.type === "entry.create");',
+  '  const reqKey = useStore.getState().snapshot?.workspaceKey;',
+  '  const making = batch.operations.some((o) => o.type === "entry.create" || (window.holdCollection && o.type === "collection.create"));',
   '  if (making) await new Promise((r) => (window.release = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  if (making) window.release = null;',
   '  const s = useStore.getState().snapshot;',
+  '  if (s?.workspaceKey !== reqKey) return { ok: true, revision: s?.revision ?? 1, results: [], entryId: "h-stale" };',
   "  if (batch.operations.some((o) => o.type === window.refuse)) return { ok: false, revision: s.revision, error: { code: 'INVALID_OPERATION', message: 'That change could not be applied.' } };",
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   '  const r = applyOperations(s.state, batch.operations);',
@@ -62,6 +67,7 @@ const ENTRY = [
   '  bodies: () => Object.fromEntries(Object.values(useStore.getState().snapshot.state.collections.posts.entries).map((e) => [e.title, (e.body ?? []).map((b) => (b.spans ?? []).map((x) => x.text).join("")).join("\\n")])),',
   '  values: (c) => Object.fromEntries(Object.values(useStore.getState().snapshot.state.collections[c].entries).map((e) => [e.title, e.values])),',
   '  open: () => { const p = useStore.getState().post; return p && useStore.getState().snapshot.state.collections[p.collectionId].entries[p.entryId]?.title; },',
+  '  contentCollection: () => useStore.getState().contentCollection,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The control with focus, by its name: its own label, or the label it is under.
   '  focused: () => { const a = document.activeElement; return a === document.body ? "body" : a?.getAttribute("aria-label") ?? a?.labels?.[0]?.textContent ?? a?.className ?? null; },',
@@ -154,7 +160,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     expect(await page.locator('#writer .post-title-input').inputValue()).toBe('Post 1');
     expect(await page.locator('#writer .post-body').textContent()).toBe('The first post.');
   }
-  async function mount(state: ProjectState, post: string | null, collection: string) {
+  async function mount(state: ProjectState, post: string | null, collection: string | null) {
     await page.evaluate(([state, post, usage, collection]) => (globalThis as unknown as { mount(s: unknown, p: unknown, u: unknown, c: unknown): void }).mount(state, post, usage, collection), [state as unknown, post, assetUsages(state), collection] as const);
   }
   const mountBlog = async () => {
@@ -178,7 +184,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   });
@@ -369,5 +375,65 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     // Saved as the field's value once it is left, as typing there is.
     await role.blur();
     await expect.poll(async () => (await so<Record<string, Record<string, unknown>>>('values', team.collectionId))['Ada Potter']?.role).toBe('Head potter');
+  });
+
+  it('offers first-collection starters once in the centre for the host, without repeating the instruction in the sidebar', async () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    await mount(empty, null, null);
+    // Starters and the collection explanation live in the centre alone.
+    expect(await page.locator('#writer [data-starter="posts"]').count()).toBe(1);
+    expect(await page.locator('#panel [data-starter]').count()).toBe(0);
+    expect(await page.locator('[role="group"][aria-label="Add a collection"]').count()).toBe(1);
+    expect(await page.getByText(/Keep collections of things the site shows/).count()).toBe(1);
+    expect(await page.getByText(/Add a collection in the Content list/).count()).toBe(0);
+    // The sidebar keeps its header, neutral empty status and host-only Import action.
+    expect(await page.locator('#panel [data-testid="posts-import"]').count()).toBe(1);
+    expect(await page.locator('#panel').textContent()).toContain('No collections yet.');
+    // Returning from Custom collection restores focus to the Custom collection button.
+    await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).click();
+    await page.locator('#writer form[aria-label="New collection"]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#writer [data-starter="posts"]').waitFor();
+    expect(await page.evaluate(() => document.activeElement?.textContent ?? '')).toContain('Custom collection…');
+    // Choosing a starter creates the collection and selects it.
+    await page.locator('#writer [data-starter="posts"]').click();
+    await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['posts']);
+    expect(await page.locator('#panel').getByRole('button', { name: 'New post' }).count()).toBe(1);
+  });
+
+  it('shows one host-only message in the centre for live-session guests with no collections', async () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      await mount(empty, null, null);
+      const snap = await so<Record<string, unknown>>('snapshot');
+      await so('set', {
+        snapshot: { ...snap, workspaceKey: 'remote:join-1' },
+        remote: { phase: 'admitted', joinId: 'join-1', role, projectName: 'Riverside Studio', participants: [] }
+      });
+      expect(await page.locator('#writer').textContent()).toContain('The host’s project has no collections yet. Only the host can add one.');
+      expect(await page.getByText('The host’s project has no collections yet. Only the host can add one.').count()).toBe(1);
+      expect(await page.locator('[data-starter]').count()).toBe(0);
+      expect(await page.locator('[data-testid="posts-import"]').count()).toBe(0);
+    }
+  });
+
+  it('ignores a first-collection commit that lands after switching to another project', async () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    await mount(empty, null, null);
+    await set('holdCollection', true);
+    await page.locator('#writer [data-starter="posts"]').click();
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    // Switch to another project opening before the commit answers.
+    const other = createStarterState('business', 'Other Studio', false);
+    await so('set', {
+      snapshot: { workspaceKey: 'other', dir: '/other', state: other, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null },
+      contentCollection: null,
+      post: null
+    });
+    await release();
+    await page.waitForTimeout(50);
+    expect(await page.evaluate(() => (globalThis as unknown as { so: { snapshot(): { workspaceKey: string } } }).so.snapshot().workspaceKey)).toBe('other');
+    expect(await page.evaluate(() => document.querySelector('#writer [data-starter="posts"]') !== null)).toBe(true);
+    expect(await page.evaluate(() => (globalThis as unknown as { so: { contentCollection(): string | null } }).so.contentCollection())).toBeNull();
   });
 });

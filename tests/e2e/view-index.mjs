@@ -20,7 +20,7 @@ const emptyCard = win.locator('#canvas-empty-title');
 
 step('a blog with two published posts');
 await openRail('Content');
-await win.locator('.posts-panel [data-starter="posts"]').click();
+await win.locator('.post-writer [data-starter="posts"]').click();
 await eventually(async () => assert.ok((await snapshot()).state.collections?.posts, 'the blog is in the project'), 20000);
 const r = await apply(
   [

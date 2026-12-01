@@ -276,12 +276,11 @@ export function previewShowingNote(collection: Pick<Collection, 'settings'> | un
 }
 
 /**
- * What the Content workspace says while nothing is open, as the writer and the Inspector both say it: where the list
- * starts (no collection yet), its first entry (an empty collection, with the verb its own button uses), or one to
- * choose. A synced collection's entries are made at its source, so it never offers a new one.
+ * What the Content workspace says while a collection is shown with no entry open, as the writer and the Inspector both
+ * say it: its first entry (an empty collection, with the verb its own button uses), or one to choose. A synced
+ * collection's entries are made at its source, so it never offers a new one.
  */
-export function nothingOpenNote(collection: Collection | undefined): string {
-  if (!collection) return 'Add a collection in the Content list to keep articles, people, projects or what clients say.';
+export function nothingOpenNote(collection: Collection): string {
   const noun = entryNounLower(collection);
   const name = collection.settings.name;
   if (!Object.keys(collection.entries).length)
@@ -290,13 +289,12 @@ export function nothingOpenNote(collection: Collection | undefined): string {
 }
 
 /**
- * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, write or add
- * its first one when it has none, or, before the first collection, add one. A synced collection's entries are changed
- * at its source, never here. Each names the collection, so two with the same noun never read alike. Starts in lower
- * case unless it starts with that name, to follow "No essay open: " or "·".
+ * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, or write or
+ * add its first one when it has none. A synced collection's entries are changed at its source, never here. Each names
+ * the collection, so two with the same noun never read alike. Starts in lower case unless it starts with that name, to
+ * follow "No essay open: " or "·".
  */
-export function nothingOpenStep(collection: Collection | undefined): string {
-  if (!collection) return 'add a collection in the Content list';
+export function nothingOpenStep(collection: Collection): string {
   const name = collection.settings.name;
   if (isReadOnlyCollection(collection)) return `${name} is changed at its source`;
   if (!Object.keys(collection.entries).length) return `${collection.settings.id === POSTS_COLLECTION_ID ? 'write' : 'add'} one in ${name}`;
