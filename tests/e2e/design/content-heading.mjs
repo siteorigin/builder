@@ -82,7 +82,7 @@ try {
   await panel.locator('.posts-empty').waitFor({ timeout: 15000 });
   await shot('renamed-empty', '.posts-panel .posts-empty');
   // Its composer: with nothing to open yet, the chip points to the first essay.
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await win.locator('.composer .scope-chip').waitFor({ timeout: 10000 });
   await shot('renamed-empty-ai', '.composer .scope-chip');
   await openInspector(win);
@@ -152,7 +152,7 @@ try {
 
   // The AI composer, with nothing open: its target chip for the renamed blog, then for another collection.
   await apply([{ type: 'collection.update', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }], 'Name it Journal again');
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await win.locator('.composer').waitFor({ timeout: 10000 });
   await pause(400);
   await shot('renamed-ai', '.composer .scope-chip');

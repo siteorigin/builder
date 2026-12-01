@@ -358,6 +358,60 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('ai');
   });
 
+  it('has no Sidebar, Right panel or AI button in the toolbar, whichever panels show, and the keys and the View menu still show and hide each (#2966)', async () => {
+    await open(1440);
+    const bar = () => page!.locator('.toolbar');
+    for (const name of ['Sidebar', 'Right panel', 'AI']) expect(await bar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
+    await page!.locator('.canvas').focus();
+    // The sidebar: its key and the View menu.
+    expect(await page!.locator('#editor-sidebar').isVisible()).toBe(true);
+    await page!.keyboard.press('Meta+Backslash');
+    expect(await page!.evaluate(`window.__store.getState().leftTab`)).toBe(null);
+    expect(await route(`runViewMenuAction('sidebar', 'w1')`)).toBe(true);
+    expect(await page!.evaluate(`window.__store.getState().leftTab`)).toBe('pages');
+    // The right panel and the AI.
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    await expectShown({ dock: null, ai: false });
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    await expectShown({ dock: 'Inspector', ai: false });
+    await page!.keyboard.press('Meta+j');
+    await expectShown({ dock: null, ai: true });
+    expect(await route(`runViewMenuAction('ai', 'w1')`)).toBe(true);
+    await expectShown({ dock: 'Inspector', ai: false });
+  });
+
+  it('hides the sidebar with the mouse from inside a workspace, the workspace staying, and shows it again from its seam (#2966)', async () => {
+    await open(1440);
+    for (const list of ['seo', 'site'] as const) {
+      await page!.evaluate(`window.__set({ leftTab: ${JSON.stringify(list)} })`);
+      expect(await page!.evaluate(`window.__store.getState().workspace`)).toBe(list);
+      expect(await page!.locator('#editor-sidebar').isVisible()).toBe(true);
+      // The seam's grip opens the width menu, whose last choice hides the sidebar.
+      await page!.getByRole('button', { name: 'Sidebar width' }).click();
+      await page!.getByRole('menuitem', { name: 'Hide sidebar' }).click();
+      expect(await page!.evaluate(`[window.__store.getState().leftTab, window.__store.getState().workspace]`)).toEqual([null, list]);
+      expect(await page!.locator('#editor-sidebar').isVisible()).toBe(false);
+      // The seam stays at the edge, and Enter on it brings the workspace's own list back.
+      await expect.poll(() => page!.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Resize sidebar');
+      await page!.keyboard.press('Enter');
+      expect(await page!.evaluate(`[window.__store.getState().leftTab, window.__store.getState().workspace]`)).toEqual([list, list]);
+    }
+  });
+
+  it('hands focus to the left rail’s matching button when the sidebar hides around it, and to the right rail’s when the panels do (#2966)', async () => {
+    await open(1440);
+    await page!.locator('#editor-sidebar [tabindex], #editor-sidebar button, #editor-sidebar input').first().focus();
+    expect(await page!.evaluate(`!!document.activeElement?.closest('#editor-sidebar')`)).toBe(true);
+    await page!.keyboard.press('Meta+Backslash');
+    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail:not(.rail-right)') ? document.activeElement.getAttribute('aria-label') : null`)).toBe('Pages');
+    // The AI hides around focus in its column: the AI's own rail button takes it, never a button in the toolbar.
+    await item('AI').click();
+    await page!.locator('#editor-ai .ai-column-title').focus();
+    await page!.keyboard.press('Meta+j');
+    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('ai');
+    expect(await page!.evaluate(`!!document.activeElement?.closest('.toolbar')`)).toBe(false);
+  });
+
   it('visits the right panel with F6 when its view has nothing to press, beside the SEO view', async () => {
     await open(1440);
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);

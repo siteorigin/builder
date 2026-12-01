@@ -267,7 +267,8 @@ await win.screenshot({ path: join(SHOTS, 'posts-preview-draft.png') });
 
 step('a visitor’s link from the post: the editor names where they went, and Back names the post again (#578)');
 // With the sidebar hidden, so nothing depends on the Posts panel showing.
-await win.locator('.toolbar [aria-label="Sidebar"]').click();
+await win.getByRole('button', { name: 'Sidebar width' }).click();
+await win.getByRole('menuitem', { name: 'Hide sidebar' }).click();
 await eventually(async () => assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'the sidebar is hidden'));
 /** Follow a link on the page as a visitor does, once the page is ready for one, and wait to be there. */
 const visit = async (link, to) => {

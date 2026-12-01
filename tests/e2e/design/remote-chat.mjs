@@ -184,7 +184,7 @@ await win.waitForSelector('.editor .toolbar .remote-pill');
 await pause(800);
 
 const openAi = async () => {
-  const toggle = win.locator('.toolbar .ai-toggle');
+  const toggle = win.locator('.rail-right [data-rail="ai"]');
   await toggle.waitFor();
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
   await win.locator('#editor-ai').waitFor();

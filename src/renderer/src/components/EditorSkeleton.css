@@ -10,8 +10,8 @@
   /* The toolbar's own tracks (Toolbar.css), tier by tier, so its centre group sits where the real one will. */
   /* The start column takes what the identity needs, capped by the centre and end groups' widths, which the toolbar
      measures and the outline takes as typical figures for each tier. */
-  .sk-toolbar { --start-need: 430px; --sk-rest: 774px; display: grid; grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--sk-rest) - 36px)), 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 18px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
-  .sk-toolbar.mac { --start-need: 496px; }
+  .sk-toolbar { --start-need: 536px; --sk-rest: 774px; display: grid; grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--sk-rest) - 16px)), 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 8px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+  .sk-toolbar.mac { --start-need: 604px; }
   .sk-toolbar:not([data-tier='full']) { --sk-rest: 608px; }
   /* The overflow toolbar wraps under its identity's floor as the real one does (Toolbar.css); its end group is held at
      the real one's width, so the outline wraps where the toolbar will. */
@@ -23,20 +23,19 @@
   .sk-toolbar[data-tier='overflow'] .sk-toolbar-end { min-width: 276px; margin-left: auto; }
   .sk-toolbar.mac .sk-toolbar-start { padding-left: 68px; }
   /* The window's chrome off macOS, kept free as the toolbar keeps it (Toolbar.css). */
-  .sk-toolbar:not(.mac) { --start-need: calc(430px + var(--chrome-start, 0px)); --sk-rest: calc(774px + var(--chrome-end, 0px)); min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px)); }
+  .sk-toolbar:not(.mac) { --start-need: calc(536px + var(--chrome-start, 0px)); --sk-rest: calc(774px + var(--chrome-end, 0px)); min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px)); }
   .sk-toolbar:not(.mac):not([data-tier='full']) { --sk-rest: calc(608px + var(--chrome-end, 0px)); }
   .sk-toolbar:not(.mac):not([data-tier='overflow']) .sk-toolbar-start { padding-left: var(--chrome-start, 0px); }
   .sk-toolbar:not(.mac):not([data-tier='overflow']) .sk-toolbar-end { padding-right: var(--chrome-end, 0px); }
-  .sk-toolbar:not(.mac)[data-tier='overflow'] { --start-need: 430px; padding-left: calc(12px + var(--chrome-start, 0px)); padding-right: calc(12px + var(--chrome-end, 0px)); }
+  .sk-toolbar:not(.mac)[data-tier='overflow'] { --start-need: 536px; padding-left: calc(12px + var(--chrome-start, 0px)); padding-right: calc(12px + var(--chrome-end, 0px)); }
   .sk-toolbar-start, .sk-toolbar-mid, .sk-toolbar-end { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .sk-toolbar-end { justify-content: flex-end; }
-  /* The start group spaced as the toolbar's (Toolbar.css): its mark (4px clear of the rest), the sidebar button, and the
+  /* The start group spaced as the toolbar's (Toolbar.css): its mark and the
      project's name, known already and set as the toolbar will set it, so the editor takes its place without the words
      moving. */
   .sk-toolbar-start { gap: 6px; }
   .sk-toolbar .sk-name { min-width: 0; padding: 0 4px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .sk-toolbar .sk-bar { height: 28px; border-radius: var(--r-sm); }
-  .sk-toolbar .sk-switcher { width: 28px; margin-right: 4px; }
   .sk-toolbar .sk-title { width: 180px; height: 12px; }
   .sk-toolbar .sk-segment { width: 148px; }
   .sk-toolbar .sk-field { width: 220px; }

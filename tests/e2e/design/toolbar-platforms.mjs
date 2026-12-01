@@ -200,9 +200,9 @@ for (const platform of PLATFORMS) {
   await pause(250);
   await shot('mark-hover', '.toolbar-mark:hover', { themes: ['light', 'dark'], area: 'start', keepPointer: true });
   await win.mouse.move(24, H - 60);
-  // Sidebar comes before the App menu's mark (#2888).
-  await win.locator('.toolbar [aria-label="Sidebar"]').focus();
-  await win.keyboard.press('Tab');
+  // The mark is the bar's first control (#2966): Shift+Tab from the Project menu lands on it from the keyboard.
+  await win.locator('.toolbar-project').focus();
+  await win.keyboard.press('Shift+Tab');
   await pause(200);
   await shot('mark-focus', '.toolbar-mark:focus-visible', { themes: ['light'], area: 'start' });
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -226,10 +226,10 @@ for (const platform of PLATFORMS) {
 
   // Both side panels hidden: every toggle at rest.
   await openRail('Pages', false);
-  await win.locator('.toolbar [aria-label="Right panel"]').click();
+  await win.locator('.rail-right [data-rail="inspect"]').click();
   await pause(600);
   await shot('panels-closed', '.toolbar', { themes: ['light'] });
-  await win.locator('.toolbar [aria-label="Right panel"]').click();
+  await win.locator('.rail-right [data-rail="inspect"]').click();
   await openRail('Pages');
   await pause(400);
 

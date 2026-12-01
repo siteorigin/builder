@@ -410,7 +410,7 @@ try {
   assert.deepEqual([far.details.reason, far.details.dispatched, far.retryable], ['outside-window', 'none', false]);
   failed(await call('ui.press', { key: 'Shift+Hyper' }), 'BAD_REQUEST', 'an unknown key');
   assert.equal(failed(await call('ui.select', { target: { ref: edgeNow.ref }, option: { label: 'x' } }), 'NOT_ACTIONABLE', 'choosing in something that is not a list').details.reason, 'not-a-select');
-  assert.equal(failed(await call('ui.fill', { target: { ref: (await find({ role: 'button', name: 'Right panel', scope: 'editor' })).ref }, text: 'x', waitMs: 200 }), 'NOT_ACTIONABLE', 'filling a button').details.reason, 'not-editable');
+  assert.equal(failed(await call('ui.fill', { target: { ref: (await find({ role: 'button', name: 'Inspector', scope: 'editor' })).ref }, text: 'x', waitMs: 200 }), 'NOT_ACTIONABLE', 'filling a button').details.reason, 'not-editable');
   // Screenshot points that no longer hold: replaced by a newer screenshot, and off the image.
   const older = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;
   const newer = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;

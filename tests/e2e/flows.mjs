@@ -641,7 +641,7 @@ assert.equal(
 await eventually(async () => assert.equal(await previewReading.count(), shownBefore + 1, 'the preview shows the placed copy beside the Gallery’s'));
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Image' }).waitFor();
 // Edit on the selection chip moves focus to the first control in the inspector, a picker button included.
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await win.locator('#dock-panel-inspect').waitFor({ state: 'hidden' });
 await win.locator('.ov-chip .chip-text', { hasText: 'Inspect' }).click();
 await eventually(async () => {
@@ -1082,7 +1082,7 @@ step('site styles and chat panels');
 await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 await win.screenshot({ path: join(OUT, '13-styles.png') });
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await win.locator('.chat-empty').waitFor(); // No provider is connected in this run.
 await win.screenshot({ path: join(OUT, '14-chat.png') });
 if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();

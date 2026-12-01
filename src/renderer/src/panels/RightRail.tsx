@@ -24,7 +24,7 @@ export function pressRightRail(id: RightRailId) {
 /**
  * The right rail (#2965), at the window's right edge, the left rail's match: AI, a rule, then the right panel's views,
  * the Inspector and Site styles. Each button shows its panel, and the pressed one hides it again, while the rail stays.
- * The pressed buttons are what the window shows. The AI button carries the run's state, as the toolbar's AI toggle does,
+ * The pressed buttons are what the window shows. The AI button carries the run's state,
  * so a run working or waiting for an answer is seen while the column is hidden. A guest's role and Content mode leave
  * out what they don't open.
  */

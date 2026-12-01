@@ -210,29 +210,23 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(problems).toEqual([]);
   });
 
-  it("offers a host's AI from More where the overflow toolbar has no room for its toggle (#2895)", async () => {
+  it("keeps the AI and the panels out of the bar and out of More, where the overflow toolbar has no room for them either (#2966)", async () => {
     const page = await open('win32', 1100);
     const set = (patch: unknown) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
     const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await set({ ...statuses.find(([s]) => s === 'hosting')![2], aiOpen: false });
     await frames();
     expect(await page.locator('.toolbar').getAttribute('data-tier')).toBe('overflow');
-    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(0);
+    for (const name of ['AI', 'Sidebar', 'Right panel']) expect(await page.locator('.toolbar').getByRole('button', { name, exact: true }).count(), name).toBe(0);
     await page.locator('.toolbar-more').click();
-    await page.getByRole('menuitem', { name: 'Show AI' }).click();
-    await page.locator('.toolbar-more').click();
-    expect(await page.getByRole('menuitem', { name: 'Hide AI' }).count()).toBe(1);
+    expect(await page.getByRole('menuitem', { name: /AI/ }).count()).toBe(0);
+    expect(await page.getByRole('menuitem', { name: /sidebar|panel/i }).count()).toBe(0);
     await page.keyboard.press('Escape');
-    // Covered, the canvas has no More, and the toggle takes its place.
+    // Covered, the canvas has no More, and the bar still has no AI button.
     await set({ workspace: 'seo' });
     await frames();
     expect(await page.locator('.toolbar-more').count()).toBe(0);
-    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(1);
-    // Out of the session, the toggle stays in the bar beside More.
-    await set({ workspace: null, live: { phase: 'idle', lastError: null } });
-    await frames();
-    expect(await page.locator('.toolbar-more').count()).toBe(1);
-    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(1);
+    expect(await page.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     await page.context().close();
   });
 

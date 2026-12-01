@@ -79,7 +79,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 type Role = 'collaborator' | 'copy-editor' | 'viewer';
 type Fit = { width: number; tier: string | null; overflow: number; clipped: string[]; overlap: number };
-type Session = { remote?: Record<string, unknown>; live?: Record<string, unknown>; publish?: Record<string, unknown> };
+type Session = { remote?: Record<string, unknown>; live?: Record<string, unknown>; publish?: Record<string, unknown>; project?: unknown };
 
 /** The exact first widths of the full toolbar are measured against macOS's own fonts; elsewhere the browser's fonts differ. */
 const macFonts = process.platform === 'darwin';
@@ -151,7 +151,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     await page.clock.setFixedTime(NOW);
-    const project = json(palettes === 'dual' ? dual : single);
+    const project = json(session.project ?? (palettes === 'dual' ? dual : single));
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -283,7 +283,8 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
         for (const width of widths(TOOLBAR_FULL_MIN.hosting)) await fitsAt(width, TOOLBAR_FULL_MIN.hosting, session, palettes);
       }
     }
-    expect((await fit(1440, host())).tier).toBe('compact');
+    // With no panel buttons in the bar (#2966), the widest live pill still has the full toolbar at 1440px.
+    expect((await fit(1440, host())).tier).toBe('full');
     expect((await fit(1640, host())).tier).toBe('full');
     // A host's toolbar at the 1100px minimum keeps Zoom, Settings and
     // Preview colors in its More menu.
@@ -305,5 +306,36 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(compact.tier).toBe('compact');
     expect(await preview().innerText()).toBe('');
     expect(Math.round((await preview().boundingBox())!.width)).toBe(28);
+  });
+
+  // A project and page named to about 20 characters each, in a website with a dark palette too.
+  const named = (name: string, title: string) => ({ ...dual, site: { ...dual.site, name }, pages: Object.fromEntries(Object.entries(dual.pages).map(([id, p]) => [id, id === dual.site.homePageId ? { ...p, title } : p])) });
+  const long = named('Harbour Lane Studios', 'Twenty Char Page Nam');
+
+  it('has no Sidebar, Right panel or AI button at 1280 or 1440px, for every session role (#2966)', async () => {
+    const sessions: [string, Session][] = [['local', {}], ['host', host()], ['collaborator', guest('collaborator')], ['copy editor', guest('copy-editor')], ['viewer', guest('viewer')]];
+    for (const [name, session] of sessions) {
+      for (const width of [1280, 1440]) {
+        await fit(width, session, 'dual');
+        const bar = page!.locator('.toolbar');
+        for (const button of ['Sidebar', 'Right panel', 'AI']) expect(await bar.getByRole('button', { name: button, exact: true }).count(), `${name} at ${width}: ${button}`).toBe(0);
+        expect(await bar.locator('.toolbar-sidebar, .ai-toggle').count(), `${name} at ${width}`).toBe(0);
+      }
+    }
+  });
+
+  it('shows a project and a page name of 20 characters in full, and Edit and Preview with their labels, at 1440px, locally and hosting (#2966)', async () => {
+    for (const session of [{ project: long }, { ...host(), project: long }]) {
+      const r = await fit(1440, session, 'dual');
+      expect(r.tier).toBe('full');
+      expect(fits(r)).toEqual(fitted(1440));
+      // Neither name is shortened: each shows all of its text. The room is measured against macOS's fonts; elsewhere the
+      // browser's are wider, so only the toolbar's own fit is held there.
+      const cut = await page!.evaluate(`[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => [el.textContent, el.scrollWidth > el.clientWidth + 0.5])`);
+      if (macFonts) expect(cut).toEqual([['Harbour Lane Studios', false], ['Twenty Char Page Nam', false]]);
+      const mode = page!.getByRole('radiogroup', { name: 'Mode', exact: true });
+      expect(await mode.getByRole('radio', { name: 'Edit', exact: true }).innerText()).toBe('Edit');
+      expect(await mode.getByRole('radio', { name: 'Preview', exact: true }).innerText()).toBe('Preview');
+    }
   });
 });

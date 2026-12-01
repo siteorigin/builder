@@ -2939,17 +2939,6 @@ export const INTERACTIONS: Interaction[] = [
   },
   // ---- settings ----
   {
-    id: 'settings.ai-column-overflow',
-    area: 'settings',
-    intent: 'Show or hide the AI column from a host’s narrowest toolbar',
-    start: 'Hosting a live session in a window too narrow for the AI toggle beside the live Share pill',
-    routes: ['item:Toolbar:Show AI', 'item:Toolbar:Hide AI'],
-    outcome: 'The AI toggle leaves the bar for More, which shows the AI’s running state; Show AI and Hide AI there open and close the AI column, focus goes to More when the column hides, and the toggle comes back to the bar when a view covers the canvas or outside a session',
-    scenario: 'unit fixtures · hosting state',
-    proof: [{ test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit', step: "offers a host's AI from More where the overflow toolbar has no room for its toggle (#2895)" }],
-    gaps: []
-  },
-  {
     id: 'settings.provider',
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
@@ -3102,7 +3091,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the sidebar hides from the menu, focus going to the view’s rail button, and shows again' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a drag ends when the layout changes under it, instead of jumping' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own' },
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the views in that order' },
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the right rail in that order, and Enter shows the focused view' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
       { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },

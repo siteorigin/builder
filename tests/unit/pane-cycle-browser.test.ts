@@ -25,7 +25,7 @@ const ENTRY = [
 const PAGE = `<!doctype html><meta charset="utf-8"><body>
 <div class="editor">
   <header class="toolbar">
-    <div class="toolbar-start"><button id="sidebar-toggle">Sidebar</button><button class="toolbar-mark" id="mark">App</button><button class="toolbar-project" id="project">Site</button><button class="toolbar-page" id="page">Home</button></div>
+    <div class="toolbar-start"><button class="toolbar-mark" id="mark">App</button><button class="toolbar-project" id="project">Site</button><button class="toolbar-page" id="page">Home</button></div>
     <div class="toolbar-center"><button id="width">Desktop</button></div>
   </header>
   <div class="mode-band" role="region"><button id="done">Done editing</button></div>
@@ -188,7 +188,7 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     // A guest's project is named, not a menu.
     await page.evaluate(`document.getElementById('project').outerHTML = '<span class="toolbar-project">Site</span>'`);
     await page.locator('#status').focus();
-    expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
+    expect(await walk('F6', 1)).toEqual(['mark']);
   });
 
   it('passes over a pane whose stop will not take focus, and lands on the right panel’s or the AI column’s heading when it has no control', async () => {

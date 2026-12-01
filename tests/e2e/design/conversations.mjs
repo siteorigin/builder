@@ -105,7 +105,7 @@ await win.locator('.recent-card', { hasText: 'Harbour Lane Studio' }).click();
 await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1000);
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 
 const openManager = async () => {

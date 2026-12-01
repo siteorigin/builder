@@ -1,10 +1,10 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
-import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
+import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, useStore } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
@@ -24,35 +24,10 @@ import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
-import { aiChatOffered, confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
-import { useAskAiKeys } from '../lib/ask-ai-key';
-import { useAiRunMark } from '../lib/ai-run-mark';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
-
-/**
- * The AI column's toggle (#2895), beside the right panel's: it shows and hides the column, and carries the run's state
- * the column's own head does, so a run working or waiting for an answer is seen with the column hidden: a solid pulse
- * while it works, a ring while it waits for the author. Only where the editor offers the AI (a guest viewer or copy
- * editor has none).
- */
-function AiToggle() {
-  const offered = useStore(aiChatOffered);
-  const aiOpen = useStore((s) => s.aiOpen);
-  const { aria } = useAskAiKeys();
-  const run = useAiRunMark();
-  if (!offered) return null;
-  // The key shows the column from anywhere, and hides it only from inside: the toggle names it where it does the same.
-  return (
-    <Tooltip label={aiOpen ? 'Hide AI' : 'Show AI'} shortcut={aiOpen ? undefined : 'askAi'} state={run ? `AI: ${run.label}` : undefined}>
-      <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} aria-label="AI" data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
-        <Sparkles />
-        {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
-      </button>
-    </Tooltip>
-  );
-}
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -87,7 +62,6 @@ export function Toolbar() {
   const zoom = useStore((s) => s.zoom);
   const previewScheme = useStore((s) => s.previewScheme);
   const mode = useStore((s) => s.mode);
-  const leftTab = useStore((s) => s.leftTab);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
   // the writer (#578). The SEO view names itself (#700). While either covers the canvas, the canvas's own controls
   // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
@@ -107,7 +81,6 @@ export function Toolbar() {
   const runStatus = useStore(editRunStatus);
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
-  const dockOpen = useStore((s) => s.dockOpen);
   const hasConflict = useStore((s) => (s.snapshot?.conflicts.length ?? 0) > 0);
   // A save that failed, until one succeeds again (or, when it did not finish, until the project is reopened).
   const saveFailure = useStore((s) => s.snapshot?.saveFailure ?? null);
@@ -162,7 +135,7 @@ export function Toolbar() {
   const isMac = api.platform === 'darwin';
   // In a narrow window the Edit and Preview labels go first, then Zoom and Preview colors move into a More menu, and
   // narrower still (the editor zoomed in) the controls wrap onto rows under the names (Toolbar.css), so the page
-  // switcher, the preview controls, Undo, Redo, the panel toggles and Export (or, for a guest, Leave session) always
+  // switcher, the preview controls, Undo, Redo and Export (or, for a guest, Leave session) always
   // fit. A live session's wider controls take the labels sooner (#1342). Any session at all counts, starting and
   // ending too, so the toolbar keeps one tier through a session rather than changing as its pill does.
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
@@ -172,15 +145,6 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
-  // A host's widest end (the live Share pill) leaves the overflow toolbar no room for the AI toggle: it joins Zoom and
-  // Preview colors in More, and the save state still says when the AI works or waits (#2895). Covered, the canvas has
-  // no More, and the toggle takes its place.
-  const aiInMore = tier === 'overflow' && session === 'hosting' && !covered;
-  const aiOffered = useStore(aiChatOffered);
-  const aiOpen = useStore((s) => s.aiOpen);
-  // There, More carries the AI's run mark in its place.
-  const aiRun = useAiRunMark();
-  const moreRun = aiInMore && aiOffered ? aiRun : null;
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
   // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
@@ -426,8 +390,7 @@ export function Toolbar() {
   moreRows.current = [
     { heading: 'Zoom' },
     ...zoomItems,
-    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []),
-    ...(aiInMore && aiOffered ? [{ separator: true }, { label: aiOpen ? 'Hide AI' : 'Show AI', icon: <Sparkles />, onSelect: () => setState({ aiOpen: !aiOpen }) }] : [])
+    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -516,11 +479,6 @@ export function Toolbar() {
   return (
     <header ref={header} className={`toolbar drag${isMac ? ' mac' : ''}`} data-tier={tier} onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}>
       <div className="toolbar-start">
-        <Tooltip label="Show or hide the sidebar" shortcut="toggleSidebar">
-          <button className="icon-btn toolbar-sidebar" aria-pressed={!!leftTab} aria-label="Sidebar" onClick={toggleSidebar}>
-            <PanelLeft />
-          </button>
-        </Tooltip>
         {/* App › Project › Page (#2888): the mark opens the App menu, the project's name its own menu, and the page's
             name the site's pages. */}
         <Tooltip label="App" state={remoteShell ? 'Leave the live session, or App settings' : 'Your projects, live sessions and App settings'}>
@@ -701,18 +659,11 @@ export function Toolbar() {
           </button>
         </Tooltip>
         <div className="toolbar-divider" role="presentation" />
-        <Tooltip label="Show or hide the right panel" shortcut="toggleRightPanel">
-          <button className="icon-btn" aria-pressed={dockOpen} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
-            <PanelRight />
-          </button>
-        </Tooltip>
-        {!aiInMore && <AiToggle />}
         {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
         {tier === 'overflow' && !covered && (
-          <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}${aiInMore && aiOffered ? ' and AI' : ''}${moreRun ? `. AI: ${moreRun.label}` : ''}`}>
+          <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}`}>
             <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
               <Ellipsis />
-              {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
             </button>
           </Tooltip>
         )}

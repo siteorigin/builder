@@ -159,12 +159,12 @@ export function resizePanel(
  * session into its icon. 'overflow' also moves Zoom and Settings into a More menu. The thresholds are for
  * macOS, whose traffic lights take 70px of the toolbar. Elsewhere the window's own chrome takes other room
  * (ToolbarChrome): the menu button at the start, and on Windows the caption buttons at the end (#1355). The
- * full toolbar needs about 1390px on macOS, with Notes counting open notes, the AI toggle (#2895), Preview colors for a website
- * with a dark palette, and the Mode group's third option, SEO (#1583).
+ * full toolbar needs about 1325px on macOS, with a project and a page name of about 20 characters each in full, Preview
+ * colors for a website with a dark palette and no panel buttons: the rails show and hide the panels (#2966).
  *
  * A live session widens the toolbar's end (#1342): a host's Share pill says how long is left, who is in and
- * who waits (about 1505px in all), and a guest has Notes, the session pill ("Collaborator · 2h 00m left") and
- * Leave session in place of Share and Export (about 1505px; a guest has no SEO view), so each gets the full
+ * who waits (about 1440px in all), and a guest has Notes, the session pill ("Collaborator · 2h 00m left") and
+ * Leave session in place of Share and Export (about 1480px; a guest has no SEO view), so each gets the full
  * toolbar only once that fits. On macOS the compact toolbar fits the author's own and a guest's at the 1100px
  * minimum, with the names shortened. A host's needs about 1105px, so it moves Zoom and Settings into More below 1120px.
  */
@@ -173,9 +173,9 @@ export type ToolbarTier = "full" | "compact" | "overflow";
 export type ToolbarSession = "local" | "hosting" | "guest";
 /** The widths the full and compact toolbars need on macOS. */
 export const TOOLBAR_FULL_MIN: Readonly<Record<ToolbarSession, number>> = {
-  local: 1392,
-  hosting: 1512,
-  guest: 1528,
+  local: 1324,
+  hosting: 1440,
+  guest: 1480,
 };
 export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
   local: 1080,

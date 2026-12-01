@@ -136,7 +136,7 @@ try {
 
   step('a chat edit through the local model');
   server.script(envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' }));
-  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   // Chat already uses the local server set up above; its model menu picks the model.
   await win.locator('.composer-model').click();
   await win.getByRole('menuitemradio', { name: 'second-model, Local model', exact: true }).click();

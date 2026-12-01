@@ -213,7 +213,7 @@ await shot('site-styles', '#dock-panel-styles .insp-head');
 }
 
 // AI assistant before a provider is connected, then with one.
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 await shot('ai-no-provider', '.chat-empty');
 await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-design-capture-not-a-real-key'));
@@ -224,7 +224,7 @@ await win.reload();
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
-if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await frame.locator('h1').first().click();
 await pause(600);
 await shot('ai-ready', '.composer');
@@ -254,10 +254,10 @@ await win.locator('[role="treeitem"]', { hasText: /^Heading$/ }).first().click()
 await win.locator('.rail [aria-label="Layers"]').click();
 await pause(900);
 await shot('window-1280', '.editor');
-await win.locator('.toolbar [aria-label="Right panel"]').click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await pause(900);
 await shot('dock-collapsed', '.editor', ['light']);
-await win.locator('.toolbar [aria-label="Right panel"]').click();
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await win.setViewportSize({ width: 1440, height: 900 });
 if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
 await pause(900);

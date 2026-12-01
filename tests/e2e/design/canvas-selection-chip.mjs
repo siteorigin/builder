@@ -169,9 +169,9 @@ await pause(400);
 
 // 7. The right panel closed: the chip offers Edit, a text button, then keyboard focus on it.
 await selectHeading();
-const dockButton = win.locator('.toolbar [aria-label="Right panel"]');
+const dockButton = win.locator('.rail-right [data-rail="inspect"]');
 await dockButton.click();
-await win.locator('.toolbar [aria-label="Right panel"][aria-pressed="false"]').waitFor();
+await win.locator('.rail-right [data-rail="inspect"][aria-pressed="false"]').waitFor();
 await pause(700);
 await shot('dock-closed', '.ov-chip .chip-text');
 await win.locator('.ov-chip [aria-label="Edit with AI…"]').focus();
@@ -179,7 +179,7 @@ await win.keyboard.press('ArrowRight');
 await pause(200);
 await shot('focus-text-button', '.ov-chip .chip-text:focus-visible', { themes: LIGHT, pointer: 'keep' });
 await dockButton.click();
-await win.locator('.toolbar [aria-label="Right panel"][aria-pressed="true"]').waitFor();
+await win.locator('.rail-right [data-rail="inspect"][aria-pressed="true"]').waitFor();
 await pause(600);
 
 // 8. The selection scrolled out of view: the parked chip offers Show.

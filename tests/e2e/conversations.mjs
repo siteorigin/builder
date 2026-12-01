@@ -76,7 +76,7 @@ const DRAFT = 'Also ask me about opening hours';
 try {
   await session.start({ fixture: 'business-v1' });
   // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
-  await page().locator('.toolbar .ai-toggle').click();
+  await page().locator('.rail-right [data-rail="ai"]').click();
 
   step('the keeper: a brief whose run renames the site');
   // An edit starts on the open page; renaming the site needs the whole site.
