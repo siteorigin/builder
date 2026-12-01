@@ -367,7 +367,12 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       {!connected ? (
         <form className="host-panel-form" onSubmit={(e) => void connect(e)} noValidate aria-labelledby={`${id}-connect`}>
           <p className="host-panel-text" id={`${id}-connect`}>
-            Connect a Cloudflare API token to publish this website {mode === 'full' ? 'as a full site to a Cloudflare Worker' : 'to a Cloudflare Pages project'}. Make a token with the <strong>{k.permission}</strong> permission for the account to publish to. For custom domains whose DNS is on Cloudflare, also give it <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong> for their zones.
+            Connect a Cloudflare API token to publish this website {mode === 'full' ? 'as a full site to a Cloudflare Worker' : 'to a Cloudflare Pages project'}. Make a token with the <strong>{k.permission}</strong> permission for the account to publish to.{mode === 'static' && (
+              <>
+                {' '}
+                For custom domains whose DNS is on Cloudflare, also give it <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong> for their zones.
+              </>
+            )}
           </p>
           <fieldset disabled={!!busy} className="host-panel-fields">
             <div className="field">
