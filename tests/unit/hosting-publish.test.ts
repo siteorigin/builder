@@ -738,7 +738,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
    * leading to a draft (/winter-preview/), which visitors never get; its Redirects setting naming `setting`, bound to a
    * static target at a fake `provider`. `before` changes the project's folder before it is opened.
    */
-  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare', before?: (dir: string) => void) {
+  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare' | 'apache', before?: (dir: string) => void) {
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
     state.site.baseUrl = 'https://books.example';
@@ -801,6 +801,31 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
     expect(delivered(host, 'vercel.json')).toBeUndefined();
     expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/winter-preview/ /winter/ 301!']));
+  });
+
+  it('publishes to Netlify without the .htaccess an Apache setting writes, which the project keeps (#2643)', async () => {
+    const { c, dir, host } = await boundTo('netlify', 'apache');
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(delivered(host, '.htaccess')).toBeUndefined();
+    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(delivered(host, '_headers')).toContain('/_app/immutable/*');
+    // The project keeps the Apache rules for Export files, and no _headers or _redirects beside them.
+    expect(readFileSync(join(dir, 'static/.htaccess'), 'utf8')).toContain('RedirectMatch 301 "^/old/?$" "/contact/"');
+    expect(existsSync(join(dir, 'static/_redirects'))).toBe(false);
+    expect(existsSync(join(dir, 'static/_headers'))).toBe(false);
+  });
+
+  it('leaves an .htaccess of the author’s own out of a publish to Cloudflare Pages, and says so, keeping it in the project (#2643)', async () => {
+    const own = 'Options -Indexes\n';
+    const { c, dir, host } = await boundTo('cloudflare', 'cloudflare', (d) => {
+      mkdirSync(join(d, 'static'), { recursive: true });
+      writeFileSync(join(d, 'static/.htaccess'), own);
+    });
+    const r = await publish(c, 'p');
+    expect(r).toMatchObject({ ok: true });
+    expect(delivered(host, '.htaccess')).toBeUndefined();
+    expect(JSON.stringify(r)).toContain('static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and Cloudflare Pages would serve it as a public file.');
+    expect(readFileSync(join(dir, 'static/.htaccess'), 'utf8')).toBe(own);
   });
 
   it('names the bound host in an editable export’s handover, which keeps the rules its setting names', async () => {
@@ -1029,6 +1054,14 @@ describe('publishing a full site (#2522, #2524)', () => {
       extraAssets: ['.assetsignore', '_headers']
     }
   } as const;
+
+  it('stops a full publish whose build carries an .htaccess of the author’s own, which the host would serve as a public file, uploading nothing (#2643)', async () => {
+    const { c, dir, host } = await boundAt('netlify');
+    writeFileSync(join(dir, 'static/.htaccess'), 'Options -Indexes\n');
+    expect(await publish(c, 'full-htaccess')).toMatchObject({ ok: false, message: 'The website has its own static/.htaccess, which only Apache and LiteSpeed read and Netlify would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.' });
+    expect(host.servers).toEqual([]);
+    expect(host.deploys).toEqual([]);
+  });
 
   for (const provider of ['netlify', 'vercel', 'cloudflare'] as const) {
     it(`builds the server site with ${provider}’s adapter, checks it, hands over its assets, server code and configuration with their digests, checks it live, and keeps its receipt`, async () => {

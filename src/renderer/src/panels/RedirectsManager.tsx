@@ -16,9 +16,10 @@ import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingProviderId } fr
 const HOST_HINTS: Record<RedirectHost, string> = {
   cloudflare: 'Sends old addresses on with a 301 or 302 redirect, written to _redirects as Cloudflare Pages reads it. Other hosts still send visitors on from each old address’s own page.',
   netlify: 'Writes _redirects as Netlify reads it, with each rule forced past the old address’s page.',
-  vercel: 'Writes vercel.json beside the website, and _redirects for Cloudflare Pages.'
+  vercel: 'Writes vercel.json beside the website, and _redirects for Cloudflare Pages.',
+  apache: 'Writes .htaccess as Apache and LiteSpeed read it (the usual cPanel hosting): a 301 or 302 redirect for each old address, and the not-found page.'
 };
-const HOST_LABELS: Record<RedirectHost, string> = { cloudflare: 'Cloudflare Pages or another host', netlify: 'Netlify', vercel: 'Vercel' };
+const HOST_LABELS: Record<RedirectHost, string> = { cloudflare: 'Cloudflare Pages or another host', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache or LiteSpeed (cPanel)' };
 
 type Kind = 'page' | 'post' | 'path';
 /** The form adding a redirect (`from` null) or changing where one goes. */
@@ -300,7 +301,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
       ) : (
         <Field label="Published on" info={HOST_HINTS[host]} hint={bound ? boundHostHint(bound) : undefined}>
           <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
-            {(['cloudflare', 'netlify', 'vercel'] as const).map((h) => (
+            {(['cloudflare', 'netlify', 'vercel', 'apache'] as const).map((h) => (
               <option key={h} value={h}>
                 {HOST_LABELS[h]}
               </option>
