@@ -217,6 +217,11 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     const res = await worker.fetch(new Request(`${SITE}/shop/favicon.svg`), {});
     expect(res.status).toBe(401);
     expect(isLockHtml(await res.text())).toBe(true);
+    // Nor does a lock page file the files answer with anything but itself (a redirect, a missing file) lead anywhere.
+    for (const answer of [new Response(null, { status: 302, headers: { location: '/shop/about/' } }), new Response('nope', { status: 404 })]) {
+      const sent = await worker.fetch(new Request(`${SITE}/shop/favicon.svg`), { ASSETS: { fetch: async () => answer } });
+      expect(sent.status).toBe(401);
+    }
   });
 
   it('is not added over a file of the site’s own that Pages would run or route by', async () => {

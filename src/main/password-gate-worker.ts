@@ -209,7 +209,11 @@ export default {
 			// The password is taken only at its own address, before any session is looked at, so it never reaches the site.
 			if (url.pathname === UNLOCK) return await unlock(request);
 			if (!(await hasSession(request))) {
-				if ((request.method === 'GET' || request.method === 'HEAD') && OPEN.has(pathname)) return await env[BINDING].fetch(request);
+				if ((request.method === 'GET' || request.method === 'HEAD') && OPEN.has(pathname)) {
+					// The file itself, or the lock page: never a redirect or another answer the files give at its address.
+					const file = await env[BINDING].fetch(request);
+					if (file.ok || file.status === 304) return file;
+				}
 				return lockPage(request, within(url.pathname + url.search), false);
 			}
 		} catch (e) {
