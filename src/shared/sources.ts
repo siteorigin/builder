@@ -417,11 +417,13 @@ export function cleanMapping(m: SourceMapping): SourceMapping {
         if (typeof p === 'string') {
           if (p.trim()) paths[f] = p.trim();
         } else if (isListMapping(p)) {
-          const path = typeof p.path === 'string' ? p.path.trim() : '';
-          const fields = trimmed(isPlain(p.fields) ? p.fields : {});
-          if (!path || !Object.keys(fields).length) continue;
-          const rowId = typeof p.rowId === 'string' ? p.rowId.trim() : '';
-          paths[f] = { path, ...(rowId ? { rowId } : {}), fields } satisfies SourceListMapping;
+          // Blank paths are trimmed away; anything else that is no path is kept, for mappingProblem to say.
+          const { path, rowId, fields, ...rest } = p as unknown as Record<string, unknown>;
+          const cells = isPlain(fields) ? Object.fromEntries(Object.entries(fields).flatMap(([c, cp]) => (typeof cp !== 'string' ? [[c, cp]] : cp.trim() ? [[c, cp.trim()]] : []))) : fields;
+          const from = typeof path === 'string' ? path.trim() : path;
+          if (from === '' || (isPlain(cells) && !Object.keys(cells).length)) continue;
+          const key = typeof rowId === 'string' ? rowId.trim() || undefined : rowId;
+          paths[f] = { ...rest, path: from, ...(key !== undefined ? { rowId: key } : {}), fields: cells };
         }
       }
       if (Object.keys(paths).length) out[k] = paths;
