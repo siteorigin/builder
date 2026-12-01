@@ -85,12 +85,15 @@ await eventually(async () => assert.match(await win.locator('.toolbar').innerTex
 step('a footer name of the author’s own stays through the next rename, and the site’s name field says so');
 const footerId = site().shell.footer.rootIds[0];
 assert.ok((await apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerId, prop: 'siteName', value: 'Morning Paper Co.' }], 'Edit footer')).ok);
+await openDetails();
 await nameField().getByRole('button', { name: 'About Site name' }).click();
 await eventually(async () => assert.match(await win.getByRole('tooltip').innerText(), /The header shows it too\. The footer keeps its own name: “Morning Paper Co\.”/));
 await nameField().getByRole('button', { name: 'About Site name' }).click();
 await rename('Morning Courier');
 await liveIs({ header: 'Morning Courier', footer: 'Morning Paper Co.', copyright: `© ${year} Morning Courier. All rights reserved.` }, 'the header and copyright follow, the footer keeps its name');
+await openDetails();
 await nameField().screenshot({ path: join(SHOTS, 'site-rename-details.png') });
+await details().getByRole('button', { name: 'Close' }).click();
 
 step('the exported website shows the same');
 const exportDir = join(WORK, 'export-static');

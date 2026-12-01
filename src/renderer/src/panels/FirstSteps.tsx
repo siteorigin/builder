@@ -3,7 +3,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { FIRST_STEPS, firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
-import { leaveStudio, selectPage, setMode } from '../lib/actions';
+import { openSection } from '../components/ui';
+import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openSiteSettings } from '../lib/site-settings';
 import { openEditorDestination } from '../lib/open-destination';
 import { keepingPages } from '../lib/small-window-pages';
@@ -19,7 +20,7 @@ import { platformKeys } from './CopyPaste';
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Opens the home page heading in the Inspector, ready to type.' },
-  style: { title: 'Change name or colors', hint: 'Opens Site settings at the site name. Colors are in Site styles.' },
+  style: { title: 'Change name or colors', hint: 'Opens Site settings at the site name.' },
   page: { title: 'Add a page', hint: 'Opens Add page at the top of this list.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
   publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
@@ -41,6 +42,13 @@ function backToEdit() {
   if (getState().mode !== 'edit') keepingPages(() => setMode('edit'));
 }
 
+/** The other half of Change name or colors: Site styles at Brand color, in Basics. */
+function openColors() {
+  if (!getState().snapshot) return;
+  openSiteStyles();
+  requestAnimationFrame(() => openSection('tok-basics', { focus: '[data-color-pick] input' }));
+}
+
 function go(id: FirstStepId) {
   const s = getState();
   const snap = s.snapshot;
@@ -53,7 +61,7 @@ function go(id: FirstStepId) {
     backToEdit();
     return selectPage(snap.state.site.homePageId, null);
   }
-  // The site name, in Site settings (#2894). The hint says where the colors are.
+  // The site name, in Site settings (#2894). The colors have a button of their own beside the step (openColors).
   if (id === 'style') return void openSiteSettings('name');
   if (id === 'page') {
     backToEdit();
@@ -221,6 +229,12 @@ export function FirstSteps() {
                     </span>
                     <ChevronRight className="gs-step-go" aria-hidden="true" />
                   </button>
+                  {/* The name is in Site settings and the colors in Site styles: each half of the step has its own way there. */}
+                  {id === 'style' && (
+                    <button type="button" className="link-btn gs-step-also" onClick={openColors}>
+                      Change colors in Site styles
+                    </button>
+                  )}
                 </li>
               );
             })}

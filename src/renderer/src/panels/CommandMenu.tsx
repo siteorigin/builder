@@ -191,7 +191,10 @@ const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: str
   { field: 'name', label: 'Site name', keywords: 'site details website title brand rename', icon: <Type /> },
   { field: 'description', label: 'Default search description', keywords: 'site details meta description summary search results tagline', icon: <FileText /> },
   { field: 'baseUrl', label: 'Public URL', keywords: 'site details web address domain base url canonical sitemap', icon: <Link2 /> },
-  { field: 'language', label: 'Languages', keywords: 'site details language multilingual rtl right to left direction locale', icon: <Languages /> },
+  { field: 'language', label: 'Languages', keywords: 'site details language multilingual locale', icon: <Languages /> },
+  { field: 'direction', label: 'Text direction', keywords: 'site details rtl right to left ltr left to right arabic hebrew', icon: <ArrowRightLeft /> },
+  { field: 'languageSwitcher', label: 'Language switcher in the header', keywords: 'site details multilingual header menu link other languages', icon: <Languages /> },
+  { field: 'languageSelector', label: 'Language selector', keywords: 'site details multilingual bar above header choose language', icon: <Languages /> },
   { field: 'favicon', label: 'Favicon', keywords: 'site details browser tab icon', icon: <AppWindow /> },
   { field: 'socialImage', label: 'Social sharing image', keywords: 'site details open graph og image link preview facebook twitter', icon: <ImageIcon /> },
   // Not named Publisher, so typing "Publish" still finds Publish first.

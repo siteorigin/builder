@@ -12,6 +12,7 @@ const STORE = '../../src/renderer/src/store';
 const WORKSPACE = '../../src/renderer/src/lib/workspace';
 const SESSION = '../../src/renderer/src/lib/remote-session';
 const SITE_SETTINGS = '../../src/renderer/src/lib/site-settings';
+const ACTIONS = '../../src/renderer/src/lib/actions';
 
 type Role = 'viewer' | 'collaborator' | 'copy-editor';
 interface Shown {
@@ -37,6 +38,7 @@ let guestReaches: (dest: { kind: 'site'; field: string }, role: Role, state: unk
 let guestCommand: (id: string, role: Role, writable: boolean) => boolean;
 let siteSettingsOffered: (s?: unknown) => boolean;
 let openSiteSettings: (field?: string | null) => boolean;
+let openSiteStyles: () => void;
 const frames: Array<() => void> = [];
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
 
@@ -49,6 +51,7 @@ beforeAll(async () => {
   ({ activeWorkspace, canvasCovered } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
   ({ siteSettingsOffered, openSiteSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
+  ({ openSiteStyles } = await import(/* @vite-ignore */ ACTIONS));
 });
 
 const about = { kind: 'page', pageId: 'pg_about' };
@@ -117,6 +120,35 @@ describe('entering and leaving Site settings', () => {
     expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
     leaveSiteSettings();
     expect(getState()).toMatchObject({ leftTab: 'assets', workspace: null });
+  });
+
+  it('is left by Escape with its list hidden, and goes back to a held SEO view whose list was hidden', () => {
+    setState({ leftTab: 'layers' });
+    setState({ leftTab: 'seo', seoSubject: about });
+    handleShortcut('\\', true, false);
+    expect(getState()).toMatchObject({ leftTab: null, workspace: 'seo' });
+    setState({ leftTab: 'site' });
+    handleShortcut('\\', true, false);
+    expect(getState()).toMatchObject({ leftTab: null, workspace: 'site' });
+    handleShortcut('Escape', false, false);
+    expect(getState()).toMatchObject({ leftTab: 'seo', workspace: 'seo', seoSubject: about });
+  });
+
+  it('gives way to Site styles beside the panel the SEO view it was opened from replaced', () => {
+    setState({ leftTab: 'layers' });
+    setState({ leftTab: 'seo' });
+    setState({ leftTab: 'site' });
+    openSiteStyles();
+    expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null, rightTab: 'styles', dockOpen: true });
+  });
+
+  it('lets go of a field still waiting once it is left, so a later visit takes no focus for it', () => {
+    setState({ modal: { kind: 'health' } });
+    openSiteSettings('baseUrl');
+    setState({ leftTab: 'pages' });
+    setState({ leftTab: 'site' });
+    // Run in node, a request still waiting would look for its field in a document there is none of, and throw.
+    expect(() => frames.splice(0).forEach((f) => f())).not.toThrow();
   });
 
   it('opens at a field from anywhere, closing the dialog that asked, and leaves the page’s selection', () => {

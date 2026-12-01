@@ -1735,7 +1735,9 @@ export function openSiteStyles() {
 /** The sidebar panel that leaves a covering workspace: the one the SEO view or Site settings replaced, else Pages. */
 function panelShowingCanvas(s: State): State['leftTab'] {
   if (s.workspace !== 'seo' && s.workspace !== 'site') return 'pages';
-  const back = panelAfter(s.workspace) as State['leftTab'];
+  // Site settings opened from the SEO view goes back past it, to where the SEO view would have gone.
+  const after = panelAfter(s.workspace);
+  const back = (s.workspace === 'site' && after === 'seo' ? panelAfter('seo') : after) as State['leftTab'];
   return canvasCovered(activeWorkspace({ ...s, workspace: workspaceFor(back) })) ? 'pages' : back;
 }
 

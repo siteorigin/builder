@@ -5,7 +5,7 @@
  */
 import type { SiteDetailsField, SiteSettingsGroup } from '@shared/api';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
-import { getState, setState, toast, type State } from '../store';
+import { getState, setState, toast, useStore, type State } from '../store';
 import { contentMode } from './content-mode';
 import { isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
 
@@ -51,6 +51,11 @@ function refusal(s: Pick<State, 'snapshot' | 'remote'>): string {
 const REVEAL_FRAMES = 60;
 /** The newest request to show a field: an older one still waiting for its field gives way to it. */
 let request = 0;
+// Leaving Site settings, however it is left (the rail, Escape, another project), lets go of a request still waiting: a
+// visit begun later never takes focus for one asked before it.
+useStore.subscribe((s, prev) => {
+  if (prev.workspace === 'site' && s.workspace !== 'site') request++;
+});
 
 /**
  * Open Site settings at `group`, with `field` scrolled into view and focused once it shows, closing a dialog that asked.

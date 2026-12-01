@@ -560,6 +560,7 @@ export function Editor() {
   const writing = workspace === 'write';
   const seoing = workspace === 'seo';
   const siteSetting = workspace === 'site';
+  const siteOffered = leftTabs.some((t) => t.id === 'site');
   const covered = canvasCovered(workspace);
   // A field with focus in the Inspector is left as the SEO view comes in front, the first time too (it is built then).
   useLeaveInspectorForSeo();
@@ -646,11 +647,12 @@ export function Editor() {
       const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && !e.isComposing && e.keyCode !== 229 && focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
-      // Escape in a checkbox or other button-like input is no typing: it leaves the SEO view or Site settings all the same. Held down, it
+      // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
+      // no typing: it leaves the SEO view or Site settings all the same. Held down, it
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
@@ -860,10 +862,10 @@ export function Editor() {
     e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
   };
 
-  // The band names the component edited on the canvas, so it goes while the SEO view covers the canvas: its buttons
-  // would act on what is out of sight. The mode itself is kept for when the canvas shows again.
+  // The band names the component edited on the canvas, so it goes while the SEO view or Site settings covers the canvas:
+  // its buttons would act on what is out of sight. The mode itself is kept for when the canvas shows again.
   const definitionMode = useStore((s) => s.definitionMode);
-  const defining = seoing ? null : definitionMode;
+  const defining = seoing || siteSetting ? null : definitionMode;
   // The page row is outlined only while the page itself is what the inspector shows, on screen.
   const pageInspected = useStore((s) => s.mode === 'edit' && !s.selection && !s.definitionMode && s.dockOpen && s.rightTab === 'inspect' && !activeWorkspace(s));
   const defName = useStore((s) => (s.definitionMode ? s.snapshot?.state.components[s.definitionMode.definitionId]?.name ?? 'component' : null));
@@ -1079,10 +1081,13 @@ export function Editor() {
         <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right }} hidden={!siteSetting}>
           {timedPanel(
             'siteSettings',
-            // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing.
-            <ShownOnce shown={siteSetting && leftTabs.some((t) => t.id === 'site')}>
-              <SiteSettingsView shown={siteSetting} />
-            </ShownOnce>
+            // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
+            // goes (with any picker it has open) once a guest's role or Content mode takes it away.
+            siteOffered && (
+              <ShownOnce shown={siteSetting}>
+                <SiteSettingsView shown={siteSetting} />
+              </ShownOnce>
+            )
           )}
         </div>
         <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={shown.right} restore={() => setState({ dockOpen: true })} />
