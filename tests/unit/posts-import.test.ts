@@ -12,6 +12,7 @@ import type { ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import { pageRows } from '@shared/page-tree';
 import { validateOperation } from '@shared/ops';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext';
@@ -2734,14 +2735,27 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = createStarterState('blank', 'Plumbing', false);
     const under = (slug: string) => `https://old.example/${slug}/`;
     const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(51, 'Team', 'team', 50, 1, under('about/team')), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
-    // Team listed apart from About, before Contact.
+    // Team listed apart from About, before Contact, as a project saved before #2716 could have it.
     const id = (route: string) => at(first, route)!.id;
-    const apart = applyOperations(first, [{ type: 'page.reorder', pageIds: [first.site.homePageId, id('/about/team/'), id('/contact/'), id('/about/')] }]).state;
+    const apart = { ...first, site: { ...first.site, pageOrder: [first.site.homePageId, id('/about/team/'), id('/contact/'), id('/about/')] } };
     expect(titles(apart)).toEqual(['Home', 'Team', 'Contact', 'About']);
-    // Alice's parent is not in the export, so she follows no page named; History is inside About.
+    // Alice's parent is not in the export, so she follows no page named; History is inside About. The import lists
+    // About's section whole, each page after the one it is inside (#2716).
     const later = wxr([ordered(52, 'Alice', 'alice', 999, 1, under('about/team/alice')), ordered(53, 'History', 'history', 50, 2, under('about/history'))]);
     const after = commit(apart, await read(later, apart)).after;
-    expect(titles(after)).toEqual(['Home', 'Team', 'Alice', 'Contact', 'About', 'History']);
+    expect(titles(after)).toEqual(['Home', 'Contact', 'About', 'Team', 'Alice', 'History']);
+  });
+
+  it('lists a new page inside the page its address is in, not after its WordPress parent’s section (#2716)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const under = (slug: string) => `https://old.example/${slug}/`;
+    const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(51, 'Team', 'team', 50, 1, under('about/team')), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
+    expect(titles(first)).toEqual(['Home', 'About', 'Team', 'Contact']);
+    // Alice's WordPress parent is History, but her address is inside Team: she is listed in Team's section.
+    const later = wxr([ordered(53, 'History', 'history', 50, 2, under('about/history')), ordered(54, 'Alice', 'alice', 53, 1, under('about/team/alice'))]);
+    const after = commit(first, await read(later, first)).after;
+    expect(titles(after)).toEqual(['Home', 'About', 'Team', 'Alice', 'History', 'Contact']);
+    expect(pageRows(after.pages, after.site.pageOrder).map((r) => r.id)).toEqual(after.site.pageOrder);
   });
 
   const front = (body = '<p>Welcome to the plumbers.</p>', extra: Record<string, string> = {}) =>

@@ -137,22 +137,15 @@ try {
   assert.equal(after.find((r) => r.target === kitchens.id)?.id, kitchensItem.id, 'it is the same link, still leading to Kitchens');
   assert.deepEqual((await snapshot()).state.site.redirects, [{ from: '/lookbook/kitchens/', pageId: kitchens.id }], 'the old address keeps leading to Kitchens');
 
-  step('a page listed apart from its section, as a project saved that way has it: Move under lists it in Work');
+  step('a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)');
   const order = (await snapshot()).state.site.pageOrder;
   const apart = [...order.filter((id) => id !== kitchens.id && id !== workId), kitchens.id, workId];
   assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
-  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Work']));
-  assert.equal(await pageRow('Kitchens').locator('.page-aside').getAttribute('title'), 'Listed apart from Work');
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '1');
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, listed apart from Work');
-  assert.ok(await pageRow('Kitchens').locator('.page-aside svg').isVisible(), 'the row shows that it is listed apart');
-  await pageRow('Kitchens').hover();
-  await pageRow('Kitchens').getByRole('button', { name: 'Kitchens options' }).click();
-  await win.getByRole('menuitem', { name: 'Move under Work' }).click();
+  assert.deepEqual((await snapshot()).state.site.pageOrder.slice(-2), [workId, kitchens.id], 'Kitchens is saved straight after Work, the page it is inside');
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
-  assert.equal(await pageRow('Kitchens').locator('.page-aside').count(), 0, 'and no longer says it is listed apart');
+  assert.equal(await pageRow('Kitchens').locator('.page-aside').count(), 0, 'and never says it is listed apart');
 
   step('a page titled in Japanese gets its natural address, and another one typed in Page address');
   const menuBefore = (await menuRows()).map((r) => r.row);

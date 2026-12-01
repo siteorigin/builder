@@ -80,7 +80,9 @@ export function pageRows(pages: Record<string, PageLike>, order: readonly string
   const children = new Map<string | null, string[]>();
   for (const id of ids) {
     const parent = parents.get(id) ?? null;
-    children.set(parent, [...(children.get(parent) ?? []), id]);
+    const list = children.get(parent);
+    if (list) list.push(id);
+    else children.set(parent, [id]);
   }
   const rows: PageRow[] = [];
   const visit = (parentId: string | null, depth: number) => {

@@ -98,6 +98,26 @@ describe('the order every edit leaves (#2716)', () => {
     whole(s);
   });
 
+  it('brings pages a copy’s new address puts inside it to follow the copy', () => {
+    // A page in a folder of no page yet, listed last: the copy of Work takes that folder's address.
+    const s = apply(site(), [{ type: 'page.create', pageId: 'pg_brief001', title: 'Brief', route: '/work-copy/brief/' }]);
+    expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case', 'Brief']);
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_work0001' }]);
+    expect(r.state.pages[(r.results[0] as { pageId: string }).pageId].route).toBe('/work-copy/');
+    expect(titles(r.state)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case', 'Work copy', 'Brief']);
+    whole(r.state);
+  });
+
+  it('keeps sections whole after each operation of a batch, so a later one names a page where it is listed then', () => {
+    const s = site();
+    // Marcus, named to follow Work, is listed in About's section before Blog is named to follow him.
+    const r = apply(s, [
+      { type: 'page.create', pageId: 'pg_marcus01', title: 'Marcus', route: '/about/marcus/', afterPageId: 'pg_work0001' },
+      { type: 'page.create', pageId: 'pg_blog0001', title: 'Blog', route: '/blog/', afterPageId: 'pg_marcus01' }
+    ]);
+    expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Marcus', 'Blog', 'Contact', 'Work', 'Case']);
+  });
+
   it('brings a section a hand edit split back together on the next page edit', () => {
     const s = site();
     s.site.pageOrder = ['pg_hannah01', ...s.site.pageOrder.filter((id) => id !== 'pg_hannah01')];

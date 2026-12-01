@@ -303,7 +303,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return pageDuplicate(state, op);
     case 'page.reorder': {
       const ids = op.pageIds;
-      if (ids.length !== state.site.pageOrder.length || !ids.every((id) => state.pages[id]) || new Set(ids).size !== ids.length)
+      // Read without copying every page: the engine then lists each page's subpages straight after it (#2716).
+      if (ids.length !== state.site.pageOrder.length || !ids.every((id) => Object.hasOwn(state.pages, id)) || new Set(ids).size !== ids.length)
         fail('page.reorder must list every existing page exactly once.');
       state.site.pageOrder = [...ids];
       return {};
