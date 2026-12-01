@@ -5,6 +5,7 @@ import { isContainerScope } from '@shared/types';
 import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
 import { FOCUS_CENTER, FocusCommits, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, sameFocus, type FocalPoint } from '@shared/focus';
 import { DraftInput, type DraftHandle } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
@@ -475,9 +476,11 @@ export function FocusEditor({
         )}
         {field('x', 'Across', 'across, percent from the left')}
         {field('y', 'Down', 'down, percent from the top')}
-        <button type="button" className="btn btn-sm focus-center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))} title={`Put the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
-          <Crosshair aria-hidden="true" /> Center
-        </button>
+        <Tooltip state={`Puts the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
+          <button type="button" className="btn btn-sm focus-center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))}>
+            <Crosshair aria-hidden="true" /> Center
+          </button>
+        </Tooltip>
       </div>
       {(['x', 'y'] as const).map((axis) => {
         const text = bad[axis];

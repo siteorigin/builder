@@ -149,7 +149,11 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
       'Wide container'
     ]);
     const narrow = scopes().getByRole('radio', { name: /^Narrow container/ });
-    await expect.poll(() => narrow.getAttribute('title')).toContain('has its own changes');
+    // Named by the app's tooltip, not a native title.
+    expect(await narrow.getAttribute('title')).toBeNull();
+    await narrow.hover();
+    await expect.poll(() => page.locator('.tip').innerText()).toMatch(/Narrow[\s\S]*Has its own changes/);
+    await page.mouse.move(5, 5);
     expect(await narrow.locator('.style-scope-dot').count()).toBe(1);
     expect(await scopes().getByRole('radio', { name: 'Medium container' }).locator('.style-scope-dot').count()).toBe(0);
     const scope = () => page.evaluate(() => (globalThis as unknown as Editor).scope());

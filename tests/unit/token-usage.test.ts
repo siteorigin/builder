@@ -143,7 +143,10 @@ describe('Site styles → Yours (#2308)', () => {
     expect(await list(base)).toContain('aria-label="Remove Teal"><svg');
     const written = colour(base, homeOwner(base), 'var(--so-color-custom-teal)');
     expect(badge(await list(written))).toBe('Used in CSS');
-    expect(await list(written)).toContain('title="Remove Teal…"');
+    // A style in use asks first, which the tooltip says as the button's description; there is no native title.
+    expect(await list(written)).toContain('aria-description="Shows where it is used first"');
+    expect(await list(written)).not.toContain('title="Remove');
+    expect(await list(base)).not.toContain('aria-description');
     expect(await list(written)).toMatch(/aria-label="Remove Teal" aria-expanded="false" aria-controls="[^"]+"/);
     const linked = colour(base, { kind: 'shell', id: 'header' }, { token: TEAL });
     expect(badge(await list(linked))).toBe('1 use');

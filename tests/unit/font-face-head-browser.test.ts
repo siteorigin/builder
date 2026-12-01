@@ -17,7 +17,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const HEAD_PATH = '../../src/renderer/src/panels/FontFaceHead';
-let FontFaceHead: FunctionComponent<{ parts: string[]; removeTitle: string; removeLabel: string; onRemove?: () => void }>;
+let FontFaceHead: FunctionComponent<{ parts: string[]; removeNote?: string; removeLabel: string; onRemove?: () => void }>;
 
 const ROWS = [
   ['Regular', 'Cyrillic Extended', '41 KB'],
@@ -25,7 +25,7 @@ const ROWS = [
   ['Bold italic', 'Latin Extended', 'Cyrillic Extended', '128 KB'],
   ['Regular', 'Latin', '20 KB']
 ];
-const row = (parts: string[]) => `<li class="font-face">${renderToStaticMarkup(createElement(FontFaceHead, { parts, removeTitle: 'Remove', removeLabel: 'Remove' }))}</li>`;
+const row = (parts: string[]) => `<li class="font-face">${renderToStaticMarkup(createElement(FontFaceHead, { parts, removeLabel: 'Remove' }))}</li>`;
 const page = (width: number) => `<!doctype html><style>${CSS}
   body { margin: 0; font: 13px/1.5 sans-serif; }
 </style><div style="width: ${width}px"><div class="font-list"><ul class="font-faces">${ROWS.map(row).join('')}</ul></div></div>`;

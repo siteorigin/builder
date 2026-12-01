@@ -265,6 +265,16 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await tip().count()).toBe(0);
   });
 
+  it('keeps a keyboard-held tooltip when the pointer passes over a control with nothing to say', async () => {
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tipText()).toBe('Alpha');
+    await hover('quiet');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Alpha');
+  });
+
   it('closes when the control is pressed, and stays closed until the pointer comes back', async () => {
     await hover('alpha');
     await wait(times.delay + 50);
