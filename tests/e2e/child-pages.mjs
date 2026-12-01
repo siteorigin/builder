@@ -142,7 +142,7 @@ try {
   const apart = [...order.filter((id) => id !== kitchens.id && id !== workId), kitchens.id, workId];
   assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Work']));
-  assert.match(await pageRow('Kitchens').innerText(), /Listed apart from Work/);
+  assert.equal(await pageRow('Kitchens').locator('.page-aside').getAttribute('title'), 'Listed apart from Work');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '1');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, listed apart from Work');
   await pageRow('Kitchens').hover();

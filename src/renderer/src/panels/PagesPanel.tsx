@@ -1,7 +1,7 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -131,10 +131,12 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
   const hit = found(shown, words);
   const cut = chars.length > 1 ? chars.lastIndexOf('/', chars.length - 2) : 0;
   const folderOnly = hit.some(Boolean) && !hit.slice(cut).some(Boolean);
+  // Its length is on it, so a long address keeps some of its line whatever shares it, and a short one needs only its own.
+  const sized = { '--route-ch': chars.length } as React.CSSProperties;
   // A relative address ("…/team/") has no folders of its own to shorten.
   if (cut <= (shown.startsWith('…') ? 1 : 0) || folderOnly)
     return (
-      <span className="page-route">
+      <span className="page-route" style={sized}>
         <span className="page-route-leaf">
           <bdi dir="ltr">
             <Runs chars={chars} hit={hit} />
@@ -144,7 +146,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
     );
   return (
     // The folders' length is on the pair, so the page's own segment leaves the same room the folders keep.
-    <span className="page-route" style={{ '--dir-ch': cut } as React.CSSProperties}>
+    <span className="page-route" style={{ ...sized, '--dir-ch': cut } as React.CSSProperties}>
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
@@ -163,7 +165,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 
 /**
  * The site's pages, in page order, drawn as an outline (a tree to assistive technology): a page sits under the section page before it whose address
- * contains its own. Each row is the page's title over a line with its status and address; the current page carries
+ * contains its own. Each row is the page's title over a line with its status, address and any date; the current page carries
  * a filled glyph tile (and the ring while the page itself is in the inspector). Row actions live in the … menu, which
  * shows on the current, hovered, focused and menu-open rows, and is reachable from any row by keyboard (Shift+F10).
  * Type a page's first letters to jump to it; on a long site, the find field matches words anywhere in a title or
@@ -391,8 +393,8 @@ export function PagesPanel() {
       const before = was.dir === dir ? was.ids : readFolded(dir);
       const ids = new Set(before);
       change(ids);
-      // Each change only adds or only removes, so one that leaves as many changes nothing.
-      if (ids.size === before.size) return was;
+      // A change can add some marks and remove as many (Collapse all), so the marks are compared, not just counted.
+      if (ids.size === before.size && [...ids].every((id) => before.has(id))) return was;
       saveFolded(dir, ids);
       return { dir, ids };
     });
@@ -467,12 +469,32 @@ export function PagesPanel() {
     else sets.set(setKey(id), [id]);
   }
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
+  const hasSubpages = order.some((id) => !!place.get(id)?.parent);
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
     setPeek(null);
     setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
     setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(subpages(id))}`);
+  };
+
+  /** Show every page, a mark kept for a page with no subpages for now included. */
+  const expandAll = () => {
+    setPeek(null);
+    setFolded((ids) => ids.clear());
+    setAnnounce('All subpages expanded');
+  };
+  /** Fold every page that has subpages, except those the open page is under: it stays, or comes back, in the list. */
+  const collapseAll = () => {
+    setPeek(null);
+    const keep = new Set(pageId ? ancestorsOf(place, pageId) : []);
+    // A page that was folded away comes back, and its row is brought into view.
+    if ([...keep].some((id) => folded.has(id))) setRevealed((n) => n + 1);
+    setFolded((ids) => {
+      for (const id of order) if (subpages(id)) ids.add(id);
+      for (const id of keep) ids.delete(id);
+    });
+    setAnnounce(keep.size ? 'Subpages collapsed, except around the open page' : 'All subpages collapsed');
   };
 
   // After an inline edit ends, keyboard focus goes back to what it was about, unless the user has
@@ -862,8 +884,17 @@ export function PagesPanel() {
       setImporting(false);
     }
   };
-  /** The header's options: actions on the pages as a whole. With none to offer, the head has no options button. */
-  const pageOptions: MenuItem[] = canImport
+  /**
+   * The header's options: actions on the pages as a whole. With none to offer, the head has no options button.
+   * Folding is the viewer's own, so a project that cannot be changed offers it too.
+   */
+  const folding: MenuItem[] = hasSubpages
+    ? [
+        { label: 'Expand all', icon: <ChevronsUpDown />, onSelect: expandAll },
+        { label: 'Collapse all', icon: <ChevronsDownUp />, onSelect: collapseAll }
+      ]
+    : [];
+  const importItems: MenuItem[] = canImport
     ? [
         {
           id: 'import-wordpress',
@@ -875,6 +906,7 @@ export function PagesPanel() {
         }
       ]
     : [];
+  const pageOptions: MenuItem[] = [...folding, ...(folding.length && importItems.length ? [{ separator: true }] : []), ...importItems];
   // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
   optionsShown.current = pageOptions;
   const openOptions = (el: HTMLElement) => {
@@ -1099,8 +1131,10 @@ export function PagesPanel() {
               const isHome = id === homeId;
               const draft = isDraftPage(st, p);
               const article = pageArticle(p);
-              // Always with its year: the row's date has a line to itself here (the Content list leaves this year's off).
-              const date = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
+              // The row shows it as Posts does, this year's left off, to leave the address room; the name, the tooltip
+              // and a screen reader have it with its year.
+              const date = article ? shortDate(article.date, p.language ?? language) : null;
+              const fullDate = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
               const d = finding ? 0 : depthOf(id);
               const prevId = order[order.indexOf(id) - 1];
               const cls = [
@@ -1120,11 +1154,14 @@ export function PagesPanel() {
                 .join(' ');
               // Versions in other languages that changed since this one was last updated (#2127).
               const behind = p.translationReview ? translationsToReview(st, p) : [];
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${date}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
+              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${fullDate}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
               // A page listed away from the section its address belongs to says so (Move under puts it back).
               const homeSection = finding ? undefined : sectionFor(st, order, id);
               const away = homeSection && homeSection !== place.get(id)?.parent ? homeSection : undefined;
+              const apart = away ? `Listed apart from ${st.pages[away].title}` : null;
+              // Beside another mark or a date, "Needs review" is an icon, so the address keeps its room on the one line.
+              const crowded = draft || !!date || !!away;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
               const nextId = shown[shown.indexOf(id) + 1];
               const kids = finding ? 0 : subpages(id);
@@ -1153,7 +1190,7 @@ export function PagesPanel() {
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
-                  title={`${p.title}\n${p.route}${status ? ` · ${status}` : ''}`}
+                  title={`${p.title}\n${p.route}${status ? ` · ${status}` : ''}${apart ? `\n${apart}` : ''}`}
                   draggable={!renaming && !finding}
                   onDragStart={(e) => {
                     // Dragging shows the click before it was single: its page opens before the drag goes on.
@@ -1227,23 +1264,43 @@ export function PagesPanel() {
                 >
                   {goesOn > 0 && <span className="page-guides" style={{ '--from': 0, '--to': goesOn } as React.CSSProperties} aria-hidden="true" />}
                   {d > goesOn && <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />}
+                  {/* Before the icon, in a slot every row keeps while any page has subpages, so the icons line up. */}
+                  {kids > 0 ? (
+                    <button
+                      type="button"
+                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
+                      tabIndex={-1}
+                      // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
+                      aria-hidden="true"
+                      aria-expanded={!closed}
+                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
+                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
+                      // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
+                      // (F6, a closing dialog) remembers a hidden button as the place to come back to.
+                      onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
+                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
+                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
+                    >
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  ) : (
+                    hasSubpages && !finding && <span className="page-fold-space" aria-hidden="true" />
+                  )}
                   <span className="page-glyph" aria-hidden="true">
                     {isHome ? <House /> : draft ? <FilePen /> : article ? <Newspaper /> : <FileText />}
                   </span>
                   <span className="page-text">
-                    <span className="page-title">
-                      <Marked text={p.title} words={words} />
-                    </span>
-                    <span className="page-meta">
-                      {draft && <span className="badge amber page-draft">Draft</span>}
-                      {behind.length > 0 && (
-                        <span className="badge amber page-review" title={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
-                          Needs review
+                    <span className="page-head">
+                      <span className="page-title">
+                        <Marked text={p.title} words={words} />
+                      </span>
+                      {/* How many pages are folded away under this one. */}
+                      {closed && (
+                        <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} title={`${countOf(kids)} folded away`} aria-hidden="true">
+                          {kids}
                         </span>
                       )}
-                      <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
-                      {isHome && <span className="page-note">Home page</span>}
-                      {/* At the end of the address line, so the title keeps the row's whole width. */}
+                      {/* At the end of the title line, so the line under it keeps the row's whole width. */}
                       <span className="actions">
                         <button
                           className="icon-btn sm hover-only"
@@ -1262,29 +1319,26 @@ export function PagesPanel() {
                         </button>
                       </span>
                     </span>
-                    {date && <span className="page-date">{date}</span>}
-                    {away && <span className="page-aside">Listed apart from {st.pages[away].title}</span>}
+                    <span className="page-meta">
+                      {draft && <span className="badge amber page-draft">Draft</span>}
+                      {behind.length > 0 && (
+                        <span className={`badge amber page-review${crowded ? ' compact' : ''}`} title={`Needs review: ${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
+                          {crowded ? <Languages aria-hidden="true" /> : 'Needs review'}
+                        </span>
+                      )}
+                      <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
+                      {apart && (
+                        <span className="page-aside" title={apart}>
+                          <CornerDownRight aria-hidden="true" />
+                        </span>
+                      )}
+                      {date && (
+                        <span className="page-date" title={fullDate!}>
+                          {date}
+                        </span>
+                      )}
+                    </span>
                   </span>
-                  {kids > 0 && (
-                    <button
-                      type="button"
-                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
-                      tabIndex={-1}
-                      // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
-                      aria-hidden="true"
-                      aria-expanded={!closed}
-                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
-                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
-                      // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
-                      // (F6, a closing dialog) remembers a hidden button as the place to come back to.
-                      onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
-                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
-                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
-                    >
-                      {closed && <span className="page-fold-count">{kids}</span>}
-                      <ChevronRight aria-hidden="true" />
-                    </button>
-                  )}
                 </div>
               );
             })}
