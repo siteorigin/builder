@@ -488,6 +488,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.fold',
+    area: 'pages',
+    intent: 'Fold a page’s subpages away in Pages, and open them again',
+    start: 'A site with subpages, Pages showing',
+    routes: ['item:Pages:Collapse subpages', 'item:Pages:Expand subpages'],
+    outcome: 'The page’s toggle, its options and the Left and Right arrow keys fold and unfold its subpages, counting what is folded; folds are remembered per project, Find and going to a folded page open them, and a folded page moves with everything under it',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds from the row’s options, and a click on the row just before still opens its page' },
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds and unfolds by pointer, without opening or renaming the page, and counts what is folded' },
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds, unfolds and moves between parent and subpage with the arrow keys' },
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'remembers what is folded for each project, over a reload' },
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'moves a folded page, by keys and by a drop beside another, with everything under it' },
+      { test: 'tests/unit/page-outline.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No test chooses Expand subpages from a folded page’s options; unfolding is proven by the toggle and the Right arrow key', owner: 'pages' }]
+  },
+  {
     id: 'pages.rename',
     area: 'pages',
     intent: 'Rename a page or change its address, and have its heading, menu link and old links follow',

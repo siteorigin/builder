@@ -225,14 +225,19 @@ describe('the code workspace in the controller', () => {
   it('says a run stopped from outside (a takeover, Developer mode off) is stopped, and tells nothing more of it', async () => {
     const { c, opening, sent } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { test: 'vitest run' } }) });
     let release: (() => void) | null = null;
+    let listening = false;
     c.projectTestRunner = async (opts) => {
-      await new Promise<void>((r) => opts.signal.addEventListener('abort', () => (release = r)));
+      await new Promise<void>((r) => {
+        opts.signal.addEventListener('abort', () => (release = r));
+        listening = true;
+      });
       opts.onOutput(['after the stop']);
       return { status: 'cancelled', exitCode: null, summary: 'Stopped.' };
     };
     const started = await c.runProjectCheck(opening, 'test');
     const runId = started.ok ? started.run.runId : '';
-    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 200 && !listening; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(listening).toBe(true);
     const stopping = c.stopProjectChecks();
     const last = sent.filter(([ch, p]) => ch === 'project-check:update' && (p as ProjectCheckRun).runId === runId).at(-1)?.[1] as ProjectCheckRun;
     expect(last).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
