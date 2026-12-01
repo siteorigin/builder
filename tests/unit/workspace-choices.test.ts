@@ -45,7 +45,7 @@ interface EditorState {
   runMode: 'edit' | 'ask' | null;
   leaving: boolean;
   drafting: number;
-  toasts: Array<{ text: string; kind: string; action?: { run: () => void } }>;
+  toasts: Array<{ id: number; text: string; kind: string; history?: true; action?: { run: () => void } }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as {
@@ -320,6 +320,7 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
     store.toast('Copied Gallery');
     store.projectHistory('undo');
     await landed({ ok: true, revision: 5, ...CONTACT_STEP }, () => show('opening#a', 5));
+    expect(notices()).toEqual(['Copied Gallery', 'Undid “Duplicate Split hero on Contact”.']);
     store.projectHistory('redo');
     await landed({ ok: true, revision: 6, ...CONTACT_STEP }, () => show('opening#a', 6));
     expect(notices()).toEqual(['Copied Gallery', 'Redid “Duplicate Split hero on Contact”.']);
@@ -335,6 +336,14 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
       expect(view().toasts[0].action!.label).toBe('Show Contact');
     };
     await offered();
+    // Another project's page of the same ID is not the one offered.
+    const opening = store.getState().snapshot!;
+    show('opening#b', 5);
+    at({ pageId: 'contact' });
+    await tick();
+    at({});
+    store.setState({ snapshot: opening });
+    expect(notices()).toEqual(['Undid “Duplicate Split hero on Contact”.']);
     // Another page, or the offered one with a component in front of it, still has it to show.
     at({ pageId: 'about' });
     at({ pageId: 'contact', definitionMode: { definitionId: 'card' } });
@@ -625,7 +634,7 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
   it('says a confirmed Undo took the guest’s change back when no notice about a page says so', async () => {
     open('opening#a');
     guestOnTop();
-    store.setState({ toasts: [{ id: 0, text: 'Redid “Edit”.', kind: 'info', history: true }] } as Partial<EditorState>);
+    store.setState({ toasts: [{ id: 0, text: 'Redid “Edit”.', kind: 'info', history: true }] });
     store.projectHistory('undo');
     store.getConfirm()!.resolve(true);
     await tick();

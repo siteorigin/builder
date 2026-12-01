@@ -2275,7 +2275,8 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   const round = useRef(new Map<number, number>());
   // Notices waiting for one of the visible slots: their time starts when they get one.
   const waiting = useRef(new Set<number>());
-  // Which notice replaced the one focus was in (an error said again, a newer History notice): focus goes on to it.
+  // The notice focus was in has gone for good: this picks the one that replaced it (an error said again, a newer
+  // History notice), which focus goes on to. With none, it moves as it does when a notice is dismissed.
   const refocus = useRef<((t: ToastItem) => boolean) | null>(null);
   const wasOpen = useRef(dialogOpen);
   const [, setTick] = useState(0);
@@ -2433,6 +2434,8 @@ export function Toasts() {
     times.refocus.current = null;
     const again = [...shownToasts].reverse().find(replaces);
     if (again) document.getElementById(`toast-text-${again.id}`)?.closest('.toast')?.querySelector<HTMLElement>('.toast-dismiss')?.focus();
+    // Left alone when whatever retired it has put focus somewhere already.
+    else if (!document.activeElement || document.activeElement === document.body) focusOn(0);
   });
   // The notices' band at the bottom of the window (from their top edge, plus clearance), which dialogs stop short of.
   const stack = useRef<HTMLDivElement>(null);
@@ -2537,8 +2540,11 @@ export function Toasts() {
       times.forget(t);
       dismissToast(t.id);
     });
-    if (!focused) return;
-    const left = buttons();
+    if (focused) focusOn(at);
+  };
+  // Focus whose notice has gone: to the notice now at `at`, else back to where it was before it came here.
+  const focusOn = (at: number) => {
+    const left = [...stack.current!.querySelectorAll<HTMLButtonElement>('.toast-dismiss')];
     const next = left[Math.min(at, left.length - 1)];
     if (next) return next.focus();
     const dialog = openDialogs[openDialogs.length - 1];

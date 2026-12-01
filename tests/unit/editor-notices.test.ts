@@ -34,6 +34,7 @@ const ENTRY = [
   '  draft: sync((on) => markDraft("field", on)),',
   '  ask: sync(() => void confirmDialog({ title: "Delete it?", body: "It goes.", confirmLabel: "Delete" })),',
   "  history: (action) => projectHistory(action),",
+  '  stored: () => useStore.getState().toasts.length,',
   '  edit: () => applyOps([{ type: "page.remove", pageId: "p" }], "Delete page")',
   '};'
 ].join('\n');
@@ -411,6 +412,8 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await expect.poll(shown).toEqual([UNDID]);
     await page.evaluate(`openModal(true)`);
     await wait(10_000);
+    // The store has let it go: only the stack still holds it for the dialog to close.
+    expect(await page.evaluate(`so.stored()`)).toBe(0);
     await page.evaluate(`so.setState({ pageId: 'contact' })`);
     await wait(100);
     await page.evaluate(`so.setState({ pageId: 'home' })`);
@@ -418,5 +421,16 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await awayFromNotices();
     await wait(500);
     expect(await shown()).toEqual([]);
+  });
+
+  it('returns focus to where it was when the page a focused History notice offers is shown (#2742)', async () => {
+    await onHome();
+    await step('undo');
+    await expect.poll(shown).toEqual([UNDID]);
+    await page.locator('#behind').focus();
+    await page.getByRole('button', { name: 'Show Contact' }).focus();
+    await page.evaluate(`so.setState({ pageId: 'contact' })`);
+    await expect.poll(shown).toEqual([]);
+    await expect.poll(focus).toBe('behind');
   });
 });
