@@ -127,11 +127,15 @@
      line, so the title has the row's whole width (#1520); a row with no such line keeps the … in a slot of its own. */
   .posts-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; container: posts / inline-size; }
   .posts-head-title { flex: 1; min-width: 0; display: flex; }
+  /* Above the compact breakpoint, reserve room for the collection title so a wide New <entry> label ellipsizes first. */
+  .posts-head-title:has(+ .posts-head-add) { min-width: 112px; }
   .posts-head-title h3 { min-width: 0; }
   .posts-switch { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; }
   .posts-switch:hover, .posts-switch[aria-expanded='true'] { background: var(--hover); }
   .posts-switch svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .posts-head-add, .posts-head-menu, .posts-head-options { flex: none; color: var(--text-2); }
+  .posts-head-add { flex: 0 1 auto; min-width: 0; color: var(--text-2); }
+  .posts-head-add > .posts-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .posts-head-menu, .posts-head-options { flex: none; color: var(--text-2); }
   .posts-head-add:hover:not(:disabled), .posts-head-menu:hover:not(:disabled) { color: var(--text); }
   .posts-head-add[aria-expanded='true'] { color: var(--accent-text); }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
@@ -293,10 +297,11 @@
   .posts-bulk-group legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 12px; color: var(--text-2); }
   .posts-bulk-term { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .posts-bulk-count { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-  /* With a collection switcher the head's name comes first: below 280px New <entry> is its icon (as Pages' Edit menu). */
+  /* Up to 280px the collection title comes first: New <entry> is its icon (its name stays in aria-label and tooltip). */
   @container posts (max-width: 280px) {
-    .panel-head:has(.posts-switch) .posts-head-label { display: none; }
-    .panel-head:has(.posts-switch) .posts-head-add { width: 26px; padding: 0; justify-content: center; gap: 0; }
+    .posts-head-title:has(+ .posts-head-add) { min-width: 0; }
+    .posts-head-add > .posts-head-label { display: none; }
+    .posts-head-add { flex: none; width: 26px; padding: 0; justify-content: center; gap: 0; }
   }
   /* Narrow sidebars (below 232px): the head's buttons are their icons (their names stay in the label and tooltip),
      and the rows tighten so titles keep their room. */
