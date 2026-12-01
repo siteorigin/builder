@@ -5,8 +5,9 @@
  * opens the dialog at it instead; so does a project with no host to publish to, or a Git repository.
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
-import type { HostingBinding, HostingProviderId } from '@shared/hosting';
+import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { publishStopsNow, type PublishFocus } from './publish-readiness';
@@ -29,16 +30,17 @@ export const openPublishDialog = (focus?: PublishFocus): void => {
  * The bound target, read as the dialog reads it, when it can be published to now; else where the dialog opens instead.
  * `env`: whether the host can say which of a full site's variables it has (#2526), as the dialog's review reads them.
  */
-async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof publishModeOf>>): Promise<(HostingBinding & { env: boolean }) | RunStop> {
+async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof publishModeOf>>): Promise<(HostingBinding & { env: boolean; accountName?: string }) | RunStop> {
   // A target being chosen in a dialog closed since: the dialog shows what it came to.
   if (targetChanges.size) return { stop: 'target' };
   // The target for the way the website goes out: the other way's is never published to as it (#2530).
   const [status, bound] = await Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding(mode).catch(() => null)]);
   const binding = bound?.ok ? bound.binding : null;
   const connection = status?.ok ? status.connections.find((c) => c.provider === binding?.provider) : null;
-  // Only the site the toolbar names: one changed since it said so is checked in the dialog first.
+  // Only the site the toolbar names: one changed since it said so is checked in the dialog first, and so is one whose
+  // account is no longer connected, where the dialog asks for one (#2653).
   if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode)) return { stop: 'target' };
-  return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env };
+  return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env, accountName: namedAccount(connection, binding.connectionId) };
 }
 
 /**
@@ -122,6 +124,8 @@ export function publishChanges(): void {
       const now = getState();
       const stop = publishStopsNow(now, provider)[0];
       if (stop) return { stop: stop.at };
+      // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
+      if (isPasswordHost(provider) && passwordProtected(now.snapshot?.state.site)) return { stop: 'host-password' };
       if (publicUrlStops(now, live)) return { stop: 'public-url' };
       checked = now.snapshot?.revision;
       return { publicUrl: now.snapshot?.state.site.baseUrl ?? '' };

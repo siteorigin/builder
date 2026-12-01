@@ -214,7 +214,8 @@ describe('signing in to Cloudflare through the browser', () => {
     const result = await c.hostingSignIn('cloudflare');
     expect(result).toEqual({
       ok: true,
-      connection: expect.objectContaining({ provider: 'cloudflare', available: true, connected: true, method: 'oauth', browserSignIn: true }),
+      connection: expect.objectContaining({ provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'oauth' }], browserSignIn: true }),
+      connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/),
       accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }]
     });
 
@@ -367,7 +368,7 @@ describe('signing in to Cloudflare through the browser', () => {
     oauth.expiresIn = 3600;
     const [conn] = await c.hostingCredentials.list();
     const renewed = await c.hostingCredentials.access(conn.id);
-    expect(renewed).toEqual({ ok: true, token: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', expiresAt: expect.any(Number) });
+    expect(renewed).toEqual({ ok: true, token: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', expiresAt: expect.any(Number), method: 'oauth' });
     expect(oauth.tokenRequests[1]).toEqual({ grant_type: 'refresh_token', refresh_token: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', client_id: CLIENT_ID });
     expect(JSON.parse(fileText()).connections[0].auth).toMatchObject({ accessToken: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', refreshToken: 'cfrt_issued_2_f9e8d7c6b5a4f3e2d1c0' });
     // A refresh token Cloudflare refuses outright (revoked in the dashboard): the connection is removed, once. It was
@@ -478,7 +479,7 @@ describe('a sign-in through the browser among the app’s other changes', () => 
     expect(await listening(ports[0])).toBe(true);
     // One it accepts: the sign-in gives way to it.
     oauth.api.token = 'cfut_accepted_0123456789abcdef';
-    expect(await c.hostingConnect('cloudflare', 'cfut_accepted_0123456789abcdef')).toMatchObject({ ok: true, connection: { method: 'token' } });
+    expect(await c.hostingConnect('cloudflare', 'cfut_accepted_0123456789abcdef')).toMatchObject({ ok: true, connection: { accounts: [{ method: 'token' }] } });
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
     expect(await listening(ports[0])).toBe(false);
 

@@ -220,10 +220,13 @@ assert.equal(await following(), true, 'the setting is saved with the site');
 await note.waitFor({ state: 'detached' });
 
 step('the header menu’s Inspector shows the choice, and its links offer no move of their own');
-await win.locator('.pages-head-menu').click();
+await win.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+await win.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('edit header menu');
+await win.getByRole('option', { name: /Edit header menu/ }).click();
 const headerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const order = headerList.getByRole('combobox', { name: 'Order' });
 await order.waitFor({ timeout: 10000 });
+await eventually(async () => assert.ok(await headerList.evaluate((list) => !!document.activeElement?.matches('.list-editor-head .title') && list.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
 assert.equal(await order.inputValue(), 'follow');
 assert.equal(await headerList.getByRole('button', { name: /^Move .+ (up|down)$/ }).count(), 0, 'links have no manual move controls while the menu follows Pages');
 assert.match(await headerList.innerText(), /To move a link here, choose Own order/);

@@ -134,7 +134,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live?.upToDate ? 'Already up to date' : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' ? 'Not published yet' : 'Publish failed'}</h2>
+        <h2 id={`${id}-title`}>{run.busy ? (run.site ? `Publishing to ${run.site} on ${run.host}` : `Publishing to ${run.host}`) : live?.upToDate ? 'Already up to date' : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? 'Not published yet' : 'Publish failed'}</h2>
         <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
           <X />
         </button>
@@ -184,7 +184,13 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
                 Send a {live.form === 'signup' ? 'test signup' : 'test inquiry'} from {listedPages(live.formTests)} on the live site, and check that it reaches you.
               </span>
             )}
-            {(live.unverified || live.upToDate || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0) && (
+            {/* What a publish to a web server replaced was backed up first (#2659): shown, with Show backup, in the dialog. */}
+            {live.backup && (
+              <span className="export-note-line" data-testid="publish-popover-backup">
+                {live.backup.files === 1 ? 'The file it replaced was' : `The ${live.backup.files} files it replaced were`} backed up first.
+              </span>
+            )}
+            {(live.unverified || live.upToDate || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0 || live.backup) && (
               <button type="button" className="link-btn publish-popover-details" onClick={details}>
                 {live.notes.length > 0 ? `Open details (${live.notes.length} ${live.notes.length === 1 ? 'note' : 'notes'})` : 'Open details'}
               </button>
@@ -221,6 +227,21 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
             <div className="publish-popover-actions">
               <button type="button" className="btn btn-sm btn-primary" onClick={details}>
                 Review live site
+              </button>
+            </div>
+          </div>
+        )}
+        {/* A web server's question (#2659): its identity to accept, or the website already in its folder. Answered only in
+            the dialog, where the fingerprint, the subfolder and the backup are shown. */}
+        {(outcome?.kind === 'trust' || outcome?.kind === 'existing-site') && (
+          <div role="alert" className="publish-popover-outcome">
+            <p className="publish-popover-line warn">
+              <TriangleAlert aria-hidden />
+              <strong>{outcome.message}</strong>
+            </p>
+            <div className="publish-popover-actions">
+              <button type="button" className="btn btn-sm btn-primary" onClick={details}>
+                {outcome.kind === 'trust' ? 'Check the server' : 'Choose what to do'}
               </button>
             </div>
           </div>
