@@ -3627,27 +3627,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const change = () => page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true }).click();
 
     it('draws its whole brand mark, beside its name, in the text colour of either appearance', async () => {
-      // The panel's head, with its mark, is drawn once connected: before, the destination chosen above names it.
+      // The destination select draws the chosen host's mark beside its name (#2866): the panel's head, once connected,
+      // keeps only the name, for readers of the region alone.
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
       await showCloudflare();
-      const mark = host().locator('svg[data-host-mark="cloudflare"]');
+      const mark = destinationSelect(page).locator('svg[data-host-mark="cloudflare"]');
       expect(await mark.count()).toBe(1);
       // Decorative: the name beside it says the host, so the mark is hidden from assistive technology.
       expect(await mark.getAttribute('aria-hidden')).toBe('true');
       expect(await host().getByRole('img').count()).toBe(0);
-      expect(await host().locator('.host-panel-title strong').innerText()).toBe('Cloudflare Pages');
+      expect(await destinationSelect(page).getByRole('img').count()).toBe(0);
+      expect(await destinationSelect(page).locator('.option-select-name').innerText()).toMatch(/^Cloudflare(\n|$)/);
+      expect(await host().locator('.host-panel-title strong').textContent()).toBe('Cloudflare Pages');
       expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
       expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.cloudflare);
-      // The host switcher carries the mark beside the name, hidden from assistive technology.
+      // The host switcher's option carries the mark beside the name too, hidden from assistive technology.
       const option = destinationOption(page, 'Cloudflare');
       expect(await option.locator('svg[data-host-mark="cloudflare"]').getAttribute('aria-hidden')).toBe('true');
       // What the path is painted with, the colour of the host's name beside it, and how much of the box it fills.
       const paint = () =>
         page.evaluate<{ fill: string; title: string; width: number; height: number }>(`(() => {
-          const panel = document.querySelector('[data-testid="host-panel-cloudflare"]');
-          const path = panel.querySelector('svg[data-host-mark="cloudflare"] path');
+          const select = document.querySelector('[data-testid="publish-destination"] [role="combobox"]');
+          const path = select.querySelector('svg[data-host-mark="cloudflare"] path');
           const box = path.getBBox();
-          return { fill: getComputedStyle(path).fill, title: getComputedStyle(panel.querySelector('.host-panel-title strong')).color, width: box.width, height: box.height };
+          return { fill: getComputedStyle(path).fill, title: getComputedStyle(select.querySelector('.option-select-name')).color, width: box.width, height: box.height };
         })()`);
       await page.evaluate(`document.documentElement.dataset.appearance = 'light'`);
       const light = await paint();
@@ -3843,9 +3846,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const WORKERS = "window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }; window.__connected = ['cloudflare'];";
       const PAGES_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null };";
       const workerRow = (name: string) => host().getByTestId('cloudflare-projects').locator('li', { hasText: name });
+      /** The sites already on Cloudflare fold under Use a site already on Cloudflare (#2866): opened once they are listed. */
+      /** Closes the destinations opened by Change, keeping the target: Publish is back in Cancel's place on the card (#2866). */
+      const keep = () => page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).click();
+      const openListed = async () => {
+        await host().getByTestId('cloudflare-projects-fold').waitFor({ state: 'attached' });
+        await openSites(host());
+      };
 
       it('lists, makes and chooses a Worker for a full site, keeping the static site’s Pages project of the same name bound apart', async () => {
-        await open({ state: full(), setup: `${WORKERS} ${PAGES_BOUND} window.__cf.accounts = [window.__cf.accounts[0]];` });
+        await open({ state: full(), developer: true, setup: `${WORKERS} ${PAGES_BOUND} window.__cf.accounts = [window.__cf.accounts[0]];` });
         // Cloudflare is shown, as the host of the static site's target, which is named and kept.
         await host().waitFor();
         await expect.poll(() => page.getByTestId('publish-other-target').innerText()).toContain('Your static site publishes to studio-site on Cloudflare, kept for when you publish it that way. Choose a worker for the full site below to publish it.');
@@ -3874,6 +3884,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => radio('Static site').isDisabled()).toBe(false);
         // The destinations fold once it is chosen; opened again, the Worker is the one in use.
         await change();
+        await openListed();
         await expect.poll(() => workerRow('studio-site').innerText()).toContain('Publishing here');
         const worker = await page.evaluate<{ id: string }>('window.__binding');
 
@@ -3884,6 +3895,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await change();
         await expect.poll(() => host().locator('.host-panel-title strong').innerText()).toBe('Cloudflare Pages');
         await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
+        await keep();
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -3895,7 +3907,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
         await change();
+        await openListed();
         await expect.poll(() => workerRow('studio-site').innerText()).toContain('Publishing here');
+        await keep();
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
@@ -3905,7 +3919,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       it('holds a full site’s publish when the token may not use the bound Worker’s account, and still publishes the static site to Pages', async () => {
         const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
         const AGENCY_WORKER = "window.__cf.sites = [...window.__cf.sites, { id: 'agency-api', name: 'agency-api', accountId: 'acc-b', kind: 'worker', url: null }];";
-        await open({ state: full(), setup: `${WORKERS} ${PAGES_BOUND} ${WORKER_BOUND} ${AGENCY_WORKER} window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }, { id: 'acc-b', name: 'Agency' }];` });
+        await open({ state: full(), developer: true, setup: `${WORKERS} ${PAGES_BOUND} ${WORKER_BOUND} ${AGENCY_WORKER} window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }, { id: 'acc-b', name: 'Agency' }];` });
         await host().waitFor();
         await expect.poll(() => host().getByTestId('cloudflare-permission').innerText()).toContain('Account › Workers Scripts › Edit');
         // Cloudflare already said no: nothing is built for it.
@@ -3958,7 +3972,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       it('keeps a Worker’s failed check said when the static site’s Pages project is chosen meanwhile', async () => {
         const WORKER_ONLY = "window.__binding = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
-        await open({ state: full(), setup: `${WORKERS} ${WORKER_ONLY} window.__cf.accounts = [window.__cf.accounts[0]];` });
+        await open({ state: full(), developer: true, setup: `${WORKERS} ${WORKER_ONLY} window.__cf.accounts = [window.__cf.accounts[0]];` });
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
