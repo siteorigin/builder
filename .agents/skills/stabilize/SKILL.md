@@ -29,6 +29,7 @@ Every check this Mac can run:
 Not covered unless the human asks:
 
 - `tests/e2e/ai.mjs` and anything else that calls a live AI provider. It costs real money; the fake-adapter unit tests cover the harness.
+- `tests/e2e/publish-live.mjs`, which publishes to real hosting accounts with the human's tokens; the fake-host e2e (`publish.mjs`) and the adapters' unit tests cover the app.
 - `tests/e2e/linux-container.mjs` (a Linux stage, deferred).
 - Screenshot-only design captures (`tests/e2e/design/`, `design-capture.mjs`) that assert nothing. Run them only if they are broken scripts someone relies on, and fix crashes, not pixels.
 
