@@ -9,8 +9,7 @@ import { keptPublishedAddresses } from '@shared/collections';
 import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp, getTree } from '@engine/tree';
-import { loopCollection, loopMembers } from '@engine/collection-sources';
-import { rowFieldSchema } from '@shared/collection-rows';
+import { loopMembers, loopScope } from '@engine/collection-sources';
 import { entryFieldSchema } from '@shared/entry-fields';
 import { boundSchema } from '@engine/schema';
 import { followsPage, inheritedValue } from '@shared/page-teasers';
@@ -503,9 +502,11 @@ function entryConditionRead(state: ProjectState, owner: OwnerRef, nodeId: string
   if (typeof b.$item === 'string') {
     const loop = loopMembers(tree).get(node.id);
     if (!loop) return owner.kind === 'component' ? null : { found: false, what: 'list' };
-    const collection = loopCollection(state, owner, loop);
-    const schema = collection ? rowFieldSchema(collection, b.$item) : undefined;
-    return collection && schema ? { found: true, node, schema, collection: collection.settings.id, loop: loop.id } : { found: false, what: 'field' };
+    // A collection loop's entry, or a row of the list field of the entry a layout shows.
+    const scope = loopScope(state, owner, loop);
+    const schema = scope?.field(b.$item);
+    const collection = scope?.collection?.settings.id ?? (owner.kind === 'template' ? owner.id : undefined);
+    return scope && schema && collection ? { found: true, node, schema, collection, loop: loop.id } : { found: false, what: 'field' };
   }
   if (owner.kind !== 'template' || typeof b.$entry !== 'string') return null;
   const collection = has(state.collections, owner.id);

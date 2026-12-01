@@ -13,7 +13,7 @@ import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryField
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, type BindField } from '@engine/schema';
-import { loopCollection, loopMembers } from '@engine/collection-sources';
+import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
 import { applyOps } from '../store';
@@ -74,11 +74,15 @@ function fitting(fields: Record<string, PropSchema>, node: GraphNode, place: Pla
   return Object.keys(fields).filter((f) => (!ok || ok.includes(fields[f].type)) && !entryChoiceProblem(fields[f], place.nested) && !(fields[f].type === 'list' && galleryFitProblem(fields[f] as Extract<PropSchema, { type: 'list' }>, place.nested)));
 }
 
-/** What an element reads entries through: a collection's layout (`$entry`), or the collection loop it is in (`$item`). */
+/**
+ * What an element reads entries through: a collection's layout (`$entry`), or the loop it is in (`$item`): a
+ * collection loop's entries, or (`list`) the rows of a list field of the entry shown, whose fields are its cells.
+ */
 interface Reader {
   key: '$entry' | '$item';
   collection: Collection;
   fields: Record<string, PropSchema>;
+  list?: { label: string; itemLabel: string };
 }
 
 /** How a node reads entries: inside a collection loop, each row's; in a collection's layout, the page's. */
@@ -90,8 +94,14 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
     return null;
   }
   const loop = loopMembers(tree).get(node.id);
-  const looped = loop ? loopCollection(state, owner, loop) : undefined;
-  if (looped) return { key: '$item', collection: looped, fields: rowFieldSchemas(looped) };
+  const scope = loop ? loopScope(state, owner, loop) : undefined;
+  if (scope?.collection) return { key: '$item', collection: scope.collection, fields: rowFieldSchemas(scope.collection) };
+  if (scope?.list && owner.kind === 'template' && Object.hasOwn(state.collections, owner.id)) {
+    const cells = Object.fromEntries(Object.entries(scope.list.fields ?? {}).filter(([, c]) => c && typeof c === 'object')) as Record<string, PropSchema>;
+    return { key: '$item', collection: state.collections[owner.id], fields: cells, list: { label: scope.list.label, itemLabel: scope.list.itemLabel || 'Item' } };
+  }
+  // In a repeat whose rows cannot be read (a list field since removed), nothing is offered until it repeats one again.
+  if (loop) return null;
   if (owner.kind !== 'template' || !Object.hasOwn(state.collections, owner.id)) return null;
   const collection = state.collections[owner.id];
   return { key: '$entry', collection, fields: entryFieldSchemas(collection) };
@@ -100,9 +110,11 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
 export function EntryFieldsSection({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
   const reader = readerFor(state, owner, node);
   if (!reader) return null;
-  const { collection, key } = reader;
+  const { collection, key, list } = reader;
   // A list field's rows are offered to no placed section until one can show them (#2936).
-  const fields = Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
+  const fields = list ? reader.fields : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
+  const labelOf = (f: string) => (Object.hasOwn(reader.fields, f) ? reader.fields[f].label : list ? f : entryFieldLabel(collection, f));
+  const row = list ? list.itemLabel.toLowerCase() : 'entry';
   const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
   const places = placesOf(state, node, fields);
@@ -110,14 +122,20 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
     const ops: EditOperation[] = [{ type: 'node.setBinding', owner, nodeId: node.id, field: place.field, ...(place.prop ? { prop: place.prop } : {}), binding: field ? ref(field) : null }];
     // A text showing a date states it for machines too (a <time>); showing anything else, it states none.
     if (node.kind === 'text' && !node.rich && place.field === 'text') {
-      if (isEntryDateField(collection, field)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: ref(field) });
+      if (!list && isEntryDateField(collection, field)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: ref(field) });
       else if (shown(node.datetime)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
     }
-    void applyOps(ops, field ? `Show ${entryFieldLabel(collection, field)}` : `Unbind ${place.label}`);
+    void applyOps(ops, field ? `Show ${labelOf(field)}` : `Unbind ${place.label}`);
   };
   return (
-    <Section title="Entry content" id="entry-fields" level={4}>
-      <p className="faint insp-note">{key === '$item' ? `This repeats once for each entry of ${collection.settings.name} its list shows. Choose what it shows of each entry.` : `Every entry of ${collection.settings.name} is shown with this layout. Choose what this shows of each entry.`}</p>
+    <Section title={list ? `${list.itemLabel} content` : 'Entry content'} id="entry-fields" level={4}>
+      <p className="faint insp-note">
+        {list
+          ? `This repeats once for each ${row} of the entry’s “${list.label}”. Choose what it shows of each ${row}.`
+          : key === '$item'
+            ? `This repeats once for each entry of ${collection.settings.name} its list shows. Choose what it shows of each entry.`
+            : `Every entry of ${collection.settings.name} is shown with this layout. Choose what this shows of each entry.`}
+      </p>
       {places.map((place) => {
         const options = fitting(fields, node, place);
         const current = shown(place.value);
@@ -125,11 +143,11 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         return (
           <Field key={place.prop ?? place.field} label={place.label} controlId={id}>
             <select id={id} className="select" value={current} data-testid={`entry-field-${place.prop ?? place.field}`} onChange={(e) => bind(place, e.target.value)}>
-              <option value="">Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every entry</option>
-              {current && !options.includes(current) && <option value={current}>{entryFieldLabel(collection, current)} (does not fit)</option>}
+              <option value="">Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every {row}</option>
+              {current && !options.includes(current) && <option value={current}>{labelOf(current)} (does not fit)</option>}
               {options.map((f) => (
                 <option key={f} value={f}>
-                  Each entry’s {fields[f].label.toLowerCase()}
+                  Each {row}’s {fields[f].label.toLowerCase()}
                 </option>
               ))}
             </select>
@@ -159,8 +177,9 @@ const TEST_WORDS: Record<EntryTest, string> = { set: 'has a value', unset: 'has 
  * author chooses another.
  */
 function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNode; reader: Reader }) {
-  const { collection, fields, key } = reader;
+  const { collection, fields, key, list } = reader;
   const rule = readEntryRule(node, key);
+  const row = list ? list.itemLabel.toLowerCase() : 'entry';
   // A value just typed is committed as its field loses focus, which choosing "is" or "is not" makes it do, before the
   // project has answered: that choice keeps the value typed, not the one shown a moment before (as ConditionControls).
   const typed = useRef<{ field: string; value: ConditionValue } | null>(null);
@@ -179,15 +198,15 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   // so it is only tested for naming one (a comparison made by hand still shows).
   const reference = (f: string) => {
     const name = customFieldName(f);
-    return name !== undefined && collection.settings.fields?.[name]?.type === 'reference';
+    return !list && name !== undefined && collection.settings.fields?.[name]?.type === 'reference';
   };
   const inputOf = (f: string) => {
     const schema = schemaOf(f);
-    return schema && !reference(f) && !entryComparisonProblem(collection, f) ? comparisonInput(schema) : null;
+    return schema && !reference(f) && !(list ? null : entryComparisonProblem(collection, f)) ? comparisonInput(schema) : null;
   };
   const save = (next: EntryRule | null) => {
     typed.current = next && next.value !== undefined ? { field: next.field, value: next.value } : null;
-    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : 'Show on every entry';
+    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : `Show on every ${row}`;
     inFlight.current++;
     void applyOps(entryRuleOps(owner, node, key, next), words).then((r) => {
       inFlight.current--;
@@ -214,11 +233,11 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   const input = current ? inputOf(current.field) : null;
   const schema = current ? schemaOf(current.field) : undefined;
   const terms = (f: string) => f === 'categories' || (f.startsWith('terms.') && !f.endsWith('.links'));
-  const hint = !compared || !input || !current ? undefined : isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : terms(current.field) ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.' : undefined;
+  const hint = !compared || !input || !current ? undefined : !list && isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : terms(current.field) ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.' : undefined;
   return (
     <Field label="Show" controlId={id}>
       <select id={id} className="select" value={rule === 'other' ? 'other' : (current?.field ?? '')} data-testid="entry-field-when" onChange={(e) => pickField(e.target.value)}>
-        <option value="">On every entry</option>
+        <option value="">{list ? `In every ${row}` : 'On every entry'}</option>
         {rule === 'other' && (
           <option value="other" disabled>
             Under a condition set elsewhere
@@ -266,7 +285,7 @@ export function EntryBoundNote({ state, owner, value, label, node }: { state: Pr
   if (!reader || !field) return null;
   return (
     <p className="faint insp-note" data-testid="entry-bound-note">
-      {label}: each entry’s {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
+      {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : 'entry'}’s {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
     </p>
   );
 }

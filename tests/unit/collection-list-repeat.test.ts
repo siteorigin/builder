@@ -13,6 +13,7 @@ import { validateState } from '@engine/validate';
 import { isDefaultLayout } from '@engine/collection-layouts';
 import { generateProject, publishedState } from '@generator/index';
 import { materializeTemplate } from '@generator/entry-template';
+import { insertOps } from '../../src/renderer/src/lib/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -216,6 +217,18 @@ describe('a repeat over an entry’s list field', () => {
     expect((empty.nodes[section] as { children: string[] }).children).not.toContain(repeat);
     expect((materializeTemplate(state, c, c.entries.en_paint, {}).nodes[section] as { children: string[] }).children).toContain(repeat);
     expect(JSON.stringify(c.settings.template)).toBe(before);
+  });
+
+  it('is inserted from the Insert panel as a list of the entry’s rows, each showing its title cell', () => {
+    const s = studio();
+    const root = s.collections.services.settings.template.rootIds[0];
+    const ops = insertOps({ owner: SERVICES, parentId: root }, { primitive: 'stack', entryList: { field: 'field.faqs', title: 'question' } }, 'element');
+    const after = run(s, ...ops);
+    const nodes = after.collections.services.settings.template.nodes;
+    const repeat = Object.values(nodes).find((n) => n.kind === 'repeat' && !Object.hasOwn(s.collections.services.settings.template.nodes, n.id)) as RepeatNode;
+    expect(repeat.list).toEqual({ $entry: 'field.faqs' });
+    expect((nodes[repeat.children[0]] as unknown as { text: unknown }).text).toEqual({ $item: 'question' });
+    expect(errors(after)).toEqual([]);
   });
 
   it('keeps the editor’s node IDs in the preview so a row’s element can be selected', () => {

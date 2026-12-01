@@ -1000,7 +1000,7 @@ export function InsertPanel() {
   const slotTarget = useStore((s) => s.slotTarget);
   useStore((s) => s.pageId);
   const editing = useStore((s) => s.definitionMode?.definitionId);
-  useStore((s) => s.templateMode);
+  const templateMode = useStore((s) => s.templateMode);
   const dev = useStore((s) => !!s.settings?.developerMode);
   const open = useStore((s) => s.leftTab === 'insert');
   const [q, setQ] = useState('');
@@ -1256,6 +1256,15 @@ export function InsertPanel() {
   // A list of each collection's entries, designed like any element: it repeats once for each entry it shows.
   for (const c of Object.values(st.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name)))
     elements.push({ key: `loop:${c.settings.id}`, kind: 'element', name: `${c.settings.name} list`, description: '', hay: `${c.settings.name} collection list loop repeat entries ${c.settings.id}`.toLowerCase(), group: 'Basic elements', spec: { primitive: 'stack', loop: c.settings.id }, icon: 'list' });
+  // In a collection's layout, each of its list fields' rows (#2937): a list repeating each row of the entry shown.
+  const layoutOf = templateMode && !templateMode.archive && Object.hasOwn(st.collections ?? {}, templateMode.collectionId) ? st.collections[templateMode.collectionId] : undefined;
+  for (const [name, f] of Object.entries(layoutOf?.settings.fields ?? {})) {
+    if (!f || typeof f !== 'object' || f.type !== 'list') continue;
+    const cells = Object.entries(f.fields ?? {});
+    const words = (c: (typeof cells)[number][1]) => c && typeof c === 'object' && (c.type === 'string' || c.type === 'number' || c.type === 'enum');
+    const title = typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && words(c)) ? f.titleField : cells.find(([, c]) => words(c))?.[0];
+    elements.push({ key: `entry-list:${name}`, kind: 'element', name: `${f.label} rows`, description: '', hay: `${f.label} ${name} list rows repeat entry field`.toLowerCase(), group: 'Basic elements', spec: { primitive: 'stack', entryList: { field: `field.${name}`, ...(title ? { title } : {}) } }, icon: 'list' });
+  }
   // While a component of the project's own is edited everywhere: the slots it declares that its design does not show
   // yet, each placed in the design as an element (see slotInsertAt).
   const editedDef = editing && Object.hasOwn(st.components, editing) ? st.components[editing] : undefined;

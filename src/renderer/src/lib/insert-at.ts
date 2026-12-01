@@ -274,7 +274,22 @@ export function slotWhere(st: ProjectState, target: SlotTarget): Where {
  * that fill it.
  */
 export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, nodeId?: string): EditOperation[] {
-  const { columns, starter, loop: loopOf, ...rest } = spec;
+  const { columns, starter, loop: loopOf, entryList, ...rest } = spec;
+  if (entryList !== undefined) {
+    // An entry's list: a Stack repeating each row of it, starting with its title cell, for the author to design.
+    const stack = nodeId ?? newId('n');
+    const [loop, title] = [newId('n'), newId('n')];
+    return [
+      ...insertOps(at, { ...rest, primitive: 'stack' }, role, stack),
+      { type: 'node.insert', newNodeId: loop, owner: at.owner, parentId: stack, primitive: 'repeat', entryList: entryList.field },
+      ...(entryList.title !== undefined
+        ? ([
+            { type: 'node.insert', newNodeId: title, owner: at.owner, parentId: loop, primitive: 'heading', text: 'Title' },
+            { type: 'node.setBinding', owner: at.owner, nodeId: title, field: 'text', binding: { $item: entryList.title } }
+          ] as EditOperation[])
+        : [])
+    ];
+  }
   if (loopOf !== undefined) {
     // A collection list: a Stack whose loop repeats each entry, starting with its title, for the author to design.
     const stack = nodeId ?? newId('n');

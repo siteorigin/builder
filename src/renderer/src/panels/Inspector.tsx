@@ -45,7 +45,7 @@ import {
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
-import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isEntryListLoop, isRowLoop, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
@@ -2698,8 +2698,8 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           </Problem>
         )}
       </Problems>
-      {node.kind === 'repeat' && isCollectionLoop(node) && (
-        <Section title="Entries" id="loop-source" level={LEVEL}>
+      {node.kind === 'repeat' && isRowLoop(node) && (
+        <Section title={isEntryListLoop(node) ? 'Rows' : 'Entries'} id="loop-source" level={LEVEL}>
           <LoopSourceControls state={state} owner={owner} node={node} />
         </Section>
       )}
