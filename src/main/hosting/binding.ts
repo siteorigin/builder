@@ -1,9 +1,10 @@
 /**
  * Where a project publishes its website directly (#2492): `.siteorigin/deploy.json`, the editor's own state, which no
- * snapshot, publication, export, duplicate or ZIP file carries. It names the provider, the account, the kind of target
- * and the target, the way it is published there (a static or a full site, #2522), and what the provider last said of
- * a publish that went live (the receipt), never a token (credentials.ts keeps those, by provider, outside every
- * project).
+ * snapshot, publication, export, duplicate or ZIP file carries. It keeps a target for each way of publishing (#2530): one
+ * for the static site and one for the full site, each naming the provider, the account, the kind of target and the
+ * target, and what the provider last said of a publish that went live there (the receipt), never a token (credentials.ts
+ * keeps those, by provider, outside every project). Choosing one never changes the other, so switching between a static
+ * and a full site never publishes to the other's target (a Cloudflare Pages project and a Worker stay bound apart).
  *
  * The file also names the project and the folder it was chosen in. A copy of the folder made outside the app carries
  * the file but is in another folder, so it reads as having no target: it never publishes over the original's site with
@@ -13,7 +14,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -29,10 +30,16 @@ export interface DeployOwner {
   dir: string;
 }
 
-/** The file as stored: the binding, and who it is for. */
-interface Stored extends HostingBinding {
+/** The file as stored: the target of each way of publishing that has one, and who they are for. */
+interface Stored {
   owner: DeployOwner;
+  bindings: Partial<Record<HostingPublishMode, HostingBinding>>;
 }
+
+const DAMAGED = 'Where this project publishes to could not be read. Choose its site again.';
+
+/** No target for either way of publishing. */
+const NONE: HostingBindings = { static: null, full: null };
 
 export class DeployBindingError extends Error {}
 
@@ -119,52 +126,135 @@ const plain = (b: HostingBinding): HostingBinding => ({
   receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}) }
 });
 
-/**
- * The project's deployment target, or null when it has none, or has one chosen for another project or folder (a copy).
- * A file there that is not one the app writes stops the read.
- */
-export async function readDeployBinding(dir: string, owner: DeployOwner): Promise<HostingBinding | null> {
-  const stored = await readStored(dir);
-  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return null;
-  return plain(stored);
+/** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */
+function bindingsOk(v: unknown): v is Stored['bindings'] {
+  if (!isRecord(v)) return false;
+  const keys = Object.keys(v);
+  if (!keys.every((k) => isHostingPublishMode(k))) return false;
+  const all = keys.map((k) => v[k]);
+  if (!all.every((b, i) => bindingOk(b) && b.mode === keys[i])) return false;
+  return new Set(all.map((b) => (b as HostingBinding).id)).size === all.length;
 }
 
-/** The file as stored, owner and all, or null when there is none. A file that is not one the app writes stops the read. */
-async function readStored(dir: string): Promise<Stored | null> {
+/** A way of publishing's target as the file has it: none, the target, or one that is not a target the app writes. */
+type Slot = HostingBinding | null | 'damaged';
+
+/**
+ * Each way of publishing's target as the file has it, with the owner it was chosen for, each read on its own: one
+ * edited into something the app would not write is damaged without spoiling the other's. A file that is not the app's
+ * at all (not JSON, no owner, a way of publishing that is none) stops the read.
+ */
+async function readStoredSlots(dir: string): Promise<{ owner: DeployOwner; slots: Record<HostingPublishMode, Slot> } | null> {
   // Never through a link out of the project: `.siteorigin` made a link elsewhere is refused.
   const path = deployPath(dir);
   const st = await fs.lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
   if (!st) return null;
-  const damaged = () => new DeployBindingError('Where this project publishes to could not be read. Choose its site again.');
+  const damaged = () => new DeployBindingError(DAMAGED);
   if (!st.isFile() || st.size > MAX_BYTES) throw damaged();
+  // A file that cannot be read (its permissions, the disk) stops the read: only one that is not the app's is damaged,
+  // and so replaced when a target is chosen.
+  const text = await fs.readFile(path, 'utf8');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await fs.readFile(path, 'utf8'));
+    parsed = JSON.parse(text);
   } catch {
     throw damaged();
   }
-  if (!bindingOk(parsed) || !ownerOk((parsed as Stored).owner)) throw damaged();
-  return parsed as Stored;
+  if (!isRecord(parsed) || !ownerOk(parsed.owner) || !isRecord(parsed.bindings) || !Object.keys(parsed.bindings).every((k) => isHostingPublishMode(k))) throw damaged();
+  const stored = parsed as unknown as { owner: DeployOwner; bindings: Record<string, unknown> };
+  const slot = (m: HostingPublishMode): Slot => {
+    const b = stored.bindings[m];
+    if (b === undefined) return null;
+    return bindingOk(b) && b.mode === m ? plain(b) : 'damaged';
+  };
+  const out = { static: slot('static'), full: slot('full') };
+  // Two targets under one ID: neither can be told apart from the other, so neither is used.
+  if (out.static && out.full && out.static !== 'damaged' && out.full !== 'damaged' && out.static.id === out.full.id) return { owner: stored.owner, slots: { static: 'damaged', full: 'damaged' } };
+  return { owner: stored.owner, slots: out };
 }
 
 /**
- * The deployment target chosen for this project in another folder (#2654): the folder moved or was renamed, or this is a
- * copy of it made outside the app. Null when the file names this folder, another project, or nothing. It is never
- * published to as it is: only once its author confirms it, and it is written again for this folder.
+ * Each way of publishing's target as the file has it, for `owner`: none at all when they were chosen for another
+ * project or folder (a copy, or a folder moved: readFormerDeployBindings).
  */
-export async function readFormerDeployBinding(dir: string, owner: DeployOwner): Promise<{ binding: HostingBinding; dir: string } | null> {
-  const stored = await readStored(dir);
-  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir === owner.dir) return null;
-  return { binding: plain(stored), dir: stored.owner.dir };
+async function readSlots(dir: string, owner: DeployOwner): Promise<Record<HostingPublishMode, Slot>> {
+  const stored = await readStoredSlots(dir);
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return { ...NONE };
+  return stored.slots;
 }
 
-/** Write the project's deployment target, for `owner`, or remove it (null). */
+/**
+ * The deployment targets chosen for this project in another folder (#2654), each way of publishing's that is sound: the
+ * folder moved or was renamed, or this is a copy of it made outside the app. Null when the file names this folder,
+ * another project, or no sound target. They are never published to as they are: only once their author confirms them,
+ * and they are written again for this folder.
+ */
+export async function readFormerDeployBindings(dir: string, owner: DeployOwner): Promise<{ bindings: HostingBindings; dir: string } | null> {
+  const stored = await readStoredSlots(dir);
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir === owner.dir) return null;
+  const sound = (x: Slot) => (x === 'damaged' ? null : x);
+  const bindings = { static: sound(stored.slots.static), full: sound(stored.slots.full) };
+  return bindings.static || bindings.full ? { bindings, dir: stored.owner.dir } : null;
+}
+
+/**
+ * The project's deployment targets, one for each way of publishing (null where it has none), or none at all when they
+ * were chosen for another project or folder (a copy). A file, or a target in it, that is not one the app writes stops
+ * the read.
+ */
+export async function readDeployBindings(dir: string, owner: DeployOwner): Promise<HostingBindings> {
+  const slots = await readSlots(dir, owner);
+  if (slots.static === 'damaged' || slots.full === 'damaged') throw new DeployBindingError(DAMAGED);
+  return { static: slots.static, full: slots.full };
+}
+
+/** The project's deployment target for the way of publishing `mode`, or null when it has none for it; the other way's is not looked at. */
+export async function readDeployBinding(dir: string, owner: DeployOwner, mode: HostingPublishMode): Promise<HostingBinding | null> {
+  const slot = (await readSlots(dir, owner))[mode];
+  if (slot === 'damaged') throw new DeployBindingError(DAMAGED);
+  return slot;
+}
+
+/**
+ * Keep `binding` as the project's target for its own way of publishing, for `owner`, leaving the other way's as it is;
+ * or remove every target (null). A file that is not one the app writes, or was kept for another project or folder, keeps
+ * nothing: the target written is then the only one.
+ */
 export async function writeDeployBinding(dir: string, owner: DeployOwner, binding: HostingBinding | null): Promise<void> {
-  if (binding === null) return fs.rm(deployPath(dir), { force: true });
-  if (!bindingOk(binding) || !ownerOk(owner)) throw new DeployBindingError('That is not a deployment target the app writes.');
+  if (binding === null) return writeDeployBindings(dir, owner, NONE);
+  if (!bindingOk(binding)) throw new DeployBindingError('That is not a deployment target the app writes.');
+  await writeDeployBindings(dir, owner, { ...(await readDeployBindingsToReplace(dir, owner)), [binding.mode]: binding });
+}
+
+/**
+ * The project's targets as a change to them starts from: none for a target, or a whole file, that is not one the app
+ * writes (choosing a target replaces it), and any other failure (a link out of the project, the disk) stops the change.
+ */
+export async function readDeployBindingsToReplace(dir: string, owner: DeployOwner): Promise<HostingBindings> {
+  try {
+    const slots = await readSlots(dir, owner);
+    // A damaged target is none; the other way's, if it is sound, is kept.
+    return { static: slots.static === 'damaged' ? null : slots.static, full: slots.full === 'damaged' ? null : slots.full };
+  } catch (e) {
+    if (e instanceof DeployBindingError && e.message === DAMAGED) return { ...NONE };
+    throw e;
+  }
+}
+
+/** Keep `bindings` as the project's targets, for `owner`: the file is removed when there are none. */
+export async function writeDeployBindings(dir: string, owner: DeployOwner, bindings: HostingBindings): Promise<void> {
+  const kept: Stored['bindings'] = {};
+  for (const m of HOSTING_PUBLISH_MODES) {
+    const b = bindings[m];
+    if (!b) continue;
+    if (!bindingOk(b)) throw new DeployBindingError('That is not a deployment target the app writes.');
+    kept[m] = plain(b);
+  }
+  if (!Object.keys(kept).length) return fs.rm(deployPath(dir), { force: true });
+  if (!bindingsOk(kept) || !ownerOk(owner)) throw new DeployBindingError('That is not a deployment target the app writes.');
   const path = deployPath(dir);
   await fs.mkdir(dirname(path), { recursive: true });
-  const stored: Stored = { ...plain(binding), owner: { projectId: owner.projectId, dir: owner.dir } };
+  const stored: Stored = { owner: { projectId: owner.projectId, dir: owner.dir }, bindings: kept };
   await atomicWrite(path, `${JSON.stringify(stored, null, 2)}\n`);
 }
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { VERSION_NAME_MAX } from '@shared/version-review';
-import { publishStatus, publishVersionName, type PublishRecord, type PublishTargets } from '../../src/main/publish-status';
+import { publishSlot, publishStatus, publishVersionName, type PublishRecord, type PublishTargets } from '../../src/main/publish-status';
 
 const print = { site: { h: 'one' } };
 const targets: PublishTargets = {
@@ -26,6 +26,18 @@ describe('publishStatus', () => {
     expect(status(targets, { git: record(), host })).toMatchObject({ by: 'host', site: 'books.example', publishedAt: host.publishedAt });
     const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
     expect(status(targets, { git: newer, host })).toMatchObject({ by: 'git', publishedAt: newer.publishedAt });
+  });
+
+  it('keeps the static site’s and the full site’s host records apart, speaking of the one bound now (#2530)', () => {
+    const pages = record({ bindingId: 'hb_pages', url: 'https://books.pages.dev/', delivery: 'p1', publishedAt: '2026-05-03T10:00:00.000Z' });
+    const worker = record({ bindingId: 'hb_worker', url: 'https://books.team.workers.dev/', delivery: 'w1', publishedAt: '2026-05-04T10:00:00.000Z', print: { site: { h: 'two' } } });
+    const at = (bindingId: string): PublishTargets => ({ host: { bindingId, label: 'Cloudflare', siteName: 'books', url: null, last: null }, git: null });
+    // The Worker was published later, with other content: the Pages project still holds what the website is now.
+    expect(status(at('hb_pages'), { host: pages, hostFull: worker })).toMatchObject({ state: 'live', by: 'host', site: 'books.pages.dev', publishedAt: pages.publishedAt });
+    expect(status(at('hb_worker'), { host: pages, hostFull: worker })).toMatchObject({ state: 'changes', site: 'books.team.workers.dev', publishedAt: worker.publishedAt });
+    expect(publishSlot('host', 'full')).toBe('hostFull');
+    expect(publishSlot('host', 'static')).toBe('host');
+    expect(publishSlot('git', 'full')).toBe('git');
   });
 
   it('counts a record only for the binding and the folder it was made through', () => {

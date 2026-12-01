@@ -109,6 +109,23 @@ async function published(parent = temp('parent'), name = 'bookshop') {
 const credentials = () => JSON.parse(readFileSync(join(env.userData, REMOTE_CREDENTIALS_FILE), 'utf8')) as Record<string, { dir: string; token: string }>;
 
 describe('a project folder that moved (#2654)', () => {
+  it('keeps only the target its author was shown when both ways of publishing had one (#2530)', async () => {
+    const p = await published();
+    // A full site's target too, at the same site, chosen in the old folder.
+    const full = { ...p.host, id: 'hb_0f0f0f0f0f0f0f0f0f0f0f0f', mode: 'full' as const, receipt: null };
+    await writeDeployBinding(p.dir, { projectId: p.projectId, dir: p.dir }, full);
+    const moved = join(temp('elsewhere'), 'bookshop');
+    renameSync(p.dir, moved);
+    const { c, opening } = await open(moved);
+    // The website is a static one: the static site's target is the one named.
+    expect(await c.publishingFormer()).toMatchObject({ ok: true, former: { copy: false, host: { bindingId: p.host.id } } });
+    expect(await c.publishingAdopt({ opening, copy: false, host: p.host.id, git: p.git.id })).toEqual({ ok: true, host: true, git: true });
+    expect(await c.hostingBinding('static')).toEqual({ ok: true, binding: p.host });
+    // The full site's, never shown, is chosen again here rather than kept unseen.
+    expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: null });
+  });
+
+
   it.each([
     ['moved to another folder', (p: { parent: string }) => join(temp('elsewhere'), 'bookshop')],
     ['renamed in the same folder', (p: { parent: string }) => join(p.parent, 'bookshop-renamed')]

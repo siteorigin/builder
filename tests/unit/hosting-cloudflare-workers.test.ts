@@ -169,6 +169,11 @@ describe('Cloudflare Workers', () => {
     cf.requests.splice(0);
     const listed = await adapter.listSites(TOKEN);
     expect(listed.accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER]);
+    // Each account says the kind the token may not use there, so the editor names the permission to add (#2530).
+    expect(listed.accounts.map((a) => [a.id, a.denied])).toEqual([
+      [ACCOUNT, ['worker']],
+      [OTHER, ['pages']]
+    ]);
     expect(listed.sites).toEqual([
       { id: 'bookshop-static', name: 'bookshop-static', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-static.pages.dev/' },
       { id: 'agency-api', name: 'agency-api', accountId: OTHER, kind: 'worker', url: null }
@@ -179,6 +184,8 @@ describe('Cloudflare Workers', () => {
   it('are listed with the Pages projects of the same account, a name workers.dev cannot serve left out', async () => {
     const { cf, adapter } = setup();
     const worker = () => ({ versions: [], deployments: [], route: { enabled: false, previews_enabled: false }, secrets: new Map<string, string>() });
+    // No Worker yet is no refusal: the account says nothing is denied there.
+    expect((await adapter.listSites(TOKEN)).accounts.map((a) => a.denied)).toEqual([undefined]);
     cf.workers.set(ACCOUNT, new Map([['bookshop', worker()], ['bookshop_old', worker()], ['api', worker()]]));
     expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.kind}:${s.id}`)).toEqual(['pages:bookshop-static', 'worker:api', 'worker:bookshop']);
   });
