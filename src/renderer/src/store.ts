@@ -81,9 +81,9 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   leftWidth: restorePanelWidth('left', saved.leftWidth),
   rightWidth: restorePanelWidth('right', saved.rightWidth),
   aiWidth: restorePanelWidth('ai', saved.aiWidth),
-  // The AI column as it was left (#2895). A project opened for the first time shows it where the window has room for it
-  // beside the Inspector; in a smaller window the Inspector shows alone, and the AI is a click or Cmd/Ctrl+J away.
-  aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : typeof window !== 'undefined' && aiBesideDock(window.innerWidth),
+  // The AI column as it was left (#2895). A project opened for the first time shows the Inspector alone (#2964), whatever
+  // the window: the AI is a click or Cmd/Ctrl+J away.
+  aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : false,
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });

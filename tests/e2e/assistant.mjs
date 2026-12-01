@@ -120,7 +120,8 @@ try {
   }, 60000);
 
   step('thread A: a read-only question about the page, with the image attached from the composer’s picker');
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // A project opens with the AI closed (#2964): the toolbar's toggle shows it, and the choice is saved with the project.
+  await click('button', 'AI');
   const threadA = (await shown()).conversationId;
   assert.ok(threadA, 'the panel names the conversation it shows');
   await click('button', 'What your next message does: Edit');
@@ -392,7 +393,7 @@ try {
   // The one recent project (under the name the approved run gave the site), opened from its card.
   await eventually(() => click('button', 'Last opened', { exact: false, region: 'Last opened project' }), 15000, 300);
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // The AI column as it was left, shown by the author before closing (#2964).
   const again = await eventually(async () => {
     const s = await shown();
     assert.equal(s.conversationId, threadA, 'the conversation left open');
@@ -429,7 +430,8 @@ try {
   const started = await ok('session.start', { fixture: 'business-v1', provider: 'configured', live: { provider: 'local', baseURL: provider.baseURL, model: 'test-model', ...LIMITS } });
   assert.deepEqual(started.session.provider, { kind: 'configured', provider: 'local', model: 'test-model', ...LIMITS });
   await refused('assistant.script', { scenario: 'answer', params: { text: 'x' } }, 'OP_FAILED');
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
+  await click('button', 'AI');
   const posts = () => provider.requests.filter((r) => r.method === 'POST').length;
   provider.script(envelopeReply('finish', { message: 'Hello from the local server.' }));
   const first = await send('Say hello');

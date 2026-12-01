@@ -75,7 +75,8 @@ const DRAFT = 'Also ask me about opening hours';
 
 try {
   await session.start({ fixture: 'business-v1' });
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
+  await page().locator('.toolbar .ai-toggle').click();
 
   step('the keeper: a brief whose run renames the site');
   // An edit starts on the open page; renaming the site needs the whole site.
@@ -230,7 +231,7 @@ try {
   // The Welcome screen's cards settle in as it appears: a click on one still moving is tried again once it stops.
   await eventually(() => click('button', 'Last opened just now', { exact: false, region: 'Recent projects' }), 15000, 300);
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // The AI column as it was left: shown by the author, and saved with the project (#2964).
   // The new conversation left open was never sent to, so the one continued most recently opens: the keeper.
   const again = await eventually(async () => {
     const s = await shown();

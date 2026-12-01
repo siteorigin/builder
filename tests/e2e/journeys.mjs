@@ -121,7 +121,8 @@ try {
   await until('ui.present', { role: 'heading', name: HEADING, scope: 'preview' });
 
   step('principal journey: a question asked in Ask mode is answered, and the site is unchanged');
-  // The AI column shows beside the Inspector in a 1440px window (#2895).
+  // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
+  await click(editor('button', 'AI'));
   await mode('Edit', 'Ask');
   await ok('assistant.script', { scenario: 'read-and-answer', params: { text: ANSWER } });
   const revisionBeforeAsk = (await summary()).revision;

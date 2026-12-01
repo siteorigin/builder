@@ -28,7 +28,7 @@ let setState: (patch: Patch) => void;
 let leaveSeoView: () => void;
 let layoutChange: (patch: Patch) => void;
 let dockStepsAside: (before: Patch, p: Patch, o: { fresh: boolean; layout: boolean; room: boolean; compact: boolean }) => Patch;
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
+const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
@@ -47,7 +47,7 @@ const dock = () => {
 };
 
 beforeEach(() => {
-  win.innerWidth = 1600;
+  win.innerWidth = 1728;
   setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, aiOpen: false, dockOpen: true, dockYielded: false, rightTab: 'inspect', definitionMode: null, templateMode: null });
 });
 
