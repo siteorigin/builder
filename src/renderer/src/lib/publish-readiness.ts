@@ -61,10 +61,11 @@ export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagno
 /**
  * Where the dialog opens for something a publish waits on, or that should be seen to first. `endpoints`: an API
  * endpoint a static site's build stops at; `target`: the site it publishes to can't be published to from here now;
- * `env`: a full site's variable the host doesn't have (#2526); `public-url`: the Public URL is none, or isn't the
+ * `env`: a full site's variable the host doesn't have (#2526); `host-password`: a Password protected
+ * site's confirmation that the host's own protection is on (#2620); `public-url`: the Public URL is none, or isn't the
  * address the site is served at (#2641); `outcome`: what the last publish came to.
  */
-export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'target' | 'env' | 'public-url' | 'outcome';
+export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
 
 /** One thing in a publish's way: a blocker stops it anywhere; one to review stops only Publish changes, which shows none of them. */
 export interface PublishStop {

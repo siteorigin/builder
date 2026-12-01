@@ -120,4 +120,26 @@ describe('Site visibility', () => {
     expect(html(true)).not.toContain('The file as written');
     expect(html(true)).toContain('data-testid="agents-site-hidden"');
   });
+
+  it('shows a static website written for another host the host’s steps for Vercel and Netlify, with no password or lock page (#2620)', () => {
+    const note = (html: string) => html.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
+    for (const redirectHost of ['vercel', 'netlify', 'apache'] as const) {
+      const html = shown({ visibility: 'password', redirectHost });
+      expect(note(html)).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+      expect(html).toContain('data-testid="password-host-vercel"');
+      expect(html).toContain('data-testid="password-host-netlify"');
+      expect(html).toContain('Standard Protection leaves the production address open');
+      expect(html).toContain('Vercel’s guide');
+      expect(html).toContain('Netlify’s guide');
+      expect(html).not.toContain('type="password"');
+      expect(html).not.toContain('id="site-holding-title"');
+      expect(html).not.toContain('lock page at every address');
+    }
+    // A Node.js server keeps its password, with the steps for publishing it to Vercel or Netlify.
+    const full = shown({ visibility: 'password', redirectHost: 'netlify', deployTarget: 'node' });
+    expect(full).toContain('type="password"');
+    expect(full).toContain('data-testid="password-host-vercel"');
+    expect(full).toContain('data-testid="password-host-netlify"');
+    expect(note(full)).toContain('only the host’s own protection can check one');
+  });
 });

@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -19,8 +19,12 @@ import { noteSiteOnline } from '../panels/FirstSteps';
  * asked whether to replace it (#2656); `checked`: what Check what's live found after an upload whose outcome was unknown.
  */
 export type PublishOutcome =
-  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string }
-  | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode }
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
+  | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup }
+  /** A web server whose identity needs the author's word before anything is sent to it (#2659). */
+  | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup }
+  /** A web server folder that holds a website already: the author tries a subfolder, or replaces it (#2659). */
+  | { kind: 'existing-site'; found: string[]; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup }
   | { kind: 'cancelled'; message: string; mode?: HostingPublishMode }
   | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode }
   | { kind: 'checked'; status: Extract<HostingCheckLiveResult, { ok: true }>['status']; message: string; live: HostingLiveDeployment | null; bindingId: string; mode?: HostingPublishMode };
@@ -58,7 +62,8 @@ export const publishModeOf = (snapshot: { state: { site: Parameters<typeof runsO
  * refused, and the target one chosen for that way, which the host takes it in.
  */
 export function targetPublishable(binding: HostingBinding | null, connection: HostingConnection | null | undefined, mode: HostingPublishMode, refused: readonly HostingProviderId[] = []): boolean {
-  return !!binding && !!connection?.available && !!connectedAccount(connection, binding.connectionId) && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
+  // A web server folder has no account at the host: it signs in with the credential kept for it (#2659).
+  return !!binding && !!connection?.available && (!!binding.server || !!connectedAccount(connection, binding.connectionId)) && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
 }
 
 /** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
@@ -126,6 +131,10 @@ export interface RunOptions {
   replaceLive?: string;
   /** Publish anyway (HostingPublishRequest.force, #2651): sent even when the host already serves the website as it builds. */
   force?: boolean;
+  /** The author confirmed the host's own password protection is on (HostingPublishRequest.hostProtected, #2620). */
+  hostProtected?: boolean;
+  /** The author confirmed replacing the website in the web server folder, backed up first (HostingPublishRequest.replaceSite, #2659). */
+  replaceSite?: true;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -185,7 +194,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (go !== true && 'stop' in go) return go;
         j.asked = true;
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(go === true ? {} : go) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(go === true ? {} : go) });
       }
     );
     if (!started.ok) {
@@ -198,14 +207,17 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     if ('stop' in r) return { kind: 'stopped', ...(stopped = r) };
     // Live is online, whether or not anything is still there to say so.
     if (r.ok || r.code === 'smoke-failed') noteSiteOnline(j.opening);
-    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id });
+    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
     else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
     // The site serves what this project did not put there: the author is asked before it is replaced (#2656).
     else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id });
-    else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}) });
+    // A web server asks first: its identity to accept, or what to do about the website in its folder (#2659).
+    else if (r.code === 'untrusted-server' && 'identity' in r) say({ kind: 'trust', identity: r.identity, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
+    else if (r.code === 'existing-site' && 'found' in r) say({ kind: 'existing-site', found: r.found, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
+    else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}), ...('backup' in r && r.backup ? { backup: r.backup } : {}) });
     return current() ? { kind: 'done', binding, result: r } : { kind: 'gone' };
   } catch (e) {
     say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });
@@ -291,4 +303,5 @@ export const keptOutcome = (opening: string | undefined): ShownOutcome | null =>
 
 /** The host a kept outcome says refused its token, and for which way of publishing, for the dialog opening on `opening`. */
 export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; mode?: HostingPublishMode } | null =>
-  kept && kept.opening === opening && kept.provider && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
+  // A web server has no saved token to refuse: a refused password is corrected in its own controls (#2659).
+  kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;

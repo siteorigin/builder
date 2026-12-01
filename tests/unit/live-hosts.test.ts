@@ -5,7 +5,7 @@ import { CLOUDFLARE_API } from '../../src/main/hosting/cloudflare-api';
 import { NETLIFY_API } from '../../src/main/hosting/netlify';
 import { netlifyRuntime } from '../../src/main/hosting/netlify-build';
 import { VERCEL_API } from '../../src/main/hosting/vercel';
-import { HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, PAGES_NAME_RE, hostingKindTakes } from '../../src/shared/hosting';
+import { CLOUD_HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, PAGES_NAME_RE, hostingKindTakes } from '../../src/shared/hosting';
 // @ts-expect-error: a plain module of the end-to-end scripts, with no types.
 import { API, LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, deleteUrl, liveHosts, redactor, targetName, vercelScope } from '../e2e/live-hosts.mjs';
 
@@ -38,8 +38,8 @@ describe('live publish check: hosts and names', () => {
     expect(LIVE_HOSTS.map((h: { tokenVar: string }) => h.tokenVar)).toEqual(['SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', 'SITEORIGIN_LIVE_NETLIFY_TOKEN', 'SITEORIGIN_LIVE_VERCEL_TOKEN']);
   });
 
-  it('covers every host, each with a kind of target the app takes for each way of publishing', () => {
-    expect(LIVE_HOSTS.map((h: { provider: string }) => h.provider)).toEqual([...HOSTING_PROVIDERS]);
+  it('covers every host with an account to sign in to (not the author’s own web server), each with a kind of target the app takes for each way of publishing', () => {
+    expect(LIVE_HOSTS.map((h: { provider: string }) => h.provider)).toEqual([...CLOUD_HOSTING_PROVIDERS]);
     for (const h of LIVE_HOSTS) {
       for (const mode of ['static', 'full'] as const) {
         expect(HOSTING_PROVIDER_KINDS[h.provider as 'vercel']).toContain(h.kinds[mode]);

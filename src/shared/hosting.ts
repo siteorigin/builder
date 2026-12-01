@@ -7,18 +7,27 @@
  * the value of a variable set on a host.
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
+import { checkPublicUrl } from './public-url';
 
-/** The hosting providers a static website can be published to directly. */
-export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare';
+/**
+ * The hosting providers a static website can be published to directly, and `web-server`: a folder on the author's own
+ * web server (#2659), reached over SFTP or FTPS with a credential kept for that one target rather than a token.
+ */
+export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare' | 'web-server';
 /** In the order the editor lists them, the recommended one first: it is shown when the project has no host yet. */
-export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
+export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'netlify', 'vercel', 'web-server'];
+/** The hosting providers whose API the app signs in to with a token: every one but the author's own web server. */
+export type CloudHostingProviderId = Exclude<HostingProviderId, 'web-server'>;
+export const CLOUD_HOSTING_PROVIDERS: readonly CloudHostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
+export const isCloudHostingProvider = (v: unknown): v is CloudHostingProviderId => typeof v === 'string' && (CLOUD_HOSTING_PROVIDERS as readonly string[]).includes(v);
 export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
 
 /** Each provider as the editor names it. */
 export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   vercel: 'Vercel',
   netlify: 'Netlify',
-  cloudflare: 'Cloudflare'
+  cloudflare: 'Cloudflare',
+  'web-server': 'Web server'
 };
 
 /** The host the editor recommends, for a static site. */
@@ -28,7 +37,7 @@ export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
  * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
  * change, so the line is never the last word) and where a free account is made.
  */
-export const HOSTING_FREE_PLANS: Record<HostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
+export const HOSTING_FREE_PLANS: Record<CloudHostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
   cloudflare: {
     line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
     plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
@@ -96,22 +105,25 @@ export const isHostingPublishMode = (v: unknown): v is HostingPublishMode => v =
  * What a target at a host is: a `site` (Netlify's site, Vercel's project) takes a static or a full site; Cloudflare
  * keeps them apart, a static site in a `pages` project and a full site in a `worker`, each with IDs of its own.
  */
-export type HostingTargetKind = 'site' | 'pages' | 'worker';
-export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker'];
+export type HostingTargetKind = 'site' | 'pages' | 'worker' | 'folder';
+export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker', 'folder'];
 export const isHostingTargetKind = (v: unknown): v is HostingTargetKind => typeof v === 'string' && (HOSTING_TARGET_KINDS as readonly string[]).includes(v);
 
 /** The kinds of target each provider has, its static one first. */
 export const HOSTING_PROVIDER_KINDS: Record<HostingProviderId, readonly HostingTargetKind[]> = {
   vercel: ['site'],
   netlify: ['site'],
-  cloudflare: ['pages', 'worker']
+  cloudflare: ['pages', 'worker'],
+  'web-server': ['folder']
 };
 
 /** The ways of publishing each kind of target can take, whatever an adapter claims. */
 export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPublishMode[]> = {
   site: ['static', 'full'],
   pages: ['static'],
-  worker: ['full']
+  worker: ['full'],
+  // A web server's folder takes the built files alone: Apache runs no Node.js server code.
+  folder: ['static']
 };
 
 /** Whether `provider` has targets of `kind`, and they can take `mode`. */
@@ -121,7 +133,8 @@ export const hostingKindTakes = (provider: HostingProviderId, kind: HostingTarge
 export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
   site: 'Site',
   pages: 'Pages project',
-  worker: 'Worker'
+  worker: 'Worker',
+  folder: 'Folder'
 };
 
 /**
@@ -139,7 +152,7 @@ export interface HostingCapabilities {
 export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => !!caps?.targets[kind]?.modes.includes(mode);
 
 /** Where each provider's own domain settings are, for a target the app cannot attach domains to itself. */
-export const HOSTING_DOMAIN_SETTINGS: Record<HostingProviderId, string> = {
+export const HOSTING_DOMAIN_SETTINGS: Record<CloudHostingProviderId, string> = {
   vercel: 'https://vercel.com/dashboard/domains',
   netlify: 'https://app.netlify.com/',
   cloudflare: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages'
@@ -273,7 +286,23 @@ export interface HostingConnection {
   capabilities: HostingCapabilities;
   /** Present, and true, when the app can sign in to the provider through the browser (hostingSignIn, #2632). */
   browserSignIn?: true;
+  /**
+   * With `browserSignIn`, what the author is told before the browser opens, where the host's sign-in grants more than
+   * publishing needs (Netlify's reaches the whole account, NETLIFY_SIGNIN_NOTICE). Shown before hostingSignIn is asked:
+   * that call opens the browser at once.
+   */
+  browserSignInNotice?: string;
 }
+
+/** Where a Netlify personal access token is made: the way to connect Netlify when browser sign-in is off or can't start. */
+export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
+/**
+ * Netlify's authorized applications page: the only place a Netlify sign-in can be ended, since Netlify has no endpoint
+ * for an app to revoke its own token (#2633).
+ */
+export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applications';
+/** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
+export const NETLIFY_SIGNIN_NOTICE = 'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
@@ -347,8 +376,13 @@ export interface HostingReceipt {
   /** The kind of target it went to, and how: always the binding's own. */
   kind: HostingTargetKind;
   mode: HostingPublishMode;
-  /** A full site's check at the host once it went live (#2524); a static site has none. */
+  /**
+   * A full site's check at the host once it went live (#2524), and a static one's when it went behind the host's own
+   * password protection (#2620); any other static site has none.
+   */
   smoke?: HostingSmoke;
+  /** It went Password protected behind the host's own protection (#2620): its check was for the host asking. */
+  hostProtected?: true;
   /**
    * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
    * place on the website (both 16 hex digits, so the file stays small however the place is named), so the next publish knows which forms are new or changed and asks for a test from them. At most
@@ -402,6 +436,105 @@ export interface HostingTarget {
   connectionId?: string;
 }
 
+/** How Builder reaches the author's own web server (#2658): SFTP, or FTP with explicit TLS (FTPS). Never plain FTP. */
+export type WebServerProtocol = 'sftp' | 'ftps';
+export const WEB_SERVER_PROTOCOLS: readonly WebServerProtocol[] = ['sftp', 'ftps'];
+export const WEB_SERVER_PROTOCOL_LABELS: Record<WebServerProtocol, string> = { sftp: 'SFTP', ftps: 'FTPS' };
+/** Each protocol's usual port, taken when none is given. */
+export const WEB_SERVER_DEFAULT_PORTS: Record<WebServerProtocol, number> = { sftp: 22, ftps: 21 };
+
+/**
+ * A folder on the author's own web server, as its target keeps it (#2659): where it is and who signs in there, never
+ * the password or key, which are kept for the target alone in the user's own file (main/hosting/web-server-credentials.ts).
+ */
+export interface WebServerFolder {
+  protocol: WebServerProtocol;
+  /** The server's host name or IP address, in lower case. */
+  host: string;
+  port: number;
+  username: string;
+  /** The folder the website is served from: below the account's home folder (`public_html`), or absolute; `.` for the home folder itself. */
+  folder: string;
+  /** Where visitors reach that folder: the site's Public URL (Site details), as checkPublicUrl writes it. */
+  publicUrl: string;
+  /** How the author signs in: a password, or (SFTP only) a private key. */
+  auth: 'password' | 'key';
+  /**
+   * The server's identity the author accepted (`SHA256:` and its digest): its SSH host key, which must always match, or
+   * an FTPS certificate that does not verify, accepted for this server alone. Null until the author accepts one.
+   */
+  trustedFingerprint: string | null;
+}
+
+/** The longest host name, user name and folder kept. */
+const WEB_SERVER_FIELD_MAX = 100;
+const WEB_SERVER_FOLDER_MAX = 255;
+/** A fingerprint as the app writes one: `SHA256:` and the unpadded base64 of a SHA-256 digest. */
+export const WEB_SERVER_FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
+const HOST_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** `input` as a server's host name or IP address, in lower case, or null when it is neither. */
+export function webServerHost(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const host = input.trim().toLowerCase();
+  if (!host || host.length > WEB_SERVER_FIELD_MAX) return null;
+  // An IPv6 address, as typed or between brackets.
+  const v6 = /^\[?([0-9a-f:.]+)\]?$/.exec(host);
+  if (v6 && v6[1].includes(':')) return v6[1];
+  return host.split('.').every((l) => HOST_LABEL.test(l)) ? host : null;
+}
+
+/** `input` as a user name to sign in with: one line, no space at either end. */
+export const webServerUsernameOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= WEB_SERVER_FIELD_MAX && v === v.trim() && !/[\u0000-\u001f\u007f]/.test(v);
+
+/**
+ * `input` as the folder on the server a website goes into, or null when it is not one: forward slashes, no `.` or `..`
+ * part, no control character, without a trailing slash; `.` for the account's home folder. A leading `/` keeps it absolute.
+ */
+export function webServerFolder(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const t = input.trim();
+  if (t.length > WEB_SERVER_FOLDER_MAX || t.includes('\\') || /[\u0000-\u001f\u007f]/.test(t)) return null;
+  if (t === '' || t === '.' || t === './') return '.';
+  const absolute = t.startsWith('/');
+  const parts = t.split('/').filter((p, i, all) => !(p === '' && (i === 0 || i === all.length - 1)));
+  // A part with space at either end is refused, as FTP servers trim a command's argument and would act on another name.
+  if (!parts.length) return absolute ? '/' : '.';
+  if (!parts.every((p) => p !== '' && p !== '.' && p !== '..' && p === p.trim())) return null;
+  return `${absolute ? '/' : ''}${parts.join('/')}`;
+}
+
+/** `v` as a Public URL a web server folder can be reached at: https, and as checkPublicUrl writes it; null otherwise. */
+export function webServerPublicUrl(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const check = checkPublicUrl(v);
+  return check.ok && check.url ? check.url : null;
+}
+
+/** Whether `v` is a web server folder as the app writes one. */
+export function webServerFolderOk(v: unknown): v is WebServerFolder {
+  const f = v as WebServerFolder;
+  return (
+    !!f &&
+    typeof f === 'object' &&
+    WEB_SERVER_PROTOCOLS.includes(f.protocol) &&
+    webServerHost(f.host) === f.host &&
+    Number.isSafeInteger(f.port) &&
+    f.port >= 1 &&
+    f.port <= 65535 &&
+    webServerUsernameOk(f.username) &&
+    webServerFolder(f.folder) === f.folder &&
+    webServerPublicUrl(f.publicUrl) === f.publicUrl &&
+    (f.auth === 'password' || (f.auth === 'key' && f.protocol === 'sftp')) &&
+    (f.trustedFingerprint === null || (typeof f.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(f.trustedFingerprint)))
+  );
+}
+
+/** The account a web server folder's target is under: who signs in, where, and how. */
+export const webServerAccountId = (f: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username'>): string => `${f.protocol}://${f.username}@${f.host.includes(':') ? `[${f.host}]` : f.host}:${f.port}`;
+/** A web server folder's target as the author sees it named: the address visitors reach it at. */
+export const webServerSiteName = (f: Pick<WebServerFolder, 'publicUrl'>): string => f.publicUrl.replace(/^https:\/\//, '');
+
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
@@ -415,6 +548,12 @@ export interface HostingBinding extends HostingTarget {
    * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
    */
   replaces: string | null;
+  /**
+   * A folder on the author's own web server (provider `web-server`, kind `folder`, #2659): where it is and how it is
+   * reached. Its account is webServerAccountId of it, its site ID its folder, and its name webServerSiteName. Only a
+   * web server's target has one.
+   */
+  server?: WebServerFolder;
 }
 
 /**
@@ -455,6 +594,8 @@ export type HostingErrorCode =
   | 'auth-rejected'
   /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
   | 'untrusted-server'
+  /** The web server folder already holds a website Builder didn't put there (#2659): the author decides first. */
+  | 'existing-site'
   /** The project has no deployment target. */
   | 'not-bound'
   /** The site, account, deployment or domain is not at the provider. */
@@ -487,9 +628,13 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-/** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
-/** `connectionId`: the connection made, or kept in place of the one it replaces (connecting), or forgotten (disconnecting). */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/**
+ * `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but
+ * the host could not be told to revoke the sign-in. `revokeUrl`: with `warning`, the host's page where the author ends
+ * the sign-in themselves (Netlify's authorized applications, #2633). `connectionId`: the connection made, or kept in
+ * place of the one it replaces (connecting), or forgotten (disconnecting).
+ */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string; revokeUrl?: string } | HostingFailure;
 /**
  * What signing in through the browser ended with (#2632): connected as a pasted token connects, or a failure. One that
  * could not sign in this way (switched off, or every loopback port taken) carries `fallbackUrl`, the host's page for
@@ -515,6 +660,67 @@ export interface HostingLiveFailure {
 }
 
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure | HostingLiveFailure;
+
+/**
+ * A web server's identity, as the author is asked to accept it (#2658): `host-key`, an SFTP server's SSH host key;
+ * `certificate`, an FTPS certificate that does not verify (`reason` says why). `changed`: it differs from the one
+ * accepted before.
+ */
+export interface WebServerIdentityShown {
+  kind: 'host-key' | 'certificate';
+  fingerprint: string;
+  changed: boolean;
+  reason?: string;
+}
+
+/** A web server whose identity needs the author's word before anything is sent to it: nothing was sent. */
+export interface WebServerTrustFailure {
+  ok: false;
+  code: 'untrusted-server';
+  message: string;
+  identity: WebServerIdentityShown;
+}
+
+/**
+ * A web server folder that already holds a website Builder didn't put there (#2659), found before its first upload:
+ * `found`, what showed it (`index.php`, `wp-config.php`, `index.html`). Nothing was changed. The author publishes into
+ * a subfolder instead, or confirms replacing it (HostingPublishRequest.replaceSite), which first backs up the files it
+ * would replace and the folder's `.htaccess`.
+ */
+export interface WebServerExistingSiteFailure {
+  ok: false;
+  code: 'existing-site';
+  message: string;
+  found: string[];
+}
+
+/** A local copy of the files a publish replaced on a web server (#2659): the folder it is in, and how many files. */
+export interface WebServerBackup {
+  path: string;
+  files: number;
+}
+
+/**
+ * A folder on the author's own web server to publish the open project's static site to (#2659), and how to sign in:
+ * a password, or (SFTP) a private key with its passphrase. The password, key and passphrase go from the editor to the
+ * main process only here, are kept for the target alone, and are never sent back. Left out when the target is the same
+ * server, user and folder as now, the credential kept for it stays.
+ */
+export interface WebServerBindingRequest {
+  protocol: WebServerProtocol;
+  host: string;
+  port?: number;
+  username: string;
+  folder: string;
+  publicUrl: string;
+  auth: 'password' | 'key';
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+}
+
+/** The most bytes of a password, passphrase or private key kept. */
+export const WEB_SERVER_SECRET_MAX = 16 * 1024;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
 
@@ -571,6 +777,8 @@ export type HostingPublishResult =
       laterEdits?: true;
       /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
       formTests: string[];
+      /** The files a first publish to a web server replaced, backed up first at the author's word (#2659). */
+      backup?: WebServerBackup;
     }
   | {
       /**
@@ -589,9 +797,11 @@ export type HostingPublishResult =
       laterEdits?: true;
       formTests: string[];
     }
-  | (HostingFailure & { warnings: string[]; details?: string })
+  | (HostingFailure & { warnings: string[]; details?: string; backup?: WebServerBackup })
   /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
-  | (HostingLiveFailure & { warnings: string[] });
+  | (HostingLiveFailure & { warnings: string[] })
+  /** A web server's identity needs the author's word, or its folder holds a website already (#2659): nothing was sent. */
+  | ((WebServerTrustFailure | WebServerExistingSiteFailure) & { warnings: string[]; backup?: WebServerBackup });
 
 /**
  * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,
@@ -621,6 +831,16 @@ export interface HostingPublishRequest {
    * the publish goes over that one deployment, and still stops for any other.
    */
   replaceLive?: string;
+  /**
+   * The author confirmed that the host's own password protection is turned on (#2620): a Password protected site is
+   * published to Vercel or Netlify only with it, since nothing in the files they serve checks a password.
+   */
+  hostProtected?: boolean;
+  /**
+   * The author confirmed replacing the website already in a web server folder (WebServerExistingSiteFailure): the files
+   * it would replace, and its `.htaccess`, are backed up first, then the publish goes ahead. For this publish alone.
+   */
+  replaceSite?: true;
 }
 
 /** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */

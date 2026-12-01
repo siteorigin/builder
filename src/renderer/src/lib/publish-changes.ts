@@ -7,6 +7,7 @@
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { publishStopsNow, type PublishFocus } from './publish-readiness';
@@ -123,6 +124,8 @@ export function publishChanges(): void {
       const now = getState();
       const stop = publishStopsNow(now, provider)[0];
       if (stop) return { stop: stop.at };
+      // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
+      if (isPasswordHost(provider) && passwordProtected(now.snapshot?.state.site)) return { stop: 'host-password' };
       if (publicUrlStops(now, live)) return { stop: 'public-url' };
       checked = now.snapshot?.revision;
       return { publicUrl: now.snapshot?.state.site.baseUrl ?? '' };
