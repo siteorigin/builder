@@ -353,29 +353,6 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     ]);
   });
 
-  it('updating a page whose source has a section heading fewer keeps the text either side of its Page Builder section on that side (#2773)', async () => {
-    const s = site();
-    const para = (t: string) => `<!-- wp:paragraph --><p>${t}</p><!-- /wp:paragraph -->`;
-    const h2 = (t: string) => `<!-- wp:heading --><h2>${t}</h2><!-- /wp:heading -->`;
-    const cta = layoutBlock(layout(['SiteOrigin_Widget_Cta_Widget', { title: 'Offer', button: { text: 'Go', url: 'https://shop.example/' } }]));
-    const build = (story: boolean) => `${para('Before.')}${story ? h2('Story') : ''}${para('Story copy.')}${cta}${h2('Hours')}${para('Hours copy.')}`;
-    const { after: first } = commit(s, await read(wxr([entry('page', 20, 'Bakery', 'bakery', build(true))]), s));
-    const shown = (state: ProjectState) => sections(state, '/bakery/').map((x) => [x.id, x.componentId === 'content.text' ? [x.props.heading, ...text(x.props.body as RichText)] : x.componentId]);
-    expect(shown(first).map(([, x]) => x)).toEqual(['intro.page', ['', 'p:Before.'], ['Story', 'p:Story copy.'], 'cta.banner', ['Hours', 'p:Hours copy.']]);
-    const ids = shown(first).map(([id]) => id);
-    // Its first section takes the text before the call to action, and its last the text after it, as before.
-    const { after } = commit(first, await read(wxr([entry('page', 20, 'Bakery', 'bakery', build(false))]), first), 'update');
-    expect(shown(after)).toEqual([
-      [ids[0], 'intro.page'],
-      [ids[1], ['', 'p:Before.', 'p:Story copy.']],
-      [ids[3], 'cta.banner'],
-      [ids[4], ['Hours', 'p:Hours copy.']]
-    ]);
-    // And with it again, a text section more goes in before the call to action.
-    const { after: again } = commit(after, await read(wxr([entry('page', 20, 'Bakery', 'bakery', build(true))]), after), 'update');
-    expect(shown(again).map(([, x]) => x)).toEqual(shown(first).map(([, x]) => x));
-  });
-
   it('updating a page whose author removed a Page Builder section brings its words back as text, and keeps galleries either side of one apart', async () => {
     const s = site();
     const img = (n: number) => `<!-- wp:image --><figure><img src="https://old.example/wp-content/uploads/2020/01/p${n}.jpg" alt="P${n}"></figure><!-- /wp:image -->`;

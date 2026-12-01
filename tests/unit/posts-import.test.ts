@@ -2771,7 +2771,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const groups = Array.from({ length: 10 }, (_, i) => `<h2>Part ${i}</h2><p>Words ${i}.</p>`).join('');
     const long = 'Long '.repeat(600).trim();
-    const source = await read(wxr([page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups), page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`)]), s);
+    const source = await read(wxr([page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups), page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`), page(35, live('Book', 'book', 'https://old.example/book/'), '<h2><a href="https://shop.example/">Book now</a></h2><p>Seats.</p>')]), s);
     const { plan, after } = commit(s, source);
     // The eight text sections a page is given, each headed: the last two parts go on in the last section.
     expect(sectionsOf(after, '/parts/').slice(1)).toEqual([
@@ -2784,6 +2784,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const [, headed] = sectionsOf(after, '/long/');
     expect([(headed[1] as string).length <= max, (headed[1] as string).endsWith('…'), headed[2]]).toEqual([true, true, ['Under it.']]);
     expect(plan.pages[1].notes).toEqual([`A heading in its text was shortened to the ${max} characters a section’s heading takes.`]);
+    // A heading's link can't come with it, and is said.
+    expect(sectionsOf(after, '/book/')[1]).toEqual(['content.text', 'Book now', ['Seats.']]);
+    expect(plan.pages[2].notes).toEqual(['A heading in its text lost its link: a section’s heading holds words alone.']);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
