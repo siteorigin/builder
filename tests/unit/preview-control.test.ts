@@ -129,11 +129,11 @@ describe('The page the canvas shows (#2747)', () => {
     expect(store.getState()).toMatchObject({ pageId: 'pg_sofia', leftTab: 'pages', definitionMode: null, viewport: 390 });
   });
 
-  it('keeps the page shown when the one asked for has gone, and says so', () => {
+  it('keeps the page shown, and everything asked with it, when the one asked for has gone', () => {
     const { home } = nested();
-    const r = applyPreviewControl({ pageId: 'pg_gone' });
-    expect(r).toMatchObject({ changed: [], refused: [{ setting: 'page' }] });
-    expect(store.getState().pageId).toBe(home.id);
+    const r = applyPreviewControl({ pageId: 'pg_gone', viewport: 'phone', mode: 'preview' });
+    expect(r).toEqual({ error: expect.stringContaining('no longer in the site') });
+    expect(store.getState()).toMatchObject({ pageId: home.id, viewport: 1280, mode: 'edit' });
   });
 
   it('lists nothing changed for the page already shown, and still unfolds its row', () => {

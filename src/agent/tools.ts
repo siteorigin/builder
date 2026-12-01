@@ -1563,6 +1563,23 @@ export function asksToOpenPage(text: string, state?: ProjectState): boolean {
   return Object.values(state?.pages ?? {}).some((p) => (typeof p?.title === 'string' && named(p.title)) || (typeof p?.route === 'string' && named(p.route.replace(/^\/+|\/+$/g, ''))));
 }
 
+/** Words a page title shares with ordinary requests, which name no page on their own. */
+const COMMON_TITLE_WORDS = new Set(['the', 'and', 'our', 'your', 'you', 'for', 'with', 'from', 'about', 'page', 'pages', 'home', 'new', 'all', 'more', 'list', 'what', 'who', 'how', 'why', 'this', 'that', 'here', 'open', 'show', 'view']);
+
+/**
+ * Whether a request asks to go to a page, also by one word of a page's title or the last part of its address ("Open
+ * Sofia's profile" for Sofia Rossi at /team/sofia/, #2747): a run that keeps its tools to what is asked for is then
+ * offered set_preview, whose page the model names in full. Hearing one where there is none only offers a tool that
+ * changes nothing on the site.
+ */
+export function asksToShowPage(text: string, state?: ProjectState): boolean {
+  if (asksToOpenPage(text, state)) return true;
+  if (!GO_TO.test(text)) return false;
+  const named = namedIn(text);
+  const words = (v: unknown) => (typeof v === 'string' ? v.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !COMMON_TITLE_WORDS.has(w.toLowerCase())) : []);
+  return Object.values(state?.pages ?? {}).some((p) => !!p && [...words(p.title), ...words(typeof p.route === 'string' ? p.route.split('/').filter(Boolean).at(-1) : '')].some(named));
+}
+
 /**
  * The page the author named to open: by its ID, by its route when it is written as one, by its title (ignoring case),
  * and last by a word that spells its route ("about" for /about/). A title more than one page has names none of them,

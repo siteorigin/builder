@@ -110,8 +110,9 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   // colors and mode asked with it apply to that page.
   if (req.pageId !== undefined) {
     const page = Object.hasOwn(s.snapshot.state.pages, req.pageId) ? s.snapshot.state.pages[req.pageId] : undefined;
-    if (!page) refused.push({ setting: 'page', reason: 'That page is no longer in the site, so the editor stays on the page it shows.' });
-    else if (req.pageId !== s.pageId || s.definitionMode || s.templateMode || canvasCovered(activeWorkspace(s)) || s.postView === 'preview') {
+    // Gone since the request found it: nothing asked with it applies to the page left on screen instead.
+    if (!page) return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
+    if (req.pageId !== s.pageId || s.definitionMode || s.templateMode || canvasCovered(activeWorkspace(s)) || s.postView === 'preview') {
       selectPage(req.pageId);
       changed.push('page');
     } else {
