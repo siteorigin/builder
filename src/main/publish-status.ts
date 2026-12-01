@@ -10,8 +10,8 @@ import { atomicWrite, toJson } from './project/fsutil';
 /**
  * What the project's bound targets were last published with (#2649), kept in its local state
  * (`.siteorigin/publish-history.json`): what the website was built from, so the editor can say whether the live site
- * is up to date. One record for the host the project publishes to and one for its Git repository, each only for the
- * binding it went through, in the folder it went from.
+ * is up to date. One record for each target the host keeps for the project (its static site's and its full site's,
+ * #2530) and one for its Git repository, each only for the binding it went through, in the folder it went from.
  */
 export const PUBLISH_HISTORY_FILE = 'publish-history.json';
 
@@ -19,6 +19,11 @@ export const PUBLISH_HISTORY_FILE = 'publish-history.json';
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
 export type PublishBy = 'host' | 'git';
+/** Where a record is kept: the host's static site's target (`host`), its full site's (`hostFull`), or the Git repository. */
+export type PublishSlot = PublishBy | 'hostFull';
+const SLOTS: readonly PublishSlot[] = ['host', 'hostFull', 'git'];
+/** The record slot of a publish through `by`, the way `mode` says: the host keeps a target for each way (#2530). */
+export const publishSlot = (by: PublishBy, mode: 'static' | 'full'): PublishSlot => (by === 'host' && mode === 'full' ? 'hostFull' : by);
 
 export interface PublishRecord {
   bindingId: string;
@@ -42,7 +47,7 @@ export interface PublishRecord {
   unlisted?: true;
 }
 
-export type PublishRecords = Partial<Record<PublishBy, PublishRecord>>;
+export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>>;
 
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
@@ -83,9 +88,9 @@ export async function readPublishRecords(path: string): Promise<{ records: Publi
     return code && code !== 'ENOENT' && code !== 'ELOOP' ? { records: {}, unread: true } : { records: {} };
   }
   const records: PublishRecords = {};
-  for (const by of ['host', 'git'] as const) {
-    const one = RECORD.safeParse((raw as Partial<Record<PublishBy, unknown>> | null)?.[by]);
-    if (one.success) records[by] = one.data as PublishRecord;
+  for (const slot of SLOTS) {
+    const one = RECORD.safeParse((raw as Partial<Record<PublishSlot, unknown>> | null)?.[slot]);
+    if (one.success) records[slot] = one.data as PublishRecord;
   }
   return { records };
 }
@@ -129,7 +134,8 @@ export function publishVersionName(label: string, url: string, by: PublishBy): s
 export function publishStatus(targets: PublishTargets, records: PublishRecords, dir: string, print: () => WebsitePrint, authored: string | null): PublishStatus | null {
   const known = (by: PublishBy) => {
     const target = targets[by];
-    const kept = records[by];
+    // The host's record for the target bound now: its static site's or its full site's, whichever that is.
+    const kept = by === 'host' ? [records.host, records.hostFull].find((r) => r?.bindingId === target?.bindingId) : records[by];
     const record = kept && kept.dir === dir && kept.bindingId === target?.bindingId ? kept : null;
     const last = target?.last ?? null;
     // The binding knows of a later delivery than the record (which could not be written): nothing to compare with it.

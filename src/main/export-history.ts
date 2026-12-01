@@ -46,7 +46,7 @@ const OWNER = z.object({ kind: z.enum(['page', 'shell', 'component', 'template',
 const FIELD = z.string().min(1).max(100);
 /** Where a note's fix is, as the editor follows it (EditorDestination): each kind with what it needs to be followed. */
 const DESTINATION = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('form'), owner: OWNER, nodeId: ID, setting: z.enum(['connection', 'fieldKeys', 'fieldChoices', 'formName']), itemId: ID.optional() }).strict(),
+  z.object({ kind: z.literal('form'), owner: OWNER, nodeId: ID, setting: z.enum(['connection', 'service', 'fieldKeys', 'fieldChoices', 'formName']), itemId: ID.optional() }).strict(),
   z.object({ kind: z.literal('site'), field: FIELD, from: z.string().min(1).max(2000).optional() }).strict(),
   z.object({ kind: z.literal('pageSeo'), pageId: ID, field: FIELD }).strict(),
   z.object({ kind: z.literal('entry'), collectionId: ID, entryId: ID, field: FIELD, picture: z.number().int().nonnegative().optional() }).strict(),
