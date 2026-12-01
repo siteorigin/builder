@@ -1,7 +1,7 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
@@ -25,7 +25,7 @@ import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
-import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -278,7 +278,7 @@ const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', te
  * sample details opens each one, to see where it is, replace it everywhere at once, or keep it, which this project
  * remembers.
  */
-function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSettle, startOpen = false }: { forms: ExportNote[]; /** A Site search whose every search fails (searchSocketNote). */ search: ExportNote | null; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void; /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean }) {
+function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSettle, startOpen = false, flat = false }: { /** Inside the Before you publish fold: no card of its own, and the sample details listed outright. */ flat?: boolean; forms: ExportNote[]; /** A Site search whose every search fails (searchSocketNote). */ search: ExportNote | null; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void; /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean }) {
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -287,6 +287,7 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
   // A job that starts folds them away again: their actions wait for it.
   useEffect(() => {
     if (disabled) setSamplesOpen(false);
+    else if (startOpen) setSamplesOpen(true);
   }, [disabled]);
   if (!forms.length && !search && !groups.length && !kept.length) return null;
   // The control pressed goes away with its group: focus moves to what took its place, here or in the dialog.
@@ -322,11 +323,11 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
   return (
     <div ref={rootRef} className="export-visitors">
       {(forms.length > 0 || groups.length > 0 || search) && (
-        <section className="export-review" data-testid="export-visitor-review" aria-labelledby={headId}>
+        <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-visitor-review" aria-labelledby={headId}>
           <div className="export-review-head">
             <TriangleAlert aria-hidden />
             <strong className="grow" id={headId}>
-              {!search ? 'Visitors can’t reach you yet' : forms.length || groups.length ? 'Visitors can’t reach you or search yet' : 'Visitors can’t search the site yet'}
+              {flat && !forms.length && !search ? (groups.length === 1 ? 'A contact detail from the starter' : 'Contact details from the starter') : !search ? 'Visitors can’t reach you yet' : forms.length || groups.length ? 'Visitors can’t reach you or search yet' : 'Visitors can’t search the site yet'}
             </strong>
           </div>
           <ul className="export-review-list">
@@ -364,19 +365,21 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
             )}
             {groups.length > 0 && (
               <li data-testid="export-sample-contacts">
-                <div className="export-review-row">
+                <div className="export-review-row" hidden={flat}>
                   <span className="export-review-what" id={samplesLineId}>
                     {sampleContactsLine(groups.map((g) => g.value))}
                   </span>
-                  <div className="export-review-actions">
-                    {/* While a job runs the details' actions wait, so there is nothing to open. */}
-                    <button type="button" className="btn btn-sm export-review-toggle" disabled={disabled} aria-expanded={samplesOpen} aria-controls={samplesId} aria-describedby={samplesLineId} onClick={() => setSamplesOpen(!samplesOpen)}>
-                      <ChevronRight size={14} aria-hidden />
-                      {samplesOpen ? 'Hide' : 'Review'}
-                    </button>
-                  </div>
+                  {!flat && (
+                    <div className="export-review-actions">
+                      {/* While a job runs the details' actions wait, so there is nothing to open. */}
+                      <button type="button" className="btn btn-sm export-review-toggle" disabled={disabled} aria-expanded={samplesOpen} aria-controls={samplesId} aria-describedby={samplesLineId} onClick={() => setSamplesOpen(!samplesOpen)}>
+                        <ChevronRight size={14} aria-hidden />
+                        {samplesOpen ? 'Hide' : 'Review'}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <ul className="export-samples-list" id={samplesId} hidden={!samplesOpen}>
+                <ul className="export-samples-list" id={samplesId} hidden={!samplesOpen && !flat}>
                   {groups.map((g, row) => {
                     const listId = `${baseId}-${g.kind}`;
                     const nameId = `${listId}-name`;
@@ -456,11 +459,11 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
  * The header notices the website still shows past their end date (#2136), each with the way to its End date in the
  * Header's Notice settings. None stops the export: the author may mean to leave a notice up a while longer.
  */
-function EndedNotices({ notes, disabled }: { notes: ExportNote[]; disabled: boolean }) {
+function EndedNotices({ notes, disabled, flat = false }: { notes: ExportNote[]; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
   const baseId = useId();
   if (!notes.length) return null;
   return (
-    <section className="export-review" data-testid="export-notice-review" aria-labelledby={`${baseId}-head`}>
+    <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-notice-review" aria-labelledby={`${baseId}-head`}>
       <div className="export-review-head">
         <TriangleAlert aria-hidden />
         <strong className="grow" id={`${baseId}-head`}>
@@ -875,7 +878,7 @@ export function ExportModal() {
   // an export.
   const firstControl = () =>
     [
-      ...[...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? [])].filter((b) => !b.closest('.export-history, .client-review, .git-publish, .publish-panel, [role="tablist"]')),
+      ...[...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? [])].filter((b) => !b.closest('.export-history, .client-review, .git-publish, .publish-panel, .publish-checks, [role="tablist"]')),
       ...(choiceRef.current?.querySelectorAll<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ?? []),
       ...(rootRef.current?.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]') ?? []),
       ...(closeButtonRef.current && !closeButtonRef.current.disabled ? [closeButtonRef.current] : [])
@@ -911,7 +914,7 @@ export function ExportModal() {
     const review = reviewFirst.current;
     reviewFirst.current = false;
     // The tab shown is where the dialog lands only when nothing above it or in it is a better start (firstControl).
-    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish, [role="tablist"]')) return;
+    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish, .publish-checks, [role="tablist"]')) return;
     firstControl()?.focus();
     rootRef.current?.parentElement?.scrollTo({ top: 0 });
   }, []);
@@ -1079,9 +1082,22 @@ export function ExportModal() {
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   // Opened by Publish changes at the sample details still to review (#2650): their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');
+  // What to check before publishing, folded to one line (it informs, it never stops a publish): open when asked, or
+  // when a result's contact details lead back to it.
+  const [checksOpen, setChecksOpen] = useState(() => focusAsked.current === 'samples');
+  // Put away while a job runs (what it lists waits for it), and folded again after.
+  useEffect(() => {
+    if (locked) setChecksOpen(false);
+  }, [locked]);
+  const checksShown = checksOpen && !locked;
+  // Once the website has gone out, what is listed is worth checking on it rather than before it.
+  const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
+  const checks = publishChecksText({ forms: visitorForms.length, sampleContacts: samplesToReview.length, search: !!searchNote, notices: noticeNotes.length, tasks: openTasks, seo: health?.seo ?? 0, other: health?.other ?? 0, samples: health?.samples ?? 0 });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
     setContactsFirst(contacts);
+    // A result's contact details lead to their review, opened, each time.
+    if (contacts) setChecksOpen(true);
     setNotesOpen(false);
     setResult(null);
     setCancelled('');
@@ -1169,7 +1185,7 @@ export function ExportModal() {
     if (resume && resume.key !== publicAddress.key) return;
     // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
     if (confirmed && confirmed.key !== publicAddress.key) return;
-    if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
+    if (locked || websiteUnavailable || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     if (hostPassword && !hostPassword.confirmed) {
       // Unticked while the Public URL was asked about: to the box, so nothing seems to have been published.
@@ -1253,14 +1269,14 @@ export function ExportModal() {
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
-    <span className={`export-card-end${!busy && !unavailable ? ' is-ready' : ''}`} aria-hidden>
+    <span className={`export-card-end${!busy && !unavailable ? ' is-ready' : ''}`}>
       {busy === kind ? (
         kind === 'static' ? 'Building…' : 'Copying…'
       ) : busy ? null : unavailable ? (
         'Unavailable'
       ) : (
         <>
-          Export <ChevronRight size={14} />
+          {format === 'zip' ? 'Export ZIP' : 'Export folder'} <ChevronRight size={14} />
         </>
       )}
     </span>
@@ -1342,14 +1358,15 @@ export function ExportModal() {
   const choice = (
     <div className={`export-choice${fix ? ' has-fix' : ''}`} role="group" aria-labelledby="export-choice-title" ref={choiceRef}>
       <div className="export-choice-head">
-        <h3 id="export-choice-title">Choose an export</h3>
+        <h3 id="export-choice-title">What to export</h3>
         <div className="export-format">
-          <span>Save as</span>
+          <span id="export-format-label">Save as</span>
           {/* A fieldset locks both format buttons during a build, and while a conflict stops both exports. */}
           <fieldset className="export-format-control" role="presentation" disabled={locked || heldBack}>
             <Segmented
               radio
-              label="Save as"
+              labelledBy="export-format-label"
+              describedBy="export-format-hint"
               value={format}
               onChange={(v) => !locked && setFormat(v)}
               options={[
@@ -1359,6 +1376,9 @@ export function ExportModal() {
             />
           </fieldset>
         </div>
+        <span className="export-format-hint" id="export-format-hint">
+          {format === 'zip' ? 'Each export is saved as one .zip file, easy to send or attach.' : 'Each export is saved as a folder of files, ready to upload or open.'}
+        </span>
       </div>
       <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || sideBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
         <span className="ico"><Globe size={18} /></span>
@@ -1385,13 +1405,14 @@ export function ExportModal() {
               )}
             </>
           ) : (
-            <span className="export-card-line">{node ? 'Every published page and your API endpoints, as a server for any Node.js host.' : 'Every published page as a finished website, for any web host.'}</span>
+            <span className="export-card-line">{node ? `Every published page and your API endpoints, as a server for any Node.js host, ${formatWords}.` : `Every published page as a finished website for any web host, ${formatWords}.`}</span>
           )}
           <span className="export-card-line export-card-photos" data-testid="export-photo-privacy">
             <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and color stay.</span>
           </span>
         </span>
       </button>
+      <div className="export-source-group">
       <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || sideBusy || sourceUnavailable || undefined} aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
         <span className="grow">
@@ -1421,6 +1442,8 @@ export function ExportModal() {
           )}
         </span>
       </button>
+      <div className="export-source-options" role="group" aria-labelledby="export-source-options-title">
+      <h4 id="export-source-options-title">Options for the editable project</h4>
       {/* What goes with the editable project only when asked for (#2194): the author's own notes, off each time. */}
       {notesOffer && (
         <label className="export-private-notes">
@@ -1436,8 +1459,10 @@ export function ExportModal() {
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">
-        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || sideBusy} />
+        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || sideBusy || blocked} />
         <ContentModeSetting disabled={!!busy || sideBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
+      </div>
+      </div>
       </div>
     </div>
   );
@@ -1546,7 +1571,8 @@ export function ExportModal() {
         </>
       ) : (
         <>
-          {!shown && !busy && <p className="export-intro">Host it anywhere or hand it to a developer. It runs without SiteOrigin Builder.</p>}
+          {!shown && !busy && <p className="export-intro">Save the website to upload to any host yourself, or the editable project to hand to a developer. Neither needs SiteOrigin Builder to run.</p>}
+          {choice}
           {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
           {history}
           {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy || hosting.busy} busy={reviewBusy} onBusy={setReviewBusy} />}
@@ -1565,7 +1591,6 @@ export function ExportModal() {
       onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
       footer={
         <>
-          {tab === 'files' && !succeeded && choice}
           <span className="spacer" />
           {tab === 'files' && succeeded && (
             <button className="btn" onClick={() => backToOptions()}>
@@ -1644,7 +1669,7 @@ export function ExportModal() {
             <div className="scope-note danger export-blocker">
               <CircleAlert />
               <span className="export-note-body export-blocker-text" id="export-blocked-conflict">
-                <strong>Both exports are unavailable.</strong>
+                <strong>{tab === 'publish' ? 'The website can’t be published or exported.' : 'Both exports are unavailable.'}</strong>
                 <span>
                   {conflictText}
                   {aiBusy && ' You can open Project health once the AI finishes.'}
@@ -1692,7 +1717,7 @@ export function ExportModal() {
               <div className="export-note-body">
                 <div className="export-blocker-head">
                   <span className="export-blocker-text" id="export-draft-links-summary">
-                    <strong>{draftLinks.length === 1 ? `A link to a draft stops the ${held ? 'editable project with published content only' : 'website export'}.` : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the ${held ? 'editable project with published content only' : 'website export'}.`}</strong>{' '}
+                    <strong>{draftLinks.length === 1 ? `A link to a draft stops the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.` : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.`}</strong>{' '}
                     <span>
                       Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && !held && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
                     </span>
@@ -1730,20 +1755,52 @@ export function ExportModal() {
               </div>
             </div>
           )}
+          {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
           <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
-          {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
-          <EndedNotices notes={noticeNotes} disabled={locked} />
-          {openTasks > 0 && (
-            <p className="export-health" data-testid="export-tasks-summary">
-              <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
-              <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
-                View tasks
-                <ChevronRight size={13} aria-hidden />
+          {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
+            <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
+              <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
+                {checks.reach ? <TriangleAlert className="publish-checks-mark" aria-hidden /> : <ListChecks className="publish-checks-mark" aria-hidden />}
+                <span className="publish-checks-text">
+                  <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
+                  <span id="publish-checks-line" hidden={checksShown}>
+                    <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
+                    {checks.also.length > 0 && (
+                      <span className="publish-checks-also">
+                        <span className="sr-only">Also </span>
+                        {checks.also.map((a, i) => (
+                          <span key={a}>
+                            {i > 0 && <span aria-hidden> · </span>}
+                            {i > 0 && <span className="sr-only">, </span>}
+                            {a}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="publish-checks-go" id="publish-checks-go">
+                  {checksShown ? 'Hide' : 'Review'}
+                  <ChevronRight size={14} aria-hidden />
+                </span>
               </button>
-            </p>
-          )}
-          {health && <HealthSummary notes={health} disabled={locked} />}
-          {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+              <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
+                {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
+                <EndedNotices notes={noticeNotes} disabled={locked} flat />
+                {openTasks > 0 && (
+                  <p className="export-health" data-testid="export-tasks-summary">
+                    <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
+                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
+                      View tasks
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </p>
+                )}
+                {health && <HealthSummary notes={health} disabled={locked} />}
+                {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+              </div>
+            </section>
+          ) : null}
           </div>
         )}
         <Tabs<PublishTab>
@@ -1762,8 +1819,22 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} hostPassword={hostPassword} onPublish={(press) => publishNow(press)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
-                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
+                  <PublishPanel
+                    hosting={hosting}
+                    env={env}
+                    envDisabled={readOnly || modeSaving}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }}
+                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }}
+                    unavailable={websiteUnavailable}
+                    describedBy={websiteBlockedBy}
+                    locked={locked}
+                    hostPassword={hostPassword}
+                    onPublish={(press) => publishNow(press)}
+                    publishRef={publishRef}
+                    outcomeRef={publishOutcomeRef}
+                    gitBusy={!!gitBusy}
+                    git={state ? (shown, onConnected) => <GitPublish key={`git-${workspaceKey}`} shown={shown} onConnected={onConnected} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} /> : undefined}
+                  />
                 </>
               )
             },

@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
-import { ChevronRight, CircleAlert, CircleCheck, ExternalLink, GitBranch, Info } from 'lucide-react';
+import { CircleAlert, CircleCheck, GitBranch, Info } from 'lucide-react';
 import { authorEmailProblem, authorNameProblem, DEFAULT_PUBLISH_BRANCH, publishBranchProblem, type GitPublicationAuthor, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemoteRelation } from '@shared/git-publish';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { noteSiteOnline } from './FirstSteps';
+import { Disclosure } from '../components/Disclosure';
+import { HostHead, HostLink, HostProblem } from './HostPanelParts';
 
 /** What the Git repository section is doing: connecting, asking the host, publishing, disconnecting, or saving who publishes. */
 export type GitBusy = 'connect' | 'check' | 'publish' | 'disconnect' | 'author';
@@ -55,13 +57,19 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
  * a branch of a repository the author names (`siteorigin-publish` unless they choose `main`, `gh-pages` or another),
  * for a host that builds from it. A branch is only ever moved forward, from nothing or from this project's own
  * publications: one with any other history is left as it is, and the section says so before and when publishing.
- * The token goes to the main process once, to connect, and is never shown or sent back. Folded until opened, so the
- * dialog's exports stay first.
+ * The token goes to the main process once, to connect, and is never shown or sent back. One of Publish to web's
+ * destinations, beside the hosts.
  */
-export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, onBusy, stopper }: { workspaceKey: string | undefined; readOnly: boolean; blocked: boolean; otherBusy: boolean; busy: GitBusy | null; onBusy: (b: GitBusy | null) => void; /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null> }) {
+export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, onBusy, stopper, shown = true, onConnected }: { workspaceKey: string | undefined; readOnly: boolean; blocked: boolean; otherBusy: boolean; busy: GitBusy | null; onBusy: (b: GitBusy | null) => void; /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null>; /** Chosen as the destination. */ shown?: boolean; /** Told whether a repository is connected, once that is read: Publish to web opens on it for a project that publishes there. */ onConnected?: (connected: boolean) => void }) {
   const bodyId = useId();
   const formId = useId();
-  const [open, setOpen] = useState(false);
+  // Read as the dialog opens, shown or not, so the dialog knows whether this project publishes to a repository; kept
+  // from then on, so switching destinations never loses what is being typed.
+  const open = true;
+  // What the host said when connecting failed, under the fields.
+  const [connectProblem, setConnectProblem] = useState('');
+  // Branch and author, folded under the connection's own fields.
+  const [moreOpen, setMoreOpen] = useState(false);
   // undefined: not read yet; null: not connected.
   const [remote, setRemote] = useState<GitRemote | null | undefined>(undefined);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -117,6 +125,11 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   useEffect(() => {
     if (open && author === undefined) void loadAuthor();
   }, [open]);
+  const told = useRef(onConnected);
+  told.current = onConnected;
+  useEffect(() => {
+    if (remote !== undefined) told.current?.(!!remote);
+  }, [remote]);
   const anyBusy = otherBusy || !!busy;
   // Where focus goes once the work ends: the outcome to read.
   const settle = useRef(false);
@@ -154,15 +167,39 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
   const missing = !url.trim() ? 'Give the repository’s https:// address.' : !username.trim() ? 'Give the username to sign in with.' : !token.trim() ? 'Give an access token that can push to the repository.' : null;
+  // The field a missing value is about: said under the fields and tied to that one.
+  const missingField = !url.trim() ? 'url' : !username.trim() ? 'user' : !token.trim() ? 'token' : null;
   const formProblem = branchProblem ?? missing;
 
   const connect = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
+    // Who publishes, new or being changed, is saved with the connection: checked first, its fold opened on a problem.
+    const authorPending = author === null || editingAuthor;
+    if (authorPending) setAuthorTried(true);
+    if (!branchProblem && missingField) requestAnimationFrame(() => document.getElementById(`${formId}-${missingField}`)?.focus());
     if (anyBusy || readOnly || formProblem) return;
+    if (authorPending && authorProblem) {
+      setMoreOpen(true);
+      return;
+    }
     const opening = workspaceKey;
     onBusy('connect');
     try {
+      // The name and email it suggests (from the user's own Git settings) are kept as the repository is connected, so
+      // Publish is not held back by a form the author never saw.
+      if (authorPending) {
+        authorAsked.current++;
+        const a = await api.project.gitSetPublicationAuthor({ name: authorName.trim(), email: authorEmail.trim() }).catch(() => null);
+        if (!a?.ok) {
+          setMoreOpen(true);
+          say({ tone: 'danger', message: a && !a.ok ? a.message : 'Who you publish as could not be saved.' });
+          return;
+        }
+        setAuthor(a.author);
+        setEditingAuthor(false);
+        setAuthorTried(false);
+      }
       const r = await api.project.gitRemoteConnect({ url: url.trim(), username: username.trim(), token, ...(branch ? { branch } : {}) });
       if (key.current !== opening) return;
       if (r.ok) {
@@ -170,7 +207,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         // Kept by the main process alone from now on.
         setToken('');
         setTried(false);
+        setConnectProblem('');
         say({ tone: 'ok', message: `Connected. Publishing sends the website to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before publishing to one with other history.' });
+      } else if (r.code === 'auth-rejected') {
+        // A refused credential is said under the token, with focus there to correct it or paste it again.
+        setConnectProblem(r.message);
+        requestAnimationFrame(() => document.getElementById(`${formId}-token`)?.focus());
       } else say({ tone: 'danger', message: r.message });
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be connected.' });
@@ -294,78 +336,96 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const shownProblem = tried ? formProblem : branchProblem;
   const shownAuthorProblem = authorTried ? authorProblem : null;
 
-  return (
-    <section className="git-publish" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
-      <h3 className="git-publish-title" id={`${bodyId}-title`}>
-        <button type="button" className="btn btn-sm btn-ghost git-publish-toggle" aria-expanded={open} aria-controls={bodyId} aria-disabled={(open && !!busy) || undefined} onClick={() => !(open && busy) && setOpen(!open)}>
-          <ChevronRight size={14} aria-hidden /> Publish to a Git repository
-        </button>
-      </h3>
-      <div className="git-publish-body" id={bodyId} hidden={!open}>
-        <p className="git-publish-intro">
-          Sends the website as a SvelteKit project to a branch of a Git repository over HTTPS, for a host that builds from it, such as Cloudflare Pages, GitLab Pages, Forgejo or your own server. A branch is only ever moved forward: one with history of its own is never overwritten.
-        </p>
-        <p className="git-publish-intro git-publish-hosts" data-testid="git-publish-hosts">
-          Cloudflare, Netlify and Vercel can each build the site from this repository and publish it on every push, when it is on a Git host they connect to, such as GitHub or GitLab: import the repository there, and choose the branch shown here as its production branch.{' '}
-          {GIT_HOSTS.map((h, i) => (
-            <span key={h.name}>
-              <button type="button" className="link-btn" title="Opens in your browser" onClick={() => void api.app.openExternal(h.url)}>
-                Import to {h.name} <ExternalLink size={11} aria-hidden />
-              </button>
-              {i < GIT_HOSTS.length - 1 ? ' · ' : ''}
-            </span>
-          ))}
-        </p>
-        {author === undefined ? null : askingAuthor ? (
-          <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
-            <fieldset disabled={anyBusy}>
-              <span className="field-hint" id={`${formId}-author-hint`}>
-                Publications name you as their author. Use the name and the email address of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
-              </span>
-              <div className="git-publish-pair">
-                <div className="field">
-                  <label htmlFor={`${formId}-author-name`}>Your name</label>
-                  <input id={`${formId}-author-name`} className="input" autoComplete="name" autoFocus={editingAuthor} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label htmlFor={`${formId}-author-email`}>Email</label>
-                  <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
-                </div>
-              </div>
-              {shownAuthorProblem && (
-                <p className="git-publish-problem" id={`${formId}-author-problem`} role="alert">
-                  <CircleAlert size={12} aria-hidden /> {shownAuthorProblem}
-                </p>
-              )}
-              <div className="git-publish-actions">
-                <button type="submit" className="btn btn-sm" aria-disabled={anyBusy || undefined}>
-                  Save author
-                </button>
-                {author && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => {
-                      setEditingAuthor(false);
-                      setAuthorTried(false);
-                      setAuthorName(author.name);
-                      setAuthorEmail(author.email);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-            </fieldset>
-          </form>
-        ) : (
-          <p className="git-publish-intro" data-testid="git-publish-author">
-            Published as <strong>{author.name}</strong> &lt;{author.email}&gt;.{' '}
-            <button type="button" className="link-btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && setEditingAuthor(true)}>
-              Change
+  const authorForm = (
+    <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
+      <fieldset disabled={anyBusy}>
+        <span className="field-hint" id={`${formId}-author-hint`}>
+          Publications name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
+        </span>
+        <div className="git-publish-pair">
+          <div className="field">
+            <label htmlFor={`${formId}-author-name`}>Your name</label>
+            <input id={`${formId}-author-name`} className="input" autoComplete="name" autoFocus={editingAuthor} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor={`${formId}-author-email`}>Email</label>
+            <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
+          </div>
+        </div>
+        {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
+        <div className="git-publish-actions">
+          <button type="submit" className="btn btn-sm" aria-disabled={anyBusy || undefined}>
+            Save author
+          </button>
+          {author && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                setEditingAuthor(false);
+                setAuthorTried(false);
+                setAuthorName(author.name);
+                setAuthorEmail(author.email);
+              }}
+            >
+              Cancel
             </button>
-          </p>
+          )}
+        </div>
+      </fieldset>
+    </form>
+  );
+  // Who publishes, inside the connect form while not connected: saved as the repository is connected.
+  const authorFields = (
+    <div className="git-publish-author" data-testid="git-publish-author-form">
+      <span className="field-hint" id={`${formId}-author-hint`}>
+        The name and email of the Git account that can deploy the site. Vercel, for one, builds a private repository’s commits only from authors it knows.
+      </span>
+      <div className="git-publish-pair">
+        <div className="field">
+          <label htmlFor={`${formId}-author-name`}>Your name</label>
+          <input id={`${formId}-author-name`} className="input" autoComplete="name" aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${formId}-author-email`}>Email</label>
+          <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
+        </div>
+      </div>
+      {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
+    </div>
+  );
+  const authorLine = author && !editingAuthor && (
+    <p className="host-panel-text" data-testid="git-publish-author">
+      Published as <strong>{author.name}</strong> &lt;{author.email}&gt;.{' '}
+      <button type="button" className="link-btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && setEditingAuthor(true)}>
+        Change
+      </button>
+    </p>
+  );
+  const hostsHelp = (
+    <Disclosure className="host-panel-more" summary="Build it at Cloudflare, Netlify or Vercel" testId="git-publish-hosts">
+      <p className="host-panel-text">
+        Each can build the site from this repository and publish it on every push, when the repository is on a Git host they connect to, such as GitHub or GitLab. Import the repository there, and choose the branch shown here as its production branch.
+      </p>
+      <div className="host-connect-links">
+        {GIT_HOSTS.map((h) => (
+          <HostLink key={h.name} url={h.url}>
+            Import to {h.name}
+          </HostLink>
+        ))}
+      </div>
+    </Disclosure>
+  );
+  return (
+    <section className="git-publish host-panel" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
+      <HostHead mark={<GitBranch className="host-panel-mark" aria-hidden />} title="Git repository" titleId={`${bodyId}-title`} connected={!!remote} status={remote === undefined ? (open ? 'Checking…' : '') : remote ? `Connected to ${remote.branch}` : 'Not connected'} statusTestId="git-publish-state">
+        {remote && (
+          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
+            Disconnect
+          </button>
         )}
+      </HostHead>
+      <div className="git-publish-body" id={bodyId} hidden={!open}>
         {remote === undefined ? (
           open && <p className="git-publish-empty">Loading…</p>
         ) : remote ? (
@@ -382,57 +442,61 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
               <dt>Last confirmed</dt>
               <dd>{remote.acknowledged ? `${shortCommit(remote.acknowledged.commit)}, ${takenAt(remote.acknowledged.at)}` : 'Not yet'}</dd>
             </dl>
+            {author === undefined ? null : askingAuthor ? authorForm : authorLine}
             <div className="git-publish-actions">
-              <button type="button" className="btn btn-sm btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
+              <button type="button" className="btn btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
                 Publish
               </button>
               <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
                 Check branch
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
-                Disconnect
-              </button>
             </div>
           </>
         ) : (
-          <form id={formId} className="git-publish-form" onSubmit={(e) => void connect(e)} noValidate>
-            <fieldset disabled={anyBusy || readOnly}>
-              <div className="field">
-                <label htmlFor={`${formId}-url`}>Repository address</label>
-                <input id={`${formId}-url`} className="input" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://git.example.com/team/site.git" value={url} onChange={(e) => setUrl(e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-branch`}>Branch</label>
-                <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
-                <span className="field-hint" id={`${formId}-branch-hint`}>
-                  Left empty, the repository is asked on connecting: an empty one gets the default branch its host names (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as pages or gh-pages, must be empty or hold only this project’s publications.
+          <>
+            <form id={formId} className="git-publish-form host-panel-form" onSubmit={(e) => void connect(e)} noValidate>
+              <p className="host-panel-text">Send the website, as a SvelteKit project, to a branch of a Git repository for a host that builds from it: Cloudflare, Netlify, Vercel, GitLab Pages or your own server. A branch with history of its own is never overwritten.</p>
+              <fieldset disabled={anyBusy || readOnly}>
+                <div className="field">
+                  <label htmlFor={`${formId}-url`}>Repository address</label>
+                  <input id={`${formId}-url`} className="input" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://github.com/you/site.git" value={url} aria-invalid={(tried && missingField === 'url') || undefined} aria-describedby={tried && !branchProblem && missingField === 'url' ? `${formId}-problem` : undefined} onChange={(e) => setUrl(e.target.value)} />
+                </div>
+                <div className="git-publish-pair">
+                  <div className="field">
+                    <label htmlFor={`${formId}-user`}>Username</label>
+                    <input id={`${formId}-user`} className="input" autoComplete="off" spellCheck={false} value={username} aria-invalid={(tried && missingField === 'user') || undefined} aria-describedby={tried && !branchProblem && missingField === 'user' ? `${formId}-problem` : undefined} onChange={(e) => setUsername(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${formId}-token`}>Access token</label>
+                    <input id={`${formId}-token`} className="input" type="password" autoComplete="off" value={token} aria-invalid={!!connectProblem || (tried && missingField === 'token') || undefined} aria-describedby={[...(connectProblem ? [`${formId}-connect-problem`] : []), ...(shownProblem && !branchProblem && missingField === 'token' ? [`${formId}-problem`] : []), `${formId}-token-hint`].join(' ')} onChange={(e) => (setToken(e.target.value), setConnectProblem(''))} />
+                  </div>
+                </div>
+                  {connectProblem && <HostProblem id={`${formId}-connect-problem`}>{connectProblem}</HostProblem>}
+                {shownProblem && !branchProblem && <HostProblem id={`${formId}-problem`}>{shownProblem}</HostProblem>}
+                <span className="field-hint" id={`${formId}-token-hint`}>
+                  The access token is kept on this computer, outside the project, and never shown again.
                 </span>
-              </div>
-              <div className="git-publish-pair">
-                <div className="field">
-                  <label htmlFor={`${formId}-user`}>Username</label>
-                  <input id={`${formId}-user`} className="input" autoComplete="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
+                <Disclosure className="host-panel-more" summary="Branch and author" open={moreOpen || !!branchProblem || !!shownAuthorProblem || undefined} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+                  <div className="field">
+                    <label htmlFor={`${formId}-branch`}>Branch</label>
+                    <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
+                    <span className="field-hint" id={`${formId}-branch-hint`}>
+                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s publications.
+                    </span>
+                  </div>
+                  {author !== undefined && (editingAuthor || author === null ? authorFields : authorLine)}
+                </Disclosure>
+                {shownProblem && branchProblem && <HostProblem id={`${formId}-problem`}>{shownProblem}</HostProblem>}
+                <div className="git-publish-actions">
+                  <button type="submit" className="btn btn-primary" aria-disabled={anyBusy || readOnly || undefined}>
+                    {busy === 'connect' ? 'Testing…' : 'Test and connect'}
+                  </button>
                 </div>
-                <div className="field">
-                  <label htmlFor={`${formId}-token`}>Access token</label>
-                  <input id={`${formId}-token`} className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-                </div>
-              </div>
-              <span className="field-hint">The token is kept on this computer, outside the project, and is never shown again.</span>
-              {shownProblem && (
-                <p className="git-publish-problem" id={`${formId}-problem`} role="alert">
-                  <CircleAlert size={12} aria-hidden /> {shownProblem}
-                </p>
-              )}
-              <div className="git-publish-actions">
-                <button type="submit" className="btn btn-sm btn-primary" aria-disabled={anyBusy || readOnly || undefined}>
-                  Connect
-                </button>
-              </div>
-            </fieldset>
-          </form>
+              </fieldset>
+            </form>
+          </>
         )}
-        <span className="git-publish-hint" role="status">
+        <span className="git-publish-hint host-panel-status" role="status">
           {busy && (
             <>
               <Spinner decorative /> {busyText}
@@ -455,6 +519,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             </div>
           </div>
         )}
+        {remote !== undefined && hostsHelp}
       </div>
     </section>
   );

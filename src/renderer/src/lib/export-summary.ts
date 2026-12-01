@@ -307,3 +307,35 @@ export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Rec
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return `Also includes ${list}.`;
 }
+
+/** What the Publish dialog lists to check before publishing, counted by kind, for its one folded line. */
+export interface PublishChecks {
+  /** Forms on the website visitors cannot send. */
+  forms: number;
+  /** The starter's sample contact details still on the website, not kept on purpose. */
+  sampleContacts: number;
+  /** A Site search visitors can't use. */
+  search: boolean;
+  /** Header notices past their end date. */
+  notices: number;
+  /** Open tasks on the project's to-do list. */
+  tasks: number;
+  /** Search and sharing suggestions, other notes, and sample items, as Project health counts them. */
+  seo: number;
+  other: number;
+  samples: number;
+}
+
+/**
+ * The folded summary of what to check before publishing: a lead sentence for what matters most (what keeps visitors
+ * from reaching the author, else the first thing listed), and the rest counted on a quieter line. `kinds` is how many
+ * kinds there are; `text` is both, for a reader that takes one line.
+ */
+export function publishChecksText(c: PublishChecks): { kinds: number; lead: string; also: string[]; text: string; reach: boolean } {
+  const reach = [c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '', c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '', c.search ? 'site search doesn’t work yet' : ''].filter(Boolean);
+  const rest = [c.notices ? count(c.notices, 'expired header notice') : '', c.tasks ? count(c.tasks, 'open task') : '', c.seo ? count(c.seo, 'search suggestion') : '', c.other ? count(c.other, 'note') : '', c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''].filter(Boolean);
+  const head = reach.length ? joinAnd(reach) : (rest[0] ?? '');
+  const also = reach.length ? rest : rest.slice(1);
+  const lead = head ? `${head[0].toUpperCase()}${head.slice(1)}.` : '';
+  return { kinds: reach.length + rest.length, lead, also, text: [lead, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '), reach: reach.length > 0 };
+}
