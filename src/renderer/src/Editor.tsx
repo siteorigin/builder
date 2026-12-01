@@ -232,11 +232,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
 let layoutDriven = false;
 /** A panel change the window's room made, not the author: the AI column it hides or shows is not saved as their choice. */
 function layoutChange(p: Partial<State>) {
+  const outer = layoutDriven;
   layoutDriven = true;
   try {
     setState(p);
   } finally {
-    layoutDriven = false;
+    layoutDriven = outer;
   }
 }
 
@@ -581,7 +582,7 @@ export function Editor() {
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
-        if (prev.aiOpen && !s.aiOpen && !layoutDriven && beforeZoom.current) beforeZoom.current.ai = false;
+        if (prev.aiOpen && !s.aiOpen && aiOpenAsked() && !layoutDriven && beforeZoom.current) beforeZoom.current.ai = false;
       }),
     []
   );

@@ -230,6 +230,20 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
   });
 
+  it('brings the AI back with the room when only the sidebar took its place in the compact layout', async () => {
+    await open(1440, { aiOpen: true });
+    await page!.locator('.rail [data-rail="pages"]').focus();
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(0);
+    // Shown in the sidebar's place, then Pages brought back over it: no choice of the author's about the AI.
+    await toggle().click();
+    await page!.locator('.rail [data-rail="pages"]').click();
+    expect(await layout()).toMatchObject({ ai: 0 });
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
+    expect((await layout()).dock).toBeGreaterThan(0);
+  });
+
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room', async () => {
     await open(900);
     // One panel shows at a time: the sidebar, the right panel put away as the editor opened.

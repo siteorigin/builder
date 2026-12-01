@@ -187,10 +187,6 @@ describe('a project opening', () => {
     expect(restoreLayout({}).aiOpen).toBe(false);
   });
 
-  it('gives the right panel back as a project opens, whatever the last project did with it', () => {
-    expect(restoreLayout({})).toMatchObject({ dockOpen: true, dockYielded: false });
-  });
-
   it('keeps the author’s own choice, and the column’s width', () => {
     expect(restoreLayout({ aiOpen: false }).aiOpen).toBe(false);
     win.innerWidth = 1100;

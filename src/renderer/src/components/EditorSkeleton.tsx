@@ -143,7 +143,6 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   // Before the snapshot the panels are at the store's starting values; once it is here, at the project's own widths,
   // with its own panels open.
   const leftTab = useStore((s) => s.leftTab);
-  const dockOpen = useStore((s) => s.dockOpen);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
   const aiOpen = useStore((s) => s.aiOpen);
@@ -152,7 +151,8 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   // and one panel in all in a compact window.
   const compact = !!leftTab && compactSidePanels(windowWidth);
   const showAi = aiOpen && !compact;
-  const showDock = dockOpen && !compact && !(showAi && !aiBesideDock(windowWidth));
+  // A project opens with the right panel showing (App), whatever the last one did with it.
+  const showDock = !compact && !(showAi && !aiBesideDock(windowWidth));
   const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();

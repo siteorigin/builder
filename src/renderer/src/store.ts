@@ -74,7 +74,7 @@ export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t)
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; dockOpen: true; dockYielded: false; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
   // Every project opens with its own panel widths (or the defaults), never the last project's.
@@ -84,10 +84,6 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   // The AI column as it was left (#2895). A project opened for the first time shows it where the window has room for it
   // beside the Inspector; in a smaller window the Inspector shows alone, and the AI is a click or Cmd/Ctrl+J away.
   aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : typeof window !== 'undefined' && aiBesideDock(window.innerWidth),
-  // The right panel shows, as the last project's choice is not this one's; the editor puts it away for the AI column
-  // where the window has no room for both.
-  dockOpen: true,
-  dockYielded: false,
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
