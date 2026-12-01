@@ -32,8 +32,11 @@ export interface PaintNode {
   part?: string;
   /** Its stylesheet's rules (see the comment at the top). */
   rules?: Record<string, StyleProps>;
-  /** The words it shows: a property's, or a field of its list's item; and the property that picks its tag. */
-  text?: { prop?: string; field?: string; tagProp?: string; rich?: boolean };
+  /**
+   * The words it shows: a property's, or a field of its list's item; and the property that picks its tag, or for an
+   * item's title (`itemHeading`), that its tag is one level below the section's `headingLevel` (shared/item-heading.ts).
+   */
+  text?: { prop?: string; field?: string; tagProp?: string; itemHeading?: boolean; rich?: boolean };
   /** Rendered once per item of this list property. */
   each?: string;
   /** The slot whose content it renders, and nothing else. */
@@ -107,7 +110,7 @@ export const FOUNDATION_PAINT: Readonly<Record<string, PaintNode>> = {
               each: 'items',
               rules: { base: { color: T('text') } },
               children: [
-                { tag: 'h3', classes: ['features__title'], part: 'cardTitle', rules: { base: { textStyle: 'text.h3' } }, text: { field: 'title' } },
+                { tag: 'h3', classes: ['features__title'], part: 'cardTitle', rules: { base: { textStyle: 'text.h3' } }, text: { field: 'title', itemHeading: true } },
                 { tag: 'p', classes: ['features__text'], rules: { base: { color: T('muted') } }, text: { field: 'description' } }
               ]
             }

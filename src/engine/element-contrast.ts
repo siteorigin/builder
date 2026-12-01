@@ -20,6 +20,7 @@ import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLay
 import { siteGlobalCss } from '@shared/site-code';
 import type { Diagnostic } from './validate';
 import type { Keeper } from './validation-cache';
+import { itemHeadingFor } from '@shared/item-heading';
 
 /*
  * Text an element's own colours make hard to read (#1489): a text colour picked in the Inspector that disappears into
@@ -879,7 +880,7 @@ function treeContrast(
       }
       if (root) classes.push(...detachedClasses(inst));
       const reach = [...classes, ...above.filter((c) => !classes.includes(c)), ...(root ? [] : optionClasses.filter((c) => !above.includes(c)))];
-      const picked = node.text?.tagProp ? value(node.text.tagProp) : node.tag;
+      const picked = node.text?.tagProp ? value(node.text.tagProp) : node.text?.itemHeading ? itemHeadingFor(value('headingLevel')) : node.tag;
       const tag = typeof picked === 'string' && (!node.text || TEXT_TAG_SET.has(picked)) ? picked : undefined;
       const rich = !!node.text?.rich;
       const el = (node.text ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich } : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }) as GraphNode & { kind: 'element' | 'text' };
