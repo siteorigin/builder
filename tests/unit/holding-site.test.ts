@@ -124,7 +124,7 @@ describe('Site visibility’s holding modes', () => {
     expect(files.get('static/robots.txt')).toBe(full.get('static/robots.txt')!.replace(/\n+Sitemap: .*\n/, '\n'));
     expect(files.get('static/_headers')).toContain('X-Robots-Tag: noindex');
     // The shared header and footer are not drawn around it.
-    const shell = /import \w+ from '[^']*components\//;
+    const shell = /import C_\w+ from "[^"]*\/generated\//;
     expect(full.get('src/routes/+layout.svelte')).toMatch(shell);
     expect(files.get('src/routes/+layout.svelte')).not.toMatch(shell);
     // The project and the editor keep every page.
