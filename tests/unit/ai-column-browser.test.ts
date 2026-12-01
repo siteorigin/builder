@@ -22,10 +22,12 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Editor } from ${renderer('Editor')};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { setState, useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'window.__store = useStore;',
+  // The store's own setter, with its panel rules, as the editor's controls call it.
+  'window.__set = setState;',
   'const state = window.__project;',
   "const key = window.__remote ? 'remote:j1' : 'w1';",
   'flushSync(() => useStore.setState({',
@@ -294,4 +296,40 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await state('s.aiOpen')).toBe(offered);
       if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
     });
+  it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
+    await open(1440, { aiOpen: true });
+    const holder = (sel: string) => page!.evaluate<number>(`Math.round(document.querySelector('${sel}').getBoundingClientRect().right)`);
+    // A dock control has focus as the SEO view comes in front: the panel steps aside, and focus goes to the view.
+    await page!.locator('#dock-tab-project').click();
+    await page!.locator('#dock-tab-project').focus();
+    await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
+    let l = await layout();
+    expect([l.dock, l.ai > 0]).toEqual([0, true]);
+    expect(await holder('.seo-view-holder')).toBe(1440 - l.ai);
+    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.seo-view-holder')`)).toBe(true);
+    expect(await page!.evaluate(`!!document.activeElement?.closest('.toolbar')`)).toBe(false);
+    // Shift+Cmd+\ shows it there, on its tab, and the Inspector says in a line that it has nothing to inspect.
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    l = await layout();
+    expect(l.dock).toBeGreaterThan(0);
+    expect(await state('[s.dockOpen, s.rightTab, s.workspace, s.aiOpen]')).toEqual([true, 'project', 'seo', true]);
+    await page!.locator('#dock-tab-inspect').click();
+    await expect.poll(() => page!.locator('#editor-dock .insp-workspace-note').innerText()).toBe('Nothing to inspect in the SEO view.');
+    // Hidden again by the author, it stays hidden through the writer and after it.
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
+    await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
+    expect(await state('[s.dockOpen, s.workspace]')).toEqual([false, null]);
+    // Shown on the page and put aside by the writer, it comes back on leaving, on the tab it showed.
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    await page!.locator('#dock-tab-project').click();
+    expect(await state('[s.dockOpen, s.rightTab]')).toEqual([true, 'project']);
+    await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
+    l = await layout();
+    expect(l.dock).toBe(0);
+    expect(await holder('.post-writer-holder')).toBe(1440 - l.ai);
+    await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
+    expect((await layout()).dock).toBeGreaterThan(0);
+    expect(await page!.locator('#dock-tab-project').getAttribute('aria-selected')).toBe('true');
+  });
 });

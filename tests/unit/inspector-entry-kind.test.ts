@@ -1,6 +1,6 @@
 /**
- * The Inspector beside the writer, its preview and the SEO view names an entry by its collection's singular noun, and
- * says only what the writer holds for that kind of collection (#1111). The real Inspector and store run in a real
+ * The Inspector beside a post's preview names the entry by its collection's singular noun (#1111); beside the writer
+ * and the SEO view, which edit what they show themselves, it says in one line that it has nothing to inspect (#2899). The real Inspector and store run in a real
  * browser, over a project the engine made.
  */
 import { existsSync } from 'node:fs';
@@ -142,33 +142,19 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     return { kind: await page.locator('.insp-kind-label').innerText(), note: await page.locator('.insp-empty p').innerText() };
   };
 
-  it('says what a blog post’s writer holds', async () => {
-    expect(await show({ post: REFS.blog })).toEqual({ kind: 'Published post', note: 'Its text, address, date, author, excerpt and featured image are edited in the writer. Nothing here changes a page.' });
-  });
+  /** What the Inspector shows beside the writer or the SEO view (#2899): its one line, and whether anything else shows. */
+  const covered = async (patch: Record<string, unknown>) => {
+    await page.evaluate(([s, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, p), [state, patch] as const);
+    return { line: await page.locator('.insp-workspace-note').innerText(), header: await page.locator('.insp-kind-label').count(), note: await page.locator('.insp-empty').count(), fields: await page.locator('#dock-panel-inspect input, #dock-panel-inspect textarea').count() };
+  };
 
-  it('names a structured entry and its fields, with its text when the collection has one', async () => {
-    expect(await show({ post: REFS.project })).toEqual({ kind: 'Draft project', note: 'Its title, fields, text and publishing details are edited in the writer. Nothing here changes a page.' });
-    expect(await show({ post: REFS.member })).toEqual({ kind: 'Published team member', note: 'Its title, fields and publishing details are edited in the writer. Nothing here changes a page.' });
-  });
-
-  it('leaves out what a collection’s writer does not have', async () => {
-    expect(await show({ post: { collectionId: 'partners', entryId: 'en_kiln' } })).toEqual({ kind: 'Draft partner', note: 'Its title and publishing details are edited in the writer. Nothing here changes a page.' });
-    expect(await show({ post: { collectionId: 'notices', entryId: 'en_closed' } })).toEqual({ kind: 'Draft notice', note: 'Its date, author, excerpt and featured image are edited in the writer. Nothing here changes a page.' });
-  });
-
-  it('mentions text, an address and an article’s own fields each only where the collection has them', async () => {
-    const note = async (collectionId: string, entryId: string) => (await show({ post: { collectionId, entryId } })).note;
-    expect(await note('guides', 'en_glaze')).toBe('Its title, text and publishing details are edited in the writer. Nothing here changes a page.');
-    expect(await note('memos', 'en_memo')).toBe('Its text, date, author, excerpt and featured image are edited in the writer. Nothing here changes a page.');
-    expect(await note('releases', 'en_open')).toBe('Its address, date, author, excerpt, featured image and fields are edited in the writer. Nothing here changes a page.');
+  it('says in one line that the writer has nothing to inspect, whatever the entry', async () => {
+    const nothing = { line: 'Nothing to inspect in the writer.', header: 0, note: 0, fields: 0 };
+    for (const post of [REFS.blog, REFS.project, REFS.member, REFS.property, null]) expect(await covered({ post })).toEqual(nothing);
   });
 
   it('offers no change to a synced entry it previews', async () => {
     expect(await show({ postView: 'preview', mode: 'preview', leftTab: null, post: REFS.property })).toEqual({ kind: 'Published property · preview', note: 'Showing the property as visitors see it.' });
-  });
-
-  it('does not say a synced entry is edited in the writer', async () => {
-    expect(await show({ post: REFS.property })).toEqual({ kind: 'Published property', note: 'This property is synced from an external source, so it is read-only here. Nothing here changes a page.' });
   });
 
   it('names the previewed entry, and the one a visitor’s link went on to from another collection', async () => {
@@ -187,12 +173,8 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     expect((await show({ ...preview, post: { collectionId: 'gone', entryId: 'en_gone' }, postPreviewAt: '/blog/winter-hours/' })).note).toBe('A visitor’s link went on from the entry. Back to writing returns to it.');
   });
 
-  it('names whatever the SEO view has chosen', async () => {
-    const seo = (seoSubject: unknown) => show({ leftTab: 'seo', seoSubject });
-    const shows = (what: string) => `The SEO view shows ${what} in the canvas’s place. Nothing here changes the page under it.`;
-    expect(await seo({ kind: 'entry', ...REFS.project })).toEqual({ kind: 'Draft project', note: shows('this project') });
-    expect(await seo({ kind: 'entry', ...REFS.property })).toEqual({ kind: 'Published property', note: shows('this property') });
-    expect(await seo({ kind: 'page', pageId: state.site.homePageId })).toEqual({ kind: 'Page', note: shows('this page') });
-    expect(await seo(null)).toEqual({ kind: 'Nothing chosen', note: 'Choose a page or entry in the SEO list. The SEO view covers the canvas, and nothing here changes the page under it.' });
+  it('says in one line that the SEO view has nothing to inspect, whatever it has chosen', async () => {
+    const nothing = { line: 'Nothing to inspect in the SEO view.', header: 0, note: 0, fields: 0 };
+    for (const seoSubject of [{ kind: 'entry', ...REFS.project }, { kind: 'page', pageId: state.site.homePageId }, null]) expect(await covered({ leftTab: 'seo', seoSubject })).toEqual(nothing);
   });
 });

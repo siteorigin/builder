@@ -34,6 +34,8 @@ const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
+/** Whether the right panel shows: it steps aside for the SEO view (#2899). */
+const dockShown = () => win.locator('#editor-dock').isVisible();
 const placeShown = win.locator('.toolbar .toolbar-page .page');
 const canvasInert = () => win.locator('.canvas-holder').evaluate((el) => el.hasAttribute('inert'));
 /** No window of the app is shown or focused: the run is headless throughout. */
@@ -84,7 +86,8 @@ assert.equal(await view.locator('.seo-title').innerText(), 'SEO');
 const overview = view.locator('.seo-ov');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'nothing is chosen yet: the view shows the overview'));
 await eventually(async () => assert.equal(await placeShown.innerText(), 'SEO', 'the toolbar names the view'));
-await eventually(async () => assert.equal(await inspected.innerText(), 'SEO', 'and so does the Inspector'));
+await eventually(async () => assert.equal(await dockShown(), false, 'the right panel steps aside for the view (#2899)'));
+assert.equal(await inspector.locator('.insp-workspace-note').textContent(), 'Nothing to inspect in the SEO view.', 'and the Inspector has nothing of the view’s');
 assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, 'nothing in the Inspector changes the page under the view');
 assert.ok(!(await inspector.innerText()).includes(sectionName), 'Home’s section is out of the Inspector');
 assert.deepEqual(await canvasControls(), { mode: 0, presets: 0, width: 0, zoom: 0 }, 'the canvas’s own controls, the Mode switch with them, leave the toolbar while the view covers it');
@@ -277,7 +280,7 @@ await row('About').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'About'));
 assert.equal(await view.locator('.seo-address').innerText(), about.route);
 assert.equal(await row('About').getAttribute('aria-current'), 'true');
-await eventually(async () => assert.equal(await inspected.innerText(), 'About', 'the Inspector names the chosen page'));
+assert.equal(await dockShown(), false, 'the right panel stays aside for the chosen page');
 assert.equal(await placeShown.innerText(), 'SEO', 'the toolbar still names the view, never the page under it');
 await row('Winter hours').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
@@ -285,7 +288,7 @@ assert.equal(await view.locator('.seo-address').innerText(), '/blog/winter-hours
 assert.match(await view.innerText(), /draft is left out of the website/i);
 assert.equal(await row('About').getAttribute('aria-current'), null, 'one document is chosen at a time');
 assert.equal(await row('Winter hours').getAttribute('aria-current'), 'true');
-await eventually(async () => assert.equal(await inspected.innerText(), 'Winter hours', 'the Inspector names the chosen post'));
+assert.equal(await dockShown(), false, 'and for the chosen post');
 // The list is one Tab stop, on the chosen row; the arrow keys move between rows across the groups, and Enter chooses.
 assert.deepEqual(await panel.locator('.seo-open[tabindex="0"]').allInnerTexts().then((t) => t.map((x) => x.split('\n')[0])), ['Winter hours'], 'the chosen row is the list’s Tab stop');
 await row('Winter hours').focus();
@@ -635,7 +638,9 @@ await row('About').click();
 await eventually(async () => assert.equal(await surfaceShown('Search result'), true));
 await win.setViewportSize({ width: 1280, height: 800 });
 await eventually(async () => assert.equal(await win.evaluate(() => window.innerWidth), 1280));
-assert.equal(await win.locator('#editor-dock').isVisible(), true, 'the right panel is open');
+// The right panel stepped aside for the view (#2899); the author shows it with its shortcut.
+if (!(await dockShown())) await win.keyboard.press(`${MOD}+Shift+Backslash`);
+await eventually(async () => assert.equal(await dockShown(), true, 'the right panel is open'));
 await eventually(() => noSidewaysScroll('a 1280px window'));
 await win.screenshot({ path: join(SHOTS, 'seo-view-1280.png') });
 // A title too long for either screen is cut where it was measured: one line on a computer, two on a phone, each ending
