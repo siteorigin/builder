@@ -1009,7 +1009,7 @@ describe('posts in an AI turn', () => {
 
   it('tells a question that collection index visitor search, combinable filters and sorting are built in, without custom code or Developer mode (#2846)', async () => {
     const grounded =
-      'A Studies collection can use built-in Visitor browsing on its index at /studies/ with Developer mode off, without custom code: turn on Search and add Year (Number or Choice) and Medium (Choice or grouping) under Filters in Index settings, or switch to Edit to configure it. It does not require Developer mode.';
+      'A Studies collection can use built-in Visitor browsing on its index at /studies/ with Developer mode off: in Pages under Collections, open Index settings to turn on Search and pick Year (Number or Choice) and Medium (Choice or grouping) under Filters, or switch to Edit. Neither custom code nor Developer mode is required.';
     for (const caps of MODELS) {
       const start = structuredClone(createStarterState('business', 'Riverside Studio', false));
       const env = await setup([() => finish(grounded)], caps, start, false);
@@ -1019,38 +1019,55 @@ describe('posts in an AI turn', () => {
         'Plan a Studies collection for a 40-row table with detail pages under /studies/, a searchable index at /studies/, and year and medium filters. Do not create anything yet; identify field types and any size limits you know from this build.',
         { mode: 'ask' }
       );
-      const req = env.adapter.requests[0];
-      const system = req.system;
       const label = caps.toolCalling ?? 'native';
-      expect(system, label).toMatch(/read-only/);
-      expect(system, label).toMatch(/Collection indexes have built-in visitor browsing[^.]*Developer mode off, without custom code/);
-      expect(system, label).toMatch(/Pages[^.]*Collections[^.]*Index settings[^.]*Visitor browsing/);
-      expect(system, label).toMatch(/Edit/);
-      expect(system, label).toMatch(/Search[^.]*published entries/);
-      expect(system, label).toMatch(/not (?:entry )?body text/);
-      expect(system, label).toMatch(/combine[^.]*grouping[\s\S]*Choice[\s\S]*Entries of a collection[\s\S]*Yes or no[\s\S]*Number[\s\S]*(?:Text and Date fields are not visitor filters|not Text or Date)/i);
-      expect(system, label).toMatch(/sort[\s\S]*Title, Publication date, (?:and )?Text, Number or Date/i);
-      expect(system, label).toMatch(new RegExp(`up to ${MAX_BROWSE_KEYS} filter(?: fields|s) and ${MAX_BROWSE_KEYS} sort(?: fields|s)`));
-      expect(system, label).toMatch(/list of the page's entries/);
-      expect(system, label).toMatch(/Visitors can search, filter and sort[^.]*What visitors can use/);
-      expect(system, label).toContain('Inspector');
-      expect(system, label).toMatch(/without arrows/);
+      expect(env.adapter.requests, label).toHaveLength(1);
+      const req = env.adapter.requests[0];
+      expect(req.system, label).toMatch(/read-only/);
+      const browseLine = req.system.split('\n').find((line) => line.startsWith('- Collection indexes have built-in visitor browsing'));
+      expect(browseLine, label).toBeDefined();
+      const browse = browseLine!;
+      expect(browse, label).toMatch(/Collection indexes have built-in visitor browsing[^.]*Developer mode off, without custom code/);
+      expect(browse, label).toMatch(/once (?:a collection|it) has an index[^.]*(?:Pages[^.]*Collections[^.]*Index settings|Index settings[^.]*Pages[^.]*Collections)[^.]*Visitor browsing/i);
+      expect(browse, label).toContain('Edit');
+      expect(browse, label).toMatch(/Search[^.]*published entries[^.]*Hide from site search[^.]*titles, excerpts, category names[^.]*ready-made record card[^.]*only[^.]*enabled choice-filter[^.]*not (?:entry )?body text/);
+      expect(browse, label).toMatch(/Visitors can combine (?:filters on groupings \(such as categories and tags\), Choice fields, Entries of a collection reference fields, Yes or no fields, and Number fields \(min\/max range\); Text and Date fields are not visitor filters|grouping, Choice, reference \(Entries of a collection\), Yes or no and Number range filters \(not Text or Date\))/);
+      expect(browse, label).not.toMatch(/Rich text/);
+      expect(browse, label).toMatch(/(?:Sorting can offer|sort by) Title, Publication date, (?:and )?Text, Number or Date/);
+      expect(browse, label).toMatch(new RegExp(`up to ${MAX_BROWSE_KEYS} filter(?: fields|s) and ${MAX_BROWSE_KEYS} sort(?: fields|s)`));
+      expect(browse, label).toMatch(/list of the page's entries/);
+      expect(browse, label).toMatch(/(?:connected list or collection query loop|Connected lists and collection loops)[^.]*(?:selected entries|entries its query selects)[^.]*Visitors can search, filter and sort[^.]*What visitors can use/);
+      expect(browse, label).toContain('Inspector');
+      expect(browse, label).toMatch(/without arrows/);
+      expect(browse, label).not.toMatch(/→|->/);
       if (caps.toolCalling === 'constrained-json') {
-        expect(system, label).not.toContain('Never say built-in collection-scoped');
+        expect(browse, label).not.toContain('Never say built-in collection-scoped');
       } else {
-        expect(system, label).toContain('not whole-site search');
-        expect(system, label).toContain('Never say built-in collection-scoped visitor search, combinable visitor filters or visitor sorting need custom code or Developer mode.');
+        expect(browse, label).toContain('turn on Search and choose Filters and Sorting');
+        expect(browse, label).toContain('not whole-site search');
+        expect(browse, label).toContain('whole-site search indexes visible entry body text, while combining full-body search with collection visitor filters needs custom code');
+        expect(browse, label).toContain('Never say built-in collection-scoped visitor search, combinable visitor filters or visitor sorting need custom code or Developer mode.');
       }
       const toolNames = req.tools.map((t) => t.name);
       expect(toolNames, label).not.toContain('define_collection');
       expect(toolNames, label).not.toContain('connect_collection_list');
-      const done = [...env.events].reverse().find((e) => e.message?.result)?.message?.result;
-      expect(done, label).toMatchObject({ status: 'no-changes' });
-      expect(done?.needs, label).toBeUndefined();
+      const finalMsg = [...env.events].reverse().find((e) => e.message?.result)?.message;
+      expect(finalMsg?.text, label).toBe(grounded);
+      expect(finalMsg?.result, label).toMatchObject({ status: 'no-changes' });
+      expect(finalMsg?.result?.needs, label).toBeUndefined();
       expect(env.session.revision, label).toBe(beforeRevision);
       expect(env.session.state.collections, label).toEqual(beforeCollections);
       await env.session.close();
     }
+    // A genuine custom-code need in Ask mode still surfaces the Developer mode offer when it is off.
+    const needsCode = await setup(
+      [() => finish('Combining full-body search with collection visitor filters needs custom code, which requires Developer mode.')],
+      {},
+      structuredClone(createStarterState('business', 'Riverside Studio', false)),
+      false
+    );
+    await needsCode.send('Can visitors search every word of the study body and combine that with filters?', { mode: 'ask' });
+    expect([...needsCode.events].reverse().find((e) => e.message?.result)?.message?.result).toMatchObject({ status: 'no-changes', needs: 'developer-mode' });
+    await needsCode.session.close();
   });
 
   it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
