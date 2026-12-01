@@ -40,6 +40,7 @@ interface StoreState {
   definitionMode: unknown;
   rightTab: string;
   dockOpen: boolean;
+  aiOpen: boolean;
   modal: { kind: string; id?: number; opening?: string } | null;
   inspectorFocus: { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null;
 }
