@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingPublishMode, type HostingSetEnvRequest } from '@shared/hosting';
+import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingPublishMode, type HostingSetEnvRequest } from '@shared/hosting';
 import { api, confirmDialog, withdrawConfirm } from '../store';
 import type { HostingState } from './PublishPanel';
 
@@ -58,7 +58,7 @@ export interface HostingEnvState {
 function reviewable(hosting: Pick<HostingState, 'connections' | 'refused'>, binding: HostingBinding | null, mode: HostingPublishMode): boolean {
   if (!binding || mode !== 'full' || binding.mode !== 'full') return false;
   const c = hosting.connections?.find((x) => x.provider === binding.provider);
-  return !!c?.available && c.connected && !hosting.refused.includes(binding.provider) && !!c.capabilities.targets[binding.kind]?.env;
+  return !!c?.available && !!connectedAccount(c, binding.connectionId) && !hosting.refused.includes(binding.provider) && !!c.capabilities.targets[binding.kind]?.env;
 }
 
 let warnings = 0;
