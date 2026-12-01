@@ -36,6 +36,8 @@ const ENTRY = [
   // A writer whose save waits to be let go, with Preview chosen or not meanwhile.
   'window.__slowWriter = () => { window.__unregister?.(); const wait = new Promise((r) => (window.__finish = () => r(true))); window.__unregister = setOpenWriter(async () => true, () => wait); };',
   "window.__preview = () => useStore.setState({ mode: 'preview' });",
+  // A post previewed on the canvas, with a page tool's list beside it or the Content list.
+  "window.__previewing = (post, leftTab) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, mode: 'preview', post, postView: 'preview', leftTab, workspace: leftTab === 'posts' ? 'posts' : null, toasts: [] }));",
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'cmdk' ? h(CommandMenu) : null; }",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
 ].join('\n');
@@ -264,5 +266,22 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       expect(((await page.evaluate('window.__store()')) as Seen).post).toEqual(elsewhere ? ada : cycling);
     }
     expect(errors).toEqual([]);
+  });
+
+  // The sidebar's rows choose a view as the rail does (#2893): a page tool brings the page back from a post's preview,
+  // even one already listed beside it.
+  it.each(['posts', 'pages', 'layers'])('ends a post’s preview on Show the Pages panel, with %s listed beside it', async (leftTab) => {
+    await page.evaluate(`window.__previewing(${JSON.stringify(cycling)}, ${JSON.stringify(leftTab)})`);
+    await box().fill('Show the Pages panel');
+    await expect.poll(() => first().textContent()).toContain('Show the Pages panel');
+    expect(await first().textContent()).not.toContain('Already open');
+    const seen = await enter();
+    expect(seen).toMatchObject({ modal: null, leftTab: 'pages', postView: 'write' });
+    expect(errors).toEqual([]);
+  });
+
+  it('still calls a listed page tool already open with no preview in front', async () => {
+    await type('Show the Pages panel');
+    await expect.poll(() => first().textContent()).toContain('Already open');
   });
 });
