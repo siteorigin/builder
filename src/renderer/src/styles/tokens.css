@@ -148,6 +148,7 @@
     --z-popover: 1000; /* menus, popovers and Quick insert */
     --z-command: 1050; /* the command menu */
     --z-notices: 1100; /* the notices at the foot of the window */
+    --z-tip: 1150; /* a tooltip, over everything it can be named on: the command menu and the notices included */
     --z-drag: 1200; /* what is being dragged */
   }
 
