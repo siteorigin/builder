@@ -259,7 +259,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   structuredData: ['Structured data', 'Page type'],
   translationReview: ['Translation review', 'Mark up to date']
 };
-export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification', 'noindex', 'visibility'];
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'privacyConsent', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification', 'noindex', 'visibility', 'notFound'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
 export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 

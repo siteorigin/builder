@@ -62,7 +62,7 @@ export const missingFills = (f: Pick<VisitorTextField, 'fills' | 'optionalFills'
 
 const fillList = (names: string[]) => names.map((n) => `{${n}}`).join(names.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1');
 
-/** A wording the site says on its own: what Site styles calls it, where visitors meet it, and the fill-ins it takes. */
+/** A wording the site says on its own: what Site settings calls it, where visitors meet it, and the fill-ins it takes. */
 export type Wording = Pick<VisitorTextField, 'label' | 'hint' | 'fills' | 'optionalFills'> & { key: string };
 
 /**

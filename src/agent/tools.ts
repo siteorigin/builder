@@ -2072,8 +2072,10 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     return opened({ kind: 'section', ...found.value }, { pageId: found.value.pageId, page: state.pages[found.value.pageId].title, nodeId: found.value.ref.nodeId, name: displayName(state, node) }, `${asked} It is selected on its page and scrolled into view.`);
   }
   const view = a.view;
-  // Content mode protects the site's own settings: Site settings then opens with only its Project group (#2897).
-  if (view === 'site_settings' && contentModeOn(state)) return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked} Content mode protects the site’s design, so only its Project group shows: Site details come back once the author unlocks design editing.`);
+  // Content mode protects the site's own settings: Site settings then opens with only its Project group (#2897), and
+  // Redirects, one of the site's own (#2896), does not open.
+  if (view === 'site_settings' && contentModeOn(state)) return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked} Content mode protects the site’s design, so only its Project group shows: the site’s own settings come back once the author unlocks design editing.`);
+  if (view === 'redirects' && contentModeOn(state)) return toolError('INVALID_ARGUMENT', 'Redirects are closed while Content mode protects the site’s design. Nothing was opened: tell the author they can unlock design editing to change them.');
   if (view === 'code_workspace' && !developer) return toolError('INVALID_ARGUMENT', 'The code workspace opens only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).');
   const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'client_review' ? ' Nothing was captured: the author makes the pages there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
   return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked}${only}`);

@@ -332,7 +332,7 @@ export const CONSENT_SETTINGS = `<div class="so-consent-settings" data-search-ig
  * underline (the underline holds in forced colours), at the same size. The theme's focus ring shows on all of them.
  * Print leaves both out.
  */
-export const CONSENT_CSS = `/* The consent banner and the Privacy settings button (Site settings > Integrations), shown as the head's script says. */
+export const CONSENT_CSS = `/* The consent banner and the Privacy settings button (Site settings > Integrations and code > Integrations), shown as the head's script says. */
 .so-consent, .so-consent-settings { display: none; }
 html[${CONSENT_UI_ATTR}="choose"] .so-consent { display: block; }
 html[${CONSENT_UI_ATTR}="saved"] .so-consent-settings { display: block; }

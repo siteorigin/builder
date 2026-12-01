@@ -1134,7 +1134,7 @@ export interface ChatChange {
   owner?: OwnerRef;
   /** The raw operation types behind this change: technical detail, shown only in Developer mode. */
   operations?: string[];
-  /** Where a change with no element, page or collection to show is seen: a section of Site styles, Assets or Site settings' Project group. */
+  /** Where a change with no element, page or collection to show is seen: a section of Site styles or Site settings, Assets or Site settings' Project group. */
   view?: ChatChangeView;
 }
 
@@ -1484,7 +1484,7 @@ export interface AiEvent {
 
 /**
  * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
- * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
+ * #1406, #1937): the sidebar's panels, Site styles, Site settings and its Redirects, and the dialogs. The code workspace only with
  * Developer mode on.
  */
 export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;

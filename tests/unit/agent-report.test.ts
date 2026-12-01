@@ -398,7 +398,8 @@ describe('change descriptions', () => {
     expect(after.site.crawlerPolicy).toMatchObject({ preset: 'block-ai-training' });
     expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteSettings', group: 'visibility', section: 'site-crawlers' });
     expect(viewOf(/^Changed the site search service$/)).toEqual({ kind: 'siteSettings', group: 'search', section: 'site-search' });
-    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteSettings', group: 'text', section: 'site-visitor-text' });
+    // The not-found wording is edited under Not-found page.
+    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteSettings', group: 'text', section: 'site-not-found' });
     expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteSettings', group: 'code', section: 'site-code' });
     expect(viewOf(/^Changed the site header menu order$/)).toBeUndefined();
     expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });

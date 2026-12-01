@@ -1682,7 +1682,7 @@ export interface HandoverPublication {
   url?: string;
 }
 
-/** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
+/** The site settings a project task can lead to, each opened in Site settings at its field (EditorDestination 'site'). */
 export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
 
 /**

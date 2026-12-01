@@ -3467,7 +3467,7 @@ function ownNotFoundFile(project: string): boolean {
 /** Why a project cannot build its website because of a not-found page of its own in static/, or null. */
 export function ownNotFoundFileStop(project: string): string | null {
   return ownNotFoundFile(project)
-    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/${NOT_FOUND_FILE} (the page's wording is set in Site settings, under Not-found page), then export again.`
+    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/${NOT_FOUND_FILE} (the page's wording is set in Site settings, under Visitor text and not-found page › Not-found page), then export again.`
     : null;
 }
 
@@ -3614,7 +3614,7 @@ const PASSWORD_README = `
 
 The site is password protected: every page, file and API endpoint asks for the password first, and a visitor without it gets a page asking for it (HTTP 401). The right password keeps them signed in on that browser for a week.
 
-The password is the one set in SiteOrigin Builder, under Site settings › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets in.
+The password is the one set in SiteOrigin Builder, under Site settings › Search visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets in.
 
 To change the password, set a new one in SiteOrigin Builder and export the site again, then replace this folder (or just \`${PASSWORD_CONFIG_FILE}\`) with the new export's and restart the server. Every export signs sessions with a new key, so visitors give the password again after it.
 

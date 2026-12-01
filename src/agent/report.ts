@@ -24,6 +24,7 @@ import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
 import { englishLanguageName } from '@shared/shell-languages';
+import { isNotFoundTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { indexName, publishedEntryAt } from '@shared/inspect-target';
 
@@ -708,7 +709,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
           if (isSiteDetailsField(f)) return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
-          const section = SITE_SECTIONS[f];
+          // Not-found wording is edited in the Not-found page section, the rest of the visitor text in Visitor text.
+          const text = f === 'visitorText' ? (op as { visitorText?: { text?: Record<string, unknown> } }).visitorText?.text : undefined;
+          const section = f === 'visitorText' && text && Object.keys(text).length && Object.keys(text).every(isNotFoundTextKey) ? 'site-not-found' : SITE_SECTIONS[f];
           add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteSettings', group: siteSettingsGroupOf(section), section }) : {}, SITE_FIELDS[f]);
         });
       }

@@ -253,6 +253,8 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     const page = await open(business, 280, 820);
     try {
       expect(await page.getByRole('button', { name: /Change colors in Site styles|Change name/ }).count()).toBe(0);
+      // The step is one button: no second link in its row, and no pointer to another place in its hint.
+      expect(await page.locator('.get-started-list li').filter({ hasText: 'Choose your brand color' }).getByRole('button').count()).toBe(1);
       await page.getByRole('button', { name: 'Choose your brand color' }).click();
       expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual([null, 'styles', true]);
     } finally {

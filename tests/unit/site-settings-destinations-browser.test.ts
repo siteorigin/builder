@@ -48,6 +48,7 @@ const ENTRY = [
   "window.runToast = (label) => getState().toasts.find((t) => t.action?.label === label)?.action.run();",
   "window.mode = () => getState().mode;",
   'window.toasts = () => getState().toasts.map((t) => t.text);',
+  'window.set = (patch) => setState(patch);',
   'window.dev = (on) => setState({ settings: { developerMode: on } });',
   'window.groups = () => [...document.querySelectorAll(".ssg-row .ssg-label")].map((e) => e.textContent);',
   'window.sharing = (field) => openSiteSharing(field);',
@@ -330,6 +331,15 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-search-endpoint');
   });
 
+  it('shows the page for the not-found preview even when Site settings was opened from the SEO view', async () => {
+    await page.evaluate("window.set({ leftTab: 'seo' })");
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'notFound' })})`);
+    await landed('site-not-found-preview');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate('window.now().workspace')).toBeNull();
+    expect(await page.evaluate('window.mode()')).toBe('preview');
+  });
+
   it('steps aside for the not-found page preview, and Back to Not-found page returns to its section', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'notFound' })})`);
     await landed('site-not-found-preview');
@@ -363,6 +373,16 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-settings-deployment');
     await page.evaluate('window.dev(false)');
     await expect.poll(() => page.locator('.ssv-group:not([hidden])').getAttribute('data-ssv-group')).toBe('details');
+  });
+
+  it('lists Deployment alone for a site that runs on a server, without Developer mode', async () => {
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await page.evaluate(`window.mount(${JSON.stringify(state)})`);
+    await expect.poll(() => page.evaluate('window.groups()')).toContain('Deployment and API endpoints');
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'siteSection', section: 'site-deployment' })})`);
+    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'deployment', section: 'site-deployment', focused: 'site-deployment-type' });
+    expect(await page.locator('.site-settings-view [data-section="site-endpoints"]').count()).toBe(0);
   });
 
   it('says why a gated section is not opened, and moves nothing', async () => {

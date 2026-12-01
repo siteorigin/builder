@@ -41,6 +41,9 @@ const focused = (name) => input(name).evaluate((el) => el === document.activeEle
 const expand = async () => {
   if (!(await details().isVisible())) await railButton().click();
   await details().waitFor();
+  // The group last shown stays chosen: Site details is where its fields are.
+  if (await details().locator('.ssv-group[data-ssv-group="details"]').isHidden()) await win.getByRole('button', { name: /^Site details/ }).click();
+  await details().locator('.ssv-group[data-ssv-group="details"]').waitFor();
 };
 /** Site settings left by its Close button, back to the page. */
 const leaveDetails = () => details().getByRole('button', { name: 'Close' }).click();

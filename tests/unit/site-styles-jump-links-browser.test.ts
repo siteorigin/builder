@@ -99,6 +99,8 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     const links = page.locator('.ss-head .insp-jump button');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     const names = await links.allTextContents();
+    expect(await links.first().isVisible()).toBe(true);
+    for (const name of ['Basics', 'Colors', 'Text', 'Layout', 'Yours']) expect(names, name).toContain(name);
     expect(names).not.toContain('Site');
     expect(names.every((n) => ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Yours'].includes(n))).toBe(true);
     const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));

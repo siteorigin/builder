@@ -3202,10 +3202,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await go.click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
     expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
+    // A site that runs on a server has its Deployment without Developer mode, and the link with it.
+    await page.context().close();
+    await open({ developer: false, setup: "window.__hook = 'src/hooks.server.ts';" });
+    await page.getByTestId('publish-open-deployment').click();
+    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
     // Outside Developer mode a static site has no Deployment section to lead to.
     await page.context().close();
     await open({ developer: false });
-    await page.getByTestId('publish-mode-shown').waitFor({ state: 'detached' }).catch(() => undefined);
+    await page.getByTestId('publish-lock-in').waitFor();
     expect(await page.getByTestId('publish-open-deployment').count()).toBe(0);
   });
 

@@ -124,6 +124,13 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   const addLink = () => page.locator('#site-not-found-add-link');
   const saved = () => page.evaluate('window.calls.flatMap((c) => c.operations).map((o) => o.notFoundLinks)');
 
+  it('saves the wording typed in Heading as the site’s not-found heading, and shows it in the card', async () => {
+    await open(createStarterState('blank', 'Test Studio', false));
+    await page.getByRole('textbox', { name: 'Heading' }).fill('Lost?');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }]);
+  });
+
   it('starts a new link at the first published page that is not Home or Home in another language', async () => {
     const s = addPage(addPage(addPage(withTranslatedHome(), 'pg_old', 'Old', '/old/', { draft: true }), 'pg_services', 'Services', '/services/'), 'pg_about', 'About', '/about/');
     await open(s);

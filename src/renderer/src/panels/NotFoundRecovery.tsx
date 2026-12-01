@@ -6,7 +6,7 @@ import { linkableIndexes } from '@shared/archives';
 import { isDraftPage, notFoundLanguageSections, notFoundRecovery, type NotFoundRecovery } from '@generator/index';
 import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
 import { WordingField, languageName, type Wording } from './VisitorText';
-import { api, getState, leaveSiteSettings, setState, toast, useStore } from '../store';
+import { api, getState, setState, toast, useStore } from '../store';
 import { setMode } from '../lib/actions';
 import { openSiteSettings } from '../lib/site-settings';
 import { changeNotFoundLinks, keyOf, type NotFoundPatch } from '../lib/not-found-links';
@@ -96,8 +96,12 @@ let previewAsk = 0;
  */
 export function previewNotFound() {
   const opening = getState().snapshot?.workspaceKey;
-  // The workspace over the canvas (Site settings, the SEO view, the post writer) gives way to the page.
-  if (getState().workspace === 'site') leaveSiteSettings();
+  // Site settings gives way to the page itself, not to the sidebar panel it was opened from (the SEO view, say, which
+  // covers the canvas too), and a component being edited closes first, as opening Site styles closed it.
+  if (getState().workspace === 'site') {
+    const dm = getState().definitionMode;
+    setState({ leftTab: 'pages', ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}) });
+  }
   // The page is a page of the website: a layout being edited closes first, as opening a page closes it.
   if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
@@ -105,8 +109,8 @@ export function previewNotFound() {
     label: 'Back to Not-found page',
     ...(opening ? { opening } : {}),
     run: () => {
-      setMode('edit');
-      openSiteSettings(null, { section: 'site-not-found', control: '#site-not-found-preview' });
+      // Nothing changes where Site settings is no longer offered (a guest's role changed, say): Preview stays.
+      if (openSiteSettings(null, { section: 'site-not-found', control: '#site-not-found-preview' })) setMode('edit');
     }
   });
   const ask = ++previewAsk;
