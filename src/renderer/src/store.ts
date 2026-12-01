@@ -1002,7 +1002,10 @@ type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | '
  * Pure, for the tests: `room` is whether the AI column fits beside the dock, `compact` whether the window holds one side panel.
  */
 export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { fresh: boolean; layout: boolean; room: boolean; compact: boolean }): Partial<State> {
-  const after = { ...before, ...p };
+  // Most updates touch neither what the workspace is nor the dock.
+  if (!o.fresh && !('workspace' in p || 'postView' in p || 'mode' in p || 'post' in p || 'dockOpen' in p)) return p;
+  const at = <K extends keyof DockAsideState>(k: K): DockAsideState[K] => (k in p ? (p as DockAsideState)[k] : before[k]);
+  const after = { workspace: at('workspace'), postView: at('postView'), mode: at('mode'), post: at('post'), dockOpen: at('dockOpen'), dockYielded: at('dockYielded'), aiOpen: at('aiOpen') };
   const was = !o.fresh && coversCanvas(before);
   const now = coversCanvas(after);
   const asked = 'dockOpen' in p && !o.fresh && !o.layout;

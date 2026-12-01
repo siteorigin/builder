@@ -50,6 +50,7 @@ const ENTRY = [
   '  opening: () => getState().openingProject,',
   '  set: (p) => setState(p),',
   '  layout: () => { const s = getState(); return { leftTab: s.leftTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth, viewport: s.viewport, zoom: s.zoom }; },',
+  '  dock: () => { const s = getState(); return { workspace: s.workspace, dockOpen: s.dockOpen, dockSteppedAside: s.dockSteppedAside }; },',
   // The project's snapshot arriving, with the layout its workspace file holds, as the main process sends it.
   "  openSnapshot: (localState) => openSnapshot({ workspaceKey: '/sites/opened#1', revision: 1, runtime: { state: 'idle' }, localState, state: { manifest: {}, site: { name: 'Coast Florist', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] }),",
   '  status: (props) => flushSync(() => showStatus(props))',
@@ -69,7 +70,8 @@ const BRIDGE = `
     { dir: '/sites/acme', name: 'Acme Bakery', openedAt: now },
     { dir: '/sites/harbour', name: 'Harbour Dental', openedAt: now },
     { dir: '/sites/gone', name: 'Gone Studio', openedAt: now, missing: true },
-    { dir: '/sites/coast', name: 'Coast Florist', openedAt: now, layout: { leftTab: 'layers', leftWidth: 300, rightWidth: 400, viewport: 768, zoom: 0.5 } }
+    { dir: '/sites/coast', name: 'Coast Florist', openedAt: now, layout: { leftTab: 'layers', leftWidth: 300, rightWidth: 400, viewport: 768, zoom: 0.5 } },
+    { dir: '/sites/pier', name: 'Pier Gallery', openedAt: now, layout: { leftTab: 'seo' } }
   ];
   const never = () => new Promise(() => {});
   const ns = (impl) => new Proxy(impl, { get: (t, k) => (k in t ? t[k] : typeof k === 'symbol' || k === 'then' ? undefined : () => never()) });
@@ -264,6 +266,17 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await so('opening')).toBeNull();
     expect(await visible('.editor-skeleton')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
+  });
+
+  it('draws a project that opens into the SEO view without the right panel, which steps aside for it (#2899)', async () => {
+    await so('packsReady');
+    await so('set', { leftTab: 'pages', dockOpen: true });
+    expect((await clickAndLook('Pier Gallery')).outline).toBe(true);
+    expect((await outlineSizes()).dock).toBeNull();
+    await expect.poll(opens).toHaveLength(1);
+    await answerOpen({ ok: true });
+    await so('openSnapshot', { leftTab: 'seo' });
+    expect(await so('dock')).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: true });
   });
 
   it('draws a project with no saved layout at the defaults, not at the last project’s sizes', async () => {
