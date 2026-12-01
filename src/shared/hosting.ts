@@ -347,7 +347,10 @@ export interface HostingReceipt {
   /** The kind of target it went to, and how: always the binding's own. */
   kind: HostingTargetKind;
   mode: HostingPublishMode;
-  /** A full site's check at the host once it went live (#2524); a static site has none. */
+  /**
+   * A full site's check at the host once it went live (#2524), and a static one's when it went behind the host's own
+   * password protection (#2620); any other static site has none.
+   */
   smoke?: HostingSmoke;
   /**
    * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
@@ -621,6 +624,11 @@ export interface HostingPublishRequest {
    * the publish goes over that one deployment, and still stops for any other.
    */
   replaceLive?: string;
+  /**
+   * The author confirmed that the host's own password protection is turned on (#2620): a Password protected site is
+   * published to Vercel or Netlify only with it, since nothing in the files they serve checks a password.
+   */
+  hostProtected?: boolean;
 }
 
 /** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */

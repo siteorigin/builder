@@ -99,7 +99,7 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
     // Only a full site is checked at the host.
-    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke))) &&
+    (r.smoke === undefined || smokeOk(r.smoke)) &&
     receiptFormsOk(r.forms)
   );
 }

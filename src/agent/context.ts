@@ -42,7 +42,7 @@ import { builtInLanguage } from '@shared/built-in-language';
 import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText, siteNoindex } from '@shared/seo';
-import { holdingMode, holdingNoindex, holdingText, passwordProtected, sitePassword } from '@shared/site-visibility';
+import { holdingMode, holdingNoindex, holdingText, passwordLeftToHost, passwordProtected, sitePassword } from '@shared/site-visibility';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
@@ -498,7 +498,11 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(holdingMode(state.site) ? { visibility: holdingMode(state.site), holdingPage: { ...holdingText(state.site), hiddenFromSearchEngines: holdingNoindex(state.site) } } : {}),
       // Password protected (#2618): the whole website behind a password, its lock page's text, and whether the author
       // has set the password (never the password or its hash).
-      ...(passwordProtected(state.site) ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null } : {}),
+      ...(passwordLeftToHost(state.site)
+        ? { visibility: 'password', passwordCheckedBy: 'the host: a static website’s files check no password, so the author turns on password protection there (Site visibility has the steps) or builds the site as a Node.js server' }
+        : passwordProtected(state.site)
+          ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null }
+          : {}),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).

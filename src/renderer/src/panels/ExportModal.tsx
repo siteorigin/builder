@@ -19,7 +19,7 @@ import { openContentMatch } from './FindReplace';
 import { websiteFormProblems, websiteTrees } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
-import { holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
@@ -58,6 +58,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   search: '[data-testid="export-search-note"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
+  'host-password': '[data-testid="publish-host-password"] input',
   // The first variable the host doesn't have, once they are read; or why they couldn't be.
   env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
 };
@@ -903,7 +904,7 @@ export function ExportModal() {
     focusAsked.current = askedNow;
     // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
     // the forms that can't work on its host (#2657), which only that tab names.
-    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
+    if (askedNow === 'env' || askedNow === 'host-password' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
   }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;
@@ -1112,7 +1113,7 @@ export function ExportModal() {
     if (!item || item.offsetParent === null) return;
     focusAsked.current = null;
     const control = item.matches('button') ? item : (item.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]):not([hidden] *)') ?? item);
-    if (control === item && !item.matches('button, [tabindex]')) item.tabIndex = -1;
+    if (control === item && !item.matches('button, input, [tabindex]')) item.tabIndex = -1;
     control.focus();
     control.scrollIntoView({ block: 'nearest' });
   });
@@ -1141,6 +1142,18 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
+  // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
+  // this project's opening, target and way of publishing. Kept through an attempt that put nothing live; asked again
+  // once one did, or once any of those changed.
+  const passwordHost = passwordProtected(state?.site) && isPasswordHost(hosting.binding?.provider) ? hosting.binding.provider : null;
+  const confirmKey = passwordHost ? `${workspaceKey}\n${hosting.binding!.id}\n${mode}` : null;
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  useEffect(() => setConfirmedFor(null), [confirmKey]);
+  const wentLive = hosting.outcome?.kind === 'live' || (hosting.outcome?.kind === 'checked' && hosting.outcome.status === 'recorded') ? hosting.outcome.report : null;
+  useEffect(() => {
+    if (wentLive) setConfirmedFor(null);
+  }, [wentLive]);
+  const hostPassword = passwordHost ? { provider: passwordHost, confirmed: confirmedFor === confirmKey, onConfirm: (on: boolean) => setConfirmedFor(on ? confirmKey : null) } : null;
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
   const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
   /**
@@ -1152,6 +1165,7 @@ export function ExportModal() {
     if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
+    if (hostPassword && !hostPassword.confirmed) return;
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
@@ -1160,6 +1174,7 @@ export function ExportModal() {
     const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
     lastPress.current = how;
     void hosting.publish({
+      ...(hostPassword ? { hostProtected: true } : {}),
       // The deployment live at the site that the author confirmed replacing (#2656), or Publish anyway (#2651).
       ...how,
       published: () => (plan ? publicationIds(plan) : undefined),
@@ -1704,7 +1719,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} hostPassword={hostPassword} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

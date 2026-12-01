@@ -15,6 +15,10 @@
  * A Password protected site (#2618) on a host that checks its password is checked as a visitor without it: its home
  * page, an address it does not have, and one of its endpoints each answer HTTP 401 with the lock page, which no cache
  * may keep and no search engine list.
+ *
+ * One left to the host's own protection (#2620, Vercel's or Netlify's, static or full) is asked the same addresses, and
+ * each must be refused: the protection can be off, or leave the production address open. The hosts don't document what
+ * their refusal looks like, so HTTP 401 or 403, or Vercel's redirect to its own sign-in, count as one.
  */
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
@@ -25,7 +29,7 @@ import type { ProjectState } from '@shared/types';
 import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
 import { maintenanceAnswerProblem } from '../maintenance';
 import { lockAnswerProblem } from '../password-gate';
-import { holdingMode, passwordProtected } from '@shared/site-visibility';
+import { holdingMode, passwordProtected, PASSWORD_HOST_GUIDES, type PasswordHost } from '@shared/site-visibility';
 
 export interface SmokeOptions {
   /** Where the provider says the deployment is served: only its origin is used, with the site's base path. */
@@ -38,6 +42,8 @@ export interface SmokeOptions {
   unavailable?: boolean;
   /** Whether the site is Password protected on a host that checks its password (#2618): every address asks for it. */
   locked?: boolean;
+  /** The host whose own protection is to refuse a Password protected site's visitors (#2620). */
+  hostProtected?: PasswordHost;
   /** Ends the check: what has not finished is `interrupted`. */
   signal: AbortSignal;
   fetch?: typeof fetch;
@@ -146,8 +152,12 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     const problem = await lockAnswerProblem(res, () => res.text());
     return problem ? { ok: false, answer: problem } : { ok: true };
   };
+  // Left to the host's own protection (#2620): refused by the host, whatever the address.
+  const behindHost = !held && passwordProtected(live.site) ? opts.hostProtected : undefined;
+  const refused = (res: Response, asked: string): Verdict => (hostRefused(res, asked, behindHost!) ? { ok: true } : { ok: false, answer: status(res) });
   if (home !== undefined)
-    await probe('page', mount + routeUrl(home), async (res) => {
+    await probe('page', mount + routeUrl(home), async (res, asked) => {
+      if (behindHost) return refused(res, asked);
       if (unavailable) return maintenance(res);
       if (locked) return lock(res);
       if (res.status !== 200) return { ok: false, answer: status(res) };
@@ -158,11 +168,11 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   else checks.push({ kind: 'page', result: 'skipped' });
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
-  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res) => (unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
+  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) => (behindHost ? refused(res, asked) : unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
   // Behind the password, an old address answers with the lock page like any other: there is no redirect to see.
-  const redirect = unavailable || locked ? undefined : liveRedirects(live).find((r) => !r.temporary);
+  const redirect = unavailable || locked || behindHost ? undefined : liveRedirects(live).find((r) => !r.temporary);
   if (interrupted) {
     // Nothing more is asked.
   } else if (redirect)
@@ -182,6 +192,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     const path = mount + routeUrl(endpoint.route);
     const answered = (res: Response): Verdict => (res.status < 300 || (res.status >= 400 && res.status < 500 && ![404, 405, 429].includes(res.status)) ? { ok: true } : { ok: false, answer: status(res) });
     await probe('endpoint', path, async (res, asked) => {
+      if (behindHost) return refused(res, asked);
       // Behind the password, the endpoint is never reached: the lock page answers for it.
       if (locked) return lock(res);
       if (res.status < 300 || res.status >= 400) return answered(res);
@@ -197,6 +208,19 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
 }
 
+/** Whether `res` is the host turning a visitor away: nothing of the site's is in it. */
+function hostRefused(res: Response, asked: string, host: PasswordHost): boolean {
+  if (res.status === 401 || res.status === 403) return true;
+  const to = res.headers.get('location');
+  if (host !== 'vercel' || res.status < 300 || res.status >= 400 || !to) return false;
+  try {
+    const url = new URL(to, asked);
+    return url.protocol === 'https:' && url.hostname === 'vercel.com';
+  } catch {
+    return false;
+  }
+}
+
 /** What a held site's Home answered when it was a page, but not the holding page (#2616). */
 const NOT_HOLDING = 'another page';
 
@@ -209,9 +233,17 @@ const LOCK_ANSWER = 'HTTP 401 and the lock page';
  * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` and
  * `locked` as the check was given them (SmokeOptions).
  */
-export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false): string {
-  if (smoke.status === 'interrupted') return 'The new version is live at the host, but the project was closed before it could be checked there. Check the site at the host.';
+export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost): string {
+  if (smoke.status === 'interrupted') return `The new version is live at the host, but the project was closed before it could be checked there. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Check the site at the host.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
+  if (hostProtected) {
+    const { label } = PASSWORD_HOST_GUIDES[hostProtected];
+    // An answer other than a refusal: visitors got something without a password. None at all: nothing is known.
+    const open = failed.filter((c) => c.answer !== 'no answer');
+    return open.length
+      ? `The new version is live, and it may be open to anyone: ${open.map((c) => `${c.path ?? 'an address'} answered ${c.answer}`).join('; ')} without asking for a password. Turn on ${label}’s protection for the live address now, then publish again to check it.`
+      : `The new version is live, but it didn’t answer when checked, so whether ${label} asks for a password there isn’t known. Open it in a private window and check that it does.`;
+  }
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':

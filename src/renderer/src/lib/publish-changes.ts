@@ -7,6 +7,7 @@
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { publishStopsNow, type PublishFocus } from './publish-readiness';
@@ -113,6 +114,8 @@ export function publishChanges(): void {
     // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
     // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
+      // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
+      if (isPasswordHost(provider) && passwordProtected(getState().snapshot?.state.site)) return { stop: 'host-password' };
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       if (mode === 'static') {
         const r = await api.project.staticExportEndpoints(opening).catch(() => null);
