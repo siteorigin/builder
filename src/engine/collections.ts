@@ -595,9 +595,9 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
     case 'gallery':
       return galleryValue(state, v, label, stored);
     case 'link':
-      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { entries: true });
+      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label);
     case 'richtext':
-      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs, { entries: true, article: false });
+      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs);
     default:
       return normalizeScalar(schema, v, state, label, stored) as CollectionFieldValue;
   }
@@ -1360,7 +1360,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
     entry.values = values;
   }
   if (op.body !== undefined) {
-    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { entries: true });
+    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true });
     if (body.length && !collectionHasBody(c.settings)) fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
     entry.body = body;
   }

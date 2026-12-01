@@ -947,7 +947,7 @@ function entryGuidance(run: RunTools): string {
     write
       ? `, and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit, and its address, search settings and featured image alt text. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one${run.tools.some((t) => t.name === 'reorder_collection_entries') ? '. reorder_collection_entries puts entries first in a collection\'s order ("put Mara first in Team"); update_collection_term renames or removes a category, tag or other term' : ''}`
       : '; writing one needs the user\'s approval via request_clarification with widenScope'
-  }. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.grid with collection, category and count: it fills itself, so give it no items.${collections}`;
+  }. A button or other link to one post links to entry:<its entryId>, which follows the post when its address changes. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.grid with collection, category and count: it fills itself, so give it no items.${collections}`;
 }
 
 /**

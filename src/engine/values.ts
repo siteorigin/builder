@@ -19,12 +19,8 @@ import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from 
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
-/**
- * Where a link is stored decides what it may go to. Links to collection entries are kept in any rich text, and in
- * entries' own custom fields (`entries`); a link field elsewhere (a button) has no way to choose one yet.
- */
+/** Where a link is stored decides what it may go to: a term's archive is kept only in rich text. */
 export interface LinkScope {
-  entries?: boolean;
   /**
    * Whether the link is in rich text, which page text reads back by its address (see linkRoutes): an entry's page, or
    * a category's or tag's archive (#2278).
@@ -34,7 +30,7 @@ export interface LinkScope {
   indexRoutes?: () => Record<string, string>;
   /**
    * Whether rich text is an article (an entry's own text): section headings, pictures between paragraphs, and an
-   * article's length. Absent: it is wherever entry links are kept. An entry's rich text field is not.
+   * article's length. An entry's rich text field is not.
    */
   article?: boolean;
   /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
@@ -79,6 +75,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (v.startsWith('#')) return normalizeLink({ type: 'anchor', target: v.slice(1) }, state, label);
     if (v.startsWith(COLLECTION_LINK_PREFIX)) return normalizeLink({ type: 'collection', target: v.slice(COLLECTION_LINK_PREFIX.length) }, state, label);
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
+    // An entry's page by the entry's ID, with an optional ?query.
+    if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
     // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one.
     const hash = v.indexOf('#');
     const path = hash < 0 ? v : v.slice(0, hash);
@@ -89,7 +87,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     // Or a collection's index, by its address: the list of posts at /blog/.
     const index = hash < 0 ? indexAt(state, path) : undefined;
     if (index) return { type: 'collection', target: index };
-    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, https URL, mailto:, tel: or #anchor.`);
+    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, https URL, mailto:, tel: or #anchor.`);
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
@@ -143,7 +141,6 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
     case 'entry': {
-      if (!scope.entries && !scope.text) fail(`${label}: links to collection entries can only be made in text, or in an entry's fields, for now.`);
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
       const raw: unknown = l.query ?? '';
@@ -290,7 +287,7 @@ export const MAX_CAPTION = 300;
  */
 export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, textScope: LinkScope = {}): RichText {
   // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
-  const isArticle = textScope.article ?? !!textScope.entries;
+  const isArticle = !!textScope.article;
   let indexes: Record<string, string> | undefined;
   const scope: LinkScope = { ...textScope, text: true, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
   let routes: RichRoutes | undefined;

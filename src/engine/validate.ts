@@ -505,10 +505,9 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
       ...(schema?.type === 'list' ? Object.entries(schema.fields ?? {}).map(([f, field]) => ({ label: `${schema.label || name} › ${field?.label || f}`, links: linksOf(field, field?.default) })) : [])
     ]);
     for (const { label, links } of defaults) {
-      const broken = new Set<'page' | 'document' | 'entry' | 'gone' | 'collection'>();
+      const broken = new Set<'page' | 'document' | 'entry' | 'collection'>();
       for (const l of links) {
-        // Only text can link to an entry, one that is still in the project.
-        if (l.type === 'entry' && !(l.inText && findEntry(state, l.target))) broken.add(l.inText ? 'gone' : 'entry');
+        if (l.type === 'entry' && !findEntry(state, l.target)) broken.add('entry');
         if (l.type === 'collection' && !Object.hasOwn(state.collections ?? {}, l.target)) broken.add('collection');
         if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) broken.add('page');
         if (l.type === 'document' && (Object.hasOwn(state.assets.assets, l.target) ? state.assets.assets[l.target] : undefined)?.kind !== 'document') broken.add('document');
@@ -516,8 +515,7 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
       const what = `${def.name}: the default “${label}” links to`;
       if (broken.has('page')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a page that no longer exists.`, owner });
       if (broken.has('document')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a document that is no longer in Assets. Choose another destination for it.`, owner });
-      if (broken.has('entry')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection entry, which only text can link to for now. Choose another destination for it.`, owner });
-      if (broken.has('gone')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection entry that no longer exists. Choose another destination for it.`, owner });
+      if (broken.has('entry')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection entry that no longer exists. Choose another destination for it.`, owner });
       if (broken.has('collection')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection that no longer exists. Choose another destination for it.`, owner });
     }
   }
@@ -601,8 +599,6 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
-  /** The links rich text holds, which may go to an entry. */
-  const inText = new WeakSet<object>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, nodeId, shown && !ignored.has(v)));
     if (!v || typeof v !== 'object' || isBinding(v)) return;
@@ -615,16 +611,12 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${label}: an audio player plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, nodeId, site: `${nodeId}|${a.id}` });
       return;
     }
-    // A span's link is a link in text.
-    if (typeof o.text === 'string' && o.link && typeof o.link === 'object') inText.add(o.link);
     if (o.type === 'page' && typeof o.target === 'string' && !state.pages[o.target])
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link points to a page that no longer exists.`, owner, nodeId });
     if (o.type === 'collection' && typeof o.target === 'string' && !Object.hasOwn(state.collections ?? {}, o.target))
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to the list of a collection that no longer exists. Choose another destination for it.`, owner, nodeId });
-    // Text can hold a link to an entry (#2278), which editing it on the page reads back by the entry's address; a
-    // link field (a button's) has no way to choose one yet.
-    if (o.type === 'entry' && typeof o.target === 'string' && !(inText.has(v) && findEntry(state, o.target)))
-      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to ${findEntry(state, o.target) ? 'a collection entry, which only text can link to for now' : 'a collection entry that no longer exists'}. Choose another destination for it.`, owner, nodeId });
+    if (o.type === 'entry' && typeof o.target === 'string' && !findEntry(state, o.target))
+      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a collection entry that no longer exists. Choose another destination for it.`, owner, nodeId });
     const asset = typeof o.assetId === 'string' && Object.hasOwn(state.assets.assets, o.assetId) ? state.assets.assets[o.assetId] : undefined;
     // A video property's library video (#1899) is a video, not a picture: it needs no description of its own. The
     // library says which a lone { assetId } is, since a background picture has that shape too.
@@ -1767,8 +1759,8 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
   return out;
 }
 
-/** The links a property value holds, read as its schema stores them: a link, rich text's spans, and list item fields. */
-function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unknown; target: string; inText?: boolean }> {
+/** The links a property value holds, read as its schema stores them: a link, rich text's spans, and list item and object fields. */
+function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unknown; target: string }> {
   if (!schema || !v || typeof v !== 'object' || isBinding(v)) return [];
   const link = (l: unknown) => (l && typeof l === 'object' && typeof (l as { target?: unknown }).target === 'string' ? [l as { type: unknown; target: string }] : []);
   switch (schema.type) {
@@ -1780,10 +1772,12 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
         // A table's cells are runs as a list's items are.
         const cells = Array.isArray(block.rows) ? block.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : [];
         const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))];
-        return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link).map((l) => ({ ...l, inText: true })));
+        return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link));
       });
     case 'list':
       return (Array.isArray(v) ? v : []).flatMap((it) => (it && typeof it === 'object' ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (it as Record<string, unknown>)[f])) : []));
+    case 'object':
+      return Array.isArray(v) ? [] : Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (v as Record<string, unknown>)[f]));
     default:
       return [];
   }

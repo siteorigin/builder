@@ -129,11 +129,13 @@ function mapAssetRefs(def: ComponentDefinition, visit: (assetId: string, asIcon:
 
 const SITE_LINKS = new Set(['page', 'entry', 'document', 'collection']);
 const LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab', 'rel']);
-/** What only a link in text has: an entry's query, a term's archive (#2278). */
-const TEXT_LINK_KEYS = new Set([...LINK_KEYS, 'query', 'term']);
+/** An entry's link may carry a query wherever it is (#2764). */
+const ENTRY_LINK_KEYS = new Set([...LINK_KEYS, 'query']);
+/** What only a link in text has besides: a term's archive (#2278). */
+const TEXT_LINK_KEYS = new Set([...ENTRY_LINK_KEYS, 'term']);
 // A link's rel is a list: an object whose rel is anything else is no link (a property of the author's own).
 const isSiteLink = (v: unknown, inText = false): boolean =>
-  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : LINK_KEYS).has(k));
+  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : v.type === 'entry' ? ENTRY_LINK_KEYS : LINK_KEYS).has(k));
 
 /**
  * Links to this site's own pages, collection entries and documents, which another project does not have. `drop` takes

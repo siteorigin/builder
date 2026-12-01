@@ -13,7 +13,7 @@ import { MAX_FILE_URL } from '@shared/video';
 
 export type JsonSchema = Record<string, unknown>;
 
-const LINK_HELP = 'An internal route such as /about/, an https:// URL, mailto:, tel:, #anchor, or "" for no link.';
+const LINK_HELP = 'An internal route such as /about/, an https:// URL, mailto:, tel:, #anchor, entry:<entry ID> for one collection entry\'s page (a blog post), or "" for no link.';
 /** Text every link property's description holds, which tells a link field from other text. */
 export const LINK_HELP_MARK = 'an https:// URL, mailto:, tel:, #anchor';
 

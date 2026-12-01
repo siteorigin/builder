@@ -66,6 +66,67 @@ describe('collection entries on the website', () => {
     expect(files.has('src/routes/blog/glazing-evenings/+page.svelte')).toBe(true);
   });
 
+  it('links a page button, a section, the header and its navigation to an entry by its current address (#2764)', () => {
+    let s = blog();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const header = { kind: 'shell' as const, id: 'header' };
+    const headerId = s.site.shell.header.rootIds[0];
+    const hero = s.pages[s.site.homePageId].rootIds.find((id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId === 'foundation.hero.split')!;
+    const navItem = ((s.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ id: string }>)[0].id;
+    s = run(
+      s,
+      { type: 'node.insert', owner: home, parentId: null, primitive: 'button', newNodeId: 'n_read' },
+      { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } },
+      // The text form an AI or a paste writes: the entry by its ID, with a query.
+      { type: 'instance.setProp', owner: home, nodeId: hero, prop: 'primaryLink', value: 'entry:en_winter?ref=hero' },
+      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring', newTab: true } },
+      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'links', itemId: navItem, field: 'link', value: { type: 'entry', target: 'en_winter' } }
+    );
+    expect(s.pages[s.site.homePageId].nodes.n_read).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter' } });
+    expect((s.pages[s.site.homePageId].nodes[hero] as InstanceNode).props.primaryLink).toEqual({ type: 'entry', target: 'en_winter', query: '?ref=hero' });
+    expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN' || d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    const hrefs = (state: ProjectState) => [...generateProject(state).values()].join('\n');
+    let site = hrefs(s);
+    expect(site).toContain('/blog/winter-workshop/?ref=hero');
+    expect(site).toContain('/blog/spring-open-studio/');
+    // A new slug and a moved collection are followed without touching the links.
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'glazing-evenings' }, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    expect((s.pages[s.site.homePageId].nodes.n_read as { link: unknown }).link).toEqual({ type: 'entry', target: 'en_winter' });
+    site = hrefs(s);
+    expect(site).toContain('/journal/glazing-evenings/?ref=hero');
+    expect(site).toContain('/journal/spring-open-studio/');
+    // Only the old address's redirects still name it.
+    expect([...generateProject(s)].filter(([, t]) => t.includes('/blog/winter-workshop/')).map(([f]) => f)).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/_redirects']);
+    expect(resolveLink((s.pages[s.site.homePageId].nodes.n_read as { link: never }).link, { state: s })).toEqual({ href: '/journal/glazing-evenings/' });
+    // The entry they link to can't be deleted from under them without a replacement.
+    expect(() => run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' })).toThrow();
+  });
+
+  it('stops the website export at a page button or header link to a draft entry until it is published (#2764)', () => {
+    let s = blog();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const headerId = s.site.shell.header.rootIds[0];
+    s = run(
+      s,
+      { type: 'node.insert', owner: home, parentId: null, primitive: 'button', newNodeId: 'n_read' },
+      { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_secret' } },
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_secret' } }
+    );
+    const drafts = validateState(s).filter((d) => d.code === 'LINK_TO_DRAFT');
+    expect(drafts.map((d) => d.owner)).toEqual(expect.arrayContaining([home, { kind: 'shell', id: 'header' }]));
+    expect(drafts.every((d) => d.severity === 'error' && /Secret plans/.test(d.message))).toBe(true);
+    expect(draftLinksStop(s)).not.toBeNull();
+    // The website never shows a link to the draft: the button shows its words alone.
+    expect(resolveLink({ type: 'entry', target: 'en_secret' }, { state: publishedState(s) })).toBeNull();
+    const published = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false });
+    expect(validateState(published).filter((d) => d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    expect(draftLinksStop(published)).toBeNull();
+    // A deleted entry, as a hand edit leaves the link, is a broken link.
+    const hand = structuredClone(published);
+    delete hand.collections.posts.entries.en_secret;
+    expect(validateState(hand).filter((d) => d.code === 'LINK_BROKEN').map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringMatching(/a collection entry that no longer exists/)]));
+  });
+
   it('leaves draft entries out of the website, its sitemap and links to them', () => {
     let s = blog();
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [the plans](entry:en_secret).'] });
