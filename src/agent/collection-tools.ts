@@ -1133,20 +1133,25 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
 }
 
 /**
- * What an update of a synced collection may not take from it (#2804): a field or grouping its source's mapping writes on
- * every sync, or the entry text it reads, would save and then fail the next sync. Its settings and the rest of its
- * schema are the site's to change.
+ * What an update of a synced collection may not take from it (#2804): a field (or a choice of one) or grouping its source
+ * writes on every sync, or the entry text it reads, would save and then fail the next sync, or lose what the source
+ * wrote. A source read by its mapping writes what the mapping names; one read by the author's converter is known only
+ * by what its entries hold. Its settings and the rest of its schema are the site's to change.
  */
 function syncedSchemaIssues(state: ProjectState, collection: Collection, args: DefineCollectionArgs, issues: FieldIssue[]) {
   const source = sourceOfCollection(state, collection.settings.id);
   if (!source) return;
-  const mapping = effectiveMapping(source.adapter, source.mapping);
-  const written = (what: string) => `the source “${source.name}” writes ${what} on every sync. The author can change its mapping in the source settings first`;
-  for (const [i, raw] of (args.removeFields ?? []).entries())
-    if (Object.hasOwn(mapping.values ?? {}, raw.trim())) issues.push({ field: `removeFields[${i}]`, message: written(`the field “${raw.trim()}”`) });
-  for (const [i, raw] of (args.removeTaxonomies ?? []).entries())
-    if (Object.hasOwn(mapping.terms ?? {}, raw.trim())) issues.push({ field: `removeTaxonomies[${i}]`, message: written(`the grouping “${raw.trim()}”`) });
-  if (args.hasBody === false && mapping.body && collectionHasBody(collection.settings)) issues.push({ field: 'hasBody', message: written("each entry's text") });
+  const mapping = source.converter ? undefined : effectiveMapping(source.adapter, source.mapping);
+  const entries = Object.values(collection.entries);
+  const held = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+  const writesField = (f: string) => (mapping ? Object.hasOwn(mapping.values ?? {}, f) : entries.some((e) => held(e.values?.[f])));
+  const writesGrouping = (t: string) => (mapping ? Object.hasOwn(mapping.terms ?? {}, t) : entries.some((e) => held(e.terms?.[t])));
+  const written = (what: string) => `the source “${source.name}” writes ${what} on every sync. The author can change ${mapping ? 'its mapping' : 'its converter'} in the source settings first`;
+  for (const [i, raw] of (args.removeFields ?? []).entries()) if (writesField(raw.trim())) issues.push({ field: `removeFields[${i}]`, message: written(`the field “${raw.trim()}”`) });
+  // Choices of a field it writes: one no entry has now can still come with the next record.
+  for (const [i, row] of (args.removeOptions ?? []).entries()) if (writesField(row.field.trim())) issues.push({ field: `removeOptions[${i}].field`, message: written(`the field “${row.field.trim()}”, with any of its choices`) });
+  for (const [i, raw] of (args.removeTaxonomies ?? []).entries()) if (writesGrouping(raw.trim())) issues.push({ field: `removeTaxonomies[${i}]`, message: written(`the grouping “${raw.trim()}”`) });
+  if (args.hasBody === false && mapping?.body && collectionHasBody(collection.settings)) issues.push({ field: 'hasBody', message: written("each entry's text") });
 }
 
 /**

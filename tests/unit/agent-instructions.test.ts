@@ -239,7 +239,7 @@ describe('a page for each item of a list (#2536)', () => {
     // In the list's own order, which entries written together would otherwise lose.
     expect(said).toMatch(/draft: false[^]*reorder_collection_entries[^]*connect_collection_list: query sort \[\{ "field": "entryOrder" \}\][^]*entryLink/);
     // A list a collection already fills is given pages, never copied, keeping what it shows.
-    expect(said).toMatch(/already shown from a collection copies nothing[^]*every entry of that collection gets a page[^]*a synced one too[^]*query and fields as they are/);
+    expect(said).toMatch(/already shown from a collection copies nothing[^]*every entry of that collection gets a page \(a synced one too: its pages are the site's, its entries the source's\), give it pages with define_collection[^]*query and fields as they are/);
     // Separate pages: where they go is asked too, and each item links to its page.
     expect(said).toMatch(/For individual pages, ask where they go[^]*"\/about\/<name>\/"[^]*"\/team\/<name>\/"[^]*link each item of the list to its page/);
   });

@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
-import type { AssetRecord, InstanceNode, ProjectState, SourceDoc } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -590,7 +590,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
       { collectionId: 'team', title: 'New member', terms: [{ taxonomyId: 'departments', names: ['Lab'] }] }
     ]) {
       const r = await tool(h, 'upsert_collection_entry', args);
-      expect(r.content).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/The Team collection is synced from an external source, so its entries are read-only here and it can't be deleted\. Its settings, fields and groupings can still be changed with define_collection; the author can detach it/) } });
+      expect(r.content).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/The Team collection is synced from an external source, so its entries are read-only here and it can't be deleted until the author detaches it from its source in the editor\. Its index settings, fields and groupings can still be changed with define_collection\./) } });
     }
     // Deleting it is refused while it is synced: the author detaches it first.
     const d = await tool(h, 'define_collection', { action: 'delete', collectionId: 'team' });
@@ -604,7 +604,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
 
   it('changes the local settings and schema of a synced collection, keeping it synced and its entries as they are (#2804)', async () => {
     const synced = structuredClone(listings());
-    synced.collections.listings.settings.fields = { ...synced.collections.listings.settings.fields, beds: { type: 'number', label: 'Beds' } };
+    synced.collections.listings.settings.fields = { ...synced.collections.listings.settings.fields, beds: { type: 'number', label: 'Beds' } as CollectionFieldSchema };
     synced.collections.listings.settings.taxonomies = { areas: { label: 'Areas', terms: { harbour: { label: 'Harbour' } } } };
     synced.collections.listings.settings.sourceId = 'catalog-api';
     const entries = structuredClone(synced.collections.listings.entries);
@@ -621,7 +621,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
     });
     expect(r.content).toMatchObject({ ok: true, collectionId: 'listings', browse: { search: true, filters: ['terms.areas'], sort: ['field.beds', 'title'] } });
     const after = now().collections.listings;
-    expect(after.settings).toMatchObject({ sourceId: 'catalog-api', pageSize: 12, description: 'Every listing we have.', taxonomies: { areas: { label: 'Neighbourhoods' } } });
+    expect(after.settings).toMatchObject({ sourceId: 'catalog-api', browse: { search: true, filters: ['terms.areas'], sort: ['field.beds', 'title'] }, cardFields: ['beds'], pageSize: 12, description: 'Every listing we have.', taxonomies: { areas: { label: 'Neighbourhoods', terms: { harbour: { label: 'Harbour' } } } } });
     expect(Object.keys(after.settings.fields ?? {})).toEqual(['price', 'beds', 'garden']);
     expect(after.entries).toEqual(entries);
     // Its entries stay the source's, and deleting it is still refused while it is synced.
@@ -638,7 +638,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
 
   it('refuses to remove from a synced collection a field or grouping its source writes, and the text it reads (#2804)', async () => {
     const synced = structuredClone(listings());
-    synced.collections.listings.settings.fields = { ...synced.collections.listings.settings.fields, beds: { type: 'number', label: 'Beds' } };
+    synced.collections.listings.settings.fields = { ...synced.collections.listings.settings.fields, beds: { type: 'number', label: 'Beds' } as CollectionFieldSchema };
     synced.collections.listings.settings.taxonomies = { areas: { label: 'Areas', terms: {} }, extras: { label: 'Extras', terms: {} } };
     synced.collections.listings.settings.hasBody = true;
     synced.collections.listings.settings.sourceId = 'catalog';
@@ -656,6 +656,41 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
     const ok = await tool(h, 'define_collection', { action: 'update', collectionId: 'listings', removeFields: ['beds'], removeTaxonomies: ['extras'] });
     expect(ok.content).toMatchObject({ ok: true, fields: ['price'], taxonomies: ['areas'] });
     expect(now().collections.listings.settings.sourceId).toBe('catalog');
+  });
+
+  it('reads what a synced collection\'s source writes from its kind\'s own mapping, or from its entries when a converter reads it (#2804)', async () => {
+    const start = () => {
+      const s = structuredClone(listings());
+      const c = s.collections.listings;
+      c.settings.fields = { ...c.settings.fields, beds: { type: 'number', label: 'Beds' } as CollectionFieldSchema, tier: { type: 'enum', label: 'Tier', default: 'basic', options: [{ value: 'basic', label: 'Basic' }, { value: 'gold', label: 'Gold' }] } as CollectionFieldSchema };
+      c.settings.taxonomies = { areas: { label: 'Areas', terms: { harbour: { label: 'Harbour' } } }, extras: { label: 'Extras', terms: {} } };
+      c.settings.hasBody = true;
+      c.settings.sourceId = 'catalog';
+      c.entries.en_loft.terms = { areas: ['harbour'] };
+      return s;
+    };
+    // A WordPress source reads each entry's text by its kind's own mapping, which names no body of its own here.
+    const wp = start();
+    wp.sources = { catalog: { schemaVersion: 1, id: 'catalog', name: 'Blog', adapter: 'wordpress', collectionId: 'listings', config: { url: 'https://example.com' }, mapping: { values: { tier: 'meta.tier' } } } as unknown as SourceDoc };
+    const a = host(wp);
+    const refused = await tool(a.h, 'define_collection', { action: 'update', collectionId: 'listings', hasBody: false, removeOptions: [{ field: 'tier', options: ['gold'] }] });
+    expect(JSON.stringify(refused.content)).toMatch(/removeOptions\[0\]\.field[^]*“tier”[^]*hasBody[^]*each entry's text/);
+    expect(a.now()).toBe(wp);
+    // A converter writes what its entries hold: the price and the area the listing has, never the beds no entry has.
+    const conv = start();
+    conv.sources = { catalog: { schemaVersion: 1, id: 'catalog', name: 'Catalog', adapter: 'wordpress', collectionId: 'listings', config: { url: 'https://example.com' }, converter: { file: 'converter.mjs', code: 'export default (r) => r;' } } as unknown as SourceDoc };
+    const b = host(conv);
+    const no = await tool(b.h, 'define_collection', { action: 'update', collectionId: 'listings', removeFields: ['price', 'beds'], removeTaxonomies: ['areas', 'extras'] });
+    const said = JSON.stringify(no.content);
+    expect(said).toMatch(/removeFields\[0\][^]*its converter[^]*removeTaxonomies\[0\]/);
+    expect(said).not.toMatch(/removeFields\[1\]|removeTaxonomies\[1\]/);
+    expect(b.now()).toBe(conv);
+    const yes = await tool(b.h, 'define_collection', { action: 'update', collectionId: 'listings', removeFields: ['beds'], removeTaxonomies: ['extras'] });
+    expect(yes.content).toMatchObject({ ok: true, fields: ['price', 'tier'], taxonomies: ['areas'] });
+    // Its text is the converter's to send: turning it off is the engine's to judge (here, by the layout showing it).
+    const text = await tool(b.h, 'define_collection', { action: 'update', collectionId: 'listings', hasBody: false });
+    expect(JSON.stringify(text.content)).toMatch(/layout shows the entries' text/);
+    expect(JSON.stringify(text.content)).not.toMatch(/each entry's text/);
   });
 
   it('matches each new term to the grouping the entry is filed under it in', () => {
