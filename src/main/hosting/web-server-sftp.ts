@@ -96,18 +96,30 @@ export const connectSftp: WebServerConnector = (target, signal) =>
 
 function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
   let closed = false;
-  conn.on('close', () => (closed = true));
+  // ssh2 leaves some requests (a file being written) unanswered when the connection goes: every one still waiting
+  // fails then, so nothing waits on a connection that is gone.
+  const waiting = new Set<(e: Error) => void>();
+  const lost = () => {
+    closed = true;
+    for (const fail of waiting) fail(new ConnectionLost('the connection was closed'));
+    waiting.clear();
+  };
+  conn.on('close', lost);
   /** Run one SFTP request: a connection that is gone becomes ConnectionLost, and so does any request once it is. */
   const call = <T>(run: (cb: (e: (Error & { code?: number }) | null | undefined, v?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => {
       if (closed || gone()) return reject(new ConnectionLost('the connection was closed'));
+      const settle = (e: unknown, v?: T) => {
+        if (!waiting.delete(fail)) return;
+        if (e) reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
+        else resolve(v as T);
+      };
+      const fail = (e: Error) => settle(e);
+      waiting.add(fail);
       try {
-        run((e, v) => {
-          if (e) reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
-          else resolve(v as T);
-        });
+        run((e, v) => settle(e, v));
       } catch (e) {
-        reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
+        settle(e);
       }
     });
   const missing = (e: unknown) => (e as { code?: unknown })?.code === NO_SUCH_FILE;
@@ -142,35 +154,28 @@ function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: 
       await call<void>((cb) => sftp.mkdir(path, cb as never));
     },
     async rename(from, to) {
-      let atomic = true;
+      // OpenSSH's posix-rename replaces a file in one step; plain SFTP renames refuse to, which the caller handles.
       try {
         await call<void>((cb) => sftp.ext_openssh_rename(from, to, cb as never));
         return;
       } catch (e) {
         if (e instanceof ConnectionLost || !/does not support/i.test((e as Error).message)) throw e;
-        atomic = false;
       }
-      if (!atomic) {
-        try {
-          await call<void>((cb) => sftp.rename(from, to, cb as never));
-        } catch (e) {
-          if (e instanceof ConnectionLost) throw e;
-          // Plain SFTP refuses to rename over a file: delete it first, and the new one follows straight after.
-          const there = await call<{ isFile(): boolean }>((cb) => sftp.lstat(to, cb as never)).catch((s) => {
-            if (missing(s)) return null;
-            throw s;
-          });
-          if (!there?.isFile()) throw e;
-          await call<void>((cb) => sftp.unlink(to, cb as never));
-          await call<void>((cb) => sftp.rename(from, to, cb as never));
-        }
-      }
+      await call<void>((cb) => sftp.rename(from, to, cb as never));
+    },
+    async append(path, bytes, offset) {
+      await call<void>((cb) => {
+        const stream = sftp.createWriteStream(path, { flags: 'r+', start: offset });
+        stream.once('error', (e: Error) => cb(e));
+        stream.once('close', () => cb(null));
+        stream.end(bytes);
+      });
     },
     async remove(path) {
       await call<void>((cb) => sftp.unlink(path, cb as never));
     },
     close() {
-      closed = true;
+      lost();
       conn.end();
       conn.destroy();
     }

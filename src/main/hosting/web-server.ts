@@ -15,7 +15,7 @@
  * without being sent again, which renames landed (their files become Builder's), and which temporary files are left
  * over to remove. Nothing Builder wrote is ever forgotten, so it can always be deleted later.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
 import { HostingError, type DeployFile } from './provider';
@@ -89,9 +89,11 @@ export interface RemoteFolder {
   read(path: string): Promise<Buffer | null>;
   /** Write `bytes` as the file at `path`, in place of any file there. */
   write(path: string, bytes: Buffer): Promise<void>;
+  /** Add `bytes` to the end of the file at `path`, which is `offset` bytes long. */
+  append(path: string, bytes: Buffer, offset: number): Promise<void>;
   /** Make folder `path`, whose parent exists. */
   mkdir(path: string): Promise<void>;
-  /** Rename file `from` to `to`, replacing a file at `to`. */
+  /** Rename file `from` to `to`, replacing a file at `to` where the server can do so in one step; else it refuses. */
   rename(from: string, to: string): Promise<void>;
   /** Delete file `path`. */
   remove(path: string): Promise<void>;
@@ -126,22 +128,36 @@ export interface WebServerUploadResult {
   unchanged: number;
   /** Files of an earlier publish deleted because the build no longer has them. */
   deleted: number;
+  /**
+   * Files of an earlier publish the build no longer has that were changed on the server since Builder put them there:
+   * not Builder's any more, so they were left, and are no longer in its record.
+   */
+  kept: string[];
 }
 
 /** The record of what Builder put in the target folder, at its root. */
 export const PUBLISH_RECORD = '.siteorigin-publish.json';
 /** The record as it is written, before it is renamed into place. */
 export const PUBLISH_RECORD_TEMP = '.siteorigin-publish.json.part';
+/** The record moved aside, on a server that won't rename over a file, while its new one is renamed into place. */
+export const PUBLISH_RECORD_ASIDE = '.siteorigin-publish.json.old';
+/** A partly uploaded file is picked up where it stopped from this size on; a smaller one is sent again whole. */
+const RESUME_FROM_BYTES = 64 * 1024;
 
 const DIGEST = /^[0-9a-f]{64}$/;
-/** A file's temporary name while it is uploaded: beside it, hidden, with the upload's id. */
-const TEMP_NAME = /^\.(.+)\.([0-9a-f]{16})\.so-part$/;
+/**
+ * A file's temporary names: beside it, hidden, with the upload's id. `.so-part` while it is uploaded; `.so-old` for the
+ * file it replaces, moved aside on a server that won't rename over a file.
+ */
+const TEMP_NAME = /^\.(.+)\.([0-9a-f]{16})\.so-(part|old)$/;
 
-export const tempPathOf = (path: string, id: string): string => {
+export const tempPathOf = (path: string, id: string, kind: 'part' | 'old' = 'part'): string => {
   const dir = posix.dirname(path);
-  const name = `.${posix.basename(path)}.${id}.so-part`;
+  const name = `.${posix.basename(path)}.${id}.so-${kind}`;
   return dir === '.' ? name : `${dir}/${name}`;
 };
+/** Where the file a temporary file replaces is moved aside to. */
+const asideOf = (temp: string) => temp.replace(/\.so-part$/, '.so-old');
 
 interface RecordedFile {
   sha256: string;
@@ -176,11 +192,11 @@ const pathOk = (v: unknown): v is string =>
   v.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
 
 /** Whether `path` is a name Builder keeps for itself: its record, or a temporary file. */
-const reserved = (path: string) => path === PUBLISH_RECORD || path === PUBLISH_RECORD_TEMP || TEMP_NAME.test(posix.basename(path));
+const reserved = (path: string) => path === PUBLISH_RECORD || path === PUBLISH_RECORD_TEMP || path === PUBLISH_RECORD_ASIDE || TEMP_NAME.test(posix.basename(path));
 
 const isTempOf = (temp: string, path: string): boolean => {
   const m = TEMP_NAME.exec(posix.basename(temp));
-  return !!m && posix.dirname(temp) === posix.dirname(path) && m[1] === posix.basename(path);
+  return !!m && m[3] === 'part' && posix.dirname(temp) === posix.dirname(path) && m[1] === posix.basename(path);
 };
 
 const recordedOk = (v: unknown): v is RecordedFile => {
@@ -252,7 +268,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
   let attemptsLeft = Math.max(0, request.reconnects ?? 1);
   // Whether a file may already have been put in place or deleted, in this attempt or an earlier one; and the files an
   // earlier attempt of this upload put in place, which count as uploaded when a later attempt finds them there.
-  const state = { live: false, placed: new Set<string>(), deleted: 0 };
+  const state = { live: false, placed: new Set<string>(), deleted: 0, kept: new Set<string>() };
   for (;;) {
     if (signal.aborted) throw cancelled(state.live);
     say('connect');
@@ -297,7 +313,7 @@ async function uploadOnce(
   signal: AbortSignal,
   progress: { done: number; total: number },
   say: (step: WebServerStep) => void,
-  state: { live: boolean; placed: Set<string>; deleted: number },
+  state: { live: boolean; placed: Set<string>; deleted: number; kept: Set<string> },
   target: WebServerTarget
 ): Promise<WebServerUploadResult> {
   const at = (path: string) => remoteOf(folder, path);
@@ -365,22 +381,41 @@ async function uploadOnce(
     fail('folder', `The folder ${folder} could not be read on the server`, e);
   }
 
-  // An upload an earlier attempt left: a complete temporary file can still be put in place, and once it was being
-  // put in place, a temporary file that is gone was renamed into place, so that file is Builder's in its new form.
+  // An upload an earlier attempt left: a complete temporary file can still be put in place, and a partly uploaded one
+  // picked up where it stopped; once they were being put in place, a temporary file that is gone was renamed into
+  // place, so that file is Builder's in its new form. A file moved aside for one is left over, to delete.
+  const partial = new Map<string, { put: PendingPut; size: number }>();
   if (record.pending) {
     for (const [path, put] of Object.entries(record.pending.puts)) {
       const temp = await entryOf(put.temp);
       if (!temp) {
         if (record.pending.phase === 'applying') owned[path] = { sha256: put.sha256, size: put.size };
       } else if (temp.type === 'file' && temp.size === put.size) staged.set(path, put);
+      else if (temp.type === 'file' && temp.size >= RESUME_FROM_BYTES && temp.size < put.size) partial.set(path, { put, size: temp.size });
       else if (temp.type === 'file') leftovers.add(put.temp);
+      const aside = asideOf(put.temp);
+      const asideEntry = await entryOf(aside);
+      if (asideEntry?.type !== 'file') continue;
+      if (await entryOf(path)) leftovers.add(aside);
+      else {
+        // Moved aside, and the connection dropped before its new file took its place: it goes back first.
+        try {
+          await remote.rename(at(aside), at(path));
+        } catch (e) {
+          fail('upload', `${path}, moved aside by an earlier upload, could not be put back`, e);
+        }
+        const dir = await listing(posix.dirname(path));
+        dir?.delete(posix.basename(aside));
+        dir?.set(posix.basename(path), asideEntry);
+      }
     }
   }
 
-  // The plan: what to send, what to put in place from a temporary file already there, and what to delete.
+  // The plan: what to send (from where a partly uploaded file stopped), what to put in place from a temporary file
+  // already there, and what to delete.
   const id = randomBytes(8).toString('hex');
   const puts: Record<string, PendingPut> = {};
-  const toSend: DeployFile[] = [];
+  const toSend: { file: DeployFile; resumeFrom: number }[] = [];
   let unchanged = 0;
   let placedBefore = 0;
   const wanted = new Set(files.map((f) => f.path));
@@ -394,15 +429,21 @@ async function uploadOnce(
     }
     if (live && live.type !== 'file') fail('upload', `The server has a folder or link at ${f.path}, where the website has a file, so it was not uploaded`);
     const earlier = staged.get(f.path);
+    const cut = partial.get(f.path);
     if (earlier && earlier.sha256 === f.sha256 && earlier.size === f.size) {
       puts[f.path] = earlier;
       staged.delete(f.path);
+    } else if (cut && cut.put.sha256 === f.sha256 && cut.put.size === f.size) {
+      puts[f.path] = cut.put;
+      partial.delete(f.path);
+      toSend.push({ file: f, resumeFrom: cut.size });
     } else {
       puts[f.path] = { sha256: f.sha256, size: f.size, temp: tempPathOf(f.path, id) };
-      toSend.push(f);
+      toSend.push({ file: f, resumeFrom: 0 });
     }
   }
   for (const put of staged.values()) leftovers.add(put.temp);
+  for (const { put } of partial.values()) leftovers.add(put.temp);
   const deletes: string[] = [];
   for (const path of Object.keys(owned)) if (!wanted.has(path)) deletes.push(path);
   for (const temp of [...leftovers]) if (!(await entryOf(temp))) leftovers.delete(temp);
@@ -411,14 +452,9 @@ async function uploadOnce(
   progress.done = putCount - toSend.length;
   say('upload');
   if (putCount === 0 && deletes.length === 0 && leftovers.size === 0 && !record.pending) {
-    return { uploaded: placedBefore, unchanged, deleted: state.deleted };
+    return { uploaded: placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
   }
 
-  const writeRecord = async (next: PublishRecord) => {
-    const bytes = Buffer.from(JSON.stringify(next));
-    await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
-    await remote.rename(at(PUBLISH_RECORD_TEMP), at(PUBLISH_RECORD));
-  };
   const step = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
     if (signal.aborted) throw new ConnectionLost('canceled');
     try {
@@ -426,6 +462,37 @@ async function uploadOnce(
     } catch (e) {
       return fail('upload', what, e);
     }
+  };
+  /**
+   * Put file `from` in place at `to`. A server that won't rename over a file gets the file there moved aside first and
+   * put back when the rename still fails, so the old file stays whole and in place on every path but a dropped
+   * connection, which the record picks up from.
+   */
+  const replace = async (from: string, to: string, aside: string, existed: boolean) => {
+    try {
+      await remote.rename(at(from), at(to));
+      return;
+    } catch (e) {
+      if (e instanceof ConnectionLost || !existed) throw e;
+    }
+    await remote.rename(at(to), at(aside));
+    try {
+      await remote.rename(at(from), at(to));
+    } catch (e) {
+      if (e instanceof ConnectionLost) throw e;
+      await remote.rename(at(aside), at(to));
+      throw e;
+    }
+    await remote.remove(at(aside));
+  };
+  let recordThere = !!(await listing('.'))?.get(PUBLISH_RECORD);
+  // The record moved aside by an earlier attempt is never needed: its new one was written whole before it was moved.
+  if ((await entryOf(PUBLISH_RECORD_ASIDE))?.type === 'file') await step('The record of an earlier upload could not be deleted', () => remote.remove(at(PUBLISH_RECORD_ASIDE)));
+  const writeRecord = async (next: PublishRecord) => {
+    const bytes = Buffer.from(JSON.stringify(next));
+    await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
+    await replace(PUBLISH_RECORD_TEMP, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, recordThere);
+    recordThere = true;
   };
 
   // 1. Say what is about to be written, before writing any of it.
@@ -447,27 +514,38 @@ async function uploadOnce(
     }
     made.add(dir);
   };
-  for (const f of toSend) {
+  for (const { file: f, resumeFrom } of toSend) {
     await step(`${f.path} could not be uploaded`, async () => {
       await ensureDir(posix.dirname(f.path));
       const bytes = await f.read();
       if (signal.aborted) throw new ConnectionLost('canceled');
-      await remote.write(at(puts[f.path].temp), bytes);
+      const temp = at(puts[f.path].temp);
+      if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return;
+      await remote.write(temp, bytes);
     });
     progress.done++;
     say('upload');
   }
 
-  // 3. Put them in place, then delete what the build no longer has, saying first that this has begun.
+  // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
+  // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'applying', puts } }));
   state.live = true;
   for (const [path, put] of Object.entries(puts)) {
-    await step(`${path} could not be put in place`, () => remote.rename(at(put.temp), at(path)));
+    // Counted before the rename is asked for: a rename that lands with its reply lost is found in place next attempt.
     state.placed.add(path);
+    const existed = (await entryOf(path))?.type === 'file';
+    await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
   }
   for (const path of deletes) {
     const live = await entryOf(path);
     if (live?.type !== 'file') continue;
+    const bytes = live.size === owned[path].size ? await step(`${path}, from the previous publish, could not be read`, () => remote.read(at(path))) : undefined;
+    if (bytes === null) continue;
+    if (!bytes || sha256(bytes) !== owned[path].sha256) {
+      state.kept.add(path);
+      continue;
+    }
     await step(`${path}, from the previous publish, could not be deleted`, () => remote.remove(at(path)));
     state.deleted++;
   }
@@ -476,5 +554,23 @@ async function uploadOnce(
   const next: Record<string, RecordedFile> = {};
   for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: next }));
-  return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted };
+  return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
+}
+
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * Finish a partly uploaded temporary file from where it stopped, when what is there is the start of `bytes`: false
+ * when it isn't, or the server won't add to a file, so it is sent again whole.
+ */
+async function resumed(remote: RemoteFolder, temp: string, bytes: Buffer, from: number): Promise<boolean> {
+  const there = await remote.read(temp);
+  if (!there || there.length !== from || from >= bytes.length || !there.equals(bytes.subarray(0, from))) return false;
+  try {
+    await remote.append(temp, bytes.subarray(from), from);
+    return true;
+  } catch (e) {
+    if (e instanceof ConnectionLost) throw e;
+    return false;
+  }
 }

@@ -26,8 +26,14 @@ export interface SftpHost {
   requests: string[];
   /** Drop the connection as soon as this many more files have been renamed into place, answering nothing more. */
   dropAfterRenames: number | null;
+  /** Drop the connection once this many more bytes of uploaded (`.so-part`) files have been written, keeping them. */
+  dropAfterBytes: number | null;
+  /** Bytes written to each file, by its path. */
+  written: Map<string, number>;
   /** Whether a rename replaces an existing file (as OpenSSH's does) or is refused (plain SFTP version 3). */
   renameOverwrites: boolean;
+  /** Refuse the next rename to this path (`/folder/file`), once. */
+  failRenameTo: string | null;
   /** Serve a new host key from the next connection on, at the same port; resolves to its fingerprint. */
   changeHostKey(): Promise<string>;
   close(): Promise<void>;
@@ -40,9 +46,9 @@ const fingerprintOf = (privateKey: string): string => {
   return `SHA256:${createHash('sha256').update(key.getPublicSSH()).digest('base64').replace(/=+$/, '')}`;
 };
 
-const newHostKey = () => utils.generateKeyPairSync('ed25519').private;
+const newHostKey = () => utils.generateKeyPairSync('ecdsa', { bits: 256 }).private;
 
-type Handle = { kind: 'file'; fd: fs.FileHandle } | { kind: 'dir'; path: string; sent: boolean };
+type Handle = { kind: 'file'; fd: fs.FileHandle; path: string; chain: Promise<void> } | { kind: 'dir'; path: string; sent: boolean };
 
 export async function startSftpHost(opts: { username?: string; password?: string } = {}): Promise<SftpHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-sftp-host-'));
@@ -75,6 +81,11 @@ export async function startSftpHost(opts: { username?: string; password?: string
             const handles = new Map<string, Handle>();
             let next = 0;
             let dropped = false;
+            // A dropped connection never closes its files: they are closed here.
+            client.once('close', () => {
+              for (const h of handles.values()) if (h.kind === 'file') void h.chain.then(() => h.fd.close()).catch(() => {});
+              handles.clear();
+            });
             const newHandle = (h: Handle) => {
               const id = Buffer.alloc(4);
               id.writeUInt32BE(next++);
@@ -131,6 +142,10 @@ export async function startSftpHost(opts: { username?: string; password?: string
               run(reqid, async () => {
                 host.requests.push(`RENAME ${virtual(from)} -> ${virtual(to)}`);
                 if (!host.renameOverwrites && (await fs.lstat(onDisk(to)).then(() => true, () => false))) throw new Error('exists');
+                if (host.failRenameTo === virtual(to)) {
+                  host.failRenameTo = null;
+                  throw Object.assign(new Error('refused'), { code: 'EPERM' });
+                }
                 await fs.rename(onDisk(from), onDisk(to));
                 sftp.status(reqid, STATUS_CODE.OK);
                 if (host.dropAfterRenames !== null && --host.dropAfterRenames <= 0) {
@@ -147,15 +162,36 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 if (!mode) throw new Error('bad flags');
                 host.requests.push(`OPEN ${mode} ${virtual(path)}`);
                 const fd = await fs.open(onDisk(path), mode);
-                sftp.handle(reqid, newHandle({ kind: 'file', fd }));
+                sftp.handle(reqid, newHandle({ kind: 'file', fd, path: virtual(path), chain: Promise.resolve() }));
               })
             );
-            sftp.on('WRITE', (reqid, handle, offset, data) =>
-              run(reqid, async () => {
-                await fileOf(handle).fd.write(data, 0, data.length, offset);
-                sftp.status(reqid, STATUS_CODE.OK);
-              })
-            );
+            sftp.on('WRITE', (reqid, handle, offset, data) => {
+              if (dropped) return;
+              let h: Extract<Handle, { kind: 'file' }>;
+              try {
+                h = fileOf(handle);
+              } catch (e) {
+                return fail(reqid, e);
+              }
+              let chunk = data;
+              let dropNow = false;
+              if (host.dropAfterBytes !== null && h.path.endsWith('.so-part')) {
+                if (data.length >= host.dropAfterBytes) {
+                  chunk = data.subarray(0, host.dropAfterBytes);
+                  host.dropAfterBytes = null;
+                  dropped = dropNow = true;
+                } else host.dropAfterBytes -= data.length;
+              }
+              host.written.set(h.path, (host.written.get(h.path) ?? 0) + chunk.length);
+              // Each handle's writes land in the order they came, so a drop leaves exactly what came before it.
+              h.chain = h.chain
+                .then(() => h.fd.write(chunk, 0, chunk.length, offset))
+                .then(
+                  // Nothing is owed a reply here, so the connection is cut outright.
+                  () => (dropNow ? (client as unknown as { _sock?: { destroy(): void } })._sock?.destroy() : void sftp.status(reqid, STATUS_CODE.OK)),
+                  (e) => fail(reqid, e)
+                );
+            });
             sftp.on('READ', (reqid, handle, offset, len) =>
               run(reqid, async () => {
                 const buf = Buffer.alloc(len);
@@ -173,7 +209,10 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 const h = handles.get(key);
                 if (!h) throw new Error('bad handle');
                 handles.delete(key);
-                if (h.kind === 'file') await h.fd.close();
+                if (h.kind === 'file') {
+                  await h.chain;
+                  await h.fd.close();
+                }
                 sftp.status(reqid, STATUS_CODE.OK);
               })
             );
@@ -220,7 +259,10 @@ export async function startSftpHost(opts: { username?: string; password?: string
     fingerprint: fingerprintOf(hostKey),
     requests: [],
     dropAfterRenames: null,
+    dropAfterBytes: null,
+    written: new Map(),
     renameOverwrites: true,
+    failRenameTo: null,
     async changeHostKey() {
       await stop();
       hostKey = newHostKey();

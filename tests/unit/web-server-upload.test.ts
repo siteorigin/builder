@@ -16,7 +16,7 @@ import { startSftpHost, type SftpHost } from './sftp-test-server';
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
-function build(site: Record<string, string>): DeployFile[] {
+function build(site: Record<string, string | Buffer>): DeployFile[] {
   return Object.entries(site)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([path, text]) => {
@@ -34,6 +34,14 @@ function sent(host: Host): string[] {
     .map((l) => l.replace(/^(OPEN w|STOR) \/?(public_html|site)\//, ''))
     .filter((p) => p !== `${PUBLISH_RECORD}.part`)
     .map((p) => p.replace(/(^|\/)\.([^/]+)\.[0-9a-f]{16}\.so-part$/, '$1$2'));
+}
+
+/** Bytes the server took in for the temporary files of `name` (a file's last path part), over every connection. */
+function bytesFor(host: Host, name: string): number {
+  const counts = host.protocol === 'sftp' ? (host as SftpHost).written : (host as FtpsHost).received;
+  let total = 0;
+  for (const [path, n] of counts) if (path.includes(`/.${name}.`)) total += n;
+  return total;
 }
 
 /** Every file below `dir`, by relative path. */
@@ -92,7 +100,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     const host = await open();
     const progress: WebServerProgress[] = [];
     const result = await upload(host, build(v1), { onProgress: (p) => progress.push(p) });
-    expect(result).toEqual({ uploaded: 3, unchanged: 0, deleted: 0 });
+    expect(result).toEqual({ uploaded: 3, unchanged: 0, deleted: 0, kept: [] });
     expect(tree(served(host))).toEqual([PUBLISH_RECORD, 'about/index.html', 'assets/site.css', 'index.html']);
     expect(readFileSync(join(served(host), 'about/index.html'), 'utf8')).toBe('<h1>About</h1>');
     expect(Object.keys(record(host).files).sort()).toEqual(['about/index.html', 'assets/site.css', 'index.html']);
@@ -106,12 +114,12 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     await upload(host, build(v1));
     const before = sent(host).length;
     const result = await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }));
-    expect(result).toEqual({ uploaded: 1, unchanged: 2, deleted: 0 });
+    expect(result).toEqual({ uploaded: 1, unchanged: 2, deleted: 0, kept: [] });
     expect(sent(host).slice(before)).toEqual(['index.html']);
     expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>Home, again</h1>');
 
     const after = sent(host).length;
-    expect(await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }))).toEqual({ uploaded: 0, unchanged: 3, deleted: 0 });
+    expect(await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }))).toEqual({ uploaded: 0, unchanged: 3, deleted: 0, kept: [] });
     expect(sent(host).length).toBe(after);
   });
 
@@ -136,7 +144,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     await upload(host, build(v1));
     const before = sent(host).length;
     writeFileSync(join(served(host), 'index.html'), 'edited on the server');
-    expect(await upload(host, build(v1))).toEqual({ uploaded: 1, unchanged: 2, deleted: 0 });
+    expect(await upload(host, build(v1))).toEqual({ uploaded: 1, unchanged: 2, deleted: 0, kept: [] });
     expect(sent(host).slice(before)).toEqual(['index.html']);
     expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>Home</h1>');
   });
@@ -152,7 +160,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     await upload(host, build(v1));
     const { 'about/index.html': _gone, ...v2 } = v1;
     const result = await upload(host, build(v2));
-    expect(result).toEqual({ uploaded: 0, unchanged: 2, deleted: 1 });
+    expect(result).toEqual({ uploaded: 0, unchanged: 2, deleted: 1, kept: [] });
     expect(existsSync(join(served(host), 'about/index.html'))).toBe(false);
     for (const p of others) expect(readFileSync(join(served(host), p), 'utf8')).toBe(`not Builder's: ${p}`);
     expect(Object.keys(record(host).files).sort()).toEqual(['assets/site.css', 'index.html']);
@@ -165,7 +173,44 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     await upload(host, build({ ...v1, 'index.html': '<h1>New home</h1>' }));
     expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>New home</h1>');
     expect(record(host).files['index.html'].sha256).toBe(sha256(Buffer.from('<h1>New home</h1>')));
-    expect(tree(served(host)).filter((p) => p.includes('.so-part') || p.endsWith('.part'))).toEqual([]);
+    expect(tree(served(host)).filter((p) => p.includes('.so-') || p.includes('.json.'))).toEqual([]);
+  });
+
+  it('puts the old file back when the server refuses the new one in its place, and finishes on the next publish', async () => {
+    const host = await open();
+    host.renameOverwrites = false;
+    await upload(host, build(v1));
+    host.failRenameTo = protocol === 'sftp' ? '/public_html/index.html' : 'public_html/index.html';
+    const e = await failure(upload(host, build({ ...v1, 'index.html': '<h1>New home</h1>' }), { reconnects: 0 }));
+    expect(e.step).toBe('upload');
+    expect(e.message).toContain('index.html');
+    expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>Home</h1>');
+
+    await upload(host, build({ ...v1, 'index.html': '<h1>New home</h1>' }));
+    expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>New home</h1>');
+    expect(tree(served(host))).toEqual([PUBLISH_RECORD, 'about/index.html', 'assets/site.css', 'index.html']);
+  });
+
+  it('picks a large file up where a dropped connection cut it, sending only the rest', async () => {
+    const host = await open();
+    const clip = Buffer.alloc(512 * 1024);
+    for (let i = 0; i < clip.length; i++) clip[i] = (i * 31 + (i >> 9)) & 255;
+    host.dropAfterBytes = 200 * 1024;
+    expect(await upload(host, build({ ...v1, 'media/clip.mp4': clip }))).toEqual({ uploaded: 4, unchanged: 0, deleted: 0, kept: [] });
+    expect(readFileSync(join(served(host), 'media/clip.mp4')).equals(clip)).toBe(true);
+    // The 200 KiB that arrived before the drop were not sent again.
+    expect(bytesFor(host, 'clip.mp4')).toBe(clip.length);
+    if (protocol === 'ftps') expect((host as FtpsHost).commands.some((c) => c.startsWith('APPE '))).toBe(true);
+  });
+
+  it('leaves a file of its last publish that was changed on the server since, even at the same size', async () => {
+    const host = await open();
+    await upload(host, build(v1));
+    writeFileSync(join(served(host), 'about/index.html'), '<h1>ABOUT</h1>');
+    const { 'about/index.html': _gone, ...v2 } = v1;
+    expect(await upload(host, build(v2))).toEqual({ uploaded: 0, unchanged: 2, deleted: 0, kept: ['about/index.html'] });
+    expect(readFileSync(join(served(host), 'about/index.html'), 'utf8')).toBe('<h1>ABOUT</h1>');
+    expect(Object.keys(record(host).files).sort()).toEqual(['assets/site.css', 'index.html']);
   });
 
   it('resumes after the connection drops with every file uploaded, sending none of them again', async () => {
@@ -180,7 +225,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     expect(sent(host).sort()).toEqual(['about/index.html', 'assets/site.css', 'index.html']);
     expect(existsSync(join(served(host), 'index.html'))).toBe(false);
 
-    expect(await upload(host, build(v1))).toEqual({ uploaded: 3, unchanged: 0, deleted: 0 });
+    expect(await upload(host, build(v1))).toEqual({ uploaded: 3, unchanged: 0, deleted: 0, kept: [] });
     expect(sent(host).sort()).toEqual(['about/index.html', 'assets/site.css', 'index.html']);
     expect(tree(served(host))).toEqual([PUBLISH_RECORD, 'about/index.html', 'assets/site.css', 'index.html']);
   });
@@ -188,7 +233,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
   it('reconnects by itself once when the connection drops, and still sends each file once', async () => {
     const host = await open();
     host.dropAfterRenames = 3;
-    expect(await upload(host, build(v1))).toEqual({ uploaded: 3, unchanged: 0, deleted: 0 });
+    expect(await upload(host, build(v1))).toEqual({ uploaded: 3, unchanged: 0, deleted: 0, kept: [] });
     expect(sent(host).sort()).toEqual(['about/index.html', 'assets/site.css', 'index.html']);
     expect(record(host).pending).toBeUndefined();
   });

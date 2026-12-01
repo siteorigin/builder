@@ -138,10 +138,6 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
     }
   };
   const refused = (e: unknown) => e instanceof FTPError && e.code >= 400;
-  const renameOnce = async (from: string, to: string) => {
-    await call(() => client.send(`RNFR ${from}`));
-    await call(() => client.send(`RNTO ${to}`));
-  };
 
   return {
     async list(dir) {
@@ -182,20 +178,10 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
     },
     async rename(from, to) {
       await call(() => client.send(`RNFR ${from}`));
-      try {
-        await call(() => client.send(`RNTO ${to}`));
-      } catch (e) {
-        if (!refused(e)) throw e;
-        // Some servers won't rename over a file: delete it first, and the new one follows straight after. A refused
-        // delete means the rename failed for another reason, which is the one to report.
-        try {
-          await call(() => client.send(`DELE ${to}`));
-        } catch (d) {
-          if (refused(d)) throw e;
-          throw d;
-        }
-        await renameOnce(from, to);
-      }
+      await call(() => client.send(`RNTO ${to}`));
+    },
+    async append(path, bytes) {
+      await call(() => client.appendFrom(Readable.from([bytes]), path));
     },
     async remove(path) {
       await call(() => client.send(`DELE ${path}`));

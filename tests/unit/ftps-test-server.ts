@@ -32,6 +32,12 @@ export interface FtpsHost {
   /** Drop the connection as soon as this many more files have been renamed into place. */
   dropAfterRenames: number | null;
   renameOverwrites: boolean;
+  /** Refuse the next rename to this path (as sent, `folder/file`), once. */
+  failRenameTo: string | null;
+  /** Drop the connection once this many more bytes of uploaded (`.so-part`) files have been received, keeping them. */
+  dropAfterBytes: number | null;
+  /** Bytes received for each file, by its path as sent. */
+  received: Map<string, number>;
   /** Serve a new certificate from the next connection on; returns its fingerprint. */
   changeCertificate(): string;
   close(): Promise<void>;
@@ -71,6 +77,9 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     refuseProtP: false,
     dropAfterRenames: null,
     renameOverwrites: true,
+    failRenameTo: null,
+    dropAfterBytes: null,
+    received: new Map(),
     changeCertificate() {
       pair = certificate(dir);
       context = createSecureContext(pair);
@@ -205,14 +214,38 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         data.end(bytes);
         return void data.once('close', () => reply('226 Done'));
       }
-      if (cmd === 'STOR') {
+      if (cmd === 'STOR' || cmd === 'APPE') {
         const data = await takeData();
         if (!data) return;
         reply('150 Ready');
         const chunks: Buffer[] = [];
-        data.on('data', (c: Buffer) => chunks.push(c));
+        const limit = arg.endsWith('.so-part') ? host.dropAfterBytes : null;
+        let got = 0;
+        const store = () => {
+          const bytes = Buffer.concat(chunks);
+          host.received.set(arg, (host.received.get(arg) ?? 0) + bytes.length);
+          return cmd === 'STOR' ? fs.writeFile(onDisk(cwd, arg), bytes) : fs.appendFile(onDisk(cwd, arg), bytes);
+        };
+        data.on('data', (c: Buffer) => {
+          if (dropped) return;
+          if (limit !== null && got + c.length >= limit) {
+            chunks.push(c.subarray(0, limit - got));
+            host.dropAfterBytes = null;
+            dropped = true;
+            // What came before the drop is kept, as a server keeps a partly uploaded file.
+            void store().then(() => {
+              data.destroy();
+              socket.destroy();
+              raw.destroy();
+            });
+            return;
+          }
+          got += c.length;
+          chunks.push(c);
+        });
         data.once('end', () => {
-          void fs.writeFile(onDisk(cwd, arg), Buffer.concat(chunks)).then(
+          if (dropped) return;
+          void store().then(
             () => reply('226 Stored'),
             () => reply('553 Could not store')
           );
@@ -242,6 +275,10 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         renameFrom = null;
         if (!from) return reply('503 RNFR first');
         if (!host.renameOverwrites && (await fs.lstat(onDisk(cwd, arg)).catch(() => null))) return reply('553 File exists');
+        if (host.failRenameTo === arg) {
+          host.failRenameTo = null;
+          return reply('550 Refused');
+        }
         await fs.rename(onDisk(cwd, from), onDisk(cwd, arg));
         reply('250 Renamed');
         if (host.dropAfterRenames !== null && --host.dropAfterRenames <= 0) {
