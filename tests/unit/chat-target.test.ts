@@ -482,9 +482,9 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       expect(scope).toMatchObject({ component: null, selection: null, selectionLabel: null, post: { ...post, title: 'Spring open studio' } });
       for (const chosen of ['selection', 'page', 'site'] as const) {
         const ctx = chatContextFor(state, scope, { enabled: { page: true, scope: chosen }, viewport: 1280 });
-        expect(ctx).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, post: { ...post, title: 'Spring open studio' }, viewport: 1280 });
+        expect(ctx).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, post: { ...post, title: 'Spring open studio', noun: 'Post' }, viewport: 1280 });
       }
-      expect(chatContextFor(state, scope, { enabled, viewport: 1280, ask: true })).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, post: { ...post, title: 'Spring open studio' }, viewport: 1280, mode: 'ask' });
+      expect(chatContextFor(state, scope, { enabled, viewport: 1280, ask: true })).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, post: { ...post, title: 'Spring open studio', noun: 'Post' }, viewport: 1280, mode: 'ask' });
     }
     // The writer with no post open (or the one open gone) shows no page: nothing on the page or selection out of sight
     // under it is offered (a change waits for a post, lib/workspace), and a question reads the site (#895).
@@ -524,6 +524,59 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     expect(continueContext(user('u', { ...ctx, post: { ...post, title: 3 } } as unknown as ChatContext), state, 1280)).toMatchObject({ error: expect.stringMatching(/^That post/) });
     // One read back damaged is still a post's request, never one about the page under the writer.
     expect(retryView(state, { ...ctx, post: { collectionId: 'posts' } } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The post' });
+  });
+
+  it('names entry target badges and missing-entry messages with each collection’s singular noun (#2840)', () => {
+    const { state: start, home } = blog();
+    const state = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', route: '/projects/' },
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_river', title: 'River book', draft: false },
+      { type: 'collection.create', collectionId: 'records', name: 'Records', kind: 'structured', route: '/records/' },
+      { type: 'entry.create', collectionId: 'records', entryId: 'en_item', title: 'Alpha record', draft: false },
+      { type: 'collection.create', collectionId: 'rd', name: 'R&D', kind: 'structured', singularName: 'R&D Project', route: '/rd/' },
+      { type: 'entry.create', collectionId: 'rd', entryId: 'en_lab', title: 'North poster', draft: false }
+    ]).state;
+
+    const projectCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'projects', entryId: 'en_river' } }), { enabled, viewport: 1280 });
+    const recordCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'records', entryId: 'en_item' } }), { enabled, viewport: 1280 });
+    const rdCtx = chatContextFor(state, composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'rd', entryId: 'en_lab' } }), { enabled, viewport: 1280 });
+
+    expect(targetOf(projectCtx)).toBe('Project · River book');
+    expect(targetOf(recordCtx)).toBe('Entry · Alpha record');
+    expect(targetOf(rdCtx)).toBe('R&D Project · North poster');
+
+    // A saved message without a captured noun resolves against live state when given, and falls back to Post / Entry without it.
+    const legacyProject: ChatContext = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } };
+    expect(targetOf(legacyProject, state)).toBe('Project · River book');
+    expect(targetOf(legacyProject)).toBe('Entry · River book');
+
+    // Renaming or deleting the collection does not rewrite an already-sent transcript badge.
+    const renamed = applyOperations(state, [{ type: 'collection.update', collectionId: 'projects', singularName: 'Case Study' }]).state;
+    expect(targetOf(projectCtx, renamed)).toBe('Project · River book');
+    const deleted = structuredClone(state);
+    delete deleted.collections.projects;
+    delete deleted.collections.rd;
+    expect(targetOf(projectCtx, deleted)).toBe('Project · River book');
+    expect(targetOf(rdCtx, deleted)).toBe('R&D Project · North poster');
+
+    // Malformed or blank noun snapshots fall back cleanly, and malformed post objects stay non-actionable.
+    const blankNoun: ChatContext = { ...legacyProject, post: { ...legacyProject.post!, noun: '   ' } };
+    expect(targetOf(blankNoun, state)).toBe('Project · River book');
+    const badNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: 7 } } as unknown as ChatContext;
+    expect(targetOf(badNoun, state)).toBe('Project · River book');
+    expect(continueContext(user('u', badNoun), state, 1280)).toEqual({ error: 'That project is no longer in the site. Open a project, then send "Continue".' });
+    expect(retryView(state, { ...legacyProject, post: null } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The entry' });
+    expect(retryView(state, { ...legacyProject, post: { collectionId: 'projects' } } as unknown as ChatContext, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The project' });
+
+    // Missing-entry retry and Continue errors keep the collection's entry noun and proper article.
+    expect(retryView(deleted, projectCtx, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The project “River book”' });
+    expect(continueContext(user('u', projectCtx), deleted, 1280)).toEqual({ error: 'The project “River book” is no longer in the site. Open a project, then send "Continue".' });
+    expect(retryView(deleted, rdCtx, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The R&D project “North poster”' });
+    expect(continueContext(user('u', rdCtx), deleted, 1280)).toEqual({ error: 'The R&D project “North poster” is no longer in the site. Open an R&D project, then send "Continue".' });
+    const recordGone = structuredClone(state);
+    delete recordGone.collections.records.entries.en_item;
+    expect(retryView(recordGone, recordCtx, { pageId: home, definitionMode: null })).toMatchObject({ post: null, missing: 'The entry “Alpha record”' });
+    expect(continueContext(user('u', recordCtx), recordGone, 1280)).toEqual({ error: 'The entry “Alpha record” is no longer in the site. Open an entry, then send "Continue".' });
   });
 });
 

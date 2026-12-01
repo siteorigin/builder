@@ -1,7 +1,7 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
 import type { ChatChange, ChatChangeView, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { hasArchivePages, hasDetailPages } from '@shared/collections';
+import { hasArchivePages, hasDetailPages, inSentence, postEntryNoun, withArticle } from '@shared/collections';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { styleSection } from '@engine/tokens';
 import { buttonStyleIds } from '@shared/button-styles';
@@ -281,8 +281,11 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   // A request about a post carries on with that post, whichever one is open now, while its collection still has it.
   if (ctx.post !== undefined) {
     const post = ctx.post as unknown as Record<string, unknown> | null;
-    const ok = !!post && typeof post === 'object' && typeof post.collectionId === 'string' && typeof post.entryId === 'string' && typeof post.title === 'string';
-    if (!ok || !postAt(state, { collectionId: post.collectionId as string, entryId: post.entryId as string })) return { error: `${ok ? `The post “${postTitle(post.title)}”` : 'That post'} is no longer in the site. Open a post, then ${next}.` };
+    const ok = !!post && typeof post === 'object' && typeof post.collectionId === 'string' && typeof post.entryId === 'string' && typeof post.title === 'string' && (post.noun === undefined || typeof post.noun === 'string');
+    if (!ok || !postAt(state, { collectionId: post.collectionId as string, entryId: post.entryId as string })) {
+      const noun = inSentence(postEntryNoun(post, state));
+      return { error: `${ok ? `The ${noun} “${postTitle(post.title)}”` : `That ${noun}`} is no longer in the site. Open ${withArticle(noun)}, then ${next}.` };
+    }
   }
   // So does a request about a collection's layout, while the collection still has it (#679).
   if (ctx.template !== undefined) {

@@ -791,6 +791,49 @@ describe('a request about one post', () => {
     // A component edited everywhere decides first, as it always has.
     expect(requestAuthority({ ...postCtx, component: { id: 'x', name: 'X' } }, state)).toMatchObject({ kind: 'component' });
   });
+
+  it('uses each collection’s entry noun in authority labels, widenChoices, and checkEntryAuthority (#2840)', () => {
+    const start = blog();
+    const state = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', route: '/projects/' },
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_river', title: 'River book', draft: false },
+      { type: 'collection.create', collectionId: 'records', name: 'Records', kind: 'structured', route: '/records/' },
+      { type: 'entry.create', collectionId: 'records', entryId: 'en_item', title: 'Alpha record', draft: false },
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/' },
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'Field note', draft: false },
+      { type: 'collection.create', collectionId: 'rd', name: 'R&D', kind: 'structured', singularName: 'R&D Project', route: '/rd/' },
+      { type: 'entry.create', collectionId: 'rd', entryId: 'en_lab', title: 'North poster', draft: false }
+    ]).state;
+
+    const cases = [
+      { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', noun: 'post', cap: 'The post' },
+      { collectionId: 'notes', entryId: 'en_note', title: 'Field note', noun: 'post', cap: 'The post' },
+      { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'project', cap: 'The project' },
+      { collectionId: 'records', entryId: 'en_item', title: 'Alpha record', noun: 'entry', cap: 'The entry' },
+      { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D project', cap: 'The R&D project' }
+    ];
+
+    for (const c of cases) {
+      const ctx: ChatContext = { pageId: 'pg_any', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, post: { collectionId: c.collectionId, entryId: c.entryId, title: 'Old title' } };
+      const authority = requestAuthority(ctx, state);
+      const expectedLabel = `the ${c.noun} “${c.title}”`;
+      expect(authority).toEqual({ kind: 'entry', collectionId: c.collectionId, entryId: c.entryId, label: expectedLabel });
+      expect(widenChoices(authority)).toEqual(['Yes, allow changes across the whole site', `No, only change ${expectedLabel}`]);
+      const check = (...ops: unknown[]) => checkAuthority(state, ops as EditOperation[], authority);
+      expect(check({ type: 'entry.update', collectionId: c.collectionId, entryId: c.entryId, title: 'Updated' })).toBeNull();
+      expect(check({ type: 'entry.create', collectionId: c.collectionId, title: 'New' })).toBe(`Creating a new ${c.noun} changes more than ${expectedLabel}.`);
+      expect(check({ type: 'entry.update', collectionId: c.collectionId, entryId: c.entryId, slug: 'renamed' })).toBe(`A new address for ${expectedLabel} changes the site's addresses: more than the ${c.noun}.`);
+      expect(check({ type: 'entry.update', collectionId: c.collectionId, entryId: c.entryId, linkTranslationTo: 'en_other' })).toBe(`Linking ${expectedLabel} to its translation changes the other version too: more than the ${c.noun}.`);
+      const gone = structuredClone(state);
+      delete gone.collections[c.collectionId].entries[c.entryId];
+      expect(checkAuthority(gone, [{ type: 'entry.update', collectionId: c.collectionId, entryId: c.entryId, title: 'X' }], authority)).toBe(`${c.cap} “${c.title}” is no longer in the site.`);
+    }
+
+    // Cross-collection create names the destination collection's noun while keeping the pinned authority label.
+    const projectAuth = requestAuthority({ pageId: 'pg_any', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } }, state);
+    expect(checkAuthority(state, [{ type: 'entry.create', collectionId: 'records', title: 'Another' }], projectAuth)).toBe('Creating a new entry changes more than the project “River book”.');
+    expect(checkAuthority(state, [{ type: 'entry.create', collectionId: 'posts', title: 'Another' }], projectAuth)).toBe('Creating a new post changes more than the project “River book”.');
+  });
 });
 
 describe('the project lets a run reach a collection only through the post tool', () => {
@@ -1174,6 +1217,45 @@ describe('posts in an AI turn', () => {
     expect(await env.orch.send('Tighten it', { ...base, scope: 'selection', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
     expect(await env.orch.send('Tighten it', { ...base, scope: 'site', mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
     expect(await env.orch.send('Tighten it', { ...base, post: { collectionId: 'posts', entryId: 7, title: 'Spring' } } as unknown as ChatContext)).toMatchObject({ ok: false });
+    expect(await env.orch.send('Tighten it', { ...base, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring', noun: 7 } } as unknown as ChatContext)).toMatchObject({ ok: false });
+  });
+
+  it('uses a non-blog collection’s singular noun in scope-widening choices, refusals, and missing-entry errors (#2840)', async () => {
+    const start = applyOperations(blog(), [
+      { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', route: '/projects/' },
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_river', title: 'River book', draft: false },
+      { type: 'collection.create', collectionId: 'records', name: 'Records', kind: 'structured', route: '/records/' },
+      { type: 'entry.create', collectionId: 'records', entryId: 'en_item', title: 'Alpha record', draft: false }
+    ]).state;
+
+    const env = await setup([
+      () => [call('w1', 'request_clarification', { question: 'May I update the shared project layout?', widenScope: true })],
+      () => [call('u1', 'upsert_collection_entry', { collectionId: 'projects', entryId: 'en_river', title: 'River book (revised)' })],
+      () => finish('Updated the project.')
+    ], {}, start);
+
+    await env.send(
+      'Show credit beneath the summary on shared project detail pages.',
+      { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } },
+      ['No, only change the project “River book”']
+    );
+
+    const asked = env.events.flatMap((e) => e.message?.questions ?? []).find((q) => q.widen);
+    expect(asked?.choices).toEqual(['Yes, allow changes across the whole site', 'No, only change the project “River book”']);
+    expect(result(env.adapter.requests[1])).toContain('Keep changes within the project “River book”.');
+    expect(env.session.state.collections.projects.entries.en_river.title).toBe('River book (revised)');
+    expect(env.adapter.requests[0].system).toContain('one project');
+
+    const base = { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    expect(await env.orch.send('Update it', { ...base, post: { collectionId: 'projects', entryId: 'en_gone', title: 'River book', noun: 'Project' } })).toMatchObject({
+      ok: false,
+      message: 'The project “River book” is no longer in the site. Open a project, then send again.'
+    });
+    expect(await env.orch.send('Update it', { ...base, post: { collectionId: 'records', entryId: 'en_gone', title: 'Alpha record', noun: 'Entry' } })).toMatchObject({
+      ok: false,
+      message: 'The entry “Alpha record” is no longer in the site. Open an entry, then send again.'
+    });
+    await env.session.close();
   });
 });
 

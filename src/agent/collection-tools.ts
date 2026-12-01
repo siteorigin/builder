@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
-import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasArchivePages, hasDetailPages, hasTermArchives, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionHasBody, collectionKind, entryNounLower, entryRoute, hasArchivePages, hasDetailPages, hasTermArchives, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
@@ -167,7 +167,7 @@ export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and 
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
-export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this post: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
+export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this entry: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
 export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture.`;
 
 /** The collection a call names, with its IDs listed when there is none. */
@@ -739,9 +739,6 @@ function valuesOf(collection: Collection, values: NonNullable<UpsertEntryArgs['v
 
 const given = <T extends object>(v: T): Partial<T> => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as Partial<T>;
 
-/** What one entry of a collection is called where a change is labelled: "Team member" of Team, else "post" of a blog. */
-const entryNoun = (collection: Collection) => (collection.settings.singularName?.trim() || (collectionKind(collection.settings) === 'structured' ? 'entry' : 'post')).toLowerCase();
-
 /** One picture of an entry's text as it is stored now: its number, hash, and the line a read shows for it. */
 function pictureNow(host: ToolHost, collectionId: string, entryId: string, block: number): { block: number; hash: string; text: string } | undefined {
   const e = host.state().collections?.[collectionId]?.entries?.[entryId];
@@ -750,12 +747,17 @@ function pictureNow(host: ToolHost, collectionId: string, entryId: string, block
 }
 
 export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
-  // A run limited to one post changes it and never deletes it, nor says what else there is to delete.
+  // A run limited to one entry changes it and never deletes it, nor says what else there is to delete.
   const pinned = args.action === 'delete' ? (host.entryLimit?.() ?? null) : null;
   if (pinned) return toolError('SCOPE_MISMATCH', `Deleting an entry is more than this request may change (${pinned.label}). Nothing was applied. Ask with request_clarification (widenScope: true) first.`);
-  // A block edit in a run limited to one post names that post, before anything says whether another has such a block.
+  // A block edit in a run limited to one entry names that entry, before anything says whether another has such a block.
   const outside = args.blockEdit || args.pictureEdit ? outsidePost(host, args.collectionId, args.entryId, 'changed') : null;
-  if (outside) return toolError('SCOPE_MISMATCH', `${outside.field}: ${outside.message}. Nothing was applied. Change this post's blocks, or ask with request_clarification (widenScope: true) to change another.`);
+  if (outside) {
+    const limit = host.entryLimit?.() ?? null;
+    const pinnedCol = limit && Object.hasOwn(host.state().collections ?? {}, limit.collectionId) ? host.state().collections[limit.collectionId] : undefined;
+    const noun = pinnedCol ? entryNounLower(pinnedCol) : 'entry';
+    return toolError('SCOPE_MISMATCH', `${outside.field}: ${outside.message}. Nothing was applied. Change this ${noun}'s blocks, or ask with request_clarification (widenScope: true) to change another.`);
+  }
   const state = host.state();
   const revision = host.revision();
   const found = collectionFor(state, args.collectionId);
@@ -840,8 +842,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     ...(terms?.create ?? []).map((t): EditOperation => ({ type: 'collection.createTerm', collectionId: collection.settings.id, taxonomyId: t.taxonomyId, label: t.label, termId: t.termId })),
     (entry ? { type: 'entry.update', collectionId: collection.settings.id, entryId: entry.id, ...fields } : { type: 'entry.create', collectionId: collection.settings.id, title: fields.title, ...fields }) as EditOperation
   ];
-  const noun = entryNoun(collection);
-  const label = entry ? `Edit ${noun} “${String(fields.title ?? entry.title).slice(0, 60)}”` : `Draft ${noun} “${String(fields.title).slice(0, 60)}”`;
+  const noun = entryNounLower(collection);
+  const label = entry ? `Edit ${noun} “${String(fields.title ?? entry.title).slice(0, 60)}”` : `Draft ${noun} “${String(fields.title ?? '').slice(0, 60)}”`;
   const res = await host.apply(ops, revision, label, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, ...(entry ? { entryId: entry.id } : {}), ...(translationOf !== undefined ? { translationOf } : {}) } });
   if (!res.ok) return applyFailure(res, (blockEdit || pictureEdit) && res.error?.code === 'STALE_REVISION' ? 'Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.' : undefined);
   const written = (res.results?.at(-1) ?? {}) as { entryId?: string; slug?: string; route?: string };
@@ -882,7 +884,7 @@ async function deleteEntry(args: UpsertEntryArgs, collection: Collection, host: 
   if ('error' in hit) return fieldError([hit.error], 'Nothing was applied.');
   const { entry } = hit;
   const op: EditOperation = { type: 'entry.remove', collectionId: collection.settings.id, entryId: entry.id };
-  const res = await host.apply([op], host.revision(), `Delete ${entryNoun(collection)} “${entry.title.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, remove: true } });
+  const res = await host.apply([op], host.revision(), `Delete ${entryNounLower(collection)} “${entry.title.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, remove: true } });
   if (!res.ok) return applyFailure(res);
   return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, collectionId: collection.settings.id, entryId: entry.id, deleted: true } };
 }
@@ -903,11 +905,12 @@ export const OPEN_COLLECTION_ID = 'The collection\'s ID: one read_project lists,
 function collectionChoice(state: ProjectState, only?: string, open = false): Record<string, unknown> {
   if (open && only === undefined) return { type: 'string', description: OPEN_COLLECTION_ID };
   const ids = only !== undefined ? [only] : Object.keys(state.collections ?? {}).sort();
-  return { type: 'string', enum: ids, ...(only !== undefined ? { description: 'This request may change only this post.' } : {}) };
+  const noun = only !== undefined && Object.hasOwn(state.collections ?? {}, only) ? entryNounLower(state.collections[only]) : 'entry';
+  return { type: 'string', enum: ids, ...(only !== undefined ? { description: `This request may change only this ${noun}.` } : {}) };
 }
 
 /**
- * The three tools' schemas for one run. `pin`: the one entry a run limited to a post reads and writes, with no way to
+ * The three tools' schemas for one run. `pin`: the one entry a run limited to an entry reads and writes, with no way to
  * name another, nor to create one. `open`: any collection ID, for a run offered define_collection (#1952).
  */
 export function collectionToolSchemas(state: ProjectState, pin?: { collectionId: string; entryId: string }, open = false): { list: JsonSchema; read: JsonSchema; upsert: JsonSchema } {
@@ -919,7 +922,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
   read.properties.collectionId = choice;
   upsert.properties.collectionId = choice;
   if (pin) {
-    const only = { type: 'string', enum: [pin.entryId], description: 'This request may change only this post.' };
+    const noun = Object.hasOwn(state.collections ?? {}, pin.collectionId) ? entryNounLower(state.collections[pin.collectionId]) : 'entry';
+    const only = { type: 'string', enum: [pin.entryId], description: `This request may change only this ${noun}.` };
     read.properties.entryId = only;
     upsert.properties.entryId = only;
     // A run limited to one post changes it, and never deletes it.

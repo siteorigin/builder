@@ -379,6 +379,55 @@ export function entryNoun(collection: { settings: { id?: unknown; singularName?:
 }
 
 /**
+ * A name a person typed, as it reads inside a sentence ("Case Studies" → "case studies", "Follow-Up Note" →
+ * "follow-up note"): each word that is only Title Case is lowered, while an acronym, a name with a capital past its
+ * first letter ("FAQ", "R&D", "McKinsey", "iPhone") and a lone letter ("Plan B") keep their capitals.
+ */
+export function inSentence(name: string): string {
+  // Words part at spaces, hyphens, dashes and slashes, and a quote or bracket before one doesn't hide it ("“Case Study”").
+  return name.replace(/[^\s\-–—/]+/g, (word) => word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase()));
+}
+
+/** The same, as it reads inside a sentence ("Delete this team member?"). */
+export function entryNounLower(collection: { settings: { id?: unknown; singularName?: unknown; kind?: unknown } } | undefined): string {
+  return inSentence(entryNoun(collection));
+}
+
+/**
+ * A word with its indefinite article, by how it is said rather than spelled: "an essay", "a user story", "an hour",
+ * "a one-pager", and an acronym by its first letter's name ("an FAQ", "a URL").
+ */
+export function withArticle(word: string): string {
+  const w = word.trim();
+  // An initialism ("FAQ", "R&D", "B2B") is said by its letters' names; a long u ("unit", "user", "utility") and "one"
+  // start with a consonant sound, a silent h with a vowel.
+  const vowelSound = /^[A-Z][^\sa-z]*[A-Z]/.test(w)
+    ? /^[AEFHILMNORSX]/.test(w)
+    : /^(hour|honest|honou?r|heir)/i.test(w) || (!/^(uni(?![nmd])|us[eu]|ut[ei]|ur[aeio]|ubi|uku|eu|ewe|one\b|once)/i.test(w) && /^[aeiou]/i.test(w));
+  return `${vowelSound ? 'an' : 'a'} ${word}`;
+}
+
+/** How an entry is named where a run's limit or origin is said: the project “River book”, the post “Spring open studio”. */
+export function entryLabel(title: unknown, noun: string): string {
+  const cleanNoun = inSentence(noun.trim() || 'Entry');
+  return `the ${cleanNoun} “${(typeof title === 'string' && title.trim()) || 'Untitled'}”`;
+}
+
+/**
+ * How one entry of a saved chat target is named, capitalised ("Post", "Project", "Entry"): its captured snapshot when
+ * valid (so a renamed or deleted collection does not rewrite past transcripts), else its live collection in `state`,
+ * else "Post" for the built-in blog and "Entry" for any other or unknown collection.
+ */
+export function postEntryNoun(post: unknown, state?: ProjectState): string {
+  const p = post && typeof post === 'object' ? (post as Record<string, unknown>) : null;
+  const saved = typeof p?.noun === 'string' ? p.noun.trim() : '';
+  if (saved) return saved;
+  const id = typeof p?.collectionId === 'string' ? p.collectionId : '';
+  if (id && state && Object.hasOwn(state.collections ?? {}, id)) return entryNoun(state.collections[id]);
+  return id === POSTS_COLLECTION_ID ? 'Post' : 'Entry';
+}
+
+/**
  * Why posts can't be imported into collection `collectionId` of `state` (null: Posts, which the import makes when the
  * project has none), or null. A collection named must still be there. Posts are articles with text and pages of their
  * own: a collection of records takes its entries from a spreadsheet instead, and one synced from a source has its

@@ -9,7 +9,7 @@
 import type { ChatContext, ChatMention } from '@shared/api';
 import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { keptPublishedAddresses } from '@shared/collections';
+import { entryLabel, entryNoun, entryNounLower, keptPublishedAddresses, POSTS_COLLECTION_ID, postEntryNoun } from '@shared/collections';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { allTrees, displayName, enclosingRepeatProp, findParent, getTree, instancesOf, itemLinkPairs, settledRoot, subtreeIds } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
@@ -125,9 +125,6 @@ export function selectionGroupProblem(state: ProjectState, selection: ElementRef
 /** How a page is named where a run's limit is said: "the About page". */
 export const pageLabel = (title: unknown) => `the ${(typeof title === 'string' && title.trim()) || 'current'} page`;
 
-/** How a post is named where a run's limit is said: the post “Spring open studio”. */
-export const postLabel = (title: unknown) => `the post “${(typeof title === 'string' && title.trim()) || 'Untitled'}”`;
-
 /** How a collection layout is named where a run's limit is said: “the Team layout”, “the Team index layout”. */
 export function layoutLabel(state: ProjectState, owner: LayoutOwner): string {
   const c = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
@@ -162,10 +159,12 @@ export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' |
     const owner: LayoutOwner = { kind: ctx.template.archive ? 'archive' : 'template', id: ctx.template.collectionId };
     return { kind: 'template', owner, label: layoutLabel(state, owner) };
   }
-  // A post open in the Posts workspace: the request is about it, whatever page lies under the writer. Named as it is now.
+  // An entry open in Content: the request is about it, whatever page lies under the writer. Named as it is now.
   if (ctx?.post && !ctx.component) {
     const { collectionId, entryId, title } = ctx.post;
-    return { kind: 'entry', collectionId, entryId, label: postLabel(liveEntry(state, collectionId, entryId)?.title ?? title) };
+    const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+    const noun = collection ? entryNoun(collection) : postEntryNoun(ctx.post, state);
+    return { kind: 'entry', collectionId, entryId, label: entryLabel(liveEntry(state, collectionId, entryId)?.title ?? title, noun) };
   }
   if (ctx?.scope === 'page' && !ctx.component) {
     // Named as it is now: the run's messages talk about the page the author sees.
@@ -1095,14 +1094,19 @@ export function requestedAuthority(state: ProjectState, requested: RequestedScop
 function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authority: Extract<Authority, { kind: 'entry' }>): string | null {
   const label = authority.label;
   if (!liveEntry(state, authority.collectionId, authority.entryId)) return `${label[0].toUpperCase()}${label.slice(1)} is no longer in the site.`;
+  const pinnedNoun = entryNounLower(state.collections[authority.collectionId]);
   for (const op of ops) {
     if (op.type === 'collection.createTerm') return `Adding the ${op.taxonomyId === 'categories' ? 'category' : op.taxonomyId === 'tags' ? 'tag' : 'term'} “${op.label}” changes the ${op.taxonomyId === 'categories' ? 'categories' : 'terms'} every entry of the collection can be filed under: more than ${label}.`;
-    if (op.type === 'entry.create') return `Creating a new post changes more than ${label}.`;
+    if (op.type === 'entry.create') {
+      const target = Object.hasOwn(state.collections ?? {}, op.collectionId) ? state.collections[op.collectionId] : undefined;
+      const targetNoun = target ? entryNounLower(target) : op.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
+      return `Creating a new ${targetNoun} changes more than ${label}.`;
+    }
     if (op.type !== 'entry.update' || op.collectionId !== authority.collectionId || op.entryId !== authority.entryId) return `${op.type} changes something outside ${label}.`;
-    // A new address keeps the old one working site-wide: the post tool sends one only once the request is widened.
-    if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the post.`;
+    // A new address keeps the old one working site-wide: the entry tool sends one only once the request is widened.
+    if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the ${pinnedNoun}.`;
     // Linking a translation writes to the other version too.
-    if (op.linkTranslationTo !== undefined) return `Linking ${label} to its translation changes the other version too: more than the post.`;
+    if (op.linkTranslationTo !== undefined) return `Linking ${label} to its translation changes the other version too: more than the ${pinnedNoun}.`;
   }
   return null;
 }

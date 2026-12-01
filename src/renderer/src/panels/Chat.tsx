@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
@@ -308,9 +309,9 @@ function summaryOf(r: NonNullable<ChatMessage['result']>) {
   return r.summary;
 }
 
-/** The post or collection layout a request was sent with open, as "Whole site · from …" names it. */
-function openFrom(ctx: ChatContext): string | null {
-  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `the post “${ctx.post.title || 'Untitled'}”`;
+/** The entry or collection layout a request was sent with open, as "Whole site · from …" names it. */
+export function openFrom(ctx: ChatContext, state?: ProjectState): string | null {
+  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return entryLabel(ctx.post.title, postEntryNoun(ctx.post, state));
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return `the ${layoutName(ctx.template)}`;
   return null;
 }
@@ -320,17 +321,17 @@ function openFrom(ctx: ChatContext): string | null {
  * chosen reaches its page, or the whole site (as every one sent before the page could be chosen could), and says which
  * rather than naming only the page it started on.
  */
-function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
+export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (!ctx) return '';
-  // Whole site, chosen with a post, a layout or a component's design open (#1961), from what was open.
+  // Whole site, chosen with an entry, a layout or a component's design open (#1961), from what was open.
   if (ctx.mode !== 'ask' && ctx.scope === 'site' && !ctx.selection) {
-    const from = openFrom(ctx) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
+    const from = openFrom(ctx, state) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
     if (from) return `Whole site · from ${from}`;
   }
-  // A post's request reaches that post alone, which its target names.
-  if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx);
+  // An entry's request reaches that entry alone, which its target names.
+  if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx, state);
   // So does a layout's.
-  if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx);
+  if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
   const seo = seoViewName(ctx.seo);
   if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
@@ -344,9 +345,9 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
     const shell = ctx.selection.owner?.kind === 'shell' ? (ctx.selection.owner.id === 'footer' ? 'Shared footer' : 'Shared header') : null;
     if (shell && (boundary || ctx.selectionLabel)) return `${shell} → ${boundary ?? ctx.selectionLabel}`;
     if (boundary) return `${ctx.pageTitle} → ${boundary}`;
-    if (ctx.selection.instancePath?.length) return `${targetOf(ctx)}’s component`;
+    if (ctx.selection.instancePath?.length) return `${targetOf(ctx, state)}’s component`;
   }
-  return targetOf(ctx);
+  return targetOf(ctx, state);
 }
 
 /**
@@ -1004,8 +1005,8 @@ export function Chat() {
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
   if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId) frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st) };
   const sentScope = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.text : '';
-  // Widened from a post or a layout, the strip names it, never the page behind it.
-  const sentFrom = workingUser?.context ? (openFrom(workingUser.context) ?? workingUser.context.pageTitle) : '';
+  // Widened from an entry or a layout, the strip names it, never the page behind it.
+  const sentFrom = workingUser?.context ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle) : '';
   const sentText = workingUser?.context ? (widened && sentFrom ? `Whole site · from ${sentFrom}` : sentScope || scopeOf(workingUser.context, st)) : '';
   // A question changes nothing, which its line says first, as its message's caption does.
   const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
@@ -1147,7 +1148,7 @@ export function Chat() {
   // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
   const seoName = seoViewName(scope.seo);
   const emptyTitle = seoName
-    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or post alone, choose it in the SEO list first`
+    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
     : listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
@@ -3360,8 +3361,12 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     // Only into the conversation it came from, still open after the post's text was saved.
     if (getState().conversation?.id !== conv.id) return false;
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
-      return (toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info'), false);
+    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles))) {
+      const nowState = getState().snapshot?.state;
+      const openCol = nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId) ? nowState.collections[view.post.collectionId] : undefined;
+      const openNoun = openCol ? entryNounLower(openCol) : inSentence(postEntryNoun(ctx?.post, nowState));
+      return (toast(`The ${openNoun} is open. What you wrote meanwhile is kept, so the earlier request was not put back.`, 'info'), false);
+    }
     // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
     // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
     // to that layout, in Edit, so the request put back is about it again (#679).
