@@ -219,11 +219,13 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(viewMenu.runViewMenuAction('sidebar', target)).toBe(true);
     expect(store.getState()).toMatchObject({ leftTab: 'seo', workspace: 'seo' });
 
-    expect(viewMenu.runViewMenuAction('right-panel', target)).toBe(true);
+    // The right panel stepped aside for the SEO view (#2899): the toggle shows it there, then hides it again.
     expect(store.getState().dockOpen).toBe(false);
-    expect(store.getState().rightTab).toBe('styles');
     expect(viewMenu.runViewMenuAction('right-panel', target)).toBe(true);
     expect(store.getState().dockOpen).toBe(true);
+    expect(store.getState().rightTab).toBe('styles');
+    expect(viewMenu.runViewMenuAction('right-panel', target)).toBe(true);
+    expect(store.getState().dockOpen).toBe(false);
     expect(store.getState().rightTab).toBe('styles');
   });
 

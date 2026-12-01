@@ -262,15 +262,17 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     }
   });
 
-  it('never opens, closes or turns the right panel, whichever button is pressed', async () => {
+  it('never turns the right panel, and opens or closes it only as a workspace steps it aside and back', async () => {
     for (const dockOpen of [true, false]) {
       for (const rightTab of ['chat', 'inspect', 'styles', 'project']) {
         await show({ leftTab: null, dockOpen, rightTab });
-        // Each twice: the second press hides what the first opened.
+        // Each twice: the second press hides what the first opened. A workspace's first press puts the panel aside for
+        // it (#2899), and its second, leaving it, brings the panel back as it was.
         for (const name of [...TOOLS, ...WORKSPACES]) {
           for (let press = 0; press < 2; press++) {
             await item(name).click();
-            expect(await read(), `${name} with the panel ${dockOpen ? 'open' : 'closed'} on ${rightTab}`).toMatchObject({ dockOpen, rightTab });
+            const aside = WORKSPACES.includes(name) && press === 0;
+            expect(await read(), `${name} press ${press + 1} with the panel ${dockOpen ? 'open' : 'closed'} on ${rightTab}`).toMatchObject({ dockOpen: dockOpen && !aside, rightTab });
           }
         }
       }

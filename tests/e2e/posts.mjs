@@ -41,6 +41,10 @@ const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
+/** Whether the right panel shows: it steps aside for the writer (#2899), and is back for a post previewed in the site. */
+const dockShown = () => win.locator('#editor-dock').isVisible();
+/** The writer's one line in the Inspector, read while the panel is aside. */
+const writerLine = () => inspector.locator('.insp-workspace-note').textContent();
 const placeShown = win.locator('.toolbar .toolbar-page .page');
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
@@ -63,8 +67,9 @@ assert.equal(await win.locator('.post-writer').getByText(/Keep collections of th
 assert.equal(await win.locator('.posts-panel').getByText(/Keep collections of things the site shows/).count(), 0, 'the sidebar does not repeat the explanation');
 assert.match(await win.locator('.posts-panel').innerText(), /No collections yet\./, 'the sidebar shows a neutral empty status');
 assert.equal(await win.locator('.posts-panel [data-testid="posts-import"]').count(), 1, 'Import remains available in the sidebar');
-await eventually(async () => assert.match(await inspector.innerText(), /No collections yet[\s\S]*Nothing to inspect\./, 'the Inspector shows a neutral empty state without repeating the instruction'));
-assert.doesNotMatch(await inspector.innerText(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
+await eventually(async () => assert.equal(await dockShown(), false, 'the right panel steps aside for the writer (#2899)'));
+assert.equal(await writerLine(), 'Nothing to inspect in the writer.', 'the Inspector says in a line it has nothing of the writer’s');
+assert.doesNotMatch(await inspector.textContent(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
 await win.locator('.post-writer [data-starter="posts"]').click();
 await win.locator('.posts-panel').getByRole('button', { name: 'New post' }).click();
 await win.getByLabel('New post title').fill('Opening the kiln');
@@ -101,8 +106,8 @@ const checkedPages = async () => {
   return checked;
 };
 await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening the kiln', 'the toolbar names the post'));
-await eventually(async () => assert.equal(await inspected.innerText(), 'Opening the kiln', 'the Inspector names the post'));
-assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post/);
+assert.equal(await dockShown(), false, 'the right panel stays aside while the post is written');
+assert.equal(await writerLine(), 'Nothing to inspect in the writer.');
 await noPageSettings('writing');
 // The canvas is under the writer: its widths, zoom and Mode switch leave the toolbar until the preview (#2887).
 assert.equal(await win.getByRole('radiogroup', { name: 'Preview width', exact: true }).count(), 0, 'no widths while writing');
@@ -131,10 +136,11 @@ await win.keyboard.type(home.title);
 await win.locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` }).first().click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer goes away'));
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home opens at the section still selected'));
+assert.equal(await dockShown(), true, 'the right panel steps back in with Home (#2899)');
 assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Home');
 await win.locator('.rail [aria-label="Content"]').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer is back'));
-await eventually(async () => assert.equal(await inspected.innerText(), 'Opening the kiln', 'with the post in the Inspector'));
+await eventually(async () => assert.equal(await dockShown(), false, 'with the right panel aside again'));
 
 step('writing: paragraphs, a section heading, a list and a link to a page');
 await body.click();
@@ -235,6 +241,7 @@ const path = `/blog/${route}/`;
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the canvas shows the post'), 60000);
 // The previewed post is what the toolbar and the Inspector name (#578), and the canvas's width is the author's again.
 await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening the kiln', 'the toolbar names the previewed post'));
+await eventually(async () => assert.equal(await dockShown(), true, 'the right panel is back for the post on the canvas, as for a page (#2899)'));
 await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post · preview/, 'the Inspector names the previewed post'));
 assert.equal(await inspected.innerText(), 'Opening the kiln');
 await noPageSettings('previewing');
@@ -287,7 +294,7 @@ await noPageSettings('a visitor on Home');
 await inspector.getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
 assert.equal(await win.locator('.posts-panel').isVisible(), true, 'with the Posts panel');
-await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /^Draft post$/));
+await eventually(async () => assert.equal(await dockShown(), false, 'and the right panel aside for it'));
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the post again'), 60000);
 
