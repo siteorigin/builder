@@ -122,6 +122,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
     await show({ layout }, 1200, language);
     expect(await sides()).toEqual(expected);
     for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
+    // Still side by side on a tablet.
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(await sides()).toEqual(expected);
+    for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
     await page.setViewportSize({ width: 390, height: 800 });
     for (const p of await posts()) {
       expect(p.title.y).toBeGreaterThan(p.image.y + p.image.height);
@@ -149,10 +153,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
 
   it('opens a post from anywhere on its card, its Read more among it', async () => {
     await show({ layout: 'image-left', show: { readMore: true } }, 1200);
-    const hit = await page.evaluate<string>(`(() => {
-      const r = document.querySelector('.so-archive__more').getBoundingClientRect();
+    const hits = await page.evaluate<string[]>(`['.so-archive__more', 'img'].map((selector) => {
+      const r = document.querySelector(selector).getBoundingClientRect();
       return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('a')?.getAttribute('href');
-    })()`);
-    expect(hit).toBe('/blog/delta/');
+    })`);
+    expect(hits).toEqual(['/blog/delta/', '/blog/delta/']);
   }, 60_000);
 });

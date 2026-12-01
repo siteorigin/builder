@@ -38,6 +38,7 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path !== 'project.apply') return any('');
       window.calls.push(args[0].operations);
+      window.expected = args[0].expectedRevision;
       const revision = window.store.getState().snapshot.revision + 1;
       const { type, collectionId, archiveTemplate, archivePreset } = args[0].operations[0];
       window.store.setState((s) => {
@@ -150,6 +151,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Layout choice in In
       await page.getByRole('button', { name: 'Use ready-made layout' }).click();
       await expect.poll(() => layout(page).inputValue()).toBe('grid');
       expect(await calls(page)).toEqual([update({ archiveTemplate: null, archivePreset: { layout: 'grid' } })]);
+      // Held to the revision confirmed, so main refuses it for a design changed since.
+      expect(await page.evaluate('window.expected')).toBe(1);
+    }));
+
+  it('sets the picture shape of a layout that crops one', () =>
+    withControl(blog, async (page) => {
+      await layout(page).selectOption('standard');
+      await expect.poll(() => page.getByLabel('Image shape').inputValue()).toBe('16/9');
+      await page.getByLabel('Image shape').selectOption('1/1');
+      await expect.poll(() => page.getByLabel('Image shape').inputValue()).toBe('1/1');
+      expect((await calls(page)).at(-1)).toEqual(update({ archivePreset: { layout: 'standard', imageShape: '1/1' } }));
+      expect(await page.evaluate('window.expected')).toBeUndefined();
     }));
 
   it('keeps a design that changed while the question waited', () =>

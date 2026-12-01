@@ -212,6 +212,10 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     if (body.length) {
       uses.add('body');
       lines.push(`\t\t\t<SoRichText value={${js(body)}} class=${js(ARTICLE_BODY_CLASS)} />`);
+    } else if (row.excerpt) {
+      // An entry with no text yet still says what it is about.
+      uses.add('excerpt');
+      lines.push(`\t\t\t<p class="so-archive__excerpt">{${js(row.excerpt)}}</p>`);
     }
     return `<article class="so-archive__post">\n${lines.join('\n')}\n\t\t</article>`;
   };

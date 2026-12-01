@@ -1362,10 +1362,12 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
   // The text the field shows, so the fallback is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
-  const update = (patch: { pageSize?: number; termArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
+  const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   const backToReadyMade = async () => {
-    if (!(await confirmReadyMade(collectionId, name, resolveArchivePreset(settings).chosen))) return;
-    if (await update({ archiveTemplate: null }, `Show a ready-made layout on the ${name} index`)) requestAnimationFrame(() => designRef.current?.focus());
+    const confirmed = await confirmReadyMade(collectionId, name, resolveArchivePreset(settings).chosen);
+    if (confirmed === null) return;
+    // Held to the revision the author confirmed, so a design changed since is never the one removed.
+    if (await commitOps([{ type: 'collection.update', collectionId, archiveTemplate: null }], `Show a ready-made layout on the ${name} index`, undefined, confirmed)) requestAnimationFrame(() => designRef.current?.focus());
   };
   return (
     <div className="pages-collection-index" id={id} role="group" aria-label={`${name} index`}>

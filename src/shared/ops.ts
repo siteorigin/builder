@@ -343,7 +343,7 @@ export const COLLECTION_ARCHIVE_PRESET = z
   .nullable()
   .optional()
   .describe(
-    `${ARCHIVE_PRESET_TEXT} An index with a layout of its own needs archiveTemplate: null in the same change.`
+    `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
   );
 
 const COLLECTION_SETTINGS = {

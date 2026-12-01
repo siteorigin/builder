@@ -81,6 +81,9 @@ describe('the index layout choice', () => {
     // Choosing it by name writes the same pages.
     expect([...files(set(s, { layout: 'featured' }))]).toEqual([...files(s)]);
     const first = index(s);
+    // The newest leads, and is not listed again.
+    expect(order(first)).toEqual(['Delta', 'Charlie']);
+    expect(first).toMatch(/so-archive__card--lead so-archive__card--split">(?:(?!<\/article>)[\s\S])*\{"Delta"\}/);
     expect(count(markup(first), /so-archive__card--lead/g)).toBe(1);
     expect(markup(first)).toContain('<ul class="so-archive__grid">');
     for (const other of ['src/routes/blog/page/2/+page.svelte', 'src/routes/blog/category/news/+page.svelte']) {
@@ -110,6 +113,11 @@ describe('the index layout choice', () => {
       expect(source, file).toMatch(LIST[layout]);
       expect(unused(source), file).toEqual([]);
       expect(source, file).not.toMatch(/data-so-|\.siteorigin|siteorigin-builder/);
+      // What each layout alone draws.
+      expect(source.includes('so-archive__card--side'), file).toBe(layout === 'image-left' || layout === 'image-right' || layout === 'alternating');
+      expect(source.includes('<article class="so-archive__post">'), file).toBe(layout === 'full');
+      expect(source.includes('<SoImage'), file).toBe(layout !== 'text');
+      expect(source.includes('class="so-archive__photo"'), file).toBe(layout === 'masonry' || layout === 'full');
       // The site's own tokens style it.
       expect(style(source), file).toContain('var(--so-');
     }
@@ -123,6 +131,8 @@ describe('the index layout choice', () => {
     const start = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 } as EditOperation, post('en_words', 'Words', '2026-05-01', { featuredImage: undefined, terms: {}, body: [] }));
     for (const layout of ARCHIVE_LAYOUTS) {
       const s = set(start, { layout, columns: 4, imageShape: '1/1' });
+      // The newest, alone on the first page, has no picture (Featured first leads with it).
+      expect(index(s), layout).not.toContain('<SoImage');
       for (const [file, source] of files(s)) if (file.startsWith('src/routes/blog/') && file.endsWith('+page.svelte') && source.includes('class="so-archive"')) expect(unused(source), `${layout} ${file}`).toEqual([]);
     }
   });
@@ -155,6 +165,7 @@ describe('the index layout choice', () => {
     expect(grid).toContain('(min-width: 1280px) 25vw');
     const masonry = index(set(blog(), { layout: 'masonry', columns: 2, imageShape: '1/1' }));
     expect(markup(masonry)).toContain('<ul class="so-archive__masonry so-archive__masonry--2">');
+    expect(style(masonry)).toMatch(/\.so-archive__masonry--2 \{\s*column-count: 2;/);
     expect(style(masonry)).toContain('break-inside: avoid;');
     // Uncropped: no rule gives its pictures a shape.
     expect(masonry).toContain('class="so-archive__photo"');
@@ -183,6 +194,7 @@ describe('the index layout choice', () => {
   it('shows each post whole in Full post, its headings a level down and its section links leading to its page', () => {
     const body = [
       { type: 'h2', spans: [{ text: 'Firing' }] },
+      { type: 'h3', spans: [{ text: 'Loading' }] },
       { type: 'h4', spans: [{ text: 'Cooling' }] },
       { type: 'p', spans: [{ text: 'See ' }, { text: 'the schedule', link: { type: 'anchor', target: 'schedule' } }] },
       { type: 'image', assetId: PHOTO.id, alt: 'Shelves', caption: 'The shelves' }
@@ -198,7 +210,8 @@ describe('the index layout choice', () => {
     expect(m).not.toContain('"type":"h2"');
     expect(m).toContain('/blog/delta/#schedule');
     expect(m).toContain('The shelves');
-    expect(m).toContain('Alpha body.');
+    expect(m).toContain('"type":"h4"');
+    for (const title of ['Alpha', 'Bravo', 'Charlie']) expect(m).toContain(`${title} body.`);
     // The whole post is there: no excerpt of it, and no card covering its links.
     expect(m).not.toMatch(/so-archive__(excerpt|more|card)\b/);
     expect(style(source)).toContain(':global(.so-article-body .so-rich__figure)');
@@ -237,8 +250,18 @@ describe('the index layout choice', () => {
     }
   });
 
+  it('shows the excerpt of a whole post that has no text yet', () => {
+    const s = set(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', body: [] } as EditOperation), { layout: 'full' });
+    const m = markup(index(s));
+    expect(m).toContain('<p class="so-archive__excerpt">{"Delta in short."}</p>');
+    expect(m).not.toContain('Charlie in short.');
+    expect(unused(index(s))).toEqual([]);
+  });
+
   it('goes back to the default with null', () => {
-    const s = set(set(blog(), { layout: 'text' }), null);
+    const chosen = set(blog(), { layout: 'text' });
+    expect(chosen.collections.posts.settings.archivePreset).toEqual({ layout: 'text' });
+    const s = set(chosen, null);
     expect(s.collections.posts.settings.archivePreset).toBeUndefined();
     expect(index(s)).toContain('so-archive__card--lead');
   });
@@ -254,6 +277,8 @@ describe('the index layout choice', () => {
     const kept = run(set(blog(), { layout: 'text' }), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
     expect(kept.collections.posts.settings.archivePreset).toEqual({ layout: 'text' });
     expect(index(kept)).not.toContain('so-archive__list');
+    const restored = run(kept, { type: 'collection.update', collectionId: 'posts', archiveTemplate: null } as EditOperation);
+    expect(index(restored)).toContain('<ul class="so-archive__list so-archive__list--narrow">');
   });
 
   it('refuses a choice it does not know, and reports a damaged one', () => {
@@ -263,6 +288,10 @@ describe('the index layout choice', () => {
     s.collections.posts.settings.archivePreset = { layout: 'carousel' } as never;
     expect(validateState(s).map((i) => i.message).join(' ')).toMatch(/index layout/);
     expect(resolveArchivePreset(s.collections.posts.settings).layout).toBe('featured');
+    for (const damaged of [{ layout: 'grid', columns: 7 }, { layout: 'grid', imageShape: '9/9' }, { layout: 'grid', show: { excerpt: 'yes' } }]) {
+      s.collections.posts.settings.archivePreset = damaged as never;
+      expect(validateState(s).map((i) => i.message).join(' '), JSON.stringify(damaged)).toMatch(/index/);
+    }
   });
 });
 
@@ -298,5 +327,8 @@ describe('entry text an index shows whole', () => {
     // As the website has it, the draft's link is its words alone; a link that leads somewhere is listed.
     const linked = set(run(hidden(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', body: [{ type: 'p', spans: [{ text: 'Read on', link: { type: 'url', target: 'https://example.org/' } }] }] } as EditOperation), { layout: 'full' });
     expect(bodyLinks(linked)).toHaveLength(1);
+    // A layout of the collection's own takes the whole posts' place, and their text with it.
+    const designed = run(linked, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    expect(bodyLinks(designed)).toEqual([]);
   });
 });

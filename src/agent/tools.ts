@@ -967,7 +967,7 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
   if (asksForPagePerItem(text)) return true;
   // A collection's index settings and terms (#1953), in a project that has one to change.
   // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
-  if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
+  if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|index (?:page )?layout|layout (?:of|for) (?:the |our |my )?(?:\S+ )?index|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
   const fold = (s: string) => s.normalize('NFKC').toLowerCase();
   const words = fold(text);
   const named = (n: unknown) => {

@@ -23,10 +23,11 @@ function layoutNote(chosen: ArchiveLayoutId, drawn: ArchiveLayoutId): string | u
 }
 
 /**
- * Asks before an index's design of its own gives way to the ready-made layout named. False when the author keeps it, and
- * when the design or the project open changed while the question waited: what they agreed to give up is not what is there.
+ * Asks before an index's design of its own gives way to the ready-made layout named. Answers the project revision the
+ * change may be made at, which main holds it to; null when the author keeps the design, and when the design or the
+ * project open changed while the question waited: what they agreed to give up is not what is there.
  */
-export async function confirmReadyMade(collectionId: string, name: string, layout: ArchiveLayoutId): Promise<boolean> {
+export async function confirmReadyMade(collectionId: string, name: string, layout: ArchiveLayoutId): Promise<number | null> {
   const label = ARCHIVE_LAYOUT_OPTIONS[layout].label;
   const asked = () => {
     const snapshot = getState().snapshot;
@@ -47,10 +48,10 @@ export async function confirmReadyMade(collectionId: string, name: string, layou
       { kind: 'undo', text: 'Undo brings the design back.' }
     ]
   });
-  if (!ok) return false;
-  if (asked() === before) return true;
+  if (!ok) return null;
+  if (asked() === before) return getState().snapshot?.revision ?? null;
   toast(`The ${name} index design changed while you were deciding, so it was kept.`, 'error');
-  return false;
+  return null;
 }
 
 export function CollectionIndexLayout(props: { collectionId: string; name: string; settings: CollectionDoc }) {
@@ -66,20 +67,23 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
   const [sending, setSending] = useState<{ revision?: number } | null>(null);
   const busy = !!sending && (sending.revision === undefined || revision < sending.revision);
 
-  const commit = (change: Partial<ArchivePreset>, label: string, dropDesign = false) => {
+  // `confirmed`: the author gave up the index's own design, as it was at this revision.
+  const commit = (change: Partial<ArchivePreset>, label: string, confirmed?: number) => {
     // Read as the project has it now: an answered question may come well after the panel was drawn.
     const now = getState().snapshot?.state.collections[collectionId]?.settings;
     if (!now || busy) return;
     const archivePreset: ArchivePreset = { ...(now.archivePreset ?? {}), layout: resolveArchivePreset(now).chosen, ...change };
+    const dropDesign = confirmed !== undefined;
     if (!dropDesign && JSON.stringify(archivePreset) === JSON.stringify(now.archivePreset)) return;
     setSending({});
-    void commitOps([{ type: 'collection.update', collectionId, ...(dropDesign ? { archiveTemplate: null } : {}), archivePreset }], label).then((r) => setSending(r?.ok ? { revision: r.revision } : null));
+    void commitOps([{ type: 'collection.update', collectionId, ...(dropDesign ? { archiveTemplate: null } : {}), archivePreset }], label, undefined, confirmed).then((r) => setSending(r?.ok ? { revision: r.revision } : null));
   };
 
   const choose = async (layout: ArchiveLayoutId) => {
     const label = `Lay out the ${name} index as ${ARCHIVE_LAYOUT_OPTIONS[layout].label}`;
     if (!designed) return commit({ layout }, label);
-    if (await confirmReadyMade(collectionId, name, layout)) commit({ layout }, label, true);
+    const confirmed = await confirmReadyMade(collectionId, name, layout);
+    if (confirmed !== null) commit({ layout }, label, confirmed);
   };
 
   return (
