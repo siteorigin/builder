@@ -8484,11 +8484,15 @@ export class Controller {
    */
   private async handoverPublication(s: ProjectSession): Promise<HandoverPublication | null> {
     try {
-      // The way the site goes out now, else the other way's target.
-      const all = await readDeployBindings(s.dir, this.deployOwner(s));
-      const b = all[runsOnNode(s.state.site) ? 'full' : 'static'] ?? all[runsOnNode(s.state.site) ? 'static' : 'full'];
+      // The way the site goes out now, else the other way's target: each read alone, so one damaged file hides nothing of the other.
+      const owner = this.deployOwner(s);
+      const now: HostingPublishMode = runsOnNode(s.state.site) ? 'full' : 'static';
+      const read = (m: HostingPublishMode) => readDeployBinding(s.dir, owner, m).catch(() => null);
+      const [first, second] = [await read(now), await read(now === 'full' ? 'static' : 'full')];
+      const b = first ?? second;
       if (!b) return null;
-      const url = b.receipt?.url;
+      // The address a publish of the same site left, whichever way it went out.
+      const url = (first?.receipt ?? null)?.url ?? [first, second].find((x) => x && x.provider === b.provider && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt?.url;
       if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
       return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}) };
     } catch {
