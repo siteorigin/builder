@@ -635,11 +635,30 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const imported = new Set<string>();
   const body = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
   for (const st of body) if (st.type === 'ImportDeclaration') for (const sp of st.specifiers as Node[]) imported.add(String((sp.local as Node).name));
-  /** The names $app/paths' resolve is imported under, which puts the site's sub-path before an address. */
+  /**
+   * The names $app/paths' resolve is imported under, which puts the site's sub-path before an address: imported as a
+   * value (a type's import is erased, leaving the name to whatever the page has by it), and written nowhere but where it
+   * is called. A name bound anywhere else (a parameter, a catch clause, a snippet's, an {#await}'s or a let: directive's)
+   * could hold any function where it is called, so its every use counts.
+   */
   const resolvers = new Set<string>();
   for (const st of body)
-    if (st.type === 'ImportDeclaration' && (st.source as Node).value === '$app/paths')
-      for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportSpecifier' && nameOf(sp.imported as Node, false) === 'resolve') resolvers.add(String((sp.local as Node).name));
+    if (st.type === 'ImportDeclaration' && (st.source as Node).value === '$app/paths' && st.importKind !== 'type')
+      for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && nameOf(sp.imported as Node, false) === 'resolve') resolvers.add(String((sp.local as Node).name));
+  const usedOnlyInCalls = (node: unknown, parent: Node | null, key: string) => {
+    if (!resolvers.size || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach((child) => usedOnlyInCalls(child, parent, key));
+    const n = node as Node;
+    if (typeof n.type !== 'string' || n.type === 'ImportDeclaration') return;
+    if (n.type.endsWith('Directive')) resolvers.delete(String(n.name));
+    if (n.type === 'Identifier' && resolvers.has(n.name as string)) {
+      const called = parent?.type === 'CallExpression' && key === 'callee';
+      const named = !parent?.computed && ((parent?.type === 'MemberExpression' && key === 'property') || (['Property', 'PropertyDefinition', 'MethodDefinition'].includes(String(parent?.type)) && key === 'key' && !parent?.shorthand));
+      if (!called && !named) resolvers.delete(n.name as string);
+    }
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) usedOnlyInCalls(n[k], n, k);
+  };
+  usedOnlyInCalls([ast.instance, ast.fragment], null, '');
 
   // A project component the assistant imports runs as part of its code, so it is held to the same policy,
   // and what the assistant passes to its props is judged by where the component puts them.
@@ -696,15 +715,15 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   };
   /**
    * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
-   * under /api/ written in place or passed through $app/paths' resolve (a name no declaration in scope hides).
+   * under /api/ written in place or passed through $app/paths' resolve (see resolvers).
    */
-  const fetchesSiteApi = (call: Node | null, key: string, scope: Node[]): boolean => {
+  const fetchesSiteApi = (call: Node | null, key: string): boolean => {
     if (!opts.siteApi || call?.type !== 'CallExpression' || key !== 'callee' || call.optional) return false;
     let url = (call.arguments as Node[])[0];
     if (url?.type === 'CallExpression' && !url.optional) {
       const callee = url.callee as Node;
       const args = url.arguments as Node[];
-      if (callee.type !== 'Identifier' || !resolvers.has(callee.name as string) || lookupIn(bindings, callee.name as string, scope) || args.length !== 1) return false;
+      if (callee.type !== 'Identifier' || !resolvers.has(callee.name as string) || args.length !== 1) return false;
       url = args[0];
     }
     const text = literalText(url);
@@ -805,7 +824,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         if (notRef) break;
         if (strict) {
           // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
-          if (name === 'fetch' && fetchesSiteApi(parent, key, scope)) {
+          if (name === 'fetch' && fetchesSiteApi(parent, key)) {
             if (deferred === 0) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', n);
           } else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);

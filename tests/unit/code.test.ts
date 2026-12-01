@@ -120,6 +120,18 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     // A resolve that is not $app/paths' own, or that a declaration in scope hides, could return any address.
     expect(await messages(`\tonMount(() => new Promise((resolve) => fetch(resolve('/api/interest'))));`)).toContainEqual(expect.stringMatching(/may not use network requests/));
     expect(await messages(`\tonMount(() => { const resolve = (u) => 'https://example.com' + u; fetch(resolve('/api/interest')); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    // Nor a name the code binds again anywhere: a catch clause, a snippet's parameter, an {#await}'s value, a let: directive.
+    expect(await messages(`\tfunction send() {\n\t\ttry { throw () => 'https://example.com'; } catch (resolve) { fetch(resolve('/api/interest')); }\n\t}`, '<button type="button" onclick={send}>Go</button>')).toContainEqual(
+      expect.stringMatching(/may not use network requests/)
+    );
+    expect(await messages('', `{#snippet row(resolve)}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/snippet}\n{@render row((u) => u)}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tconst p = Promise.resolve((u) => u);`, `{#await p then resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/await}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    // A type's import is erased, leaving the name to whatever the page has by it (btoa('/api/x') is no /api/ address).
+    const typed = (spec: string) => `<script lang="ts">\n\t${spec}\n\tconst go = () => fetch(btoa('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
+    for (const spec of [`import type { resolve as btoa } from '$app/paths';`, `import { type resolve as btoa } from '$app/paths';`])
+      expect((await checkSvelteSource(typed(spec), ASSISTANT)).map((p) => p.message), spec).toContainEqual(expect.stringMatching(/may not use network requests/));
+    // Promise.resolve and a method of that name are other names, which leave the import as it is.
+    expect(await messages(`\tconst o = { resolve: 1 };\n\tconst go = async () => { await Promise.resolve(o.resolve); await fetch(resolve('/api/interest')); };`, '<button type="button" onclick={go}>Go</button>')).toEqual([]);
     const other = `<script>\n\timport { resolve } from '$app/navigation';\n\tconst go = () => fetch(resolve('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
     expect((await checkSvelteSource(other, ASSISTANT)).map((p) => p.message)).toContainEqual(expect.stringMatching(/may not use network requests/));
   });
@@ -127,6 +139,7 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
   it('is the assistant’s alone: other strict code may still make no request', async () => {
     const call = `\tonMount(() => { fetch('/api/interest'); });`;
     expect(await messages(call, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(call, '<p>x</p>', { strict: true, siteApi: false })).toContainEqual(expect.stringMatching(/may not use network requests/));
     expect(await messages(call, '<p>x</p>', { strict: true, author: 'Code in a component package' })).toContainEqual('Code in a component package may not use network requests.');
     // A developer's own code was never held to it.
     expect(await messages(`\tonMount(() => { fetch('https://example.com'); });`, '<p>x</p>', {})).toEqual([]);
@@ -154,9 +167,13 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     const DIR = 'src/lib/siteorigin/custom';
     const sender = `<script>\n\tasync function go() { await fetch('/api/interest', { method: 'POST' }); }\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
     const page = `<script>\n\timport Sender from './Sender.svelte';\n</script>\n<Sender />\n`;
-    const resolve = (p: string) => ({ [`${DIR}/Sender.svelte`]: sender })[p];
+    const resolve = (p: string) => ({ [`${DIR}/Sender.svelte`]: sender, [`${DIR}/Wrapper.svelte`]: page })[p];
     expect((await checkSvelteSource(page, { ...ASSISTANT, resolve })).filter((p) => p.severity === 'error')).toEqual([]);
     expect((await checkSvelteSource(page, { strict: true, resolve })).map((p) => p.message)).toContainEqual(expect.stringMatching(/which uses network requests/));
+    // Two components away, the allowance still holds, and so does its absence.
+    const outer = `<script>\n\timport Wrapper from './Wrapper.svelte';\n</script>\n<Wrapper />\n`;
+    expect((await checkSvelteSource(outer, { ...ASSISTANT, resolve })).filter((p) => p.severity === 'error')).toEqual([]);
+    expect((await checkSvelteSource(outer, { strict: true, resolve })).map((p) => p.message)).toContainEqual(expect.stringMatching(/which has a problem|which uses network requests/));
   });
 });
 
