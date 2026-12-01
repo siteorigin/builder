@@ -2071,63 +2071,25 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(live.requests).toEqual([]);
   });
 
-  it('says who the target is open to, and opens it to anyone, asked about the target shown (#2815)', async () => {
+  it('says who the target is open to, asked about the target shown (#2815)', async () => {
     const { c, host, binding } = await bound();
     // A host that cannot say is not known, never a warning.
     expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'unknown' });
-    expect(await c.hostingVisitorAccess('static', binding.id, true)).toMatchObject({ ok: false, code: 'unavailable' });
     let access: unknown = 'team';
     const asked: unknown[][] = [];
-    c.hostingProviders = {
-      netlify: {
-        ...host.adapter,
-        visitorAccess: async (token, target) => (asked.push(['read', token, target]), access as 'team'),
-        openToVisitors: async (token, target) => (asked.push(['open', token, target]), (access = 'public'))
-      }
-    };
+    c.hostingProviders = { netlify: { ...host.adapter, visitorAccess: async (token, target) => (asked.push([token, target]), access as 'team') } };
     expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'team' });
-    expect(await c.hostingVisitorAccess('static', binding.id, true)).toEqual({ ok: true, access: 'public' });
-    const target = { accountId: 'team_books', kind: 'site', siteId: binding.siteId };
-    expect(asked).toEqual([
-      ['read', TOKEN, target],
-      ['open', TOKEN, target]
-    ]);
+    expect(asked).toEqual([[TOKEN, { accountId: 'team_books', kind: 'site', siteId: binding.siteId }]]);
     // Only the target the editor shows, the way it publishes: another is asked about by its own ID.
     expect(await c.hostingVisitorAccess('static', 'hb_000000000000000000000000')).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.hostingVisitorAccess('full', binding.id)).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.hostingVisitorAccess('server', binding.id)).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await c.hostingVisitorAccess('static', binding.id, 'yes')).toMatchObject({ ok: false, code: 'invalid' });
-    // Opened only by the project publishing there as it is: never one whose website is Password protected (#2620), where
-    // the team's sign-in may be what keeps visitors out.
-    const opens = () => asked.filter((x) => x[0] === 'open').length;
-    access = 'team';
-    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour') }] })).ok).toBe(true);
-    expect(await c.hostingVisitorAccess('static', binding.id, true)).toMatchObject({ ok: false, code: 'invalid', message: expect.stringMatching(/Password protected/) });
-    expect(opens()).toBe(1);
-    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
-    // Nor for a target changed while the host was being reached.
-    const other = await c.hostingCreateSite('netlify', 'team_books', 'other-shop');
-    if (!other.ok) throw new Error(other.message);
-    const internals = c as unknown as { hostingAccess: (...a: unknown[]) => Promise<unknown> };
-    const reach = internals.hostingAccess.bind(c);
-    let moved = false;
-    internals.hostingAccess = async (...a: unknown[]) => {
-      const got = await reach(...a);
-      if (!moved) {
-        moved = true;
-        await c.hostingSetBinding(netlifySite(other.site.id, other.site.name));
-      }
-      return got;
-    };
-    expect(await c.hostingVisitorAccess('static', binding.id, true)).toMatchObject({ ok: false, code: 'not-bound' });
-    expect(opens()).toBe(1);
-    internals.hostingAccess = reach;
-    const rebound = ((await c.hostingBinding()) as { binding: { id: string } }).binding.id;
+    expect(asked).toHaveLength(1);
     // Anything else the host says is not known; a refusal is said as the host's.
     access = 'members';
-    expect(await c.hostingVisitorAccess('static', rebound)).toEqual({ ok: true, access: 'unknown' });
+    expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'unknown' });
     c.hostingProviders = { netlify: { ...host.adapter, visitorAccess: async () => Promise.reject(new HostingError('auth-rejected', 'The host refused the token.')) } };
-    expect(await c.hostingVisitorAccess('static', rebound)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(await c.hostingVisitorAccess('static', binding.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
   });
 
   it('says a static Netlify site whose visitors are asked to sign in is not live, and why, and sends it again (#2815)', async () => {
@@ -2155,6 +2117,29 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(again).toMatchObject({ upToDate: true, receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] } } });
     expect(at.host.deploys.length).toBe(sent);
     expect(((await at.c.hostingBinding()) as { binding: { receipt: { smoke: unknown } } }).binding.receipt.smoke).toEqual({ status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] });
+  });
+
+  it('calls off asking visitors again, saying nothing is up to date and keeping the receipt (#2815)', async () => {
+    const { c, host } = await bound();
+    const first = await publish(c, 's');
+    if (!first.ok) throw new Error(first.message);
+    let asking = () => {};
+    c.hostingSmoke = {
+      fetch: ((_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          asking();
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        })) as typeof fetch,
+      budgetMs: 0,
+      backoffMs: [0]
+    };
+    const asked = new Promise<void>((resolve) => (asking = resolve));
+    const run = publish(c, 's2');
+    await asked;
+    expect(c.hostingCancel('s2')).toBe('requested');
+    expect(await run).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(host.deploys).toHaveLength(1);
+    expect(((await c.hostingBinding()) as { binding: { receipt: unknown } }).binding.receipt).toEqual(first.receipt);
   });
 
   it('asks visitors again when the website is up to date, saying a site made private since (#2815)', async () => {

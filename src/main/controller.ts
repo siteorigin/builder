@@ -9182,45 +9182,23 @@ export class Controller {
 
   /**
    * Who the live address of the open project's target is open to (#2815), for the way `mode` publishes, asked about
-   * the target `bindingId` the editor shows: with `open`, opened to anyone first. A host that cannot say is `unknown`.
+   * the target `bindingId` the editor shows. A host that cannot say is `unknown`.
    */
-  async hostingVisitorAccess(mode: unknown, bindingId: unknown, open?: unknown): Promise<HostingVisitorAccessResult> {
-    if (!isHostingPublishMode(mode) || typeof bindingId !== 'string' || (open !== undefined && typeof open !== 'boolean')) return { ok: false, code: 'invalid', message: 'That is not a site this project publishes to.' };
-    const s = this.session;
-    if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
-    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+  async hostingVisitorAccess(mode: unknown, bindingId: unknown): Promise<HostingVisitorAccessResult> {
+    if (!isHostingPublishMode(mode) || typeof bindingId !== 'string') return { ok: false, code: 'invalid', message: 'That is not a site this project publishes to.' };
     const bound = await this.hostingBinding(mode);
     if (!bound.ok) return bound;
     const binding = bound.binding;
-    if (!binding || binding.id !== bindingId) return changed;
+    if (!binding || binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     // A web server folder is open to whoever the author's server lets in (#2659).
-    if (binding.server) return { ok: true, access: 'unknown' };
+    if (binding.server || !this.hostingProviders[binding.provider]?.visitorAccess) return { ok: true, access: 'unknown' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
-    const target = { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId };
+    if (!access.adapter.visitorAccess) return { ok: true, access: 'unknown' };
     try {
-      // Each read has the adapter's own time limit, which says it ran out rather than that it was called off.
-      if (!open) return { ok: true, access: access.adapter.visitorAccess ? visitorAccessOf(await access.adapter.visitorAccess(access.token, target)) : 'unknown' };
-      if (!access.adapter.openToVisitors) return { ok: false, code: 'unavailable', message: 'The app cannot change who can see a site at this host.' };
-      const openTo = access.adapter.openToVisitors.bind(access.adapter);
-      // Opened only by the project that publishes there, as it is now, holding its claim from the last look to the
-      // host's answer: not one open read-only or closing, nor for a target changed meanwhile, nor where the host's
-      // sign-in may be what keeps visitors out (#2620): a website Password protected now, or the version live there
-      // published so, for either way of publishing to the same site.
-      const readOnly: HostingFailure = { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
-      let answer: HostingVisitorAccessResult = changed;
-      const ran = await s.whileOwner(async () => {
-        if (this.session !== s || this.closing || s.readOnly) return void (answer = readOnly);
-        if (passwordProtected(s.state.site)) return void (answer = { ok: false, code: 'invalid', message: 'This website is Password protected, so its site is left as it is: its host’s protection keeps visitors out.' });
-        const owner = this.deployOwner(s);
-        const [now, other] = await Promise.all([readDeployBinding(s.dir, owner, mode).catch(() => null), readDeployBinding(s.dir, owner, mode === 'static' ? 'full' : 'static').catch(() => null)]);
-        if (!now || now.id !== binding.id || !sameHostingTarget(now, binding)) return void (answer = changed);
-        const there = (b: HostingBinding | null) => !!b && b.provider === binding.provider && b.accountId === binding.accountId && b.kind === binding.kind && b.siteId === binding.siteId;
-        if (now.receipt?.hostProtected || (there(other) && other!.receipt?.hostProtected))
-          return void (answer = { ok: false, code: 'invalid', message: 'The version live there was published Password protected, and the host’s sign-in may be what keeps its visitors out. Publish the website as it is now first, then make it public.' });
-        answer = { ok: true, access: visitorAccessOf(await openTo(access.token, target)) };
-      });
-      return ran ? answer : readOnly;
+      // Read only: who can see it is changed at the host (the dialog links to where), never from here. The adapter's
+      // own time limit says it ran out rather than that it was called off.
+      return { ok: true, access: visitorAccessOf(await access.adapter.visitorAccess(access.token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId })) };
     } catch (e) {
       return this.hostingFailed(e, access.secrets);
     }
@@ -10055,6 +10033,10 @@ export class Controller {
           // What visitors get is asked again (#2815), at the address they use now: the site may have been made private at
           // the host since, with nothing of the website changed. Asked before the publish settles, so Cancel publish still
           // calls it off; one called off or closed is not known, and the receipt stays as it was.
+          // Nothing was sent, whatever the check says: marked so first, so a check cut short by a crash leaves no upload
+          // that never happened waiting to be heard of.
+          await (notSent as (() => Promise<void>) | null)?.();
+          notSent = null;
           let smoke: HostingSmoke | null = null;
           if (visitorCheck) {
             say('smoke');
@@ -10068,14 +10050,18 @@ export class Controller {
             if (asked.status !== 'interrupted') {
               smoke = asked;
               kept = { ...kept, url };
+            } else if (signal.aborted) {
+              // Called off while visitors were asked: nothing was sent, and what they get is not known, so nothing is
+              // said to be up to date.
+              outcome.result = fail('cancelled', HOSTING_CANCELLED);
+              return { ok: false, message: '', warnings: [] };
             }
             say('finalize');
           }
           // Settled: nothing is left to call off.
           run.finalizing = true;
-          // Nothing was sent, so the target holds what it did; and that is what this build is, as the record of that
-          // delivery now says. One with no record of it lists no version of its own: it delivered nothing.
-          await (notSent as (() => Promise<void>) | null)?.();
+          // The target holds what it did; and that is what this build is, as the record of that delivery now says. One
+          // with no record of it lists no version of its own: it delivered nothing.
           if (compared.recorded) await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: kept.url, delivery: kept.deployId, publishedAt: kept.publishedAt }, sent, warn);
           await this.refreshPublishing(s);
           const shown = clean(notes);

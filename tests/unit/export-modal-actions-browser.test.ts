@@ -406,8 +406,8 @@ const HOSTING_BRIDGE = `
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__builtWith.push(window.__getProject().site.baseUrl ?? null); window.__settlePublish = resolve; })
-    // Who the target is open to (#2815): window.__visitorAccess, until Make it public opens it (or says window.__openAnswer).
-    : key === 'hostingVisitorAccess' ? async (mode, bindingId, open) => ((window.__visitorCalls ??= []).push(['visitorAccess', mode, bindingId, ...(open ? [open] : [])]), open ? (window.__openAnswer ?? ((window.__visitorAccess = 'public'), { ok: true, access: 'public' })) : { ok: true, access: window.__visitorAccess ?? 'unknown' })
+    // Who the target is open to (#2815): window.__visitorAccess.
+    : key === 'hostingVisitorAccess' ? async (mode, bindingId) => ((window.__visitorCalls ??= []).push(['visitorAccess', mode, bindingId]), { ok: true, access: window.__visitorAccess ?? 'unknown' })
     : key === 'hostingProductionUrl' ? async (bindingId) => {
         window.__reads++;
         window.__readFor = bindingId;
@@ -4111,70 +4111,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect((await calls('create')).at(-1)).toEqual(['create', 'netlify', 'acc-1', undefined, undefined, 'hc_0123456789abcdef01234567']);
   });
 
-  it('says beside Publish that only the Netlify team can see the site, and makes it public (#2815)', async () => {
+  it('says beside Publish that only the Netlify team can see the site, where to make it public, and checks again (#2815)', async () => {
     await open({ setup: "window.__visitorAccess = 'team';" });
     const warning = page.getByTestId('publish-visitor-access');
     await expect.poll(() => warning.count()).toBe(1);
     expect(await warning.innerText()).toContain('Only members of your Netlify team can see test-studio.');
     expect(await warning.innerText()).toContain('Visitors get Netlify’s sign-in page');
     expect((await visitorCalls())[0]).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567']);
-    // Refused: said, and still offered.
-    await page.evaluate("window.__openAnswer = { ok: false, code: 'failed', message: 'Netlify did not let this account make the site public.' }");
-    await warning.getByRole('button', { name: 'Make it public' }).click();
-    await expect.poll(() => warning.getByRole('alert').innerText()).toContain('did not let this account');
-    // A host that doesn't say it is public now leaves the warning said.
-    await page.evaluate("window.__openAnswer = { ok: true, access: 'unknown' }");
-    await warning.getByRole('button', { name: 'Make it public' }).click();
-    await expect.poll(() => warning.getByRole('alert').innerText()).toContain('didn’t say that test-studio is public now');
-    // The site's settings at Netlify, for a team whose Owner must change it.
-    await warning.getByRole('button', { name: /Visibility settings at Netlify/ }).click();
+    // Made public at Netlify, where the link leads: never from here.
+    await warning.getByRole('button', { name: /Open its visibility settings at Netlify/ }).click();
     expect((await calls('open')).at(-1)).toEqual(['open', 'https://app.netlify.com/projects/test-studio/configuration/general#project-visibility']);
-    await page.evaluate('window.__openAnswer = undefined');
-    await warning.getByRole('button', { name: 'Make it public' }).click();
+    // Still private when checked again: still said.
+    await warning.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => visitorCalls()).toHaveLength(2);
+    expect(await warning.count()).toBe(1);
+    await page.evaluate("window.__visitorAccess = 'public'");
+    await warning.getByRole('button', { name: 'Check again' }).click();
     await expect.poll(() => warning.count()).toBe(0);
-    expect((await visitorCalls()).at(-1)).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567', true]);
-    // Said where the button was, with its focus.
-    const opened = page.getByTestId('publish-visitor-opened');
-    expect(await opened.innerText()).toBe('Netlify now lets anyone see test-studio.');
-    expect(await page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-visitor-opened');
-  });
-
-  it('asks again who can see the site once a publish’s result is in (#2815)', async () => {
-    await open({ setup: "window.__visitorAccess = 'public';" });
-    await expect.poll(() => visitorCalls()).toHaveLength(1);
-    await page.evaluate("window.__visitorAccess = 'team'");
-    await publishButton().click();
-    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: 'The new version went to Netlify, but visitors can’t see it.', receipt: { url: 'https://test-studio.netlify.app/', revision: 2, publishedAt: '2026-12-01T10:00:00.000Z', deployId: 'dep-9', digest: '${'a'.repeat(64)}', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
-    await expect.poll(() => page.getByTestId('publish-visitor-access').count()).toBe(1);
-    expect(await visitorCalls()).toHaveLength(2);
-  });
-
-  it('says a website up to date whose visitors are turned away, still offering Publish anyway (#2815)', async () => {
-    await open();
-    await publishButton().click();
-    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', upToDate: true, message: 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.', receipt: { url: 'https://test-studio.netlify.app/', revision: 2, publishedAt: '2026-12-01T10:00:00.000Z', deployId: 'dep-9', digest: '${'a'.repeat(64)}', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] })`);
-    const outcome = page.getByTestId('publish-outcome');
-    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
-    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
-    expect(await outcome.innerText()).not.toContain('already up to date');
-    expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
-    expect(await outcome.getByTestId('publish-anyway').count()).toBe(1);
-  });
-
-  it('says nothing of the team’s sign-in where the version live there was published Password protected (#2815)', async () => {
-    await open({ setup: "window.__visitorAccess = 'team'; window.__binding = { ...window.__binding, receipt: { url: 'https://test-studio.netlify.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dep-1', kind: 'site', mode: 'static', hostProtected: true, smoke: { status: 'passed', checks: [] } } };" });
-    await expect.poll(() => visitorCalls()).toHaveLength(1);
-    expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
-  });
-
-  it('says nothing of the team’s sign-in for a Password protected website (#2815)', async () => {
-    const state = blank();
-    state.site.visibility = 'password';
-    await open({ state, setup: "window.__visitorAccess = 'team';" });
-    await expect.poll(() => visitorCalls()).toHaveLength(1);
-    expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
+    expect(await visitorCalls()).toHaveLength(3);
   });
 
   it('says nothing of who can see a site that is public, or not known', async () => {

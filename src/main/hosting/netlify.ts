@@ -195,7 +195,6 @@ const MESSAGES = {
   rateLimited: 'Netlify is limiting requests just now: it takes a few deployments a minute and up to 100 a day. Wait a few minutes, then try again.',
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
-  notOpened: 'Netlify did not let this account make the site public. A team Owner can, unless the team keeps every project private: open its visibility settings at Netlify to see what it allows.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
   noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.',
@@ -627,19 +626,6 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       try {
         return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal));
       } catch (e) {
-        throw failure(e);
-      }
-    },
-
-    async openToVisitors(token, target, signal) {
-      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
-      try {
-        // The same field a site is made with (createSite), sent once: the project's claim is held while it is (controller.ts),
-        // and asking again is the author's to do.
-        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal, { method: 'PATCH', json: { sso_login: false }, attempts: 1 }));
-      } catch (e) {
-        // Refused for this token alone (a team member who may not change it, or a plan that keeps it): the dashboard can.
-        if (e instanceof NetlifyHttpError && (e.status === 403 || e.status === 422)) throw new HostingError('failed', MESSAGES.notOpened);
         throw failure(e);
       }
     },

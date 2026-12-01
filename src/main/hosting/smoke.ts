@@ -311,7 +311,7 @@ export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = 
   // Asked to sign in to the host (#2815): the site is private to the host's team, or behind its protection.
   if (!unavailable && !locked && failed.some((c) => c.answer === SIGN_IN))
     return host === 'Netlify'
-      ? 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website. The site is most likely private to your Netlify team. Make it public with Make it public beside Publish, or at Netlify in the site’s Who can see it settings (Project visibility), then publish again.'
+      ? 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website. The site is most likely private to your Netlify team. Make it public at Netlify, in the site’s Who can see it settings (Project visibility), then publish again.'
       : `The new version went to ${host}, but visitors can’t see it: ${host} asks them to sign in instead of showing the website. Turn off ${host}’s protection for the live address in the site’s settings there, then publish again.`;
   const said = failed.map((c) => {
     switch (c.kind) {

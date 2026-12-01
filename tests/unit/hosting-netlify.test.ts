@@ -437,22 +437,16 @@ describe('Netlify: who can see a site (#2815)', () => {
     expect(netlifyVisitorAccess(null)).toBe('unknown');
   });
 
-  it('asks the site who can see it, and opens it to anyone with the field a site is made with', async () => {
+  it('asks the site who can see it, and changes nothing there', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
     net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
     expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
-    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'PATCH' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, sso_login_context: 'all', has_password: false } } : undefined);
-    expect(await a.openToVisitors!(TOKEN, target)).toBe('public');
-    expect(net.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/sites/site_1', json: { sso_login: false } });
-    // A member who may not change it is told who can.
-    net.intercept = (r) => (r.method === 'PATCH' ? { status: 403, json: { message: 'Forbidden' } } : undefined);
-    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/A team Owner can, unless the team keeps every project private/) });
-    net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { errors: { sso_login: ['is locked by the team'] } } } : undefined);
-    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/open its visibility settings at Netlify/) });
+    expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
     net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
+    expect(await failing(a.visitorAccess!(TOKEN, { ...target, kind: 'pages' as never }))).toMatchObject({ code: 'not-found' });
   });
 });
 

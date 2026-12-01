@@ -206,8 +206,6 @@ export interface HostingProviderAdapter {
   checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
   /** Who the target's live address is open to (#2815), as the host says now. */
   visitorAccess?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingVisitorAccess>;
-  /** Open the target's live address to anyone (#2815), and say who it is open to then. */
-  openToVisitors?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingVisitorAccess>;
   /**
    * Renew a sign-in's access token with its refresh token (#2629): throws HostingRenewalRefused (credentials.ts) when
    * the host refuses it outright (`invalid_grant`, a 400 or 401), and anything else when it could not be asked or

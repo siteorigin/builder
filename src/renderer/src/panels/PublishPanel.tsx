@@ -839,7 +839,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'live' && outcome.upToDate ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
