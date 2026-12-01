@@ -1010,11 +1010,11 @@ export interface ChatContext {
    */
   scope?: ChatEditScope;
   /**
-   * The post open in the Posts workspace when the request was sent (written, or previewed), with its title then. The
-   * request is about that post: it may change only it until the author allows more, whatever page lies under the
-   * writer, so it is sent with no selection, component or scope. Absent for a request about a page or the site.
+   * The entry open in Content when the request was sent (written, or previewed), with its title and collection's entry
+   * noun then. The request is about that entry: it may change only it until the author allows more, whatever page lies
+   * under the writer, so it is sent with no selection, component or scope. Absent for a request about a page or the site.
    */
-  post?: { collectionId: string; entryId: string; title: string };
+  post?: { collectionId: string; entryId: string; title: string; noun?: string };
   /**
    * The collection layout open on the canvas when the request was sent (#679): its entry pages' layout, or with
    * `archive` its index layout, and the entry it was shown with (a sample, never what the request changes). The

@@ -1359,7 +1359,7 @@ function runTools(opts: {
       tools: [
         { name: 'read_collection_entry', ...describe('read_collection_entry'), parameters: pinned.read },
         { name: 'upsert_collection_entry', description: UPSERT_PINNED_ENTRY_DESCRIPTION, brief: UPSERT_PINNED_ENTRY_BRIEF, parameters: pinned.upsert },
-        // The post's pictures are library images, named by assetId (#1960).
+        // The entry's pictures are library images, named by assetId (#1960).
         plainTool('search_assets'),
         plainTool('request_clarification')
       ],

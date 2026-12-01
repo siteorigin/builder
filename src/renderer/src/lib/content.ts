@@ -9,7 +9,7 @@ import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, entryNounLower, collectionKind, feedsByDefault, inSentence, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries, withArticle } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -234,21 +234,7 @@ export function customCollectionOps(state: ProjectState, c: CustomCollection): {
   };
 }
 
-export { entryNoun };
-
-/**
- * A word with its indefinite article, by how it is said rather than spelled: "an essay", "a user story", "an hour",
- * "a one-pager", and an acronym by its first letter's name ("an FAQ", "a URL").
- */
-export function withArticle(word: string): string {
-  const w = word.trim();
-  // An initialism ("FAQ", "R&D", "B2B") is said by its letters' names; a long u ("unit", "user", "utility") and "one"
-  // start with a consonant sound, a silent h with a vowel.
-  const vowelSound = /^[A-Z][^\sa-z]*[A-Z]/.test(w)
-    ? /^[AEFHILMNORSX]/.test(w)
-    : /^(hour|honest|honou?r|heir)/i.test(w) || (!/^(uni(?![nmd])|us[eu]|ut[ei]|ur[aeio]|ubi|uku|eu|ewe|one\b|once)/i.test(w) && /^[aeiou]/i.test(w));
-  return `${vowelSound ? 'an' : 'a'} ${word}`;
-}
+export { entryNoun, entryNounLower, inSentence, withArticle };
 
 /** Nouns whose plural is themselves, and the common irregular ones, by their last word. */
 const SAME_PLURAL = new Set(['news', 'series', 'species', 'sheep', 'fish', 'staff', 'information', 'equipment', 'feedback', 'media', 'press']);
@@ -277,21 +263,6 @@ export function pluralNoun(noun: string): string {
 
 /** Whether a collection holds dated articles (the blog, or another editorial one): drawn with a newspaper wherever it is shown, and anything else as a page of its own. */
 export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) => !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
-
-/**
- * A name a person typed, as it reads inside a sentence ("Case Studies" → "case studies", "Follow-Up Note" →
- * "follow-up note"): each word that is only Title Case is lowered, while an acronym, a name with a capital past its
- * first letter ("FAQ", "R&D", "McKinsey", "iPhone") and a lone letter ("Plan B") keep their capitals.
- */
-export function inSentence(name: string): string {
-  // Words part at spaces, hyphens, dashes and slashes, and a quote or bracket before one doesn't hide it ("“Case Study”").
-  return name.replace(/[^\s\-–—/]+/g, (word) => word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase()));
-}
-
-/** The same, as it reads inside a sentence ("Delete this team member?"). */
-export function entryNounLower(collection: Pick<Collection, 'settings'> | undefined): string {
-  return inSentence(entryNoun(collection));
-}
 
 /**
  * What a previewed entry's status line says: a published entry as visitors see it, a draft as a draft only the author
