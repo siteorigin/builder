@@ -370,7 +370,11 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(note).toContain('Fail closed');
     expect(note).toContain('100,000 requests a day');
     // Its preview never serves the check, which Pages never serves either: it holds the key sessions are signed with.
-    for (const path of ['_worker.js', '_WORKER.JS']) expect([path, (await fetch(`${r.previewUrl}${path}`)).status]).toEqual([path, 404]);
+    for (const path of ['_worker.js', '_WORKER.JS', '/_worker.js', '%2F_worker.js', 'x/../_worker.js', 'x/%2E%2E/_worker.js']) {
+      const res = await fetch(`${r.previewUrl}${path}`);
+      expect([path, (await res.text()).includes('Written by SiteOrigin Builder')]).toEqual([path, false]);
+    }
+    expect((await fetch(`${r.previewUrl}_worker.js`)).status).toBe(404);
     expect((await fetch(r.previewUrl!)).status).toBe(200);
   });
 

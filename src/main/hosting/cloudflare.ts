@@ -82,6 +82,17 @@ const NO_GATE = 'Password protected is on, but the website was built without its
 /** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
 const FAIL_CLOSED_NEEDED =
   'Password protected is on, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+/**
+ * A `_worker.js` as `wrangler pages deploy` uploads one: a Worker upload of its own, serialized as a multipart body (its
+ * metadata naming the module as the main one, and the module itself).
+ */
+async function workerBundle(code: Buffer): Promise<ArrayBuffer> {
+  const bundle = new FormData();
+  bundle.set('metadata', JSON.stringify({ main_module: PAGES_GATE_FILE }));
+  bundle.set(PAGES_GATE_FILE, new Blob([new Uint8Array(code)], { type: 'application/javascript+module' }), PAGES_GATE_FILE);
+  return new Response(bundle).arrayBuffer();
+}
+
 /** Whether a Pages project, as Cloudflare describes it, keeps its files closed once its Worker can't run: set so, not by default. */
 const failsClosed = (v: unknown): boolean => isObject(v) && isObject(v.deployment_configs) && isObject(v.deployment_configs.production) && v.deployment_configs.production.fail_open === false;
 /** That the token may use neither Pages nor Workers in any account it reaches. */
@@ -485,15 +496,24 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         if (signal.aborted) throw new Stopped();
         form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
       }
-      // The password check as `wrangler pages deploy` sends a `_worker.js` it does not bundle: a part of its own, which
-      // Pages runs in front of every request (there is no `_routes.json` to send any around it) and never serves.
-      if (gate) form.append(PAGES_GATE_FILE, new Blob([new Uint8Array(await bytesOf(gate))], { type: 'application/javascript' }), PAGES_GATE_FILE);
+      // The password check as `wrangler pages deploy` sends a `_worker.js` (with or without bundling): a Worker upload of
+      // its own (its metadata naming the module, and the module) in the `_worker.bundle` part. Pages runs it in front of
+      // every request (there is no `_routes.json` to send any around it) and never serves it.
+      if (gate) form.append('_worker.bundle', new Blob([await workerBundle(await bytesOf(gate))]), '_worker.bundle');
     } catch (e) {
       throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
     // The deployment goes live as it is made: the project is still what it was (#2656).
     await request.beforeLive?.();
+    // And, for a protected website, still fails closed: set back since the upload began, nothing goes live (#2619).
+    if (request.passwordGate) {
+      try {
+        if (!failsClosed((await retried<unknown>(path, { auth: token, signal })).result)) throw new HostingError('failed', FAIL_CLOSED_NEEDED);
+      } catch (e) {
+        throw uploading(e, 'publish to Cloudflare Pages');
+      }
+    }
 
     let deployment: PagesDeployment | null;
     try {

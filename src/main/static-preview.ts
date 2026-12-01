@@ -81,8 +81,6 @@ export class StaticPreviews {
         // hidden file or folder is served, but for .well-known, which websites publish.
         if (pathname.split('/').some(hidden)) throw new Error('denied');
         let p = base ? pathname.slice(base.length) : pathname;
-        // Nor what Cloudflare Pages runs or routes by and never serves (a password-protected site's check, #2619).
-        if (/^\/(?:_worker\.js|_worker\.bundle|_routes\.json)(?:\/|$)/i.test(p)) throw new Error('denied');
         const realRoot = await fs.realpath(root);
         const contained = async (path: string) => {
           const real = await fs.realpath(normalize(join(root, path)));
@@ -102,6 +100,9 @@ export class StaticPreviews {
           p += 'index.html';
           real = await contained(p);
         }
+        // Nor what Cloudflare Pages runs or routes by and never serves (a password-protected site's check, #2619), by the
+        // file the address comes to, however it is spelled.
+        if (/^(?:_worker\.js|_worker\.bundle|_routes\.json)(?:\/|$)/i.test(relative(realRoot, real).split(sep).join('/'))) throw new Error('denied');
         const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
         const stat = await fs.stat(real);
         if (!stat.isFile()) throw new Error('not a file');

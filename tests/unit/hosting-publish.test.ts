@@ -1534,7 +1534,7 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
     return async (url: string, init?: RequestInit) => {
       gate ??= (async () => {
         const file = join(temp('gate'), 'worker.mjs');
-        writeFileSync(file, cf.deployments.at(-1)!.parts['_worker.js']);
+        writeFileSync(file, cf.deployments.at(-1)!.worker!.modules['_worker.js'].text);
         return import(pathToFileURL(file).href);
       })();
       const files = { fetch: async () => new Response('<h1>Home</h1>', { headers: { 'content-type': 'text/html' } }) };
@@ -1550,8 +1550,8 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
     if (!r.ok) throw new Error(r.message);
     expect(r.receipt).toMatchObject({ kind: 'pages', mode: 'static', smoke: { status: 'passed' } });
     const [deployed] = cf.deployments;
-    expect(isWorkerGate(deployed.parts['_worker.js'])).toBe(true);
-    expect(deployed.fields).toContain('_worker.js');
+    expect(isWorkerGate(deployed.worker!.modules['_worker.js'].text)).toBe(true);
+    expect(deployed.fields).toContain('_worker.bundle');
     expect(Object.keys(deployed.manifest)).not.toContain('/_worker.js');
     // The rules still go up beside it, applied to what a visitor with the password is sent.
     expect(deployed.parts._redirects).toContain('/old/');

@@ -109,7 +109,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     pageCap: 50,
     /** Assets kept, by key: their bytes and type. */
     assets: new Map<string, { bytes: Buffer; contentType: string }>(),
-    deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[] }[],
+    deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[]; worker?: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } }[],
     /** A project's deployment rolled back to, by its name, in place of its last (#2656). */
     canonical: new Map<string, string>(),
     /** The stages each deployment is said to be at, the first as it is made and one more each time it is asked after. */
@@ -515,8 +515,21 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
         }
         const manifest = JSON.parse(String(form.get('manifest'))) as Record<string, string>;
         if (Object.values(manifest).some((k) => !cf.assets.has(k))) return refusal(400, 8000096, 'The manifest names files that were never uploaded.');
+        // A `_worker.js` goes up as wrangler sends one: a Worker upload of its own in `_worker.bundle`, read as Pages reads it.
+        if (fields.includes('_worker.js')) return refusal(400, 8000000, 'Unexpected field _worker.js.');
+        let worker: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } | undefined;
+        if (parts['_worker.bundle'] !== undefined) {
+          const boundary = parts['_worker.bundle'].match(/^--(\S+)\r?\n/)?.[1];
+          const bundle = boundary ? await new Response(parts['_worker.bundle'], { headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } }).formData().catch(() => null) : null;
+          const metadata = bundle ? (JSON.parse(String(bundle.get('metadata') ?? 'null')) as Record<string, unknown> | null) : null;
+          const modules: Record<string, { type: string; text: string }> = {};
+          for (const [k, v] of bundle?.entries() ?? []) if (k !== 'metadata' && typeof v !== 'string') modules[k] = { type: v.type, text: await v.text() };
+          const main = typeof metadata?.main_module === 'string' ? modules[metadata.main_module] : undefined;
+          if (!metadata || !main || main.type !== 'application/javascript+module') return refusal(400, 8000000, 'The Worker bundle could not be read.');
+          worker = { metadata, modules };
+        }
         const id = `0b5c9e2a-1f3d-4e6a-8b7c-${String(cf.deployments.length + 1).padStart(12, '0')}`;
-        cf.deployments.push({ id, project: found.name, manifest, parts, fields });
+        cf.deployments.push({ id, project: found.name, manifest, parts, fields, ...(worker ? { worker } : {}) });
         polled.set(id, 0);
         return envelope(deployment(id, 0));
       }

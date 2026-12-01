@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { hashSitePassword, type SitePassword } from '@shared/site-visibility';
 import { isLockHtml, lockAnswerProblem, PasswordBuildError, SESSION_COOKIE, sessionValue, UNLOCK_PATH } from '../../src/main/password-gate';
-import { isWorkerGate, PAGES_GATE_FILE, protectPagesSite, protectWorkerSite, WORKER_GATE_NOTE, WORKER_SITE_MODULE, workerPasswordModule } from '../../src/main/password-gate-worker';
+import { isWorkerGate, PAGES_GATE_FILE, protectPagesSite, protectWorkerSite, rewriteRule, WORKER_GATE_NOTE, WORKER_SITE_MODULE, workerPasswordModule } from '../../src/main/password-gate-worker';
 
 const dirs: string[] = [];
 type Globals = { __siteWorkerAnswered?: string[] };
@@ -234,8 +234,10 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     // Nor under a rule that would show another address's content at one the lock page loads before the password.
     const proxied = join(temp(), 'build');
     siteFiles(proxied);
-    put(join(proxied, '_redirects'), '/shop/old/ /shop/about/ 301\n# /x /y 200\n/shop/favicon.svg /shop/files/brochure.pdf 200\n');
-    await expect(protectPagesSite(proxied, '/shop', state(), await record())).rejects.toThrow('/shop/favicon.svg /shop/files/brochure.pdf 200');
+    put(join(proxied, '_redirects'), '/shop/old/ /shop/about/ 301\n# /x /y 200\n/shop/favicon.svg /shop/files/brochure.pdf 0200\n');
+    await expect(protectPagesSite(proxied, '/shop', state(), await record())).rejects.toThrow('/shop/favicon.svg /shop/files/brochure.pdf 0200');
+    expect(rewriteRule('/a /b 301\n/c /d 302')).toBeUndefined();
+    for (const status of ['200', '200!', '0200', '200.0']) expect(rewriteRule(`/a /b 301\n/c /d ${status}`)).toBe(`/c /d ${status}`);
     expect(existsSync(join(proxied, PAGES_GATE_FILE))).toBe(false);
     const redirected = join(temp(), 'build');
     siteFiles(redirected);
@@ -310,6 +312,15 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
     const { worker, key } = await workerSite();
     expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
     await expect(protectWorkerSite(worker, join(worker, '../client'), '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+    // Nor to one whose static assets would show another address's content at a lock page file's.
+    const project = temp();
+    const rewritten = join(project, 'worker');
+    put(join(rewritten, 'index.js'), 'export default {}');
+    put(join(rewritten, 'wrangler.json'), JSON.stringify({ main: 'index.js', assets: { directory: '../client' } }));
+    siteFiles(join(project, 'client', 'shop'));
+    put(join(project, 'client', '_redirects'), '/shop/favicon.svg /shop/files/brochure.pdf 200\n');
+    await expect(protectWorkerSite(rewritten, join(project, 'client'), '/shop', state(), await record())).rejects.toThrow('on Cloudflare Workers');
+    expect(existsSync(join(rewritten, WORKER_SITE_MODULE))).toBe(false);
     const other = join(temp(), 'worker');
     put(join(other, 'index.js'), 'export default {}');
     put(join(other, 'wrangler.json'), JSON.stringify({ main: 'other.js' }));

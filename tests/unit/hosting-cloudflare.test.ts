@@ -565,8 +565,9 @@ describe('publishing a website by Direct Upload', () => {
       const outcome = await deploy(adapter, protectedSite(), { passwordGate: true }).run;
       expect(outcome.url).toBe('https://bookshop-4xk.pages.dev/');
       const [made] = cf.deployments;
-      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.js']);
-      expect(made.parts['_worker.js']).toBe(GATE);
+      // As wrangler sends a _worker.js: a Worker upload of its own, the module named as its main one.
+      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle']);
+      expect(made.worker).toEqual({ metadata: { main_module: '_worker.js' }, modules: { '_worker.js': { type: 'application/javascript+module', text: GATE } } });
       expect(Object.keys(made.manifest)).not.toContain('/_worker.js');
       expect(Object.keys(made.manifest)).toContain('/index.html');
       // Set to fail closed (as Cloudflare would otherwise serve the files without the check once the requests run out),
@@ -575,9 +576,19 @@ describe('publishing a website by Direct Upload', () => {
       expect(cf.requests[patch].json).toEqual({ deployment_configs: { production: { fail_open: false } } });
       expect(patch).toBeLessThan(cf.requests.findIndex((r) => r.path.startsWith('/pages/assets/')));
       expect(project(cf).failOpen).toBe(false);
+      // Read again just before the deployment: set back to fail open meanwhile, nothing goes live.
+      cf.hook = (r) => {
+        if (r.path.startsWith('/pages/assets/upsert-hashes')) project(cf).failOpen = true;
+        return undefined;
+      };
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('fail closed') });
+      expect(cf.deployments).toHaveLength(1);
+      cf.hook = null;
+      project(cf).failOpen = false;
+      cf.requests.splice(0);
       // A project already set so is left as it is.
       await deploy(adapter, protectedSite(), { passwordGate: true }).run;
-      expect(cf.requests.filter(isPatch)).toHaveLength(1);
+      expect(cf.requests.filter(isPatch)).toHaveLength(0);
     });
 
     it('refuses a protected website without its check, or with another _worker.js, before anything is changed or uploaded', async () => {
