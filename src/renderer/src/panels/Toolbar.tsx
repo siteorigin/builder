@@ -171,6 +171,15 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
+  // A host's widest end (the live Share pill) leaves the overflow toolbar no room for the AI toggle: it joins Zoom and
+  // Preview colors in More, and the save state still says when the AI works or waits (#2895). Covered, the canvas has
+  // no More, and the toggle takes its place.
+  const aiInMore = tier === 'overflow' && session === 'hosting' && !covered;
+  const aiOffered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
+  // There, More carries the AI's run mark in its place.
+  const aiRun = useAiRunMark();
+  const moreRun = aiInMore && aiOffered ? aiRun : null;
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
   // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
@@ -410,7 +419,12 @@ export function Toolbar() {
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
   // Covered, the canvas has none of them, and there is no More (#2887).
-  moreRows.current = [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])];
+  moreRows.current = [
+    { heading: 'Zoom' },
+    ...zoomItems,
+    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []),
+    ...(aiInMore && aiOffered ? [{ separator: true }, { label: aiOpen ? 'Hide AI' : 'Show AI', icon: <Sparkles />, onSelect: () => setState({ aiOpen: !aiOpen }) }] : [])
+  ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
   // (#766) has only Leave in place of the project items: the host's project is the host's to open, copy and close.
@@ -664,18 +678,20 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
-        <AiToggle />
+        {!aiInMore && <AiToggle />}
         {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
         {tier === 'overflow' && !covered && (
           <button
             key="more"
             className="icon-btn toolbar-more"
             {...menu.triggerProps('more')}
-            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ' and preview colors' : ''}`}
+            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}${aiInMore && aiOffered ? ' and AI' : ''}`}
             aria-label="More"
+            aria-description={moreRun ? `AI: ${moreRun.label}` : undefined}
             onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
           >
             <Ellipsis />
+            {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
           </button>
         )}
         {/* The shown project's pinned notes (#770), the host's own or, in the remote shell, the host's. */}

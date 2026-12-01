@@ -210,6 +210,32 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(problems).toEqual([]);
   });
 
+  it("offers a host's AI from More where the overflow toolbar has no room for its toggle (#2895)", async () => {
+    const page = await open('win32', 1100);
+    const set = (patch: unknown) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+    const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await set({ ...statuses.find(([s]) => s === 'hosting')![2], aiOpen: false });
+    await frames();
+    expect(await page.locator('.toolbar').getAttribute('data-tier')).toBe('overflow');
+    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(0);
+    await page.locator('.toolbar-more').click();
+    await page.getByRole('menuitem', { name: 'Show AI' }).click();
+    await page.locator('.toolbar-more').click();
+    expect(await page.getByRole('menuitem', { name: 'Hide AI' }).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    // Covered, the canvas has no More, and the toggle takes its place.
+    await set({ workspace: 'seo' });
+    await frames();
+    expect(await page.locator('.toolbar-more').count()).toBe(0);
+    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(1);
+    // Out of the session, the toggle stays in the bar beside More.
+    await set({ workspace: null, live: { phase: 'idle', lastError: null } });
+    await frames();
+    expect(await page.locator('.toolbar-more').count()).toBe(1);
+    expect(await page.locator('.toolbar .ai-toggle').count()).toBe(1);
+    await page.context().close();
+  });
+
   it('stays one 52px row at the 1100px minimum window and wider', async () => {
     const page = await open('darwin', 1100);
     for (const width of [1100, 1280, 1440]) {
