@@ -1,6 +1,6 @@
 import type { SiteDoc } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
-import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, holdingMode, ownHoldingText, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
+import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, holdingMode, maintenanceSignalNote, ownHoldingText, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
 
 /** The section's closed heading: the site's state while it is anything but Public and open to search engines. */
@@ -35,6 +35,8 @@ export function SiteVisibilityFields({ site, onChange }: { site: SiteDoc; onChan
   const own = ownHoldingText(site);
   // The placeholders show the defaults of the mode shown, or Coming soon's while the site is Public.
   const defaults = HOLDING_DEFAULTS[held ?? 'coming-soon'];
+  // In Maintenance, whether search engines are told the site is coming back (HTTP 503, #2617) where it is delivered.
+  const signal = maintenanceSignalNote(site);
   return (
     <>
       <div id="site-visibility-mode">
@@ -59,6 +61,11 @@ export function SiteVisibilityFields({ site, onChange }: { site: SiteDoc; onChan
           <Field label="Message" controlId="site-holding-message" hint="A blank line starts a new paragraph.">
             <DraftInput id="site-holding-message" multiline rows={3} limit={HOLDING_MESSAGE_MAX} keep="site:holdingMessage" value={own.message} placeholder={defaults.message} onCommit={(v) => onChange({ holdingMessage: v }, 'Change the holding page message')} />
           </Field>
+          {signal && (
+            <div className="field-hint" data-testid="site-maintenance-signal">
+              {signal}
+            </div>
+          )}
         </div>
       )}
       <SwitchRow

@@ -47,6 +47,19 @@ describe('Site visibility', () => {
     expect(held).toContain('one holding page at every address while the site is being worked on');
   });
 
+  it('says in Maintenance whether search engines are told the site is coming back where it is delivered (#2617)', () => {
+    const note = (html: string) => html.match(/data-testid="site-maintenance-signal"[^>]*>([^<]*)</)?.[1];
+    // A static site can never send it.
+    expect(note(shown({ visibility: 'maintenance' }))).toContain('search engines get no “come back later” signal: a static site can’t answer HTTP 503');
+    // A full site sends it as a Node.js server or on Cloudflare Workers, and not on Vercel or Netlify.
+    const full = note(shown({ visibility: 'maintenance', deployTarget: 'node' }))!;
+    expect(full).toContain('Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After');
+    expect(full).toContain('Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.');
+    // Coming soon and Public say nothing of it.
+    expect(note(shown({ visibility: 'coming-soon' }))).toBeUndefined();
+    expect(note(shown({ deployTarget: 'node' }))).toBeUndefined();
+  });
+
   it('shows the holding modes’ own Hide from search engines while held, on unless turned off', () => {
     const control = (html: string) => html.match(/<[^>]*id="site-noindex"[^>]*>/)![0];
     expect(control(shown({ visibility: 'coming-soon' }))).toContain('aria-checked="true"');
