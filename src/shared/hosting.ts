@@ -137,11 +137,17 @@ export interface HostingDomain {
   status: HostingDomainStatus;
   /** Why the host gave up: only a `failed` domain has one. */
   reason?: string;
-  /** The records still needed for it to go live: none once they are in place, or while the host is handling them itself. */
+  /**
+   * The records still needed for it to go live, every one of them (each `or` stands in for its own record alone): an
+   * ownership check the host asks for first (a TXT record) among them. None once they are in place, or while the host
+   * is handling them itself.
+   */
   records: HostingDnsRecord[];
   /**
-   * The host can take the domain only once its DNS is managed there (an apex at Cloudflare), and it is not yet: the
-   * author moves its DNS in the host's own dashboard, or uses a subdomain. The app never moves it.
+   * The host can take the domain only once its DNS is managed there (an apex on a Cloudflare Pages project), and it is
+   * not yet: the author moves its DNS in the host's own dashboard, or uses a subdomain where the host takes one on
+   * outside DNS. The app never moves it. A host that will not take the domain at all until then refuses it instead
+   * (`managed-dns-required`), as a Cloudflare Worker does a subdomain too.
    */
   needsManagedDns: boolean;
 }
@@ -156,11 +162,13 @@ const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
  */
 export function hostingDomainName(input: unknown): string | null {
   if (typeof input !== 'string') return null;
-  const raw = input.trim().replace(/\.$/, '');
-  if (!raw || raw.length > 253 || /[\s/\\:@?#*%\[\]]/.test(raw)) return null;
+  const raw = input.trim();
+  // Control characters are refused rather than dropped, as the URL parser would; the length is checked on the ASCII form.
+  if (!raw || raw.length > 1024 || /[\s\x00-\x1f\x7f/\\:@?#*%[\]]/.test(raw)) return null;
   let name: string;
   try {
-    name = new URL(`http://${raw}`).hostname;
+    // Lower case, the ASCII form of an internationalized name, and its other full stops (`。`) as `.`.
+    name = new URL(`http://${raw}`).hostname.replace(/\.$/, '');
   } catch {
     return null;
   }

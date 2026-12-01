@@ -32,6 +32,12 @@ describe('a domain an author can attach', () => {
     expect(hostingDomainName('example.com')).toBe('example.com');
     expect(hostingDomainName('  WWW.Example.COM.  ')).toBe('www.example.com');
     expect(hostingDomainName('shop.example.co.uk')).toBe('shop.example.co.uk');
+    expect(hostingDomainName('shop2.example')).toBe('shop2.example');
+    // Other full stops are full stops, a root one included; the length that counts is the ASCII form's.
+    expect(hostingDomainName('example。com。')).toBe('example.com');
+    const long = `${'ü'.repeat(40)}.${'ü'.repeat(40)}.${'ü'.repeat(40)}.${'ü'.repeat(40)}.example`;
+    expect(hostingDomainName(long.normalize('NFD'))).toBe(hostingDomainName(long));
+    expect(hostingDomainName(long)).toMatch(/^xn--/);
     expect(hostingDomainName('bücher.example')).toBe('xn--bcher-kva.example');
     expect(hostingDomainName('xn--bcher-kva.example')).toBe('xn--bcher-kva.example');
   });
@@ -47,6 +53,13 @@ describe('a domain an author can attach', () => {
       'example.com?x=1',
       '*.example.com',
       '192.168.0.1',
+      '127.1',
+      '2130706433',
+      '0x7f.1',
+      '%65xample.com',
+      'example.com\u0000',
+      'exa\tmple.com',
+      'under_score.example.com',
       '[::1]',
       'localhost',
       'exa mple.com',
@@ -68,6 +81,7 @@ describe('the fake host’s domains', () => {
     expect(fakeHost().adapter.capabilities.targets.site?.domains).toBe(true);
     const cf = fakeHost({ provider: 'cloudflare' }).adapter.capabilities.targets;
     expect([cf.pages?.domains, cf.worker?.domains]).toEqual([true, true]);
+    expect(fakeHost({ provider: 'vercel' }).adapter.capabilities.targets.site?.domains).toBe(true);
     const none = fakeHost({ domains: false }).adapter;
     expect([none.addDomain, none.listDomains, none.getDomain, none.removeDomain]).toEqual([undefined, undefined, undefined, undefined]);
   });
@@ -78,12 +92,32 @@ describe('the fake host’s domains', () => {
     expect(d).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }], needsManagedDns: false });
     expect(await a.listDomains(FAKE_HOST_TOKEN, target)).toEqual([d]);
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual(d);
+    // Another site of the host's has none of it.
+    const other = await a.createSite(FAKE_HOST_TOKEN, { accountId: 'team_books', name: 'other', kind: 'site' });
+    const elsewhere: EnvTarget = { accountId: 'team_books', kind: 'site', siteId: other.id };
+    expect(await refusal(a.getDomain(FAKE_HOST_TOKEN, elsewhere, 'www.example.com'))).toBe('not-found');
+    expect(await a.listDomains(FAKE_HOST_TOKEN, elsewhere)).toEqual([]);
+  });
+
+  it('points a subdomain at the address the host serves a target at, one it has made up no address for included', async () => {
+    const cf = fakeHost({ provider: 'cloudflare' });
+    const worker = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_books', name: 'shopfront', kind: 'worker' });
+    worker.url = null;
+    const d = await cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_books', kind: 'worker', siteId: worker.id }, 'shop.example.com');
+    expect(d.records).toEqual([{ type: 'CNAME', name: 'shop.example.com', value: 'shopfront.workers.dev' }]);
+  });
+
+  it('never takes the host’s own address for a target as one of the author’s domains', async () => {
+    const { a, target } = await bound();
+    expect(await refusal(a.addDomain(FAKE_HOST_TOKEN, target, 'bookshop.netlify.app'))).toBe('invalid');
+    expect(await a.listDomains(FAKE_HOST_TOKEN, target)).toEqual([]);
   });
 
   it('attaches an apex on outside DNS waiting for an ALIAS, or an A record where the DNS host has no ALIAS', async () => {
     const { a, target } = await bound();
     const d = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
     expect(d.needsManagedDns).toBe(false);
+    expect(d.status).toBe('waiting-dns');
     expect(d.records).toEqual([{ type: 'ALIAS', name: 'example.com', value: FAKE_APEX_TARGET, or: [{ type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }] }]);
   });
 
@@ -105,14 +139,27 @@ describe('the fake host’s domains', () => {
     host.progressDomain('www.example.com', { status: 'verifying' });
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).not.toHaveProperty('reason');
     expect(() => host.progressDomain('www.example.com', { status: 'failed' })).toThrow(/says why/);
+    expect(() => host.progressDomain('www.example.com', { status: 'failed', reason: undefined })).toThrow(/says why/);
+    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toMatchObject({ status: 'verifying' });
+  });
+
+  it('fails a domain still waiting for its DNS, with no records left to add', async () => {
+    const { a, host, target } = await bound();
+    await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com');
+    host.progressDomain('www.example.com', { status: 'failed', reason: 'The DNS records were not found in time.' });
+    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({ name: 'www.example.com', status: 'failed', reason: 'The DNS records were not found in time.', records: [], needsManagedDns: false });
   });
 
   it('lists every record still needed, a verification TXT record beside the routing one', async () => {
     const { a, host, target } = await bound();
     const d = await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com');
     const challenge = { type: 'TXT' as const, name: '_fakehost-challenge.www.example.com', value: 'fh-verify=7c1e9a' };
-    host.progressDomain('www.example.com', { records: [...d.records, challenge] });
-    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).records).toEqual([...d.records, challenge]);
+    const second = { type: 'TXT' as const, name: '_fakehost-challenge.www.example.com', value: 'fh-verify=93bd02' };
+    const given = structuredClone([...d.records, challenge, second]);
+    host.progressDomain('www.example.com', { records: given });
+    // What the test handed the host is its own: changing it after changes nothing at the host.
+    given[0].value = 'changed.example';
+    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).records).toEqual([...d.records, challenge, second]);
     // The routing record in place: only the challenge is still needed.
     host.progressDomain('www.example.com', { status: 'waiting-dns', records: [challenge] });
     expect((await a.listDomains(FAKE_HOST_TOKEN, target))[0].records).toEqual([challenge]);
@@ -122,7 +169,7 @@ describe('the fake host’s domains', () => {
     const { a, host, target } = await bound({ apexDns: 'wait' });
     const apex = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
     expect(apex).toEqual({ name: 'example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
-    expect((await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).needsManagedDns).toBe(false);
+    expect(await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }], needsManagedDns: false });
     // Its DNS moved to the host: it goes on to be verified, no longer waiting for that.
     host.progressDomain('example.com', { status: 'verifying' });
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'example.com')).toMatchObject({ status: 'verifying', needsManagedDns: false });
@@ -133,6 +180,8 @@ describe('the fake host’s domains', () => {
     expect(await refusal(a.addDomain(FAKE_HOST_TOKEN, target, 'example.com'))).toBe('managed-dns-required');
     expect(await a.listDomains(FAKE_HOST_TOKEN, target)).toEqual([]);
     expect(await refusal(a.getDomain(FAKE_HOST_TOKEN, target, 'example.com'))).toBe('not-found');
+    // A subdomain it takes on outside DNS.
+    expect((await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).records).toHaveLength(1);
   });
 
   it('reports a domain added again as it is, and refuses one another site has', async () => {
@@ -145,6 +194,17 @@ describe('the fake host’s domains', () => {
     const otherTarget: EnvTarget = { accountId: 'team_books', kind: 'site', siteId: other.id };
     expect(await refusal(a.addDomain(FAKE_HOST_TOKEN, otherTarget, 'www.example.com'))).toBe('domain-in-use');
     expect(await a.listDomains(FAKE_HOST_TOKEN, otherTarget)).toEqual([]);
+    // Removing it from a site that does not have it leaves it where it is.
+    await a.removeDomain(FAKE_HOST_TOKEN, otherTarget, 'www.example.com');
+    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).status).toBe('live');
+  });
+
+  it('refuses a domain one kind of target has to another kind, in another account', async () => {
+    const cf = fakeHost({ provider: 'cloudflare' });
+    const pages = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_books', name: 'shop', kind: 'pages' });
+    const worker = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_empty', name: 'shop', kind: 'worker' });
+    await cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_books', kind: 'pages', siteId: pages.id }, 'www.example.com');
+    expect(await refusal(cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_empty', kind: 'worker', siteId: worker.id }, 'www.example.com'))).toBe('domain-in-use');
   });
 
   it('removes a domain from its target alone, and removing one it does not have does nothing', async () => {
@@ -165,7 +225,13 @@ describe('the fake host’s domains', () => {
 
   it('refuses another token, a target it has none of, and a name that is not a domain', async () => {
     const { a, target } = await bound();
-    expect(await refusal(a.addDomain('nfp_wrongwrongwrongwrong', target, 'example.com'))).toBe('auth-rejected');
+    for (const call of [
+      a.addDomain('nfp_wrongwrongwrongwrong', target, 'example.com'),
+      a.listDomains('nfp_wrongwrongwrongwrong', target),
+      a.getDomain('nfp_wrongwrongwrongwrong', target, 'example.com'),
+      a.removeDomain('nfp_wrongwrongwrongwrong', target, 'example.com')
+    ])
+      expect(await refusal(call)).toBe('auth-rejected');
     expect(await refusal(a.listDomains(FAKE_HOST_TOKEN, { ...target, siteId: 'site-99' }))).toBe('not-found');
     expect(await refusal(a.addDomain(FAKE_HOST_TOKEN, target, 'https://example.com'))).toBe('invalid');
     expect(await refusal(a.addDomain(FAKE_HOST_TOKEN, target, 'Example.com'))).toBe('invalid');
@@ -177,5 +243,9 @@ describe('the fake host’s domains', () => {
     d.status = 'live';
     d.records.length = 0;
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME' }] });
+    const apex = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
+    apex.records[0].or![0].value = '203.0.113.9';
+    (await a.listDomains(FAKE_HOST_TOKEN, target))[1].records[0].or![0].value = '203.0.113.9';
+    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'example.com')).records[0].or).toEqual([{ type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }]);
   });
 });

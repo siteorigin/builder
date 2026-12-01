@@ -896,9 +896,19 @@ describe('publishing a full site (#2522, #2524)', () => {
       c.hostingProviders = { netlify: { ...host.adapter, [m]: undefined } };
       expect(await caps(), m).toBe(false);
     }
-    // A claim that is not `true` is no claim.
+    // A claim that is not `true` is no claim, and a method that is not a function is none.
     c.hostingProviders = { netlify: { ...host.adapter, capabilities: { targets: { site: { modes: ['static'], env: false, domains: 'yes' as unknown as boolean } } } } };
     expect(await caps()).toBe(false);
+    c.hostingProviders = { netlify: { ...host.adapter, getDomain: {} as never } };
+    expect(await caps()).toBe(false);
+  });
+
+  it('offers domains on each kind of target by its own claim', async () => {
+    const { c } = await site();
+    const cf = fakeHost({ provider: 'cloudflare', capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: false } } } });
+    c.hostingProviders = { cloudflare: cf.adapter };
+    const targets = ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: { targets: Record<string, { domains: boolean }> } }> }).connections.find((x) => x.provider === 'cloudflare')!.capabilities.targets;
+    expect([targets.pages?.domains, targets.worker?.domains]).toEqual([true, false]);
   });
 
   it('refuses a full site the website, the target or the host cannot take, with a clear message, before anything is built', async () => {

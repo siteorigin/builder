@@ -114,14 +114,16 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
      * the wait for managed DNS once it is past `waiting-dns`, and a `failed` one needs `reason`. Anything else given
      * (records, a reason) is taken as it is. Throws when no target has it.
      */
-    progressDomain(name: string, change: Partial<HostingDomain>) {
+    progressDomain(name: string, change: Partial<Omit<HostingDomain, 'name'>>) {
       const d = [...domains.values()].map((m) => m.get(name)).find((x) => !!x);
       if (!d) throw new Error(`The fake host has no domain ${name}.`);
       const status = change.status ?? d.status;
-      if (status === 'failed' && !(change.reason ?? d.reason)) throw new Error('A failed domain says why.');
       const past = status !== 'waiting-dns';
-      Object.assign(d, { ...(past ? { records: [], needsManagedDns: false } : {}), ...change, status });
-      if (status !== 'failed') delete d.reason;
+      const next: HostingDomain = { ...d, ...(past ? { records: [], needsManagedDns: false } : {}), ...structuredClone(change), name: d.name, status };
+      if (status !== 'failed') delete next.reason;
+      else if (!next.reason) throw new Error('A failed domain says why.');
+      Object.assign(d, next);
+      if (!next.reason) delete d.reason;
     },
     adapter: {
       id: provider,
@@ -210,6 +212,8 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
       authorized(token);
       const site = targetOf(target, target.kind);
       named(name);
+      // The host's own address for a target is never one of the author's domains.
+      if (sites.some((s) => s.url && new URL(s.url).hostname === name)) throw new HostingError('invalid', `${name} is the host's own address.`);
       const own = onTarget(target);
       const kept = own.get(name);
       if (kept) return copyDomain(kept);
