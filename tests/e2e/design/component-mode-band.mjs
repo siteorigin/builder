@@ -144,8 +144,8 @@ const previewRoot = (id) => frame.locator(`[data-so-ctx="preview:${id}|preview"]
 // ---- Edit everywhere, entered from the placement's Inspector ----
 await openRail('Layers');
 await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Pricing panel' }).first().click();
-const tab = win.locator('#dock-tab-inspect');
-if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+const tab = win.locator('.rail-right [data-rail="inspect"]');
+if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
 const compSection = win.locator('#dock-panel-inspect .section-head', { hasText: 'Component' }).first();
 await compSection.waitFor();
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();

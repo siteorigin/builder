@@ -4135,7 +4135,11 @@ const COVERING: Record<'seo' | 'site' | 'write', string> = { seo: 'the SEO view'
 function WorkspaceNote({ workspace }: { workspace: 'seo' | 'site' | 'write' }) {
   return (
     <div className="panel-body insp" key={`covered:${workspace}`}>
-      <p className="insp-note muted insp-workspace-note">Nothing to inspect in {COVERING[workspace]}.</p>
+      {/* F6 lands on the line, the Inspector having nothing else to focus (lib/pane-cycle). The canvas is covered, so a
+          click that focuses it takes nothing from a selection on the page. */}
+      <p className="insp-note muted insp-workspace-note" tabIndex={-1}>
+        Nothing to inspect in {COVERING[workspace]}.
+      </p>
     </div>
   );
 }

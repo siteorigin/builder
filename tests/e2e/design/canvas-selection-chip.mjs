@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { _electron as electron } from 'playwright';
-import { createProject, launchEnv } from '../harness.mjs';
+import { createProject, launchEnv, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('canvas selection chip capture: set DESIGN_CAPTURE=1 to run');
@@ -237,7 +237,7 @@ await deepPick(frame.getByText('Materials & color', { exact: true }).first());
 await chipSays('of 3');
 await shot('phone-card', '.ov-chip', { themes: LIGHT, pad: { left: 40, right: 40, up: 30, down: 200 } });
 // The same with the inspector showing, so the chip has no Inspect button to offer.
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 await win.locator('#dock-panel-inspect').waitFor({ timeout: 8000 });
 await pause(600);
 await chipSays('of 3');
@@ -259,7 +259,7 @@ await clearSelection();
 if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 await pause(500);
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click().catch(() => {});
+await showRightPanel(win, 'inspect').catch(() => {});
 await pause(300);
 const componentSection = win.locator('.section-head', { hasText: 'Component' }).first();
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();

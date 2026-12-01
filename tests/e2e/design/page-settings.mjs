@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openAppSettings } from '../harness.mjs';
+import { openAppSettings, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('page settings capture: set DESIGN_CAPTURE=1 to run');
@@ -157,7 +157,7 @@ if ((await devSwitch.getAttribute('aria-checked')) !== 'true') await devSwitch.c
 await pause(300);
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
-await win.locator('#dock-tab-inspect').click();
+await showRightPanel(win, 'inspect');
 await pause(300);
 
 // ---- About: the Page section, with pages inside it and an address that hasn't been exported ----

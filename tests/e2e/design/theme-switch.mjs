@@ -13,6 +13,7 @@ import { _electron as electron } from 'playwright';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('theme switch capture: set DESIGN_CAPTURE=1 to run');
@@ -104,7 +105,7 @@ const openStyles = async (preview = true) => {
   if (preview) await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 120000 });
   else await win.locator('.editor').getByText('Preview unavailable').first().waitFor({ timeout: 60000 });
   await pause(1500);
-  await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+  await showRightPanel(win, 'styles');
   await pause(800);
   await scrollTo(0);
 };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('flows');
 const { app, win, errors } = await launch(WORK);
@@ -1079,7 +1079,7 @@ assert.equal(await revision(), before, 'and sends no edit');
 assert.equal(await shownCount.innerText(), `${max} / ${max}`);
 
 step('site styles and chat panels');
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 await win.screenshot({ path: join(OUT, '13-styles.png') });
 if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();

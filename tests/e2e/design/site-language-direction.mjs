@@ -16,6 +16,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('site language capture: set DESIGN_CAPTURE=1 to run');
@@ -146,7 +147,7 @@ const apply = async (operations, label) => {
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
 };
 const stylesTab = async () => {
-  await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+  await showRightPanel(win, 'styles');
   await pause(400);
 };
 const direction = (name) => win.locator(`${GROUP} [role="radio"]`, { hasText: name });

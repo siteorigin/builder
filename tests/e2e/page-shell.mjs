@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('page-shell');
 const { app, win, errors } = await launch(WORK);
@@ -30,7 +30,7 @@ const openPage = async (title, route) => {
   // The canvas has moved to the page, not only the toolbar and inspector.
   await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
   // With nothing selected, the inspector shows the page's own settings.
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+  await showRightPanel(win, 'inspect');
   // Closed by default, with what the page shows beside its heading; opened here to reach its switches.
   const head = win.locator('#dock-panel-inspect .section-head', { hasText: 'Header & footer' });
   await head.waitFor();

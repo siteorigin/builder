@@ -208,8 +208,8 @@ async function joinAndSelectHero() {
   await pause(800);
   await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const tab = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await win.locator('#dock-panel-inspect').waitFor();
   await pause(400);
   return win.locator('#dock-panel-inspect');

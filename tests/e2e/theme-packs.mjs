@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('theme-packs');
 const root = process.cwd();
@@ -88,7 +88,7 @@ step('Site styles offers the installed pack, lists the refused one, and switchin
 const pkgBefore = readFileSync(join(site, 'package.json'));
 const lockBefore = readFileSync(join(site, 'package-lock.json'));
 assert.ok(!JSON.parse(pkgBefore.toString()).devDependencies['@fontsource-variable/inter'], 'new projects install no font packages');
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+await showRightPanel(win, 'styles');
 const styles = win.locator('#dock-panel-styles .ss-theme');
 await styles.waitFor();
 await styles.locator('.ss-packs-refused summary', { hasText: 'Why it couldn’t be loaded' }).click();

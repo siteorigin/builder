@@ -95,8 +95,10 @@ const openRail = async (name) => {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await pause(400);
 };
+// The right panel's views are shown from the right rail (#2965): a shown view's button is left alone, as pressing it hides it.
 const dockTab = async (name) => {
-  await win.locator('.dock-tab', { hasText: name }).first().click();
+  const button = win.locator(`.rail-right [aria-label="${name}"]`);
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
   await pause(400);
 };
 const escape = async () => {

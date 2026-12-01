@@ -5,7 +5,7 @@
 // nothing is sent to a real provider.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 import { MockOpenAIServer, envelopeReply } from '../unit/mock-openai-server.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('ai-edit-everywhere');
@@ -61,7 +61,7 @@ try {
   step('the hero is edited everywhere, at its overview');
   if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Split hero' }).first().click();
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+  await showRightPanel(win, 'inspect');
   const compSection = win.locator('.section-head', { hasText: 'Component' });
   if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
   await win.getByRole('button', { name: 'Edit everywhere…' }).click();

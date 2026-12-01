@@ -135,7 +135,7 @@ function Rows({ widths }: { widths: number[] }) {
 }
 
 /**
- * The editor's outline while a project opens: its toolbar, the panel rail, the sidebar, the canvas and the right panel
+ * The editor's outline while a project opens: its toolbar, the two rails, the sidebar, the canvas and the right panel
  * at the widths the editor will draw them (lib/layout fitPanels, toolbarTier), so the editor replaces it in place. Shown
  * from the click on a recent project until the editor itself can show (App). Nothing in it takes focus or is read out.
  */
@@ -201,10 +201,8 @@ export function EditorSkeleton({ name }: { name: string | null }) {
         </div>
         {showDock && (
           <div className="sk-dock" style={{ width: shown.right }}>
-            <div className="sk-head sk-tabs">
-              <span className="sk-bar sk-tab" />
-              <span className="sk-bar sk-tab" />
-              <span className="sk-bar sk-tab" />
+            <div className="sk-head">
+              <span className="sk-bar sk-head-title" />
             </div>
             <Rows widths={[40, 88, 32, 88, 54]} />
           </div>
@@ -217,6 +215,14 @@ export function EditorSkeleton({ name }: { name: string | null }) {
             <Rows widths={[64, 82, 48]} />
           </div>
         )}
+        <div className="sk-rail sk-rail-right">
+          {/* The right rail's AI, then the right panel's views under a rule (panels/RightRail). */}
+          <span className="sk-bar sk-rail-btn" />
+          <span className="sk-rail-sep" />
+          {[0, 1].map((i) => (
+            <span key={i} className="sk-bar sk-rail-btn" />
+          ))}
+        </div>
       </div>
       <div className="sk-status" />
     </div>

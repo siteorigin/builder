@@ -13,6 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('control states capture harness: set DESIGN_CAPTURE=1 to run');
@@ -181,7 +182,7 @@ await win.locator('.asset-density').click();
 await pause(300);
 
 // ---- Visitor text: All | Changed, with wording of the author's own ----
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 const r = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', visitorText: { language: 'en', text: { menu: 'Browse', skipLink: 'Jump to the main content' } } }] }, { label: 'Design capture: own visitor text' }));
 if (!r?.ok) throw new Error(`could not apply visitor text: ${JSON.stringify(r?.error)}`);

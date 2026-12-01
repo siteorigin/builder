@@ -8,7 +8,7 @@
 // DESIGN_CAPTURE_THEMES=all captures every state in both themes, including the ones that are light only by
 // default (menus, the toast, History), for reviewing the app's colours.
 import { _electron as electron } from 'playwright';
-import { MOD, openInspector, openAppSettings } from './harness.mjs';
+import { MOD, openInspector, openAppSettings, showRightPanel } from './harness.mjs';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -198,7 +198,7 @@ await shot('pages-menu', '.menu', ['light']);
 await win.keyboard.press('Escape');
 
 // Site styles.
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(500);
 await shot('site-styles', '#dock-panel-styles .insp-head');
 // A site colour changed from the theme.
@@ -231,7 +231,7 @@ await shot('ai-ready', '.composer');
 await win.evaluate(() => window.builder.ai.setKey('openai', null));
 
 // Phone viewport with a selection.
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
 await pause(1200);
 await shot('phone-viewport', '.frame-box');

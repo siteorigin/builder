@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('text-limits');
 const { app, win, errors } = await launch(WORK);
@@ -37,7 +37,7 @@ const openPage = async (title, route) => {
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
   await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
   await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+  await showRightPanel(win, 'inspect');
 };
 const description = () => inspector().getByRole('textbox', { name: 'Description', exact: true });
 const imageDescription = () => inspector().getByRole('textbox', { name: 'Image description', exact: true });

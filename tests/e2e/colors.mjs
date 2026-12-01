@@ -2,14 +2,14 @@
 // editor's picker on itself (never on black), keeps its opacity through an adjustment, and undoes cleanly.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('colors');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Harbour Colors', parentDir: join(WORK, 'sites'), starter: 'business' });
 const dir = join(WORK, 'sites', 'harbour-colors');
 
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 
 // Brand is the first row of Basics, and shows again under Colors; every check here reads the Basics one.
@@ -165,7 +165,7 @@ await win.waitForSelector('.welcome');
 const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 assert.ok(reopened.ok, `the project reopens: ${JSON.stringify(reopened)}`);
 await win.waitForSelector('.editor');
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 await eventually(async () => assert.equal(await text().inputValue(), 'rgb(209, 65, 49)', 'the saved RGB text is still there'));
 await eventually(async () => assert.equal((await pickerState()).text, 'rgb(209, 65, 49)', 'the reopened picker opens on the saved red, not black'));

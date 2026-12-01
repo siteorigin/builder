@@ -107,8 +107,8 @@ async function inspect(title) {
   await pause(300);
   await win.locator('.list-item', { hasText: title }).first().click();
   await pause(900);
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const tab = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await win.locator('#dock-panel-inspect').waitFor();
   await win.evaluate(() =>
     window.dispatchEvent(
