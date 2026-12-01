@@ -326,8 +326,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
 
     // A longer collection title grows with the sidebar instead of staying pinned when the Add label is wide.
     for (const [kind, state] of [
-      ['single', singleCollection('Editorial Board Members', longNoun)],
-      ['multi', multiCollection('Editorial Board Members', longNoun)]
+      ['single', singleCollection('Editorial Committee', longNoun)],
+      ['multi', multiCollection('Editorial Committee', longNoun)]
     ] as const) {
       await mount(state, 'committee', 282);
       const at282 = await measureHeader();
@@ -335,7 +335,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const at420 = await measureHeader();
       expect(at420.titleWrapWidth, `${kind} title grows at 420px`).toBeGreaterThan(at282.titleWrapWidth + 40);
       if (kind === 'single') {
-        expect(at420.titleCut, `Editorial Board Members cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
+        expect(at282.titleCut, `Editorial Committee clipped at 282px (${at282.titleScrollWidth}px vs ${at282.titleWidth}px)`).toBe(true);
+        expect(at420.titleCut, `Editorial Committee cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
       }
       expect(at420.headOverflow, `${kind} overflow at 420px`).toBe(false);
       expect(at420.allInside, `${kind} allInside at 420px`).toBe(true);
