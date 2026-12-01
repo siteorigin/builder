@@ -738,7 +738,7 @@ describe('posts in an AI turn', () => {
     for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   });
-  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog()) {
+  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog(), codeEnabled?: boolean) {
     const dir = mkdtempSync(join(tmpdir(), 'so-posts-turn-'));
     dirs.push(dir);
     const session = await ProjectSession.create(dir, start);
@@ -752,7 +752,8 @@ describe('posts in an AI turn', () => {
       emit: (e) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
-      onBusyChange: (b) => (busy = b)
+      onBusyChange: (b) => (busy = b),
+      ...(codeEnabled !== undefined ? { codeEnabled: async () => codeEnabled } : {})
     });
     const home = session.state.site.homePageId;
     const send = async (text: string, extra: Partial<ChatContext> = {}, answers: Array<string | { assetId: string }> = []) => {
@@ -818,6 +819,79 @@ describe('posts in an AI turn', () => {
     expect(result(env.adapter.requests[2])).not.toMatch(/alone, so only it can be/);
     expect(env.session.state.collections).toEqual(before.collections);
     await env.session.close();
+  });
+
+  /** Native and grammar-constrained models, each with Developer mode off (#2816). */
+  const MODELS = [{}, { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000, maxOutputTokens: 2000 }];
+
+  it('tells a question that a filtered, oldest-first list of posts is built in, with no code or Developer mode (#2816)', async () => {
+    for (const caps of MODELS) {
+      const env = await setup([() => finish('Answered.')], caps, blog(), false);
+      await env.send('How can I make an issue page that automatically lists published posts tagged issue-12, oldest first? Explain supported options without editing.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+      const system = env.adapter.requests[0].system;
+      const label = caps.toolCalling ?? 'native';
+      expect(system, label).toMatch(/read-only/);
+      expect(system, label).toMatch(/keeps itself up to date from posts or another collection is built in and works with Developer mode off, without code/);
+      expect(system, label).toMatch(/choose A collection where the Inspector asks what it shows its items from, then pick which entry field fills each item field/);
+      expect(system, label).toMatch(/add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector while it is selected \(later, select it in Layers, where it is called Repeated items unless renamed\)/);
+      expect(system, label).toMatch(/\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/);
+      expect(system, label).toMatch(/Drafts are always left out/);
+      expect(system, label).toMatch(/the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/);
+      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many, newest first/);
+      expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      await env.session.close();
+    }
+  });
+
+  it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
+    for (const caps of MODELS) {
+      const label = caps.toolCalling ?? 'native';
+      const env = await setup([
+        () => [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })],
+        () => finish('Allowed.')
+      ], caps, blog(), false);
+      await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
+      // Checked here, not inside the fake model, where a failed expectation only ends the run.
+      const [first, widened] = env.adapter.requests;
+      expect(first.system, label).toMatch(/one post/);
+      expect(first.system, label).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or another entry field, sorted oldest or newest first, drafts left out\), is built in and works with Developer mode off, without code/);
+      expect(first.system, label).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code\./);
+      expect(first.tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      expect(env.events.some((e) => e.message?.questions?.length), label).toBe(true);
+      expect(env.adapter.requests, label).toHaveLength(2);
+      expect(widened.tools.map((t) => t.name), label).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections']));
+      expect(result(widened), label).not.toMatch(/"isError":true/);
+      await env.session.close();
+    }
+  });
+
+  it('says Content mode protects the design rather than asking to widen for a page of posts from an open post (#2816)', async () => {
+    const start = blog();
+    start.manifest = { ...start.manifest, editingMode: 'content' };
+    const env = await setup([() => finish('The design is protected.')], {}, start, false);
+    await env.send('Build /issue-12/ with a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/is built in and needs no code, but Content mode is on: the site's design is protected, so no request can build it now\. Say so, and that the site's owner can unlock design editing; do not ask to widen for it\./);
+    expect(system).not.toMatch(/come once the author allows more/);
+    await env.session.close();
+  });
+
+  it('tells a page or site run that connects lists how to filter and sort one oldest first, and only one offered the tool (#2816)', async () => {
+    const env = await setup([() => finish('Answered.')], {}, blog(), false);
+    await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const req = env.adapter.requests[0];
+    expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.grid, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
+    await env.session.close();
+    const locked = blog();
+    locked.manifest = { ...locked.manifest, editingMode: 'content' };
+    const without = await setup([() => finish('Answered.')], {}, locked, false);
+    await without.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const plain = without.adapter.requests[0];
+    expect(plain.tools.map((t) => t.name)).not.toContain('connect_collection_list');
+    expect(plain.system).toMatch(/A feed of posts on a page/);
+    expect(plain.system).not.toMatch(/For other filters or an order of its own/);
+    await without.session.close();
   });
 
   it('keeps a request sent from an open post to that post until the author allows more', async () => {
