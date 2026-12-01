@@ -2179,6 +2179,32 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await lastPublish()).toMatchObject({ bindingId: 'hb_0123456789abcdef01234567', publicUrl: '' });
   });
 
+  it('sets nothing from the other way’s target when the way it goes out changes before the address is read (#2641)', async () => {
+    await open({ state: unset(), setup: "window.__other = { ...window.__binding, id: 'hb_ffffffffffffffffffffffff', siteId: 'site-2', siteName: 'other-site', mode: 'full' };" });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('other-site');
+    await release.evaluate((r: () => void) => r());
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('unsupported-target');
+    expect(await applied()).toEqual([]);
+    expect(await publishes()).toBe(0);
+  });
+
+  it('forgets what it asked of one target once another has been shown (#2641)', async () => {
+    await open({ state: unset(), setup: 'window.__liveAnswer = { ok: true, url: null };' });
+    await publishWhenReady();
+    const asked = page.getByTestId('publish-ask-url');
+    await asked.waitFor();
+    const way = (node: boolean) => page.evaluate(`window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: ${node ? "'node'" : 'undefined'} } })`);
+    await way(true);
+    await expect.poll(() => asked.count()).toBe(0);
+    await way(false);
+    await page.getByTestId('publish-target').waitFor();
+    expect(await asked.count()).toBe(0);
+  });
+
   it('takes a placeholder out rather than build it into the website, when there is no address (#2641)', async () => {
     await open({ state: unset('https://example.com'), setup: 'window.__liveAnswer = { ok: true, url: null };' });
     await publishWhenReady();

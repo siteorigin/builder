@@ -43,6 +43,8 @@ export interface PublishResume {
 
 /** What one publish was asked with, taken as it was asked for: nothing of it carries to the next. */
 export interface PublishAsked {
+  /** The target it was asked for: nothing is read or set for it once the dialog shows another. */
+  key: string | null;
   /** The saved Public URL, when it had been shown against the target's address; else null. */
   seen: string | null;
   without: string | null;
@@ -120,6 +122,9 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     void readNow();
   }, [key, deployed, readNow]);
 
+  // What was asked of one target is not asked again once the dialog has shown another.
+  useEffect(() => setAsk(null), [key]);
+
   const save = useCallback(
     async (url: string) => {
       const snap = getState().snapshot;
@@ -132,14 +137,15 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     [opening]
   );
 
-  const asked = useCallback((without: string | null): PublishAsked => ({ seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without }), []);
+  const asked = useCallback((without: string | null): PublishAsked => ({ key: current.current, seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without }), []);
 
   const prepare = useCallback(
-    async ({ seen, without }: PublishAsked, stopped: () => boolean) => {
+    async ({ key: asking, seen, without }: PublishAsked, stopped: () => boolean) => {
       const at = current.current;
       const snap = getState().snapshot;
       const dialog = getState().modal;
-      if (!at || !snap) return null;
+      // Set the other way, or to another site, since it was asked: the publish says so, and nothing is set for it.
+      if (!at || at !== asking || !snap) return null;
       const saved = snap.state.site.baseUrl ?? '';
       // As the author saw it when they asked: a Public URL already shown against the address, or none, chosen as it is.
       if (saved === (publicUrlUnset(saved) ? without : seen)) return saved;
