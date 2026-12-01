@@ -583,6 +583,11 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('Home page only, instead of replacementPageId: leaves a new, empty, published Home page at "/" in its place. Every link and kept old address of the removed page opens the top of the new Home; no other page moves.')
   }),
+  'page.setHeaderMenu': z.object({
+    type: z.literal('page.setHeaderMenu'),
+    pageId: z.string(),
+    inMenu: z.boolean().describe('true adds a link to the page to the header menu its language shows, where a new page\'s link goes (at the end, under its parent\'s link, or in page order when the menu follows it); false takes the page\'s link out of it. Links under it stay in the menu. The footer and other languages\' menus are not changed.')
+  }).describe('Add a page to the header menu, or take it out. The page is never deleted.'),
   'page.setHome': z.object({
     type: z.literal('page.setHome'),
     pageId: z.string(),

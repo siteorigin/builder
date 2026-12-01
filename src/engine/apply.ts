@@ -91,7 +91,7 @@ import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
-import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
+import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
@@ -295,6 +295,16 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     }
     case 'page.remove':
       return pageRemove(state, op);
+    case 'page.setHeaderMenu': {
+      const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
+      const now = pageHeaderMenu(state, page);
+      if (op.inMenu) {
+        if (now.linked) fail(`"${page.title}" is already in the header menu.`);
+        if (now.blocked) fail(now.blocked);
+        if (!addToHeaderNavigation(state, page)) fail(`The header menu cannot take a link to "${page.title}".`);
+      } else if (!dropPageHeaderLinks(state, page).length) fail(now.linked ? 'The header menu needs the links it has.' : `"${page.title}" is not in the header menu.`);
+      return { pageId: page.id, inHeaderMenu: op.inMenu };
+    }
     case 'page.setHome':
       return pageSetHome(state, op.pageId, op.keepOldAddress !== false, ctx.addressesAtStart);
     case 'node.insert':

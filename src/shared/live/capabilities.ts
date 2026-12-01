@@ -41,6 +41,7 @@ export const COLLABORATOR_OPERATIONS = [
   'page.duplicate',
   'page.reorder',
   'page.remove',
+  'page.setHeaderMenu',
   'page.setHome',
   'node.insert',
   'node.remove',
