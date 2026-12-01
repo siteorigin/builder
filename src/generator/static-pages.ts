@@ -61,7 +61,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.hero.centered': ['c6faf57b71670f091572bd3389043f32588c1cd828dace42bea0e0be36f84fea', '0c1a6f6586a9b18fba51e3deb1f51d4e455a71058e26e73218a496bcbd1b566e'],
   'foundation.hero.split': ['6e98286832e2e15f22bee32a5bd3455d7ade7ee41885403c3791e37224ff8214', '3adc804f83e05c8da7a313146762aa065f36de8951c358bdfa293eb76c2dcd57'],
   'foundation.hero.screenshot': ['89694fb662c202f4fcfb4a687bd3f4e2cf54f6a5abea64de9df7ef795f97f29f', '225c6841b8461e55dadaa96bcfeb48b8fd40a31bb8db0fbf5a452293cd3d896c'],
-  'foundation.intro.page': ['8f61514129fa0f8acfdd3d0685ef71f919b03cfa407fbf2e4adbbd8dfcceb28c', '41a8dd89675136a08fedc2b8c1b1c3051278f236aa0444e88bb68ae7b989ce82'],
+  'foundation.intro.page': ['d55ec7d6854a88453d5875efb280841f760a5e9f95c50dcb99b0d436232cc3ed', '2a61be23965e99ebf745831519432374385db1458cb1a4cf654d6ca42f975086'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['3479246fe766996fb43a15b322b674eed81cb8be203e6106ee16af8494f8fa9c', '2b82ce15a43db5bb1b5b743b157cdf06e04d8a70fff583070b6dd97eae357918'],
   'foundation.content.article': ['8f7f98c470ffff32e854871e6658dfddd28bb9ec67e84b39fc53200aa6b3382d', 'd23d3541f1fd90a549c4ce694ef433e1ef7d2929fcfb15891f517e0a5ee20155'],
