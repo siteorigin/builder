@@ -53,7 +53,9 @@ beforeEach(() => {
 
 const WORKSPACES = [
   ['the SEO view', { leftTab: 'seo', seoSubject: about }],
-  ['the post writer', { leftTab: 'posts', post: spring, postView: 'write' }]
+  ['the post writer', { leftTab: 'posts', post: spring, postView: 'write' }],
+  // Site settings covers the canvas the same way (#2894).
+  ['Site settings', { leftTab: 'site' }]
 ] as const;
 
 for (const [name, enter] of WORKSPACES) {

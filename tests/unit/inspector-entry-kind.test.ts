@@ -182,6 +182,10 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     expect(await gone({ collectionId: 'gone', entryId: 'en_gone' })).toEqual({ title: 'Preview', kind: 'Preview', back: 1 });
   });
 
+  it('says in one line that Site settings has nothing to inspect', async () => {
+    expect(await covered({ leftTab: 'site' })).toEqual({ line: 'Nothing to inspect in Site settings.', header: 0, note: 0, fields: 0 });
+  });
+
   it('says in one line that the SEO view has nothing to inspect, whatever it has chosen', async () => {
     const nothing = { line: 'Nothing to inspect in the SEO view.', header: 0, note: 0, fields: 0 };
     for (const seoSubject of [{ kind: 'entry', ...REFS.project }, { kind: 'page', pageId: state.site.homePageId }, null]) expect(await covered({ leftTab: 'seo', seoSubject })).toEqual(nothing);
