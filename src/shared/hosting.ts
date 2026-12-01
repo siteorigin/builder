@@ -273,7 +273,23 @@ export interface HostingConnection {
   capabilities: HostingCapabilities;
   /** Present, and true, when the app can sign in to the provider through the browser (hostingSignIn, #2632). */
   browserSignIn?: true;
+  /**
+   * With `browserSignIn`, what the author is told before the browser opens, where the host's sign-in grants more than
+   * publishing needs (Netlify's reaches the whole account, NETLIFY_SIGNIN_NOTICE). Shown before hostingSignIn is asked:
+   * that call opens the browser at once.
+   */
+  browserSignInNotice?: string;
 }
+
+/** Where a Netlify personal access token is made: the way to connect Netlify when browser sign-in is off or can't start. */
+export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
+/**
+ * Netlify's authorized applications page: the only place a Netlify sign-in can be ended, since Netlify has no endpoint
+ * for an app to revoke its own token (#2633).
+ */
+export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applications';
+/** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
+export const NETLIFY_SIGNIN_NOTICE = 'Netlify gives SiteOrigin Builder access to your whole Netlify account, every team and site in it, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
@@ -487,9 +503,13 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-/** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
-/** `connectionId`: the connection made, or kept in place of the one it replaces (connecting), or forgotten (disconnecting). */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/**
+ * `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but
+ * the host could not be told to revoke the sign-in. `revokeUrl`: with `warning`, the host's page where the author ends
+ * the sign-in themselves (Netlify's authorized applications, #2633). `connectionId`: the connection made, or kept in
+ * place of the one it replaces (connecting), or forgotten (disconnecting).
+ */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string; revokeUrl?: string } | HostingFailure;
 /**
  * What signing in through the browser ended with (#2632): connected as a pasted token connects, or a failure. One that
  * could not sign in this way (switched off, or every loopback port taken) carries `fallbackUrl`, the host's page for

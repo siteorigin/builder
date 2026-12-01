@@ -72,7 +72,7 @@ import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIA
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
-import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
+import { HostingError, HostingSignInRefused, signedInAdapter, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
@@ -95,6 +95,9 @@ import {
   type HostingSetEnvResult,
   type HostingTargetKind,
   CLOUDFLARE_TOKEN_TEMPLATE_URL,
+  NETLIFY_AUTHORIZED_APPS_URL,
+  NETLIFY_SIGNIN_NOTICE,
+  NETLIFY_TOKEN_URL,
   HOSTING_CANCELLED,
   HOSTING_CHANGED_SINCE_CHECKS,
   HOSTING_CONNECTION_ID_RE,
@@ -8556,7 +8559,9 @@ export class Controller {
   private hostingConnection(provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnection {
     const accounts = connections.filter((c) => c.provider === provider).map((c) => ({ id: c.id, name: c.accountName, method: c.method }));
     const adapter = this.hostingProviders[provider];
-    return { provider, available: !!adapter, connected: accounts.length > 0, accounts, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const } : {}) };
+    // Netlify's sign-in has no scopes: the author is told it reaches their whole account before the browser opens (#2633).
+    const notice = provider === 'netlify' ? { browserSignInNotice: NETLIFY_SIGNIN_NOTICE } : {};
+    return { provider, available: !!adapter, connected: accounts.length > 0, accounts, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const, ...notice } : {}) };
   }
 
   /** Whether `v` is a connection ID as a call may name one: left out, or one the credential file could hold. */
@@ -8663,7 +8668,8 @@ export class Controller {
     let secrets = own;
     try {
       secrets = [...own, ...(await this.hostingCredentials.values())];
-      const checked = await adapter.verifyToken(token, o.signal);
+      // A sign-in's token the host refuses at once asks the author to sign in again, as it does later (signedInAdapter).
+      const checked = await (auth.kind === 'token' ? adapter : signedInAdapter(adapter)).verifyToken(token, o.signal);
       const accounts = this.shownAccounts(provider, checked.accounts, secrets);
       // A publish to this provider that began while the token was checked keeps the token it started with.
       if (this.hostingRun?.provider === provider) return busy;
@@ -8680,7 +8686,9 @@ export class Controller {
         if (old.method === 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} was connected by signing in through the browser. Disconnect it, then connect the token.` };
       }
       if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
-      const kept = await this.hostingCredentials.connect(provider, accountName, auth, o.replace !== undefined ? { replace: o.replace } : {});
+      // Who a Netlify sign-in is for, as Netlify identifies them for good: signing in again as them replaces it (#2633).
+      const userId = auth.kind === 'netlify-oauth' && opaqueOk(checked.userId) && !holdsSecretValue(checked.userId, secrets) ? { userId: checked.userId } : {};
+      const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(o.replace !== undefined ? { replace: o.replace } : {}), ...userId });
       return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), connectionId: kept.id, accounts, ...user };
     } catch (e) {
       if (o.signal?.aborted) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
@@ -8702,7 +8710,7 @@ export class Controller {
     const adapter = this.hostingProviders[provider];
     if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
     const label = HOSTING_PROVIDER_LABELS[provider];
-    const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : undefined;
+    const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : provider === 'netlify' ? NETLIFY_TOKEN_URL : undefined;
     const fallback = (message: string): HostingSignInResult => ({ ok: false, code: 'unavailable', message, ...(fallbackUrl ? { fallbackUrl } : {}) });
     const signIn = adapter.signIn;
     if (!signIn) return fallback(`Signing in to ${label} through the browser isn’t available yet. Connect with an API token instead.`);
@@ -8713,6 +8721,8 @@ export class Controller {
     const signal = attempt.abort.signal;
     const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
     let loopback: Loopback | null = null;
+    // Whether the browser was sent to the host's page: a failure before that offers the host's other way of connecting.
+    let sent = false;
     try {
       try {
         loopback = await startLoopback({ ports: signIn.ports, path: signIn.callbackPath, hostLabel: label, timeoutMs: this.hostingSignInTimeoutMs, signal });
@@ -8728,10 +8738,15 @@ export class Controller {
       if (signal.aborted) return cancelled;
       // The browser may fail to open, or never say: the listener's own timeout still ends the sign-in.
       const opened = this.hostingOpenBrowser(begun.url).then(
-        () => new Promise<never>(() => undefined),
+        () => {
+          sent = true;
+          return new Promise<never>(() => undefined);
+        },
         () => Promise.reject(new HostingError('failed', `The browser could not be opened to sign in to ${label}. Connect with an API token instead.`))
       );
       const code = await Promise.race([loopback.code, opened]);
+      // The browser came back from the host: whatever happens next, it was sent there.
+      sent = true;
       loopback.close();
       const auth = await begun.finish(code, signal);
       if (signal.aborted) return cancelled;
@@ -8754,7 +8769,9 @@ export class Controller {
     } catch (e) {
       if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
       if (e instanceof LoopbackError) return { ok: false, code: e.reason === 'denied' ? 'auth-rejected' : 'failed', message: e.message };
-      return this.hostingFailed(e, []);
+      const failed = this.hostingFailed(e, []);
+      // Ended before the browser went anywhere (a sign-in service unreachable or refusing, the browser not opening).
+      return !sent && fallbackUrl ? { ...failed, fallbackUrl } : failed;
     } finally {
       loopback?.close();
       // Ended either way: anything the provider still has under way for it (its setup, a request) is called off too.
@@ -8811,14 +8828,21 @@ export class Controller {
       } catch (e) {
         return { ok: false, code: 'failed', message: (e as Error).message };
       }
-      const revoked = !forgotten || forgotten.kind === 'token' || (await this.hostingRevoke(provider, forgotten));
+      // A Netlify sign-in can't be revoked by the app (Netlify has no endpoint for it, #2633): forgotten here, and the
+      // author is sent to their authorized applications in Netlify to end it there.
+      const netlifySignIn = forgotten?.kind === 'netlify-oauth';
+      const revoked = !forgotten || forgotten.kind === 'token' || (!netlifySignIn && (await this.hostingRevoke(provider, forgotten)));
       let connections: HostingConnectionInfo[] = [];
       try {
         connections = await this.hostingCredentials.list();
       } catch {
         // Forgotten all the same: the connection is said as it would be read next.
       }
-      return { ok: true, connection: this.hostingConnection(provider, connections), ...(gone ? { connectionId: gone } : {}), accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
+      const connection = this.hostingConnection(provider, connections);
+      const forgottenId = gone ? { connectionId: gone } : {};
+      if (netlifySignIn)
+        return { ok: true, connection, ...forgottenId, accounts: [], warning: 'Signed out of Netlify here. Netlify doesn’t let an app end its own access, so remove SiteOrigin Builder from your authorized applications in Netlify to end it there.', revokeUrl: NETLIFY_AUTHORIZED_APPS_URL };
+      return { ok: true, connection, ...forgottenId, accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
     });
   }
 
@@ -8918,8 +8942,9 @@ export class Controller {
         return access.code === 'not-connected' && opts.connectionId
           ? { ok: false, code: 'not-connected', message: opts.chosen ? `That ${HOSTING_PROVIDER_LABELS[provider]} account is no longer connected. Choose another, or connect it again.` : `The ${HOSTING_PROVIDER_LABELS[provider]} account this project publishes with is no longer connected. Choose a connected account, then choose the site again.` }
           : access;
-      // Every saved secret, not only this token, is kept out of what the host's answers carry to the editor.
-      return { adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])] };
+      // Every saved secret, not only this token, is kept out of what the host's answers carry to the editor. A sign-in's
+      // token the host refuses asks the author to sign in again, not for a new token (#2633).
+      return { adapter: access.method === 'oauth' ? signedInAdapter(adapter) : adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])] };
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
@@ -9798,6 +9823,8 @@ export class Controller {
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
     switch (code) {
       case 'auth-rejected':
+        // A sign-in the host no longer accepts says so in the app's own words (signedInAdapter).
+        if (e instanceof HostingSignInRefused) return { ok: false, code, message: e.message };
         return { ok: false, code, message: 'The host refused the saved API token. Connect to it again.' };
       case 'not-found':
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };

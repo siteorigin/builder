@@ -12,7 +12,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, type HostingLiveDeployment } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -432,34 +432,50 @@ describe('connections and sign-ins (#2629)', () => {
     const status = await c.hostingStatus();
     expect(status.ok && status.connections.find((x) => x.provider === 'netlify')).toEqual({ provider: 'netlify', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Client Co', method: 'oauth' }], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } });
     const revoked: unknown[] = [];
-    // A host that refuses to revoke: forgotten here all the same, and said.
     host.adapter.revoke = async (auth) => {
       revoked.push(auth);
-      throw new HostingError('failed', `Netlify could not revoke ${OAUTH}.`);
     };
-    const failed = await c.hostingDisconnect('netlify');
-    expect(failed).toMatchObject({ ok: true, connection: { provider: 'netlify', connected: false, accounts: [] }, accounts: [], warning: expect.stringMatching(/could not confirm the sign-in was revoked/) });
-    expect(JSON.stringify(failed)).not.toContain(OAUTH);
-    expect(revoked).toEqual([{ kind: 'netlify-oauth', accessToken: OAUTH }]);
+    // A Netlify sign-in is never revoked by the app (#2633): Netlify has no endpoint for it. Forgotten here, and the
+    // author is sent to Netlify's authorized applications to end it there.
+    const netlify = await c.hostingDisconnect('netlify');
+    expect(netlify).toMatchObject({ ok: true, connection: { provider: 'netlify', connected: false, accounts: [] }, accounts: [], warning: expect.stringMatching(/authorized applications in Netlify/), revokeUrl: NETLIFY_AUTHORIZED_APPS_URL });
+    expect(JSON.stringify(netlify)).not.toContain(OAUTH);
+    expect(revoked).toEqual([]);
     expect(await c.hostingCredentials.list()).toEqual([]);
     expect(holds(env.userData, OAUTH)).toEqual([]);
+
+    // A host whose sign-in the app revokes (Cloudflare's), refusing to: forgotten here all the same, and said.
+    const cfAuth = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_3Ab5Cd7Ef9Gh1Ij3Kl5', refreshToken: 'cfrt_3Ab5Cd7Ef9Gh1Ij3Kl5', expiresAt: Date.now() + 3_600_000 };
+    const cf = { id: 'cloudflare', capabilities: { targets: {} }, revoke: async (_auth: unknown, _signal: AbortSignal) => undefined } as unknown as NonNullable<typeof c.hostingProviders.cloudflare>;
+    c.hostingProviders = { ...c.hostingProviders, cloudflare: cf };
+    cf.revoke = async (auth) => {
+      revoked.push(auth);
+      throw new HostingError('failed', `Cloudflare could not revoke ${cfAuth.refreshToken}.`);
+    };
+    await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
+    const failed = await c.hostingDisconnect('cloudflare');
+    expect(failed).toMatchObject({ ok: true, connection: { provider: 'cloudflare', connected: false, accounts: [] }, accounts: [], warning: expect.stringMatching(/could not confirm the sign-in was revoked/) });
+    expect(failed).not.toHaveProperty('revokeUrl');
+    expect(JSON.stringify(failed)).not.toContain('cfrt_');
+    expect(revoked).toEqual([cfAuth]);
+    expect(await c.hostingCredentials.list()).toEqual([]);
 
     // A host that never answers: forgotten, and said, once the wait is over.
     c.hostingRevokeTimeoutMs = 20;
     let aborted = false;
-    host.adapter.revoke = (_auth, signal) =>
+    cf.revoke = (_auth, signal) =>
       new Promise(() => {
         signal.addEventListener('abort', () => (aborted = true));
       });
-    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
-    expect(await c.hostingDisconnect('netlify')).toMatchObject({ ok: true, connection: { connected: false }, warning: expect.any(String) });
+    await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
+    expect(await c.hostingDisconnect('cloudflare')).toMatchObject({ ok: true, connection: { connected: false }, warning: expect.any(String) });
     expect(aborted).toBe(true);
     expect(await c.hostingCredentials.list()).toEqual([]);
 
     // A host that revokes it: nothing to say.
-    host.adapter.revoke = async () => undefined;
-    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
-    const clean = await c.hostingDisconnect('netlify');
+    cf.revoke = async () => undefined;
+    await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
+    const clean = await c.hostingDisconnect('cloudflare');
     expect(clean).toMatchObject({ ok: true, connection: { connected: false } });
     expect(clean).not.toHaveProperty('warning');
 
