@@ -345,7 +345,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
@@ -2181,7 +2181,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(held).not.toBe(HOSTING_BRIDGE);
     await open({ bridge: held });
     await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Checking whether Vercel takes a full site…');
+    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Checking whether Cloudflare takes a full site…');
     await radio('Full site').click({ force: true });
     expect(await page.evaluate('window.__applied.length')).toBe(0);
     await page.evaluate('window.__releaseStatus()');
@@ -2253,13 +2253,77 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
     await expect.poll(() => hosts.innerText()).toContain('Choose a host');
-    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Vercel', 'Netlify', 'Cloudflare']);
+    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Cloudflare', 'Netlify', 'Vercel']);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+
+  it('recommends Cloudflare to someone with no host yet, and says each free plan with links to it and to a free account (#2663)', async () => {
+    await open({ setup: 'window.__binding = null; window.__connected = [];' });
+    const hosts = page.getByTestId('publish-hosts');
+    const host = page.getByTestId('publish-host');
+    const plan = page.getByTestId('host-plan');
+    // The line is there once the connections are read: the host shown by then is the one recommended.
+    await plan.waitFor();
+    expect(await host.getAttribute('data-host')).toBe('cloudflare');
+    expect(await hosts.getByRole('radio', { name: 'Cloudflare' }).getAttribute('aria-checked')).toBe('true');
+    const expected = [
+      { name: 'Cloudflare', line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.', plans: 'https://www.cloudflare.com/plans/developer-platform/', signUp: 'https://dash.cloudflare.com/sign-up' },
+      { name: 'Netlify', line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.', plans: 'https://www.netlify.com/pricing/', signUp: 'https://app.netlify.com/signup' },
+      { name: 'Vercel', line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.', plans: 'https://vercel.com/pricing', signUp: 'https://vercel.com/signup' }
+    ];
+    for (const { name, line, plans, signUp } of expected) {
+      await hosts.getByRole('radio', { name }).click();
+      await expect.poll(() => plan.innerText()).toContain(line);
+      expect(await plan.count()).toBe(1);
+      expect((await plan.innerText()).includes('Recommended for static sites')).toBe(name === 'Cloudflare');
+      await page.evaluate('window.__calls = []');
+      await plan.getByRole('button', { name: `See ${name}’s plans` }).click();
+      // The free account is offered in the host's own controls, with its connect step, and neither link connects anything.
+      await host.locator('form').getByRole('button', { name: `Create a free ${name} account` }).click();
+      expect(await page.evaluate('window.__calls')).toEqual([
+        ['open', plans],
+        ['open', signUp]
+      ]);
+      // Nor sends the form it is in, which would ask for the missing token.
+      expect(await host.getByRole('alert').count()).toBe(0);
+    }
+  });
+
+  it('offers no free account at a host already connected, whose plan is still said (#2663)', async () => {
+    await open({ setup: "window.__binding = null; window.__connected = ['cloudflare', 'netlify', 'vercel'];" });
+    const host = page.getByTestId('publish-host');
+    for (const name of ['Cloudflare', 'Netlify', 'Vercel']) {
+      await page.getByTestId('publish-hosts').getByRole('radio', { name }).click();
+      await host.getByRole('button', { name: 'Disconnect' }).waitFor();
+      expect(await page.getByTestId('host-plan').innerText()).toContain(`See ${name}’s plans`);
+      expect(await host.getByRole('button', { name: /Create a free/ }).count()).toBe(0);
+    }
+  });
+
+  it('says no plan until the shown host is settled, so focus never keeps the wrong one shown (#2663)', async () => {
+    const held = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' ? async () => (await new Promise((r) => (window.__releaseStatus = r)), 0) ||");
+    expect(held).not.toBe(HOSTING_BRIDGE);
+    await open({ bridge: held });
+    await expect.poll(() => page.getByTestId('publish-host').innerText()).toContain('Checking the connection…');
+    expect(await page.getByTestId('host-plan').count()).toBe(0);
+    // Netlify is where the project publishes.
+    await page.evaluate('window.__releaseStatus()');
+    await expect.poll(() => page.getByTestId('host-plan').innerText()).toContain('See Netlify’s plans');
+    expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
+  });
+
+  it('still says the shown host’s plan when the connections can’t be read (#2663)', async () => {
+    const failed = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' && window.__statusFails ? async () => ({ ok: false, code: 'failed', message: 'The hosts are out of reach.' }) : key === 'hostingStatus' ? async () =>");
+    expect(failed).not.toBe(HOSTING_BRIDGE);
+    await open({ bridge: failed, setup: 'window.__binding = null; window.__statusFails = true;' });
+    await expect.poll(() => page.locator('.publish-problem').innerText()).toContain('The hosts are out of reach.');
+    await expect.poll(() => page.getByTestId('host-plan').innerText()).toContain('See Cloudflare’s plans');
+    expect(await page.getByTestId('publish-hosts').innerText()).not.toContain('Create a free');
   });
 
   it('draws every host’s mark from the one table, in its panel and its switcher option alike', async () => {

@@ -13,6 +13,7 @@ import { PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite 
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
+import { HostSignUp } from '../components/HostPlan';
 import type { HostPanelProps } from './PublishPanel';
 
 /** Where a Cloudflare API token is made. */
@@ -265,6 +266,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => void api.app.openExternal(CLOUDFLARE_TOKEN_URL)}>
                 <ExternalLink size={13} aria-hidden /> Create an API token
               </button>
+              <HostSignUp provider="cloudflare" />
             </div>
           </fieldset>
         </form>
