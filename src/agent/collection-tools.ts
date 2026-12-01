@@ -15,7 +15,8 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
-import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasArchivePages, hasDetailPages, hasTermArchives, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
 import { taxonomyFeedUses } from '@engine/terms';
@@ -1355,15 +1356,21 @@ export const UPDATE_TERM_ARGS = z
     collectionId,
     taxonomyId: z.string().min(1).max(60).describe('The grouping, from read_project collections taxonomies ("categories", "tags").'),
     termId: z.string().min(1).max(60).describe('The term\'s ID, from read_project collections taxonomies.'),
-    action: z.enum(['rename', 'remove']).describe('rename gives it a new name (its ID, and so its archive\'s address, stay); remove deletes it and takes it off every entry filed under it.'),
-    label: z.string().min(1).max(80).optional().describe('rename only: its new name.')
+    action: z.enum(['rename', 'remove']).describe('rename gives it a new name, a new ID (its archive\'s address) or both; remove deletes it and takes it off every entry filed under it.'),
+    label: z.string().min(1).max(80).optional().describe('rename only: its new name. Leave out to keep its name and change only its ID.'),
+    newTermId: z
+      .string()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe('rename only: its ID after the rename, the last part of its archive\'s address (lowercase letters, numbers and hyphens). Leave out to take one from the new name, as the Categories and tags manager does; give termId itself to keep its address when the author asks to.')
   })
   .strict();
 export type UpdateTermArgs = z.infer<typeof UPDATE_TERM_ARGS>;
 
 export const UPDATE_TERM_DESCRIPTION =
-  "Rename or remove one term (a category, a tag, or a term of another grouping) of a collection. rename changes its name everywhere it shows; its ID and its archive's address stay, and every entry filed under it stays filed under it. remove deletes it from its grouping and from every entry filed under it; it is refused while a list of entries chooses entries by it. A category's description is set with define_collection categoryDescriptions. A collection synced from an external source (readOnly) cannot be changed.";
-export const UPDATE_TERM_BRIEF = 'rename (label; its ID and address stay) or remove (off every entry; refused while a list chooses by it). Never a readOnly one.';
+  "Rename or remove one term (a category, a tag, or a term of another grouping) of a collection. rename changes its name everywhere it shows, and its ID with it, as the Categories and tags manager does: its archive moves to the address the new name gives (\"Town\" to \"Local news\" moves /blog/category/town/ to /blog/category/local-news/), and every entry filed under it, every link in the site's text to its archive and every list choosing by it follow it in the same step. newTermId sets the ID (and so the address) instead, termId itself keeping the old one; a rename may change the address alone. The result gives the archive's address before and after. remove deletes it from its grouping and from every entry filed under it; it is refused while a list of entries chooses entries by it. A category's description is set with define_collection categoryDescriptions. A collection synced from an external source (readOnly) cannot be changed.";
+export const UPDATE_TERM_BRIEF = 'rename (label and/or newTermId; its ID and archive address follow the new name unless newTermId says otherwise, termId itself keeping them) or remove (off every entry; refused while a list chooses by it). Never a readOnly one.';
 
 /** The collection a write names, refused when it is synced: the same for every collection write. */
 function writableCollection(state: ProjectState, id: string): { collection: Collection } | { outcome: ToolOutcome } {
@@ -1426,20 +1433,50 @@ export async function runUpdateTerm(args: UpdateTermArgs, host: ToolHost, callId
     return fieldError([{ field: 'termId', message: `“${taxonomy.label}” has no term "${termId}"${listed.length ? `. Its terms: ${listed.slice(0, 40).join(', ')}` : ''}` }], 'Nothing was applied.');
   }
   const was = terms[termId].label;
-  const label = args.label?.trim();
-  if (args.action === 'rename' && !label) return fieldError([{ field: 'label', message: 'a rename needs the new name' }], 'Nothing was applied.');
-  if (args.action === 'remove' && args.label !== undefined) return fieldError([{ field: 'label', message: 'a removal takes no name: leave label out' }], 'Nothing was applied.');
-  if (args.action === 'rename' && label === was) return { ok: true, content: { ok: true, revision, note: `Nothing to change: the term is already called “${was}”.` } };
-  // A rename keeps the term's ID, so its archive keeps its address and every link to it.
-  const ops: EditOperation[] = [
-    args.action === 'rename'
-      ? { type: 'collection.renameTerm', collectionId: id, taxonomyId, termId, label: label!, newTermId: termId }
-      : { type: 'collection.removeTerm', collectionId: id, taxonomyId, termId }
-  ];
-  const what = args.action === 'rename' ? `Rename “${was.slice(0, 50)}” to “${label!.slice(0, 50)}”` : `Remove “${was.slice(0, 60)}”`;
-  const res = await host.apply(ops, revision, what, callId, { collectionWrite: { kind: 'term', collectionId: id, taxonomyId, termId, action: args.action, ...(args.action === 'rename' ? { label } : {}) } });
+  if (args.action === 'remove') {
+    const extra = (['label', 'newTermId'] as const).filter((k) => args[k] !== undefined);
+    if (extra.length) return fieldError(extra.map((field) => ({ field, message: 'a removal takes no name or ID: leave it out' })), 'Nothing was applied.');
+    const ops: EditOperation[] = [{ type: 'collection.removeTerm', collectionId: id, taxonomyId, termId }];
+    const res = await host.apply(ops, revision, `Remove “${was.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'term', collectionId: id, taxonomyId, termId, action: 'remove' } });
+    if (!res.ok) return applyFailure(res);
+    return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, collectionId: id, taxonomyId, termId, removed: true } };
+  }
+  const given = args.newTermId?.trim();
+  const label = args.label === undefined ? (given !== undefined ? was : undefined) : args.label.trim();
+  if (!label) return fieldError([{ field: 'label', message: 'a rename needs the new name, or a newTermId to change only its address' }], 'Nothing was applied.');
+  // The ID it will have, worked out here as the engine would so the grant names it: the one asked for, or the one the
+  // new name gives (the manager's way), never one another term or an entry's leftover filing already holds.
+  const stale = assignedTermIds(collection, taxonomyId);
+  let newTermId: string;
+  if (given !== undefined) {
+    const issue = !isTermId(given)
+      ? `"${given.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens`
+      : given !== termId && Object.hasOwn(terms, given)
+        ? `another term of “${taxonomy.label}” already has the ID "${given}"`
+        : given !== termId && stale.has(given)
+          ? `entries are still filed under "${given}", a term no longer in “${taxonomy.label}”. Choose another ID`
+          : null;
+    if (issue) return fieldError([{ field: 'newTermId', message: issue }], 'Nothing was applied.');
+    newTermId = given;
+  } else newTermId = label === was ? termId : termIdFor(terms, label, termId, stale);
+  const archive = (at: ProjectState, term: string) => archivePages(at).find((p) => p.collectionId === id && p.page === 1 && p.term?.taxonomy === taxonomyId && p.term.id === term)?.route ?? null;
+  if (label === was && newTermId === termId) return { ok: true, content: { ok: true, revision, note: `Nothing to change: the term is already called “${was}” with the ID "${termId}".`, archive: archive(state, termId) } };
+  const ops: EditOperation[] = [{ type: 'collection.renameTerm', collectionId: id, taxonomyId, termId, label, newTermId }];
+  const what = label === was ? `Change the address of “${was.slice(0, 60)}”` : `Rename “${was.slice(0, 50)}” to “${label.slice(0, 50)}”`;
+  const res = await host.apply(ops, revision, what, callId, { collectionWrite: { kind: 'term', collectionId: id, taxonomyId, termId, action: 'rename', label, newTermId } });
   if (!res.ok) return applyFailure(res);
-  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, collectionId: id, taxonomyId, termId, ...(args.action === 'rename' ? { label } : { removed: true }) } };
+  const previousArchive = archive(state, termId);
+  const content: Record<string, unknown> = { ok: true, revision: res.revision, collectionId: id, taxonomyId, termId: newTermId, label };
+  if (newTermId !== termId) Object.assign(content, { previousTermId: termId, previousArchive });
+  content.archive = archive(host.state(), newTermId);
+  if (content.archive === null) content.note = noArchiveNote(collection);
+  return { ok: true, mutated: true, ops, results: res.results, content };
+}
+
+/** Why a term has no archive address to report. */
+function noArchiveNote(collection: Collection): string {
+  if (!hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return `${collection.settings.name} has no archive pages for its terms.`;
+  return 'It has no archive page now: one shows once a published entry is filed under it.';
 }
 
 /** The two companions' schemas for one run: the collection a closed choice, or open in a run offered define_collection (#1952). */
