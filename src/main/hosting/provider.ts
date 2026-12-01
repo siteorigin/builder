@@ -172,8 +172,13 @@ export interface HostingProviderAdapter {
   /**
    * Set `name` on the target to `value`, in place of any value it had, kept secret where the host can keep it so. The
    * value goes to the host and nowhere else: never into a log, an error's message or anything returned.
+   *
+   * A host that deploys the live site again to set a value (a Cloudflare Worker) says which deployment that made
+   * (#2868), when the target served one of `owned` (the deployments the project counts as its own there) just before
+   * and nothing else was deployed since: `redeployed`, which the project counts as its own too. Nothing when it can't
+   * tell, so a deployment made at the host meanwhile is still asked about.
    */
-  setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal): Promise<void>;
+  setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
   /*
    * The author's own domains (#2644): a target's kind claims `domains` only with all four. `name` is always one
    * hostingDomainName (shared/hosting.ts) returned, and a domain is reported by that same name. Whether a name is an apex
