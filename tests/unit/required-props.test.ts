@@ -439,6 +439,17 @@ describe('required properties in a component package', () => {
     expect(() => planComponentPackage(web.state, web.definitionId)).not.toThrow();
   });
 
+  it('counts a link field’s entry link, with its query, as this site’s own (#2764)', () => {
+    const s = applyOperations(project(), [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One' }]).state;
+    const entry = { type: 'entry', target: 'en_one', query: '?ref=card' };
+    const required = placed(s, { to: { type: 'link', label: 'To', default: entry, required: true } });
+    expect(() => planComponentPackage(required.state, required.definitionId)).toThrow(/To \(default\) is required: it needs a destination\. It goes to this site's own page/);
+    const optional = placed(s, { to: { type: 'link', label: 'To', default: entry } });
+    const plan = planComponentPackage(optional.state, optional.definitionId);
+    expect(plan.notes).toContain("A link to this site's pages or documents was left out, as another site doesn't have them.");
+    expect(JSON.stringify(plan)).not.toContain('en_one');
+  });
+
   it('blames only what the export empties: a problem the component already had, or an optional link, lets it go', () => {
     const s = project();
     const { state, definitionId } = placed(s, {
