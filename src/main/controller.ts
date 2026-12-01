@@ -52,7 +52,7 @@ import type { PageCheck, PageCheckCookie } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
 import { answersUnavailable, holdingMode, passwordDeliveryStop, passwordProtected, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
-import { firstScriptFile, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
+import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -7535,7 +7535,7 @@ export class Controller {
       if (snap.unsaved) warn(snap.unsaved);
       // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
       // as a Node.js server does.
-      if (passwordProtected(snap.state.site)) warn('Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export the website as a Node.js server from SiteOrigin Builder to keep visitors out.');
+      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export the website as a Node.js server from SiteOrigin Builder to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
       // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -10427,9 +10427,10 @@ export class Controller {
     const delivered = format === 'folder' && !opts.review ? await hashSiteFiles(out, () => !!job?.signal.aborted) : null;
     if ((off = calledOff())) return off;
     // Only regular files can be told apart from the author's own once delivered: a build with links in it goes to a new folder.
-    // A folder that held a static website may still be sent as it is by a web server: a Password protected Node.js
-    // server's pages and files would be sent from it with no password asked. It goes to a folder of its own.
-    if (locked && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client'].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a static website, which a web server may send as it is, password or not. Choose a new folder for the Node.js server.', warnings: warnings() };
+    // A folder that held a static website may still be sent as it is by a web server, and a Node.js server already
+    // running from one that asked no password keeps sending its files until it restarts: either way the new pages would
+    // go out with no password asked. Only a folder that already holds a Password protected server is updated in place.
+    if (locked && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.', warnings: warnings() };
     if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
     const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();

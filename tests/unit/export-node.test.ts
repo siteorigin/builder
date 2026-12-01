@@ -364,6 +364,20 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(existsSync(dest)).toBe(false);
   });
 
+  it('never updates in place a folder whose server asks no password, which may still be sending its pages', async () => {
+    env.handoff = true;
+    const { c } = await site('node', { base: '/harbour' });
+    const dest = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds a website that doesn’t ask for the password') });
+    expect(existsSync(join(dest, 'siteorigin-password.json'))).toBe(false);
+    // A new folder takes it; once it holds a protected server, that folder is updated in place.
+    const fresh = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(fresh)).toMatchObject({ ok: true });
+    expect(await c.buildStaticTo(fresh)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+  });
+
   it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
     const { c } = await site('node', { base: '/harbour', visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'server');
