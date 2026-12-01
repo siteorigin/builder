@@ -1,0 +1,169 @@
+/**
+ * The Site settings workspace (#2894): opened from the rail like the SEO view, it takes the centre of the window over
+ * the page, which waits under it untouched. Escape and another rail item leave it, back to where it was opened from;
+ * a live session's guest has it only where the role had Site details before, and Content mode never offers it.
+ */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+
+// The renderer's modules sit outside the node tsconfig's file list, so they are loaded by a path built at run time.
+const EDITOR = '../../src/renderer/src/Editor';
+const STORE = '../../src/renderer/src/store';
+const WORKSPACE = '../../src/renderer/src/lib/workspace';
+const SESSION = '../../src/renderer/src/lib/remote-session';
+const SITE_SETTINGS = '../../src/renderer/src/lib/site-settings';
+
+type Role = 'viewer' | 'collaborator' | 'copy-editor';
+interface Shown {
+  leftTab: string | null;
+  workspace: string | null;
+  pageId: string | null;
+  selection: unknown;
+  seoSubject: unknown;
+  toasts: Array<{ text: string }>;
+  postView: 'write' | 'preview';
+  mode: 'edit' | 'preview';
+  post: null;
+}
+let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
+let getState: () => Shown;
+let setState: (patch: Record<string, unknown>) => void;
+let leaveSeoView: () => void;
+let leaveSiteSettings: () => void;
+let activeWorkspace: (s: Shown) => string | null;
+let canvasCovered: (w: string | null) => boolean;
+let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: Role | null) => boolean;
+let guestReaches: (dest: { kind: 'site'; field: string }, role: Role, state: unknown) => boolean;
+let guestCommand: (id: string, role: Role, writable: boolean) => boolean;
+let siteSettingsOffered: (s?: unknown) => boolean;
+let openSiteSettings: (field?: string | null) => boolean;
+const frames: Array<() => void> = [];
+const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
+
+beforeAll(async () => {
+  // The renderer modules read the preload bridge at import time.
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
+  ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
+  ({ getState, setState, leaveSeoView, leaveSiteSettings } = await import(/* @vite-ignore */ STORE));
+  ({ activeWorkspace, canvasCovered } = await import(/* @vite-ignore */ WORKSPACE));
+  ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
+  ({ siteSettingsOffered, openSiteSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
+});
+
+const about = { kind: 'page', pageId: 'pg_about' };
+const heading = { owner: { kind: 'page', id: 'pg_home' }, instancePath: [], nodeId: 'n_heading' };
+const centre = () => activeWorkspace(getState());
+const project = (editingMode?: 'content') => {
+  const state = createStarterState('blank', 'Test Studio', false);
+  const shown = editingMode ? { ...state, manifest: { ...state.manifest, editingMode } } : state;
+  return { state: shown, revision: 1, workspaceKey: 'w#1', conflicts: [], recentExports: [], diagnostics: [] };
+};
+
+beforeEach(() => {
+  frames.length = 0;
+  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, dockOpen: true, rightTab: 'inspect', definitionMode: null, templateMode: null, selection: null, snapshot: project(), remote: { phase: 'idle', ended: null }, toasts: [] });
+});
+
+describe('entering and leaving Site settings', () => {
+  it('takes the centre over the page from its rail list, and keeps the page and its selection as they were', () => {
+    setState({ pageId: 'pg_home', selection: heading });
+    setState({ leftTab: 'site' });
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+    expect(centre()).toBe('site');
+    expect(canvasCovered(centre())).toBe(true);
+    // Nothing selected on the page is deleted from under the workspace.
+    expect(handleShortcut('Delete', false, false)).toBe(false);
+    expect(handleShortcut('d', true, false)).toBe(true);
+    expect(getState()).toMatchObject({ pageId: 'pg_home', selection: heading });
+    handleShortcut('Escape', false, false);
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, pageId: 'pg_home', selection: heading });
+    expect(canvasCovered(centre())).toBe(false);
+  });
+
+  it('goes back by Escape to the panel it was opened from, with its list shown or hidden', () => {
+    setState({ leftTab: 'layers' });
+    setState({ leftTab: 'site' });
+    handleShortcut('\\', true, false);
+    expect(getState()).toMatchObject({ leftTab: null, workspace: 'site' });
+    handleShortcut('\\', true, false);
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+    handleShortcut('Escape', false, false);
+    expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null });
+  });
+
+  it('is left by another rail item, and by its own rail button', () => {
+    setState({ leftTab: 'site' });
+    setState({ leftTab: 'assets' });
+    expect(getState()).toMatchObject({ leftTab: 'assets', workspace: null });
+    setState({ leftTab: 'site' });
+    setState({ leftTab: null, workspace: null });
+    expect(centre()).toBeNull();
+  });
+
+  it('goes back to the SEO view it was opened from, and the SEO view then to its own panel, never back and forth', () => {
+    setState({ leftTab: 'layers' });
+    setState({ leftTab: 'seo', seoSubject: about });
+    setState({ leftTab: 'site' });
+    handleShortcut('Escape', false, false);
+    expect(getState()).toMatchObject({ leftTab: 'seo', workspace: 'seo', seoSubject: about });
+    leaveSeoView();
+    expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null });
+    // The other way round: Site settings, then the SEO view from it.
+    setState({ leftTab: 'assets' });
+    setState({ leftTab: 'site' });
+    setState({ leftTab: 'seo' });
+    leaveSeoView();
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
+    leaveSiteSettings();
+    expect(getState()).toMatchObject({ leftTab: 'assets', workspace: null });
+  });
+
+  it('opens at a field from anywhere, closing the dialog that asked, and leaves the page’s selection', () => {
+    setState({ pageId: 'pg_home', selection: heading, modal: { kind: 'health' } });
+    expect(openSiteSettings('name')).toBe(true);
+    expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site', modal: null, pageId: 'pg_home', selection: heading });
+    // Its field is looked for once the workspace has drawn.
+    expect(frames.length).toBe(1);
+  });
+});
+
+describe('who has Site settings', () => {
+  it('is a viewer’s and a collaborator’s, as Site details in Site styles was, and never a copy editor’s', () => {
+    const state = project().state;
+    for (const role of ['viewer', 'collaborator'] as const) {
+      expect(guestViewRefused({ leftTab: 'site', workspace: 'site' }, role)).toBe(false);
+      expect(guestViewRefused({ leftTab: null, workspace: 'site' }, role)).toBe(false);
+      expect(guestReaches({ kind: 'site', field: 'name' }, role, state)).toBe(true);
+      expect(guestCommand('settings:site', role, true)).toBe(true);
+      expect(guestCommand('details:baseUrl', role, true)).toBe(true);
+    }
+    expect(guestViewRefused({ leftTab: 'site', workspace: 'site' }, 'copy-editor')).toBe(true);
+    // A workspace held with its list hidden is refused as well.
+    expect(guestViewRefused({ leftTab: null, workspace: 'site' }, 'copy-editor')).toBe(true);
+    for (const field of ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'publisherUrl', 'logo', 'sameAs']) expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
+    expect(guestCommand('settings:site', 'copy-editor', true)).toBe(false);
+    expect(guestCommand('details:name', 'copy-editor', true)).toBe(false);
+    // The settings still in Site styles keep that view's reach.
+    expect(guestReaches({ kind: 'site', field: 'redirects' }, 'viewer', state)).toBe(true);
+    expect(guestReaches({ kind: 'site', field: 'redirects' }, 'copy-editor', state)).toBe(false);
+  });
+
+  it('is not opened for a copy editor however it is asked for', () => {
+    const snapshot = { ...project(), workspaceKey: 'remote:j1', readOnly: { reason: 'Copy editing', copyOnly: { pages: [] } } };
+    setState({ snapshot, remote: { phase: 'admitted', joinId: 'j1', role: 'copy-editor' } });
+    expect(siteSettingsOffered()).toBe(false);
+    expect(openSiteSettings('name')).toBe(false);
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null });
+    expect(getState().toasts.at(-1)?.text).toBe('Site settings are the host’s to change.');
+  });
+
+  it('is not offered in Content mode, which keeps the site’s settings protected', () => {
+    setState({ snapshot: project('content') });
+    expect(siteSettingsOffered()).toBe(false);
+    expect(openSiteSettings('baseUrl')).toBe(false);
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null });
+    expect(getState().toasts.at(-1)?.text).toMatch(/unlock design editing/);
+    expect(frames).toEqual([]);
+  });
+});

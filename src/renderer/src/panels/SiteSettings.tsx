@@ -10,6 +10,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { leaveField } from '../lib/leave-field';
 import { openSiteSettings, SITE_SETTINGS_GROUPS } from '../lib/site-settings';
 import { SiteDetailsFields } from './SiteDetails';
+import { siteDetailsScope } from './site-details';
 import './SiteSettings.css';
 
 /** The group shown: Site details, the one group so far. */
@@ -17,6 +18,8 @@ const SHOWN = SITE_SETTINGS_GROUPS[0];
 
 /** The workspace's groups, in the sidebar. Choosing one shows it, at its heading. */
 export function SiteSettingsPanel() {
+  // Where the site lives, or who publishes it, under Site details' name once it is set (see siteDetailsScope).
+  const scope = useStore((s) => (s.snapshot ? siteDetailsScope(s.snapshot.state.site) : undefined));
   return (
     <div className="site-settings-panel">
       <div className="panel-head">
@@ -26,7 +29,7 @@ export function SiteSettingsPanel() {
         {SITE_SETTINGS_GROUPS.map((g) => (
           <button key={g.id} type="button" className="ssg-row" aria-current={g.id === SHOWN.id ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
             <span className="ssg-label">{g.label}</span>
-            <span className="ssg-description">{g.description}</span>
+            <span className="ssg-description">{(g.id === 'details' && scope) || g.description}</span>
           </button>
         ))}
       </nav>

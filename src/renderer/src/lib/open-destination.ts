@@ -86,13 +86,14 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   const s = getState();
   const snap = s.snapshot;
   if (!snap) return;
-  // A Site details field is in Site settings, focused there.
-  if (dest.kind === 'site' && isSiteDetailsField(dest.field)) return void openSiteSettings(dest.field);
   if (dest.kind === 'site') {
+    // A Site details field is in Site settings, focused there.
+    const field = dest.field;
+    if (isSiteDetailsField(field)) return void openSiteSettings(field);
     setState({ modal: null });
     openSiteStyles();
     // Site styles shows once the dock has switched to it: the field's section then opens, scrolls to the field and focuses it.
-    const { section, focus: control } = SITE_FIELDS[dest.field];
+    const { section, focus: control } = SITE_FIELDS[field];
     // A named old address lands on its redirect's Edit, or with none kept yet, on Add redirect.
     const kept = dest.from !== undefined && (snap.state.site.redirects ?? []).some((r) => r.from === dest.from);
     const focus = dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';

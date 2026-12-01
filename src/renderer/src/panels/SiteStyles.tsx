@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { EntityKind, ProjectState, SiteIdentity, TextStyleValue, TokenDef } from '@shared/types';
+import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens, languageSelectorSets, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens, notFoundLanguageSections } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { huesDiffer } from '@shared/palette';
 import { resolveCssColor } from '../lib/color';
@@ -16,22 +16,18 @@ import { installedFonts } from '@catalogue/fonts';
 import { activePairing, activeTypeScale, availablePairings, pairingOps, scaleRoles, sizeAtWidth, typeScale, typeScaleOps, TYPE_SCALE_CHOICES, type TypeScaleChoice } from '@shared/type-scale';
 import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
 import { api, applyOps, claimRefusals, commitOps, dismissToast, getState, setState, shownAt, toast, undoAction, undoAvailable, useStore } from '../store';
-import { openSiteStyles } from '../lib/actions';
 import { afterEditsSettle } from '../lib/pending';
 import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
-import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
-import { SiteImageField } from './PropEditors';
-import { useCropWarning } from './SharingPreview';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
@@ -39,7 +35,7 @@ import type { ContrastPair, ForegroundSuggestion } from '@shared/contrast';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, notFoundCopy, notFoundEnglish } from '@shared/not-found';
 import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
 import { VisitorTextFields, WordingField, languageName, visitorTextScope, type Wording } from './VisitorText';
-import { directionHint, languageCodeFor, namedLanguage, notFoundScope, siteDetailsScope } from './site-details';
+import { notFoundScope } from './site-details';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
@@ -49,11 +45,7 @@ import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScop
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
-import { checkPublicUrl, publicUrl } from '@shared/public-url';
-import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
-import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
+import { siteDirection, siteLanguage } from '@shared/languages';
 import './SiteStyles.css';
 
 /**
@@ -949,7 +941,6 @@ export function SiteStyles() {
   const remotePhase = useStore((s) => s.remote.phase);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const uses = useMemo(() => (snap ? tokenUsePlaces(snap.state) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
@@ -1002,8 +993,6 @@ export function SiteStyles() {
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
   // Samples are drawn in the project's imported files themselves, which the editor loads under names of its own.
   const shownStack = usePreviewStack();
-  // The page in the canvas: Text direction says so when it is in another language than the site's.
-  const shownPageId = useStore((s) => s.pageId);
   if (!snap) return null;
   const st = snap.state;
   const theme = getTheme(st.site.themeId);
@@ -1058,9 +1047,6 @@ export function SiteStyles() {
     openSection('tok-layout', { focus: `${at} :is(input, select, button:not(.reset-dot))` });
   };
   const site = st.site;
-  // The newest website export said it had no public URL to build from, and one is saved now: it needs exporting again.
-  const lastSite = snap.recentExports?.find((e) => e.kind === 'site');
-  const urlSinceExport = !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   const changedIds = tokens.map((t) => t.id).filter(changed);
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
