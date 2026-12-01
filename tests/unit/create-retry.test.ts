@@ -782,6 +782,10 @@ describe('the folder a new project is made in (#808)', () => {
     expect(c.session!.dir).toBe(join(parent, folder));
     // The package keeps an npm-safe name.
     expect(JSON.parse(readFileSync(join(parent, folder, 'package.json'), 'utf8')).name).toBe('kowhai-garden-supplies-and-landscaping-co-operative-of-great');
+    // The project file records the name as the app's to change when a renamed copy is handed on (#2755).
+    const read = (f: string) => JSON.parse(readFileSync(join(parent, folder, f), 'utf8'));
+    const lock = read('package-lock.json');
+    expect([read('siteorigin.project.json').generatedPackageName, lock.name, lock.packages[''].name]).toEqual(Array(3).fill('kowhai-garden-supplies-and-landscaping-co-operative-of-great'));
   });
 
   it('keeps a name in another script as written, so two such projects can share a parent folder beside “website”', async () => {
@@ -793,6 +797,7 @@ describe('the folder a new project is made in (#808)', () => {
     expect(readdirSync(parent).sort()).toEqual(['website', 'ресторан', '日本語サイト'].sort());
     expect(c.session!.dir).toBe(join(parent, projectFolderName('Ресторан')));
     expect(JSON.parse(readFileSync(join(parent, '日本語サイト', 'package.json'), 'utf8')).name).toBe('website');
+    expect(JSON.parse(readFileSync(join(parent, '日本語サイト', 'siteorigin.project.json'), 'utf8')).generatedPackageName).toBe('website');
     expect(readdirSync(join(parent, 'website'))).toEqual(['notes.txt']);
   });
 
