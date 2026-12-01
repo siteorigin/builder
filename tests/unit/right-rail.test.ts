@@ -1,0 +1,101 @@
+// The right rail's rules (#2965): which buttons it offers, which it presses, and what pressing each asks for. The
+// pressed buttons are what the window shows: a view a role or Content mode took away shows as the Inspector, and an AI
+// column a guest's role never has is never pressed.
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
+
+type Id = 'ai' | 'inspect' | 'styles';
+type Rail = {
+  rightRailIds: (s: unknown) => Id[];
+  rightRailPressed: (s: unknown, id: Id) => boolean;
+  rightRailPress: (s: unknown, id: Id) => unknown;
+  shownDockView: (s: unknown) => string | null;
+  aiShown: (s: unknown) => boolean;
+};
+const load = (path: string) => import(/* @vite-ignore */ path);
+let rail: Rail;
+beforeAll(async () => {
+  rail = await load('../../src/renderer/src/lib/right-rail');
+});
+
+const remote = (role: string) => ({ phase: 'admitted', joinId: 'j1', role, projectName: 'Acme', participants: [] });
+/** A state as the rail reads it: this computer's project, or a guest's in a live session, open in Content mode or not. */
+function at(o: { role?: string; content?: boolean; dockOpen?: boolean; rightTab?: string; aiOpen?: boolean } = {}) {
+  return {
+    remote: o.role ? remote(o.role) : { phase: 'idle', ended: null },
+    snapshot: { workspaceKey: o.role ? 'remote:j1' : 'w1', state: { manifest: { editingMode: o.content ? 'content' : 'design' } } },
+    dockOpen: o.dockOpen ?? true,
+    rightTab: o.rightTab ?? 'inspect',
+    aiOpen: o.aiOpen ?? false
+  };
+}
+const pressed = (s: unknown) => rail.rightRailIds(s).filter((id) => rail.rightRailPressed(s, id));
+
+describe('the right rail’s buttons', () => {
+  it.each([
+    ['this computer’s project', {}, ['ai', 'inspect', 'styles']],
+    ['Content mode, without Site styles', { content: true }, ['ai', 'inspect']],
+    ['a collaborator', { role: 'collaborator' }, ['ai', 'inspect', 'styles']],
+    ['a viewer, without the AI', { role: 'viewer' }, ['inspect', 'styles']],
+    ['a copy editor, with the Inspector alone', { role: 'copy-editor' }, ['inspect']]
+  ] as const)('are what %s opens today', (_who, o, ids) => {
+    expect(rail.rightRailIds(at(o))).toEqual(ids);
+  });
+
+  it('never leave Site styles out of a guest’s rail for the host’s Content mode', () => {
+    // Content mode is the host's own lock on their design; a viewer's Site styles are read-only either way.
+    expect(rail.rightRailIds(at({ role: 'viewer', content: true }))).toEqual(['inspect', 'styles']);
+  });
+});
+
+describe('the right rail’s pressed buttons', () => {
+  it('press the right panel’s view and the AI while each shows, and nothing while both are hidden', () => {
+    expect(pressed(at())).toEqual(['inspect']);
+    expect(pressed(at({ rightTab: 'styles' }))).toEqual(['styles']);
+    expect(pressed(at({ aiOpen: true }))).toEqual(['ai', 'inspect']);
+    expect(pressed(at({ aiOpen: true, dockOpen: false }))).toEqual(['ai']);
+    expect(pressed(at({ dockOpen: false, rightTab: 'styles' }))).toEqual([]);
+  });
+
+  it('press the Inspector where Site styles is remembered but not offered, as the editor puts it back to', () => {
+    expect(rail.shownDockView(at({ content: true, rightTab: 'styles' }))).toBe('inspect');
+    expect(pressed(at({ content: true, rightTab: 'styles' }))).toEqual(['inspect']);
+    expect(pressed(at({ role: 'copy-editor', rightTab: 'styles' }))).toEqual(['inspect']);
+  });
+
+  it('never press an AI a guest’s role does not have, however it was asked for', () => {
+    for (const role of ['viewer', 'copy-editor']) {
+      expect(rail.aiShown(at({ role, aiOpen: true }))).toBe(false);
+      expect(rail.rightRailPressed(at({ role, aiOpen: true }), 'ai')).toBe(false);
+    }
+    expect(rail.aiShown(at({ role: 'collaborator', aiOpen: true }))).toBe(true);
+  });
+});
+
+describe('pressing a right rail button', () => {
+  it('shows a hidden view on the right panel, and hides the shown one, keeping its view', () => {
+    expect(rail.rightRailPress(at({ dockOpen: false }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.rightRailPress(at({ dockOpen: false, rightTab: 'styles' }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.rightRailPress(at(), 'inspect')).toEqual({ dockOpen: false });
+    expect(rail.rightRailPress(at({ rightTab: 'styles' }), 'styles')).toEqual({ dockOpen: false });
+  });
+
+  it('switches the right panel from one view to the other, Site styles by name so its own rules apply', () => {
+    expect(rail.rightRailPress(at(), 'styles')).toBe('styles');
+    expect(rail.rightRailPress(at({ dockOpen: false }), 'styles')).toBe('styles');
+    expect(rail.rightRailPress(at({ rightTab: 'styles' }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
+  });
+
+  it('shows and hides the AI column on its own, leaving the right panel as it is', () => {
+    expect(rail.rightRailPress(at(), 'ai')).toEqual({ aiOpen: true });
+    expect(rail.rightRailPress(at({ aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
+    expect(rail.rightRailPress(at({ role: 'collaborator', aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
+  });
+
+  it('asks for nothing from a button the opening does not offer', () => {
+    expect(rail.rightRailPress(at({ content: true }), 'styles')).toBeNull();
+    expect(rail.rightRailPress(at({ role: 'viewer' }), 'ai')).toBeNull();
+    expect(rail.rightRailPress(at({ role: 'copy-editor' }), 'styles')).toBeNull();
+  });
+});

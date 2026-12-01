@@ -115,6 +115,7 @@
   .ai-toggle, .toolbar-more, .rail-ai { position: relative; }
   /* The toggle's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .ai-toggle svg { color: var(--accent-text); }
+  .rail-ai svg { color: var(--accent-text); }
   /* The AI column's one head, level with the panels' heads: its name, its run mark and its working notes. The right
      rail's AI button hides it. */
   .ai-column-head { position: relative; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--border); flex: none; }

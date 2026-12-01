@@ -35,8 +35,9 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
     <div class="canvas-holder"><main class="canvas" tabindex="-1" id="canvas" aria-label="Website preview"><iframe id="frame" srcdoc="<input>"></iframe></main></div>
     <div class="post-writer-holder" tabindex="-1" id="writer-view" hidden><textarea id="writer" aria-label="Post"></textarea></div>
     <div class="seo-view-holder" tabindex="-1" hidden><button id="seo">Overview</button></div>
-    <aside id="editor-dock"><div role="tablist"><button role="tab" aria-selected="true" id="tab-inspect">Inspect</button><button role="tab" aria-selected="false" tabindex="-1" id="tab-styles">Site styles</button></div><input id="field" aria-label="Heading"></aside>
-    <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1">AI</h2><button id="ai-hide">Hide AI</button></div><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></aside>
+    <aside id="editor-dock"><div id="dock-panel-inspect" class="dock-panel" role="region" aria-label="Inspector"><div class="insp-head"><h3 tabindex="-1" id="insp-title">Home</h3><button id="insp-more">More actions</button></div><input id="field" aria-label="Heading"></div><div id="dock-panel-styles" class="dock-panel" role="region" aria-label="Site styles" hidden><button id="styles-jump">Colors</button></div></aside>
+    <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1">AI</h2><button id="ai-notes">Working notes</button></div><div class="ai-column-body"><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></div></aside>
+    <div class="rail rail-right" role="toolbar"><button data-rail="ai" tabindex="-1" id="rail-ai">AI</button><button data-rail="inspect" tabindex="0" id="rail-inspect">Inspector</button></div>
   </div>
   <footer class="status-bar"><button id="status">Saved</button></footer>
 </div>
@@ -98,15 +99,33 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     return seen;
   };
 
-  it('goes forward through the five panes and round again, starting from outside them', async () => {
+  it('goes forward through the six panes and round again, starting from outside them', async () => {
     await page.locator('#status').focus();
-    // The toolbar's Page menu, the rail's one Tab stop, the canvas, the dock tab and the AI column's message box (#2895).
-    expect(await walk('F6', 6)).toEqual(['page', 'rail-layers', 'canvas', 'tab-inspect', 'chat', 'page']);
+    // The toolbar's Page menu, the rail's one Tab stop, the canvas, the right panel's first control, the AI column's
+    // message box (#2895) and the right rail's one Tab stop (#2965).
+    expect(await walk('F6', 7)).toEqual(['page', 'rail-layers', 'canvas', 'insp-more', 'chat', 'rail-inspect', 'page']);
   });
 
   it('goes back with Shift+F6, starting at the last pane', async () => {
     await page.locator('#status').focus();
-    expect(await walk('Shift+F6', 6)).toEqual(['chat', 'tab-inspect', 'canvas', 'rail-layers', 'page', 'chat']);
+    expect(await walk('Shift+F6', 7)).toEqual(['rail-inspect', 'chat', 'insp-more', 'canvas', 'rail-layers', 'page', 'rail-inspect']);
+  });
+
+  it('visits the right rail as its own pane, apart from the left rail and the sidebar (#2965)', async () => {
+    await page.locator('#rail-ai').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
+    await page.locator('#rail-layers').focus();
+    expect(await walk('F6', 1)).toEqual(['canvas']);
+    // Still there with both right-side panels closed.
+    await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'`);
+    await page.locator('#canvas').focus();
+    expect(await walk('F6', 1)).toEqual(['rail-inspect']);
+  });
+
+  it('lands on the right panel’s shown view, never on one hidden behind it', async () => {
+    await page.evaluate(`document.getElementById('dock-panel-inspect').hidden = true; document.getElementById('dock-panel-styles').hidden = false`);
+    await page.locator('#canvas').focus();
+    expect(await walk('F6', 1)).toEqual(['styles-jump']);
   });
 
   it('visits the AI column as its own pane: its message box, else its first stop, and passes over it while hidden (#2895)', async () => {
@@ -114,11 +133,10 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['chat']);
     await page.evaluate(`document.querySelector('#editor-ai .composer').remove()`);
     await page.locator('#field').focus();
-    expect(await walk('F6', 1)).toEqual(['ai-hide']);
+    expect(await walk('F6', 1)).toEqual(['ai-notes']);
     await page.evaluate(`document.getElementById('editor-ai').style.display = 'none'`);
     await page.locator('#field').focus();
-    expect(await walk('F6', 1)).toEqual(['page']);
-    await page.locator('#page').focus();
+    expect(await walk('F6', 1)).toEqual(['rail-inspect']);
     expect(await walk('Shift+F6', 1)).toEqual(['field']);
   });
 
@@ -132,15 +150,15 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
   it('comes back to where focus was in a pane', async () => {
     await page.locator('#search').focus();
     await page.locator('#field').focus();
-    await page.locator('#ai-hide').focus();
-    expect(await walk('F6', 4)).toEqual(['page', 'search', 'canvas', 'field']);
-    expect(await walk('F6', 1)).toEqual(['ai-hide']);
+    await page.locator('#ai-notes').focus();
+    expect(await walk('F6', 5)).toEqual(['rail-inspect', 'page', 'search', 'canvas', 'field']);
+    expect(await walk('F6', 1)).toEqual(['ai-notes']);
   });
 
-  it('passes over a closed right panel, a hidden AI column and a hidden sidebar, keeping the rail', async () => {
+  it('passes over a closed right panel, a hidden AI column and a hidden sidebar, keeping the rails', async () => {
     await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`);
     await page.locator('#page').focus();
-    expect(await walk('F6', 3)).toEqual(['rail-layers', 'canvas', 'page']);
+    expect(await walk('F6', 4)).toEqual(['rail-layers', 'canvas', 'rail-inspect', 'page']);
   });
 
   it('lands in the post writer while it covers the canvas, never on the inert canvas under it', async () => {
@@ -156,7 +174,7 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
   it('lands on the post writer itself when it has nothing to focus (no post open)', async () => {
     await page.evaluate(`document.getElementById('writer').remove(); document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`);
     await page.locator('#row').focus();
-    expect(await walk('F6', 2)).toEqual(['writer-view', 'tab-inspect']);
+    expect(await walk('F6', 2)).toEqual(['writer-view', 'insp-more']);
     // A post opened in it since: F6 lands on its text, not on the view it landed on before.
     await page.evaluate(`const t = document.createElement('textarea'); t.id = 'writer'; document.querySelector('.post-writer-holder').append(t)`);
     expect(await walk('Shift+F6', 1)).toEqual(['writer']);
@@ -173,10 +191,10 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
   });
 
-  it('passes over a pane whose stop will not take focus', async () => {
-    await page.evaluate(`for (const id of ['tab-inspect', 'tab-styles', 'field', 'chat', 'ai-hide']) document.getElementById(id).disabled = true`);
+  it('passes over a pane whose stop will not take focus, and lands on the right panel’s heading when it has no control', async () => {
+    await page.evaluate(`for (const id of ['insp-more', 'styles-jump', 'field', 'chat', 'ai-notes', 'rail-ai', 'rail-inspect']) document.getElementById(id).disabled = true`);
     await page.locator('#canvas').focus();
-    expect(await walk('F6', 1)).toEqual(['page']);
+    expect(await walk('F6', 2)).toEqual(['insp-title', 'page']);
   });
 
   it('moves out of the page frame to the next pane, or the one before', async () => {
@@ -184,7 +202,7 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.locator('#frame').focus();
     expect(await focused()).toBe('frame');
     await page.evaluate(`window.cyclePane(1)`);
-    expect(await focused()).toBe('tab-inspect');
+    expect(await focused()).toBe('insp-more');
     await page.locator('#frame').focus();
     await page.evaluate(`window.cyclePane(-1)`);
     expect(await focused()).toBe('rail-layers');

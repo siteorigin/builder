@@ -18,14 +18,13 @@ describe('right panel views', () => {
     expect(store.RIGHT_TABS).toEqual(['inspect', 'styles']);
   });
 
-  it('build the dock tabs in that order, so the arrow keys follow it', () => {
+  it('are switched by the right rail, with no tabs of their own and no close button on the AI column (#2965)', () => {
     const editor = readFileSync('src/renderer/src/Editor.tsx', 'utf8');
-    // A remote shell shows fewer views (#766), by the guest's role (#769), and Content mode drops Site styles (#2403):
-    // both filtered out of RIGHT_TABS so the order is kept.
-    expect(editor).toContain(
-      "const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;",
-    );
-    expect(editor).toContain('options={rightTabs.map((value) => ({ value, ...dockViews[value] }))}');
+    expect(editor).toContain('<RightRail />');
+    expect(editor).not.toContain('dock-tabs');
+    expect(editor).not.toContain('aria-label="Hide AI"');
+    // Each view keeps its panel's id, which the Inspector's focus and its fields are found by.
+    expect(editor).toContain('id={`dock-panel-${v}`}');
   });
 
   it('open on the Inspector before a project says otherwise, with the AI column hidden', () => {
@@ -54,8 +53,8 @@ describe('the AI toggle icon', () => {
   it('takes the accent, on the toolbar and in the column head', () => {
     expect(layout).toMatch(/\.ai-toggle svg \{ color: var\(--accent-text\); \}/);
     expect(layout).toMatch(/\.ai-column-title svg \{[^}]*color: var\(--accent-text\)/);
-    // A narrow dock drops its tabs' icons.
-    expect(layout).toContain('.dock-tab > svg { display: none; }');
+    // The right rail's AI button carries the run's mark, as the toggle does (#2965).
+    expect(layout).toMatch(/:is\([^)]*\.rail-ai\) \.live \{/);
   });
 
   it('leaves the dock tabs plain until selected', () => {
