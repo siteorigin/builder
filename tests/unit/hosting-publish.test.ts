@@ -410,6 +410,11 @@ describe('several accounts at one host (#2653)', () => {
     expect(await c.hostingCredentials.connect('netlify', 'Bookshop team', { kind: 'token', token: CLIENT }, { replace: own.connectionId }).catch((e: Error) => e.message)).toBe('That token is already connected, as Client Co. Paste a new token for this account.');
     expect(await c.hostingCredentials.access(own.connectionId)).toMatchObject({ ok: true, token: TOKEN });
     expect((await c.hostingCredentials.list()).map((x) => x.id)).toEqual([own.connectionId, client.connectionId]);
+    // A browser sign-in is never dropped for a token without being signed out, and revoked, first.
+    const signedIn = await c.hostingCredentials.connect('netlify', 'Bookshop team', { kind: 'netlify-oauth', accessToken: 'nfo_SignedIn0a1b2c3d4e5f6a7b8c9d' });
+    expect(await c.hostingConnect('netlify', TOKEN, signedIn.id)).toMatchObject({ ok: false, code: 'invalid', message: 'Bookshop team was connected by signing in through the browser. Disconnect it, then connect the token.' });
+    expect(await c.hostingCredentials.access(signedIn.id)).toMatchObject({ ok: true, token: 'nfo_SignedIn0a1b2c3d4e5f6a7b8c9d' });
+    await c.hostingCredentials.forget(signedIn.id);
     // Another provider's connection, or an ID that is none, forgets nothing.
     expect(await c.hostingDisconnect('vercel', own.connectionId)).toMatchObject({ ok: true });
     expect(await c.hostingDisconnect('netlify', 'nope')).toMatchObject({ ok: false, code: 'invalid' });

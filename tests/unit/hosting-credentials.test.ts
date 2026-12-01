@@ -438,6 +438,10 @@ describe('the hosting credential store', () => {
     expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY}-new` });
     expect(await store.access(other.id)).toMatchObject({ token: VERCEL });
     expect(await store.values()).not.toContain(NETLIFY);
+    // One gone meanwhile is never brought back under a new ID.
+    await store.forget(other.id);
+    await expect(store.connect('netlify', 'Client Co', { kind: 'token', token: `${VERCEL}-new` }, { replace: other.id })).rejects.toThrow('no longer connected');
+    expect((await store.list()).map((c) => c.id)).toEqual([first.id]);
   });
 
   it('keeps two accounts of one host apart, even under the same name, until one is named to be replaced (#2653)', async () => {

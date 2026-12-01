@@ -326,6 +326,8 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
         // A token another connection already holds is that connection's: never the one named to be replaced as well.
         const held = o.replace !== undefined ? ofProvider.find((c) => c.id !== o.replace && tokenOf(c.auth) === tokenOf(kept)) : undefined;
         if (held) throw new HostingCredentialError(`That token is already connected, as ${held.accountName}. Paste a new token for this account.`);
+        // The connection named to be replaced, gone meanwhile (a sign-in the host refused): never kept under a new ID instead.
+        if (o.replace !== undefined && !ofProvider.some((c) => c.id === o.replace)) throw new HostingCredentialError('That account is no longer connected. Connect the token as another account.');
         const same =
           (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
           ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??

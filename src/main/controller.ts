@@ -8676,6 +8676,8 @@ export class Controller {
         const old = (await this.hostingCredentials.list()).find((c) => c.id === o.replace && c.provider === provider);
         if (!old) return { ok: false, code: 'not-connected', message: 'That account is no longer connected. Connect the token as another account.' };
         if (old.accountName !== accountName) return { ok: false, code: 'invalid', message: `That token is for ${accountName}, not ${old.accountName}, so ${old.accountName}’s token was kept. Connect it as another account instead.` };
+        // A browser sign-in is signed out (and revoked at the host) before another way takes its place, never dropped unrevoked.
+        if (old.method === 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} was connected by signing in through the browser. Disconnect it, then connect the token.` };
       }
       if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
       const kept = await this.hostingCredentials.connect(provider, accountName, auth, o.replace !== undefined ? { replace: o.replace } : {});
