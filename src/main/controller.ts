@@ -39,6 +39,7 @@ import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
 import { markHandover } from './project/handover-marker';
@@ -618,6 +619,8 @@ const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built,
 const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
 /** Why a static website is not published as a full site (#2522). */
 const HOSTING_WANTS_STATIC = 'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
+/** A server hook of the author's own in a staged copy of the project (#2798): under a name the generated hook never has. */
+const stagedServerHook = (dir: string): string | undefined => ownServerHook(dir, true);
 /** Why a static site with a server hook of the author's own is not published (#2798): the hook runs only on a server. */
 const hostingHookNeedsServer = (hook: string): string => `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
 /** What a website set one way and published the other is told. */
@@ -11021,9 +11024,11 @@ export class Controller {
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
-    // since the request was checked, stops it, as it would never run.
+    // since the request was checked, stops it, as it would never run. Staging writes the generated hook into the copy
+    // for itself, so only a hook under another name counts there; one of the author's at the generated hook's own path
+    // is found in the project when the request is checked.
     if (opts.deploy?.mode === 'static') {
-      const hook = s.ownServerHook(project);
+      const hook = stagedServerHook(project);
       if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
     }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.

@@ -816,13 +816,21 @@ describe('publishing straight to a host', () => {
     await updateSettings({ developerMode: false });
     writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
     // The project as the request was checked: no hook yet. The copy built from has it.
-    const session = (c as unknown as { session: { ownServerHook(dir?: string): string | undefined } }).session;
-    const real = session.ownServerHook.bind(session);
+    const session = (c as unknown as { session: { ownServerHook(): string | undefined } }).session;
     let asked = 0;
-    session.ownServerHook = (at?: string) => (asked++ === 0 ? undefined : real(at));
+    session.ownServerHook = () => (asked++, undefined);
     expect(await publish(c, 'p', 'static')).toMatchObject({ ok: false, message: expect.stringContaining('Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published.') });
-    expect(asked).toBe(2);
+    expect(asked).toBe(1);
     expect(env.builds).toBe(0);
+  });
+
+  it('publishes a static site whose own server hook was taken away, with the generated hook back in the copy it builds (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    // The author's own hook took the generated one's place; then it is deleted outside the editor.
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    rmSync(join(dir, 'src/hooks.server.ts'));
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: true });
   });
 
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {
