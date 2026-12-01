@@ -125,6 +125,7 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       expect.stringMatching(/may not use network requests/)
     );
     expect(await messages('', `{#snippet row(resolve)}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/snippet}\n{@render row((u) => u)}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tconst items = [1];`, `{#each items as item, resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>{item}</button>{/each}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
     expect(await messages(`\tconst p = Promise.resolve((u) => u);`, `{#await p then resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/await}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
     // A type's import is erased, leaving the name to whatever the page has by it (btoa('/api/x') is no /api/ address).
     const typed = (spec: string) => `<script lang="ts">\n\t${spec}\n\tconst go = () => fetch(btoa('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;

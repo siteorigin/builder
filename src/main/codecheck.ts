@@ -650,7 +650,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     if (Array.isArray(node)) return node.forEach((child) => usedOnlyInCalls(child, parent, key));
     const n = node as Node;
     if (typeof n.type !== 'string' || n.type === 'ImportDeclaration') return;
+    // Names the template binds as plain text: a let: directive's (and every other directive's), an {#each}'s index.
     if (n.type.endsWith('Directive')) resolvers.delete(String(n.name));
+    if (n.type === 'EachBlock' && typeof n.index === 'string') resolvers.delete(n.index);
     if (n.type === 'Identifier' && resolvers.has(n.name as string)) {
       const called = parent?.type === 'CallExpression' && key === 'callee';
       const named = !parent?.computed && ((parent?.type === 'MemberExpression' && key === 'property') || (['Property', 'PropertyDefinition', 'MethodDefinition'].includes(String(parent?.type)) && key === 'key' && !parent?.shorthand));
