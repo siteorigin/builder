@@ -13,7 +13,6 @@ import { generateProject, pageFile, redirectFile } from '@generator/index';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeFolder, routeLeaf, routeWithin } from '@shared/page-tree';
 import { suggestRoute, validateRoute } from '@shared/routes';
 import { withPublished } from '@shared/published';
-import { outline } from '../../src/renderer/src/lib/page-outline';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -258,9 +257,8 @@ describe('where a new page is listed (#2693)', () => {
     ]);
     // In the order they were made, under About, ahead of Contact.
     expect(titles(s)).toEqual(['Home', 'About', 'Hannah', 'Marcus', 'Sofia', 'Contact']);
-    // The Pages list draws each inside About, so none is listed apart from it.
-    const place = outline(s, s.site.pageOrder);
-    for (const id of ['pg_hannah01', 'pg_marcus01', 'pg_sofia001']) expect(place.get(id)).toEqual({ depth: 1, parent: byTitle(s, 'About').id });
+    const rows = pageRows(s.pages, s.site.pageOrder);
+    for (const id of ['pg_hannah01', 'pg_marcus01', 'pg_sofia001']) expect(rows.find((r) => r.id === id)).toEqual({ id, depth: 1, parentId: byTitle(s, 'About').id });
   });
 
   it('lists it after the pages deeper in that section, under the nearest page above its address', () => {
