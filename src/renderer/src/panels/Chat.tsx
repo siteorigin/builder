@@ -1217,7 +1217,8 @@ export function Chat() {
           const narrowed = narrows ? withoutKey(grants, here.id) : grants;
           const setting = { ...now.chatContextEnabled, scope: o.value };
           pagePick.current = narrows ? { setting, conversationId: here.id, order: ++order.current } : null;
-          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}) });
+          // The grant's end takes what it set aside with it, so a later one starts from what stands then (#2787).
+          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}), ...(narrows ? { chatSetAside: withoutKey(now.chatSetAside, here.id) } : {}) });
           focusComposer();
         } }))
       ],
@@ -1390,8 +1391,10 @@ export function Chat() {
     // anything the author selects or chooses while it is on its way ends it.
     // Previewing, what stands is what Edit will select again.
     const { selection: picked, layerSet: pickedLayers, mode, previewReturn } = getState();
-    const held = picked ?? (mode === 'preview' ? previewReturn?.ref : null);
-    const standing = grant && held ? canvasTarget(held, picked ? pickedLayers : null) : null;
+    const back = mode === 'preview' ? previewReturn : null;
+    const standing = !grant ? null : picked ? canvasTarget(picked, pickedLayers) : back ? canvasTarget(back.ref, back.layers ?? null) : null;
+    // One an earlier Yes noted stays, even if this answer is refused.
+    const noted = !!grant && !!standing && !Object.hasOwn(getState().chatSetAside, grant.conversationId);
     if (grant && standing) setState({ chatSetAside: { ...getState().chatSetAside, [grant.conversationId]: standing } });
     const ok = await api.ai.answer(q.runId, q.question.id, typeof value === 'string' ? value.trim() : { assetId: value.assetId }).catch(() => false);
     if (ok && grant && grant.at === (narrowings.current.get(grant.conversationId) ?? 0) && getState().snapshot?.workspaceKey === grant.workspaceKey) {
@@ -1400,7 +1403,7 @@ export function Chat() {
       setState({ chatSiteGrants: { ...getState().chatSiteGrants, [grant.conversationId]: true } });
     }
     if (!ok) {
-      if (grant && standing) setState({ chatSetAside: withoutKey(getState().chatSetAside, grant.conversationId) });
+      if (grant && noted) setState({ chatSetAside: withoutKey(getState().chatSetAside, grant.conversationId) });
       if (answering.current === key) {
         answering.current = null;
         answeredAt.current = 0;

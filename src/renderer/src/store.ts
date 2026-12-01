@@ -341,7 +341,7 @@ export interface State {
    * everywhere: Edit selects it again when the visitor stayed where they were. A visitor's link, Back or Forward lets
    * it go (see Canvas), and so does opening a page.
    */
-  previewReturn: { pageId: string; ref: ElementRef; revision: number; definitionId: string | null } | null;
+  previewReturn: { pageId: string; ref: ElementRef; revision: number; definitionId: string | null; layers?: LayerSet } | null;
   viewport: number;
   /**
    * The palette the canvas previews on a site with a dark one: the one this computer's setting would show a visitor
@@ -929,8 +929,9 @@ export function leaveSeoView() {
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
 }
 
-/** What is selected on the canvas, by identity: the element, and any layers selected together with it. */
-export const canvasTarget = (selection: ElementRef, layerSet: LayerSet | null): string => [refKey(selection), ...[...(layerSet?.ids ?? [])].sort()].join('|');
+/** What is selected on the canvas, by identity: the element, or the layers selected together, whichever of them leads. */
+export const canvasTarget = (selection: ElementRef, layerSet: LayerSet | null): string =>
+  layerSet && layerSet.ids.length > 1 ? [`${layerSet.owner.kind}:${layerSet.owner.id}`, ...[...layerSet.ids].sort()].join('|') : refKey(selection);
 
 /**
  * A selection set aside by allowing the whole site (#2787) narrows again once the author chooses: another element or

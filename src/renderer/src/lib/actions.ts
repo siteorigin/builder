@@ -1575,6 +1575,13 @@ export function leaveStudioToEdit() {
 }
 
 /**
+ * What a Yes set aside (#2787), once the editor has put back the selection it let go (`left`) as `restored`: no new
+ * choice of the author's, so what was set aside as `left` stays so, though layers once selected together come back as
+ * one. What was set aside for anything else is let go, as for any other selection.
+ */
+const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).flatMap(([id, target]) => (target === left || target === restored ? [[id, restored]] : [])));
+
+/**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview
  * selects nothing; back in Edit, what was selected is selected again when the visitor stayed where they were (the
  * page and the place on it the author left; Canvas lets it go when the visitor moves on). It is not scrolled to: the
@@ -1590,7 +1597,7 @@ export function setMode(mode: 'edit' | 'preview') {
   if (mode === 'preview') {
     // What is selected is what Edit returns to: also one made while previewing (in Layers, a change shown from the
     // chat), which choosing Preview again lets go of on the page, as entering it does.
-    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing } : s.mode === 'preview' ? s.previewReturn : null;
+    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing, ...(s.layerSet ? { layers: s.layerSet } : {}) } : s.mode === 'preview' ? s.previewReturn : null;
     endArrival();
     setState({ mode, selection: null, previewReturn: back });
     return;
@@ -1611,10 +1618,7 @@ export function setMode(mode: 'edit' | 'preview') {
         : selectionBack(st, back.pageId, back.ref, back.revision === s.snapshot?.revision)
       : null;
   unscrolled = ref;
-  // The editor putting the selection back is no new choice of the author's: what a Yes set aside stays so, though the
-  // layers once selected together come back as the one (#2787).
-  const setAside = ref ? { selection: ref, chatSetAside: Object.fromEntries(Object.keys(s.chatSetAside).map((id) => [id, canvasTarget(ref, null)])) } : {};
-  setState({ mode, previewReturn: null, ...setAside });
+  setState({ mode, previewReturn: null, ...(ref && back ? { selection: ref, chatSetAside: putBack(s.chatSetAside, canvasTarget(back.ref, back.layers ?? null), canvasTarget(ref, null)) } : {}) });
   // The page Edit returns on (one a visitor's link opened, say) is the page being worked on, and reopens.
   if (s.pageId) saveLocal({ pageId: s.pageId });
 }

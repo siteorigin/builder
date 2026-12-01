@@ -45,11 +45,14 @@ const ENTRY = [
   '};',
   // An element of Home, as a click on the canvas selects it: through the store's own update, with what follows it.
   "const element = (i) => { const id = window.home; const page = useStore.getState().snapshot.state.pages[id]; return { owner: { kind: 'page', id }, instancePath: [], nodeId: Object.keys(page.nodes)[i] }; };",
+  'window.useAside = () => Object.keys(useStore.getState().chatSetAside);',
   'window.so = {',
   // The run stops short of a request about an element that the allowed work has since removed.
   "  cutOff: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'partial', incomplete: true, summary: 'Stopped early.', changes: [], validation: [], canUndo: false } } : { ...m, context: { ...m.context, scope: 'selection', selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: 'nd_gone' }, selectionLabel: 'Old section' } }) } })); },",
   // Two layers of Home selected together, as Layers picks them, and Edit and Preview as the toolbar switches them.
-  "  group: () => { const first = element(0); flushSync(() => setState({ selection: first, layerSet: { owner: first.owner, ids: [first.nodeId, element(1).nodeId], anchor: first.nodeId } })); },",
+  "  group: (lead = 0) => { const first = element(0); flushSync(() => setState({ selection: element(lead), layerSet: { owner: first.owner, ids: [first.nodeId, element(1).nodeId], anchor: first.nodeId } })); },",
+  "  selected: () => useStore.getState().selection && useStore.getState().selection.nodeId,",
+  "  nodeId: (i) => element(i).nodeId,",
   "  mode: (m) => flushSync(() => setMode(m)),",
   // A page with nothing on it yet, shown: its starters ask for more than the page.
   "  emptyPage: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; const page = { ...home, id: 'pg_empty', title: 'Empty', route: '/empty', rootIds: [], nodes: {} }; flushSync(() => setState({ snapshot: { ...snap, state: { ...snap.state, pages: { ...snap.state.pages, pg_empty: page } } }, pageId: 'pg_empty', selection: null })); },",
@@ -177,7 +180,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
 
   it('keeps Whole site on the chip and in the next request once Yes is clicked', async () => {
     await mount();
-    await page.locator('#ai-question-scope', { hasText: 'later requests in this conversation start from Whole site' }).waitFor();
+    await page.locator('#ai-question-scope', { hasText: 'later requests in this conversation start from Whole site until you choose something narrower.' }).waitFor();
     await answerWith('click yes');
     await page.evaluate('so.finish()');
     await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Whole site/);
@@ -202,7 +205,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await page.evaluate('so.select(1)');
     await onElement();
     expect(await sendNext('Make this bigger')).toBe('selection');
-    expect(await sentSelection()).not.toBeNull();
+    expect((await sentSelection())?.nodeId).toBe(await page.evaluate('so.nodeId(1)'));
     // Back on the first one, which was selected anew: it narrows too.
     await page.evaluate('so.select(0)');
     await onElement();
@@ -218,8 +221,26 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await page.evaluate("so.mode('preview')");
     await page.evaluate("so.mode('edit')");
     await onSite();
+    // The one it put back is what stands now: selecting it again chooses nothing new.
     await page.evaluate('so.select(0)');
     await onSite();
+    await page.evaluate('so.select(1)');
+    await onElement();
+    await context.close();
+    // The same layers, led by the other one, are the same choice; fewer of them are not.
+    await mount({ selected: true });
+    await page.evaluate('so.group()');
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await page.evaluate('so.group(1)');
+    await onSite();
+    await page.evaluate("so.mode('preview')");
+    await page.evaluate('so.select(2)');
+    await page.evaluate('so.select(null)');
+    await page.evaluate("so.mode('edit')");
+    // Edit puts back what Preview was entered with only while nothing else was chosen meanwhile.
+    await page.evaluate('so.select(1)');
+    await onElement();
     await context.close();
     // Allowed while previewing: what Edit selects again is what stood.
     await mount({ selected: true });
@@ -239,6 +260,23 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
     expect((await calls('ai.send'))[0][1]).toMatchObject({ scope: 'site', selection: null, selectionLabel: null });
+  });
+
+  it('forgets what a Yes set aside once This page ends the grant, and keeps it through a refused one (#2787)', async () => {
+    await mount({ selected: true });
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await onSite();
+    await chip().click();
+    await page.getByRole('menuitemradio', { name: /^This page/ }).click();
+    await expect.poll(() => page.evaluate('useAside()')).toEqual([]);
+    await context.close();
+    // An answer that never reached the AI notes nothing.
+    await mount({ selected: true });
+    await page.evaluate('bridge.refuse = true');
+    await answerWith('click yes');
+    await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['Your answer could not be sent. Try again.']);
+    expect(await page.evaluate('useAside()')).toEqual([]);
   });
 
   it('narrows to the element still selected when it is chosen from the scope menu (#2787)', async () => {

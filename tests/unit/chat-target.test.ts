@@ -321,6 +321,7 @@ describe('the composer on a page: selection, this page or the whole site (#513)'
     // A component edited everywhere keeps its own target.
     const design = composerScope(state, { pageId: home, selection: null, definitionMode: { definitionId: hero, returnPageId: home } });
     expect(grantedScope(design, 'selection', true)).toBe('selection');
+    expect(grantedScope(design, 'selection', true, true)).toBe('selection');
     const designPart = composerScope(state, { pageId: home, selection: { owner, instancePath: [], nodeId: 'heading' }, definitionMode: { definitionId: hero, returnPageId: home } });
     expect(grantedScope(designPart, 'selection', true)).toBe('selection');
     expect(designPart.selection).not.toBeNull();
