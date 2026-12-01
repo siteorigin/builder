@@ -377,11 +377,13 @@ describe('A question about syncing and custom code is grounded in what an export
   ] as const)('tells %s which files are generated and where custom code goes, not Component Studio', async (_name, capabilities) => {
     const system = await systemFor('Explain which files or components are generated and which supported locations are intended for my custom code.', capabilities, false);
     expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
-    expect(system).toMatch(/generated comment|starts with a comment/);
+    expect(system).toMatch(/generated comment|start with a comment/);
     expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
     expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site styles|`src\/routes\/api\/`, made in Site styles under API endpoints/);
     expect(system).toMatch(/`src\/hooks\.server\.ts`[^.]*`siteoriginHandle`[^.]*`sequence\(\)`/);
-    expect(system).toMatch(/Custom code for head snippets and CSS|head snippets and CSS in Site styles under Custom code/);
+    expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
+    expect(system).toMatch(/Full site/);
+    expect(system).toMatch(/Developer mode/);
     expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
     expect(system).toMatch(/Component Studio[^.]*(is not where code goes|not code)/);
     expect(system).not.toMatch(/(code|Svelte) (goes|belongs) in Component Studio/);
