@@ -862,6 +862,8 @@ export interface RunTools {
   focused: boolean;
   /** The run builds a new component, asked for from the Create component dialog. */
   task?: 'component';
+  /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */
+  stopAsked?: boolean;
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
@@ -1256,6 +1258,14 @@ export const asksForPreview = (text: string): boolean =>
 /** Whether a request asks to undo or redo a change. */
 export const asksForHistory = (text: string): boolean =>
   /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
+
+/**
+ * Whether a request asks how stopping or recovering works (#2751): a question's words with one of those verbs. A small
+ * model hears how only then, keeping its window for the rest.
+ */
+export const asksAboutStopping = (text: string): boolean =>
+  /\b(?:how|what|can|could|will|would|does|did|is|if|why|where|when|explain|tell me)\b/i.test(text) &&
+  /\b(?:stop(?:s|ped|ping)?|cancel(?:s|l?ed|l?ing|lation)?|abort(?:s|ed|ing)?|interrupt(?:s|ed|ing)?|recover(?:s|ed|ing|y)?|undo(?:es|ne|ing)?|revert(?:s|ed|ing)?|roll(?:s|ed|ing)?\s?back)\b/i.test(text);
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
 function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean, aboutDesign = false): RunTools {

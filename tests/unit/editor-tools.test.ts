@@ -12,7 +12,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { InstanceNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
+import { asksAboutStopping, asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -208,6 +208,42 @@ describe('ProjectSession.stepHistoryForRun', () => {
     expect(r.error?.code).toBe('CONFLICT');
     expect(homeTitle(session)).toBe('By the AI');
     expect(session.activeRun?.id).toBe('run_c');
+  });
+});
+
+describe('Chat explains how to stop a request and recover (#2751)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  it.each([
+    ['a question', 'ask', native, {}],
+    ['a question to a constrained local model', 'ask', constrained, {}],
+    ['an edit', 'edit', native, {}],
+    ['a small local model\'s edit, offered neither editor tool', 'edit', constrained, { controlPreview: undefined }]
+  ] as const)('tells %s that Stop and undo reverts an edit, apart from recovery afterwards', async (_name, mode, capabilities, extra) => {
+    const session = await sessionFor();
+    const { adapter, run } = runner(session, [() => finish('Click Stop and undo while it runs.')], extra);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run('Explain how I can stop a running request and recover changes', { mode });
+    const system = adapter.requests[0].system.replace(/\s+/g, ' ');
+    expect(system).toContain('Stop and undo, which cancels it and reverts the changes it has already made');
+    expect(system).toContain('A question, which changes nothing on the site, has plain Stop');
+    expect(system).toMatch(/Once a request has finished: Undo turn .*Review in history.*Undo in the toolbar.*Saved versions/);
+    expect(system).toContain('Stop capture');
+  });
+
+  it('keeps a focused run\'s window for a request that does not ask', async () => {
+    const session = await sessionFor();
+    const { adapter, run } = runner(session, [() => finish('Hello.')]);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...constrained });
+    await run('Add a section about our non-stop support', { mode: 'edit' });
+    expect(adapter.requests[0].system).not.toContain('Stop and undo');
+  });
+
+  it('knows a question about stopping or recovering from a request that only uses the words', () => {
+    for (const text of ['Explain how I can stop a running request and recover changes', 'What happens if I cancel this?', 'Can I undo what you did?', 'How do I roll back your edits?']) expect(asksAboutStopping(text), text).toBe(true);
+    for (const text of ['Add a section about our non-stop support', 'Undo my last change', 'Add a Cancel button to the booking form', 'How much should the plans cost?']) expect(asksAboutStopping(text), text).toBe(false);
   });
 });
 
