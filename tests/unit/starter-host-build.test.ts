@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
+import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
@@ -139,6 +140,11 @@ function expectServerCode(got: Awaited<ReturnType<typeof answers>>) {
   expect(got['/venue/old/?from=probe']).toMatchObject({ status: 301, location: '/venue/contact/?from=probe', hook: 'on' });
 }
 
+/** The generated _headers' rule for every file under the site's sub-path, with the baseline headers (#2956). */
+function expectSiteRule(headers: string) {
+  expect(headers).toMatch(/^\/venue\/\*\n {2}X-Content-Type-Options: nosniff\n {2}Referrer-Policy: strict-origin-when-cross-origin\n {2}X-Frame-Options: SAMEORIGIN\n {2}Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\)$/m);
+}
+
 /** What each host sets while it builds a website from its repository. */
 const HOSTS = { vercel: { VERCEL: '1' }, netlify: { NETLIFY: 'true' }, pages: { CF_PAGES: '1' }, workers: { WORKERS_CI: '1' } } as const;
 const OUTPUTS = ['build', '.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare'];
@@ -183,6 +189,8 @@ beforeAll(async () => {
   const files = generated();
   put('src/lib/siteorigin/paths.json', files.get('src/lib/siteorigin/paths.json')!);
   put('src/routes/old/+page.js', files.get('src/routes/old/+page.js')!);
+  // The headers of the files the host serves as they are (#2956), which the Cloudflare and Netlify adapters read.
+  put(SERVER_HEADERS_FILE, files.get(SERVER_HEADERS_FILE)!);
   put('src/app.html', '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8" />%sveltekit.head%</head>\n<body><div>%sveltekit.body%</div></body>\n</html>\n');
   put('src/routes/+layout.js', "export const prerender = true;\nexport const trailingSlash = 'always';\n");
   put('src/routes/+page.svelte', `<h1>${PAGE}</h1>\n`);
@@ -207,6 +215,8 @@ describe('a website built as a server, for each host', () => {
     expect(config.version).toBe(3);
     expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toContain(PAGE);
     expect(existsSync(join(output, 'static/venue/old/index.html'))).toBe(false);
+    // Vercel reads no _headers: the project's stays out of what it serves.
+    expect(existsSync(join(output, 'static/_headers'))).toBe(false);
     // The site's files answer first; an address none of them has goes by the first route it matches to a function,
     // and each function is the one server, by a link (its own routes leave the sub-path out: the catch-all takes them).
     const routes = config.routes as Array<{ src?: string; dest?: string; handle?: string }>;
@@ -249,6 +259,8 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(v1, 'server'), HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
+    // The project's _headers goes into the folder it publishes, its rule for every file under the sub-path.
+    expectSiteRule(readFileSync(join(site, 'build/_headers'), 'utf8'));
     const { artifact } = await expectHandedOver('netlify');
     expect(artifact.server.entries).toEqual(['functions/sveltekit-render.mjs']);
     expect(artifact.config.files.map((f) => f.path)).toEqual(['config.json']);
@@ -280,6 +292,10 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/api/hello"');
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'worker/server'), HOOK).length).toBeGreaterThan(0);
+    // The project's _headers is in the Worker's assets with the adapter's own caching rules after it (#2956).
+    const headers = readFileSync(join(out, 'client/_headers'), 'utf8');
+    expectSiteRule(headers);
+    expect(headers).toMatch(/^\/venue\/_app\/immutable\/\*\n(?:\s+.*\n)*?\s+Cache-Control: public, immutable, max-age=31536000$/m);
     // The redirect is the Worker's to answer, with the query: no static rule stands in for it.
     expect(existsSync(join(out, 'client/_redirects')) ? readFileSync(join(out, 'client/_redirects'), 'utf8') : '').not.toContain('/old');
     // Wrangler takes it as a Worker with its assets, as `wrangler deploy` would, short of uploading it (no account needed).
@@ -337,6 +353,8 @@ describe('a static website, as each host builds it from the repository', () => {
     await Promise.all(running);
     // A static website has no endpoint, and its old address no module that redirects on a server.
     for (const dir of ['src/routes/api', 'src/routes/old']) rmSync(join(site, dir), { recursive: true, force: true });
+    // Nor the headers at the project's top a site with a server has: its own are in static/.
+    rmSync(join(site, SERVER_HEADERS_FILE), { force: true });
     put('src/routes/404.html/+page.js', "export const trailingSlash = 'never';\n");
     put('src/routes/404.html/+page.svelte', '<h1>Nothing at this address</h1>\n');
     put('static/_headers', '/*\n  X-Harbour: on\n');
