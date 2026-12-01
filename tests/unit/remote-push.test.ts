@@ -85,12 +85,15 @@ function readmeAt(h: GitHost, ref: string) {
   return commit;
 }
 
-/** A publication of `files` after `parent`, the branch moved to it. */
-async function publish(files: Record<string, string>, parent: string | null) {
+/** Who publishes now (#2662): the author is the person publishing, the committer the app's publication marker. */
+const PERSON: Identity = { name: 'Jane Citizen', email: 'jane@example.com', timestamp: 1_790_000_100, timezoneOffset: -600 };
+
+/** A publication of `files` after `parent`, the branch moved to it, authored by `author` (the app, as one made before #2662 was) and committed by `committer`. */
+async function publish(files: Record<string, string>, parent: string | null, author: Identity = APP, committer: Identity = APP) {
   const repo = openRepo(root);
   await repo.init();
   const tree = await repo.writeFiles(Object.entries(files).map(([path, body]): FileInput => ({ path, bytes: text(body) })));
-  const commit = await repo.writeCommit({ tree, parents: parent ? [parent] : [], author: APP, committer: APP, message: 'Publish the website\n' });
+  const commit = await repo.writeCommit({ tree, parents: parent ? [parent] : [], author, committer, message: 'Publish the website\n' });
   await repo.advanceRef(PUBLISH_BRANCH, commit, parent);
   return commit;
 }
@@ -265,6 +268,26 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const second = await publish({ 'index.html': 'two' }, first);
     await expect(git.push(root, target(h), first)).rejects.toMatchObject({ code: 'conflict', actual: second });
     expect(h.requests, 'refused before anything was sent').toEqual([]);
+  });
+
+  it('takes a publication authored by the person publishing after earlier ones by the app, and only the committer marks one (#2662)', async () => {
+    const h = await host();
+    const git = client(h.ca);
+    const old = await publish({ 'index.html': 'one' }, null);
+    expect(await git.push(root, target(h), old)).toEqual({ previous: null, uploaded: true });
+    // A new publication on top of an old one, and a history all of new ones, both go.
+    const next = await publish({ 'index.html': 'two' }, old, PERSON);
+    expect(await git.push(root, target(h), next)).toEqual({ previous: old, uploaded: true });
+    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
+    const third = await publish({ 'index.html': 'three' }, next, PERSON);
+    expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
+    // A commit the app did not commit as a publication is refused whoever it names as its author: a saved version's,
+    // with the marker given as its author, sends nothing.
+    const forged = await publish({ 'index.html': 'four' }, third, APP, SAVED);
+    const posts = pushes(h).length;
+    await expect(git.push(root, target(h), forged)).rejects.toMatchObject({ code: 'invalid' });
+    expect(pushes(h)).toHaveLength(posts);
+    expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(third);
   });
 
   it('refuses an address that is not plain HTTPS, or carries a credential, before anything is sent', async () => {

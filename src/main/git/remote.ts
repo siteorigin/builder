@@ -224,9 +224,11 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
 const MAX_LINEAGE = 200_000;
 
 /**
- * Whether every commit from `commit` back to `until` (or to the first, when the host has none) is a publication's, by
- * the app (PUBLISH_EMAIL), as no saved version is: so a publication branch pointed at a saved version some other way
- * (a stock Git moving it) never sends that version's history, drafts and all. Throws `invalid` when one is not.
+ * Whether every commit from `commit` back to `until` (or to the first, when the host has none) is a publication's,
+ * committed by the app (PUBLISH_EMAIL), as no saved version is: so a publication branch pointed at a saved version some
+ * other way (a stock Git moving it) never sends that version's history, drafts and all. Throws `invalid` when one is
+ * not. Only the committer marks a publication: its author is the person publishing (#2662), or the app for one made
+ * before.
  */
 async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, until: Oid | null, cache: object): Promise<Oid[]> {
   const seen = new Set<Oid>();
@@ -237,7 +239,7 @@ async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, un
     seen.add(oid);
     if (seen.size > MAX_LINEAGE) throw new GitError('too-large', 'The publication’s history is too long to push.');
     const { commit: c } = await git.readCommit({ fs, gitdir, oid, cache });
-    if (c.author.email !== PUBLISH_EMAIL || c.committer.email !== PUBLISH_EMAIL)
+    if (c.committer.email !== PUBLISH_EMAIL)
       throw new GitError('invalid', 'The publication branch holds a commit that is not a publication’s, so nothing was pushed. Prepare the publication again.');
     queue.push(...c.parent);
   }
