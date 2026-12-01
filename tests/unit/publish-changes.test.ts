@@ -95,6 +95,8 @@ let readiness: {
   contentFacts: (r: unknown, kept: string[]) => { samples: number; [k: string]: unknown };
   failedSourceSyncs: (s: ProjectState, status: unknown) => Array<Record<string, unknown>>;
   heldBackOf: (s: unknown) => boolean;
+  firstBlocker: (stops: Stop[]) => Stop | undefined;
+  worthChecking: (stops: Stop[]) => Stop[];
 };
 let clean: ProjectState;
 
@@ -272,20 +274,40 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
-  it('opens the dialog at the first thing in its way instead of publishing', async () => {
-    const business = createStarterState('business', 'Studio', false);
+  it('publishes past what is only worth checking, and opens the dialog at a blocker instead (#2898)', async () => {
+    // The business starter's forms and sample details are worth checking, nothing stops it.
+    const business = { ...createStarterState('business', 'Studio', false) };
+    business.site = { ...business.site, baseUrl: 'https://bookshop.netlify.app' };
     open(business);
-    const first = readiness.publishStopsNow(store.getState())[0];
-    expect(first?.kind).toBe('review');
+    const stops = readiness.publishStopsNow(store.getState());
+    expect(stops.length).toBeGreaterThan(0);
+    expect(stops.every((stop) => stop.kind === 'review')).toBe(true);
     changes.publishChanges();
-    expect(store.getState().modal).toEqual({ kind: 'export', focus: first.at });
-    expect(store.getState().hostingRun).toBeNull();
-    // A blocker comes first: the AI at work.
+    expect(store.getState().modal).toBeNull();
+    expect(store.getState().publishOpen).toBe('focus');
+    await until(() => host.publishes.length === 1);
+    expect(store.getState().modal).toBeNull();
+    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    await until(() => !store.getState().hostingRun?.busy);
+    expect(store.getState().hostingRun?.outcome?.kind).toBe('live');
+    // A blocker comes first, before anything is saved or read: the AI at work.
     open(business, { aiBusy: true });
     changes.publishChanges();
     expect(store.getState().modal).toEqual({ kind: 'export', focus: 'ai' });
+    expect(store.getState().hostingRun).toBeNull();
     await tick();
-    expect(host.publishes).toHaveLength(0);
+    expect(host.publishes).toHaveLength(1);
+  });
+
+  it('keeps only blockers apart, as the dialog does', () => {
+    const stops: Stop[] = [
+      { at: 'forms', kind: 'review' },
+      { at: 'draft-links', kind: 'blocker' },
+      { at: 'samples', kind: 'review' }
+    ];
+    expect(readiness.firstBlocker(stops)).toEqual({ at: 'draft-links', kind: 'blocker' });
+    expect(readiness.firstBlocker(stops.filter((stop) => stop.kind === 'review'))).toBeUndefined();
+    expect(readiness.worthChecking(stops).map((stop) => stop.at)).toEqual(['forms', 'samples']);
   });
 
   it('stops at an endpoint a static site’s build would stop at, found once the edits are saved', async () => {
@@ -483,19 +505,34 @@ describe('Publish changes', () => {
     host.holdEndpoints = true;
     changes.publishChanges();
     await until(() => host.releaseEndpoints !== null);
-    // A change saved while the endpoints were read: the checks run on it, and it is the revision asked for.
+    // A change saved while the endpoints were read, with things worth checking in it (#2898): the checks run on it, it
+    // goes out, and it is the revision asked for.
     const business = createStarterState('business', 'Studio', false);
+    business.site = { ...business.site, baseUrl: clean.site.baseUrl };
     store.setState({ snapshot: { ...store.getState().snapshot!, state: business, revision: 2 } });
+    expect(readiness.publishStopsNow(store.getState()).map((stop) => stop.kind)).toContain('review');
+    host.releaseEndpoints!();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0].checked).toBe(2);
+    expect(store.getState().modal).toBeNull();
+    host.settle!({ ok: false, code: 'failed', message: 'done', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    // A blocker that came while they were read (the AI set to work) stops it there: nothing is sent.
+    open();
+    host.releaseEndpoints = null;
+    changes.publishChanges();
+    await until(() => host.releaseEndpoints !== null);
+    store.setState({ snapshot: { ...store.getState().snapshot!, state: business, revision: 3, aiBusy: true } });
     host.releaseEndpoints!();
     await until(() => store.getState().modal !== null);
-    expect(store.getState().modal).toMatchObject({ kind: 'export', focus: readiness.publishStopsNow(store.getState())[0].at });
-    expect(host.publishes).toHaveLength(0);
+    expect(store.getState().modal).toMatchObject({ kind: 'export', focus: 'ai' });
+    expect(host.publishes).toHaveLength(1);
     host.holdEndpoints = false;
     open();
     store.setState({ snapshot: { ...store.getState().snapshot!, revision: 7 } });
     changes.publishChanges();
-    await until(() => host.publishes.length === 1);
-    expect(host.publishes[0].checked).toBe(7);
+    await until(() => host.publishes.length === 2);
+    expect(host.publishes[1].checked).toBe(7);
   });
 
   it('opens the dialog at the Public URL when there is none, or it isn’t the site’s address, and never changes it (#2641)', async () => {
@@ -618,5 +655,27 @@ describe('Publish changes', () => {
     await until(() => !run.hostingRunBusy());
     expect(store.getState().hostingRun).toBeNull();
     expect(store.getState().publishOpen).toBe('focus');
+  });
+});
+
+describe('the toolbar’s main button (#2898)', () => {
+  const hostTarget = { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' };
+  let label: (status: unknown, running: boolean) => string;
+  beforeAll(async () => {
+    label = (await load('../../src/renderer/src/lib/publish-state')).publishButtonLabel;
+  });
+
+  it('says what it does next, and Published once nothing is left to send', () => {
+    // No host: Publish, which opens the dialog; a Git repository is published there too.
+    expect(label(null, false)).toBe('Publish');
+    expect(label({ state: 'live', by: 'git' }, false)).toBe('Publish');
+    // A host, with changes not published, or none published to it yet.
+    expect(label({ state: 'changes', hostTarget }, false)).toBe('Publish changes');
+    expect(label({ state: 'never', hostTarget }, false)).toBe('Publish changes');
+    // A host with nothing to send.
+    expect(label({ state: 'live', hostTarget }, false)).toBe('Published');
+    // A publish under way, whatever the state.
+    expect(label({ state: 'live', hostTarget }, true)).toBe('Publishing…');
+    expect(label({ state: 'changes', hostTarget }, true)).toBe('Publishing…');
   });
 });
