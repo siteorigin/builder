@@ -8,6 +8,7 @@ import { imageLabels } from '../lib/chatQuestions';
 import { attachableRef } from '../lib/chatDrafts';
 import { Picture, Thumb } from './AssetPicture';
 import { Modal } from './ui';
+import { Tooltip } from './Tooltip';
 
 /** The local preview server the pictures load from, or null until the site preview is running. */
 export function useDevUrl(): string | null {
@@ -88,17 +89,21 @@ function DocumentChip({ image, label, sharedName, onRemove }: { image: ChatImage
   const format = (live ? attachableRef(live)?.format : image.format) || (image.kind === 'font' ? 'Font' : 'Document');
   return (
     <span className={`image-chip document-chip${live ? '' : ' missing'}${onRemove ? ' removable' : ''}`} data-asset-id={image.assetId}>
-      <span className="image-chip-open" title={live ? `${image.name} (${format})` : `${image.name} is no longer in Assets`}>
-        <FileText className="document-chip-icon" aria-hidden="true" />
-        <span className="image-chip-text">
-          <span className={live ? 'ellipsis' : 'image-chip-name'}>{image.name}</span>
-          <span className="image-chip-id">{live ? (sharedName ? `${format} · ${image.assetId}` : format) : 'Not in Assets'}</span>
+      <Tooltip label={live ? image.name : undefined}>
+        <span className="image-chip-open">
+          <FileText className="document-chip-icon" aria-hidden="true" />
+          <span className="image-chip-text">
+            <span className={live ? 'ellipsis' : 'image-chip-name'}>{image.name}</span>
+            <span className="image-chip-id">{live ? (sharedName ? `${format} · ${image.assetId}` : format) : 'Not in Assets'}</span>
+          </span>
         </span>
-      </span>
+      </Tooltip>
       {onRemove && (
-        <button type="button" className="image-chip-remove" aria-label={`Remove ${label} from the message`} title="Remove from the message" onClick={onRemove}>
-          <X />
-        </button>
+        <Tooltip label="Remove from message">
+          <button type="button" className="image-chip-remove" aria-label={`Remove ${label} from the message`} onClick={onRemove}>
+            <X />
+          </button>
+        </Tooltip>
       )}
     </span>
   );
@@ -121,18 +126,20 @@ function PictureChip({ image, label, sharedName, onRemove }: { image: ChatImageR
   return (
     <span className={`image-chip${live ? '' : ' missing'}${onRemove ? ' removable' : ''}`} data-asset-id={image.assetId}>
       {live ? (
-        <button type="button" className="image-chip-open" aria-label={`See ${label} larger`} title="See it larger" onClick={() => setOpen(true)}>
-          {body}
-        </button>
+        <Tooltip label="See larger" state={name}>
+          <button type="button" className="image-chip-open" aria-label={`See ${label} larger`} onClick={() => setOpen(true)}>
+            {body}
+          </button>
+        </Tooltip>
       ) : (
-        <span className="image-chip-open" title={`${name} is no longer in Assets`}>
-          {body}
-        </span>
+        <span className="image-chip-open">{body}</span>
       )}
       {onRemove && (
-        <button type="button" className="image-chip-remove" aria-label={`Remove ${label} from the message`} title="Remove from the message" onClick={onRemove}>
-          <X />
-        </button>
+        <Tooltip label="Remove from message">
+          <button type="button" className="image-chip-remove" aria-label={`Remove ${label} from the message`} onClick={onRemove}>
+            <X />
+          </button>
+        </Tooltip>
       )}
       {open && <ImagePreview img={{ ...image, label, sharedName }} onClose={() => setOpen(false)} />}
     </span>
@@ -164,17 +171,21 @@ export function TextFileChips({ files, onRemove, label }: { files: readonly Chat
         const about = `${textFileKind(f.name)} · ${sizeLabel(textBytes(f.text))}`;
         return (
           <span key={f.id} className={`image-chip document-chip text-file-chip${onRemove ? ' removable' : ''}`} data-file-id={f.id}>
-            <span className="image-chip-open" title={`${f.name} (${about})`}>
-              <FileText className="document-chip-icon" aria-hidden="true" />
-              <span className="image-chip-text">
-                <span className="ellipsis">{f.name}</span>
-                <span className="image-chip-id">{about}</span>
+            <Tooltip label={f.name}>
+              <span className="image-chip-open">
+                <FileText className="document-chip-icon" aria-hidden="true" />
+                <span className="image-chip-text">
+                  <span className="ellipsis">{f.name}</span>
+                  <span className="image-chip-id">{about}</span>
+                </span>
               </span>
-            </span>
+            </Tooltip>
             {onRemove && (
-              <button type="button" className="image-chip-remove" aria-label={`Remove ${f.name} from the message`} title="Remove from the message" onClick={() => onRemove(f.id)}>
-                <X />
-              </button>
+              <Tooltip label="Remove from message">
+                <button type="button" className="image-chip-remove" aria-label={`Remove ${f.name} from the message`} onClick={() => onRemove(f.id)}>
+                  <X />
+                </button>
+              </Tooltip>
             )}
           </span>
         );
@@ -220,30 +231,33 @@ function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef
   const detail = [sizeOf(live), live?.description?.trim()].filter(Boolean).join(' · ');
   return (
     <li className={`image-choice${live ? '' : ' missing'}`} data-asset-id={img.assetId}>
-      <button type="button" className="image-choice-preview" disabled={!live} aria-label={`Preview ${img.label}`} title={!live ? `${img.name} is no longer in Assets` : 'Preview larger'} onClick={onPreview}>
-        <Thumb key={fileState} a={live} devUrl={devUrl} />
-        {live && (
-          <span className="image-choice-zoom" aria-hidden="true">
-            <Expand />
-          </span>
-        )}
-      </button>
+      <Tooltip label="Preview larger" state={!live ? `${img.name} is no longer in Assets` : undefined}>
+        <button type="button" className="image-choice-preview" disabled={!live} aria-label={`Preview ${img.label}`} onClick={onPreview}>
+          <Thumb key={fileState} a={live} devUrl={devUrl} />
+          {live && (
+            <span className="image-choice-zoom" aria-hidden="true">
+              <Expand />
+            </span>
+          )}
+        </button>
+      </Tooltip>
       <span className="image-choice-name">
         {/* A missing picture is told apart by its full name alone, so it wraps rather than clip. */}
         <span className={live ? 'ellipsis' : 'image-chip-name'}>{img.name}</span>
         {img.sharedName && <span className="image-chip-id">{img.assetId}</span>}
         {!live && <span className="image-chip-id">Not in Assets</span>}
       </span>
-      <button
-        type="button"
-        className="btn btn-sm image-choice-pick"
-        disabled={!live || disabled}
-        aria-label={live ? `Choose ${img.label}${detail ? `, ${detail}` : ''}` : `${img.label} is no longer in Assets`}
-        title={live ? `Answer with ${img.name}` : `${img.name} is no longer in Assets`}
-        onClick={(e) => e.detail <= 1 && onChoose()}
-      >
-        Choose
-      </button>
+      <Tooltip state={live ? `Answer with ${img.name}` : `${img.name} is no longer in Assets`}>
+        <button
+          type="button"
+          className="btn btn-sm image-choice-pick"
+          disabled={!live || disabled}
+          aria-label={live ? `Choose ${img.label}${detail ? `, ${detail}` : ''}` : `${img.label} is no longer in Assets`}
+          onClick={(e) => e.detail <= 1 && onChoose()}
+        >
+          Choose
+        </button>
+      </Tooltip>
     </li>
   );
 }

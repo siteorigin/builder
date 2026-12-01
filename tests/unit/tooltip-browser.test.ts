@@ -48,7 +48,8 @@ const ENTRY = [
   '      h("button", { id: "plain" }, "Plain"),',
   '      h(Combo),',
   '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
-  '      h(Tooltip, { label: "Quiet", silent: true }, button("quiet", "Quiet")),',
+  '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
+  '      h(Tooltip, { label: "Silent", silent: true }, button("silent", "Silent")),',
   '      h(Flip),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
@@ -243,6 +244,18 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.locator('#alpha').tap();
     await wait(times.delay * 3);
     expect(await win('clicks')).toEqual(['beta', 'alpha']);
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('shows no bubble for a control with nothing to say', async () => {
+    await hover('quiet');
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await page.locator('#quiet').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('quiet');
     expect(await tip().count()).toBe(0);
   });
 
@@ -443,7 +456,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     }
   });
   it('shows nothing while it is silent, on hover or on keyboard focus', async () => {
-    await hover('quiet');
+    await hover('silent');
     await wait(times.delay * 2);
     expect(await tip().count()).toBe(0);
     // It never started the handoff: after a pause the next control waits its full delay.
@@ -454,15 +467,15 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await wait(100);
     expect(await tipText()).toBe('Alpha');
     await rest();
-    await page.locator('#ai').focus();
+    await page.locator('#quiet').focus();
     await page.keyboard.press('Tab');
-    expect(await activeId()).toBe('quiet');
+    expect(await activeId()).toBe('silent');
     await wait(times.delay);
     expect(await tip().count()).toBe(0);
   });
 
   it('closes when it goes silent while shown, and leaves Escape to the editor', async () => {
-    await page.locator('#quiet').focus();
+    await page.locator('#silent').focus();
     await page.keyboard.press('Tab');
     expect(await activeId()).toBe('flip');
     expect(await tipText()).toBe('Flip');

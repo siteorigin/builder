@@ -164,9 +164,11 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   const me = entry.current;
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   const keys = shortcut ? controlShortcut(shortcut, api.platform, askAi) : undefined;
+  // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble.
+  const empty = !label && !keys && !state;
 
   useEffect(() => {
-    if (!shownNow) return;
+    if (!shownNow || empty) return;
     me.openedAt = performance.now();
     open.add(me);
     // The control's own menu or popover opening (a combobox keeps focus as its list opens) closes it.
@@ -177,7 +179,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
       open.delete(me);
       watch?.disconnect();
     };
-  }, [shownNow, me]);
+  }, [shownNow, empty, me]);
 
   // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close.
   useEffect(() => {
@@ -189,6 +191,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
     focusing.current = false;
     const el = trigger.current;
     if (next) {
+      if (empty) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
@@ -217,7 +220,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   } as Partial<ControlProps>);
 
   return (
-    <Tip.Root open={shownNow} onOpenChange={change}>
+    <Tip.Root open={shownNow && !empty} onOpenChange={change}>
       <Tip.Trigger
         asChild
         ref={trigger}

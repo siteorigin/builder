@@ -5,6 +5,7 @@ import type { Conversation, ConversationSummary } from '@shared/api';
 import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from '@shared/conversations';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { queuedFor, withQueued } from '../lib/chatQueue';
 import { retargetDrops } from '../lib/chat-drop';
@@ -445,7 +446,8 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                           </>
                         ) : (
                           // A name that matched wraps, so the match is never cut off at the row's end.
-                          <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`} title={titleText}>
+                          <Tooltip label={titleHit ? undefined : titleText}>
+                          <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
                             {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
                               <>
                                 {titleText.slice(0, titleHit.start)}
@@ -456,6 +458,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                               titleText
                             )}
                           </span>
+                          </Tooltip>
                         )}
                         <span id={about} className="conversation-about">
                           {shown ? (
@@ -477,9 +480,9 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                             )}
                             <span>
                               {plural(c.prompts.length, 'request', 'requests')} · Last active{' '}
-                              <time dateTime={c.updatedAt} title={fullWhen(c.updatedAt)}>
-                                {clock(c.updatedAt)}
-                              </time>
+                              <Tooltip label={fullWhen(c.updatedAt)}>
+                                <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
+                              </Tooltip>
                             </span>
                           </span>
                         </span>
@@ -487,17 +490,18 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                       <span className="conversation-actions">
                         {editing ? (
                           <>
-                            <button
-                              className="btn btn-sm btn-primary"
-                              type="submit"
-                              form={`${ids}-${index}-form`}
-                              aria-disabled={!!editBlocked || undefined}
-                              aria-describedby={editNote ?? undefined}
-                              title={editBlocked ? `Can’t save: ${editBlocked}` : undefined}
-                              disabled={!!busy || !renaming.text.trim() || tooLong}
-                            >
-                              {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
-                            </button>
+                            <Tooltip state={editBlocked ? `Can’t save: ${editBlocked}` : undefined}>
+                              <button
+                                className="btn btn-sm btn-primary"
+                                type="submit"
+                                form={`${ids}-${index}-form`}
+                                aria-disabled={!!editBlocked || undefined}
+                                aria-describedby={editNote ?? undefined}
+                                disabled={!!busy || !renaming.text.trim() || tooLong}
+                              >
+                                {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
+                              </button>
+                            </Tooltip>
                             <button className="btn btn-sm btn-ghost" type="button" onClick={cancelRename} disabled={busy?.id === c.id}>
                               Cancel
                             </button>
@@ -517,6 +521,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                               {busy?.what === 'open' && busy.id === c.id ? <Spinner decorative /> : null} Open
                             </button>
                             <span className="conversation-tools">
+                              <Tooltip label="Rename" state={editBlocked ? `Can’t rename: ${editBlocked}` : undefined}>
                               <button
                                 className="icon-btn"
                                 data-col="rename"
@@ -526,7 +531,6 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                                 aria-label={`Rename “${name}”`}
                                 aria-describedby={describedBy(editNote)}
                                 aria-disabled={!!editBlocked || undefined}
-                                title={editBlocked ? `Can’t rename: ${editBlocked}` : 'Rename'}
                                 disabled={!!busy}
                                 onClick={() => {
                                   if (editBlocked) return;
@@ -536,6 +540,8 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                               >
                                 <Pencil />
                               </button>
+                              </Tooltip>
+                              <Tooltip label="Delete" state={editBlocked ? `Can’t delete: ${editBlocked}` : undefined}>
                               <button
                                 className="icon-btn conversation-delete"
                                 data-col="delete"
@@ -544,12 +550,12 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                                 aria-label={`Delete “${name}”`}
                                 aria-describedby={describedBy(editNote)}
                                 aria-disabled={!!editBlocked || undefined}
-                                title={editBlocked ? `Can’t delete: ${editBlocked}` : 'Delete'}
                                 disabled={!!busy}
                                 onClick={() => void remove(c, index)}
                               >
                                 {busy?.what === 'delete' && busy.id === c.id ? <Spinner decorative /> : <Trash2 />}
                               </button>
+                              </Tooltip>
                             </span>
                           </>
                         )}
