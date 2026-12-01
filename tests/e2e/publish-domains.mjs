@@ -28,6 +28,8 @@ try {
     const sites = [{ id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app/' }];
     // The domains the host has for the one site, as it reports them: a bare domain waits until its DNS is at the host.
     const host = (globalThis.__fakeDomains = { domains: new Map(), calls: [], deploys: 0, html: '', live: null });
+    // A static site on Netlify has its page asked for as a visitor would (#2815): each address the fake serves answers with a page.
+    hook.smokeFetch(async (url) => ((host.asked ??= []).push(String(url)), new URL(url).pathname === '/' ? new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
     const copy = (d) => structuredClone(d);
     host.progress = (name, status) => Object.assign(host.domains.get(name), { status, records: [], needsManagedDns: false });
     hook.use('netlify', {

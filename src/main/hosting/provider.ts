@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -204,6 +204,8 @@ export interface HostingProviderAdapter {
    * upload says what it finds.
    */
   checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
+  /** Who the target's live address is open to (#2815), as the host says now. */
+  visitorAccess?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingVisitorAccess>;
   /**
    * Renew a sign-in's access token with its refresh token (#2629): throws HostingRenewalRefused (credentials.ts) when
    * the host refuses it outright (`invalid_grant`, a 400 or 401), and anything else when it could not be asked or

@@ -31,6 +31,7 @@ import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
+import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
@@ -547,6 +548,12 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
   );
 }
 
+/**
+ * What a publish that went to the host is titled (#2815): live, unless its check at the host didn't pass, when it is only
+ * said to have gone there, with what the check found under it.
+ */
+export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but its check there didn’t pass.` : `Your website is live on ${live.host}.`);
+
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
 export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string }) {
   const urlId = useId();
@@ -832,7 +839,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'live' && outcome.upToDate ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
@@ -867,7 +874,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="export-note-body">
             {outcome.kind === 'live' && outcome.upToDate ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={`The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                <LiveReceipt receipt={outcome.receipt} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                {outcome.unverified && (
+                  <span className="export-note-line warn" data-testid="publish-unverified">
+                    <TriangleAlert aria-hidden />
+                    {outcome.unverified}
+                  </span>
+                )}
                 <span className="export-note-line publish-up-to-date" data-testid="publish-up-to-date">
                   <span>
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
@@ -886,7 +899,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : outcome.kind === 'live' ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={`Your website is live on ${outcome.host}.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`} />
+                <LiveReceipt receipt={outcome.receipt} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`} />
                 {outcome.unverified && (
                   <span className="export-note-line warn" data-testid="publish-unverified">
                     <TriangleAlert aria-hidden />
@@ -1052,6 +1065,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </label>
             </div>
           )}
+          <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} />}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
