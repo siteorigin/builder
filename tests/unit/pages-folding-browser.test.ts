@@ -431,6 +431,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect((await semantics(page)).slice(1, 5)).toEqual(['About treeitem 1 2/4 true', 'Hannah treeitem 2 1/2 true', 'Diary treeitem 3 1/1 -', 'Marcus treeitem 2 2/2 -']);
       expect(await row(page, 'Hannah').getAttribute('aria-description')).toBe('/about/hannah/');
       expect(await page.locator('.pages-list').innerText()).not.toMatch(/listed apart/i);
+      expect(await page.locator('.pages-list [title*="apart" i]').count()).toBe(0);
       await row(page, 'Marcus').focus();
       await page.keyboard.press('Shift+F10');
       await page.getByRole('menuitem', { name: 'Move up' }).waitFor();
@@ -454,25 +455,77 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await expect.poll(async () => (await moves()).at(-1)).toEqual(listed.map(idOf));
     }));
 
-  it('finds, and adds a page inside, in a project saved with subpages listed apart (#2717)', () =>
+  it('drags folded pages, finds and reveals through folds, in a project saved with subpages listed apart (#2717)', () =>
     withPanel(async (page) => {
+      const moves = () => page.evaluate<string[][]>(`window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`);
       await setOrder(page, APART);
-      // Marcus's folder has no page yet, so it is under About until a Team page takes it in.
-      await setRoute(page, 'Marcus', '/about/team/marcus/');
+      await row(page, 'Hannah').locator('.page-fold').click();
+      await row(page, 'About').locator('.page-fold').click();
       const find = page.getByLabel('Find a page by title or address');
+      await find.fill('diary');
+      expect(await titles(page)).toEqual(['Diary']);
       await find.fill('about');
+      // Found in the order listed, not the order saved (Marcus before Diary).
       expect(await titles(page)).toEqual(['About', 'Hannah', 'Diary', 'Marcus']);
       await find.fill('');
-      await row(page, 'About').focus();
-      await page.keyboard.press('Shift+F10');
-      await page.getByRole('menuitem', { name: 'Add page inside' }).click();
-      await expect.poll(() => page.locator('#pages-add-where').textContent()).toBe('Listed after Marcus, last in About');
-      await page.getByLabel('New page title').fill('Team');
-      expect(await page.locator('#pages-add-where').textContent()).toBe('Listed after Diary, last in About');
-      await page.keyboard.press('Enter');
-      // Saved after every page of About, Diary at the very end included.
-      await expect.poll(() => page.evaluate(`window.calls.at(-1)?.operations[0].afterPageId`)).toBe(idOf('Diary'));
+      expect(await titles(page)).toEqual(ABOUT_FOLDED);
+      await go(page, 'Diary');
+      await expect.poll(() => titles(page)).toEqual(listed);
+      // Dropped on the lower half of the folded About, a page goes after everything folded under it.
+      await row(page, 'About').locator('.page-fold').click();
+      const under = { x: 60, y: (await row(page, 'About').boundingBox())!.height - 4 };
+      await row(page, 'Journal').dragTo(row(page, 'About'), { targetPosition: under });
+      await expect.poll(moves).toEqual([['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf)]);
+      // The folded About itself takes everything under it with it.
+      await setOrder(page, APART);
+      await row(page, 'About').dragTo(row(page, 'Journal'), { targetPosition: under });
+      await expect.poll(async () => (await moves()).at(-1)).toEqual(['Home', 'Contact', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus'].map(idOf));
     }));
+
+  it('marks a drop only among a page’s siblings, at their depth', () =>
+    withPanel(async (page) => {
+      await setOrder(page, APART);
+      const data = await page.evaluateHandle(`new DataTransfer()`);
+      const over = async (title: string) => {
+        const box = (await row(page, title).boundingBox())!;
+        await row(page, title).dispatchEvent('dragover', { dataTransfer: data, clientY: box.y + 4 });
+      };
+      const marked = () => page.locator('.pages-list :is(.drop-before, .drop-after)');
+      await row(page, 'Marcus').dispatchEvent('dragstart', { dataTransfer: data });
+      await over('Hannah');
+      await expect.poll(() => marked().count()).toBe(1);
+      expect(await marked().getAttribute('style')).toMatch(/--drop-depth:\s*1\b/);
+      await over('Journal');
+      await expect.poll(() => marked().count()).toBe(0);
+    }));
+
+  it('shortens a subpage’s address under its parent whatever its case', () =>
+    withPanel(async (page) => {
+      await setRoute(page, 'Marcus', '/About/marcus/');
+      await expect.poll(async () => (await row(page, 'Marcus').locator('.page-route').textContent())?.replace(/\u200e/g, '')).toBe('…/marcus/');
+    }));
+
+  // Marcus's folder has no page, so it is under About until a Team page takes it in. Journal is saved after every page
+  // of About, and Diary after Marcus.
+  const ADDING = ['Home', 'About', 'Contact', 'Hannah', 'Marcus', 'Diary', 'Journal'];
+  const added = (p: Page) => p.evaluate<{ route: string; afterPageId: string }>(`(({ route, afterPageId }) => ({ route, afterPageId }))(window.calls.at(-1).operations[0])`);
+  for (const [title, route, note, after, case_] of [
+    ['Pricing', '/about/pricing/', 'Listed after Marcus, last in About', 'Marcus', 'after the last subpage, not a page deeper in an earlier one saved later'],
+    ['Team', '/about/team/', 'Listed after Diary, last in About', 'Diary', 'after the last subpage its address does not take in']
+  ])
+    it(`adds a page inside, in a project saved with subpages listed apart, ${case_} (#2717)`, () =>
+      withPanel(async (page) => {
+        await setOrder(page, ADDING);
+        await setRoute(page, 'Marcus', '/about/team/marcus/');
+        await row(page, 'About').focus();
+        await page.keyboard.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Add page inside' }).click();
+        await page.getByLabel('New page title').fill(title);
+        await expect.poll(() => page.locator('#pages-add-where').textContent()).toBe(note);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+        expect(await added(page)).toEqual({ route, afterPageId: idOf(after) });
+      }));
 
   it('folds from the row’s options, and a click on the row just before still opens its page', () =>
     withPanel(async (page) => {

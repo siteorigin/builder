@@ -103,6 +103,12 @@ describe('folded pages in the Pages outline', () => {
     expect(parents(o)).toEqual(parents(order));
   });
 
+  it('offers no drop on the page’s own pages, or where it already is', () => {
+    expect(moved(st, order, place, 'about', 'diary', true)).toBeNull();
+    expect(moved(st, order, place, 'about', 'about', false)).toBeNull();
+    expect(moved(st, order, place, 'about', 'services', false)).toBeNull();
+  });
+
   it('a drop after an open page is on that page', () => {
     expect(dropOn(order, place, new Set(), 'services', true)).toBe('services');
   });

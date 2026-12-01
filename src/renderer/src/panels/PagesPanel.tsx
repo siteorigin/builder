@@ -588,11 +588,13 @@ export function PagesPanel() {
   };
   const parent = parentId && st.pages[parentId] && levels(st.pages[parentId].route) < MAX_DEPTH ? st.pages[parentId] : null;
   const { route: newRoute, base: newBase, reserved: newReserved } = newPageRoute(st, title, parent?.route ?? '/');
-  // A new page inside another is listed last in that section: saved after every page of the section, wherever the
-  // saved order holds them. The note names the row it will follow, which is never a page its address takes in.
-  const joins = parent ? blockOf(order, place, parent.id) : [];
-  const savedAfter = st.site.pageOrder.filter((id) => joins.includes(id)).pop();
-  const placeAfter = joins.filter((id) => !routeWithin(st.pages[id].route, newRoute)).pop();
+  // A new page inside another is listed last there: after the last page directly inside it that stays so (the new
+  // address can take pages in), and that page's own. In the saved order it follows the last of just those: a page
+  // further down an earlier one, saved later, would put it too early once that page is back in its section.
+  const sibling = parent ? order.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop() : undefined;
+  const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
+  const placeAfter = follows[follows.length - 1];
+  const savedAfter = st.site.pageOrder.filter((id) => follows.includes(id)).pop();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
   const sections = order.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
   // A page added inside another in a language of its own is in that language too, and its link joins the menu of

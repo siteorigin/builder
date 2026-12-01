@@ -139,14 +139,16 @@ try {
 
   step('a page saved apart from its section, as a project saved that way has it: Pages still lists it in Work');
   const order = (await snapshot()).state.site.pageOrder;
-  const apart = [...order.filter((id) => id !== kitchens.id && id !== workId), kitchens.id, workId];
-  assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'Save Kitchens before Work')).ok, true);
-  await eventually(async () => assert.deepEqual((await snapshot()).state.site.pageOrder, apart));
-  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
+  const lookbookId = (await pageBy('Lookbook')).id;
+  // Work moves ahead of Lookbook too, so the list shows when it has the new order.
+  const apart = [...order.filter((id) => ![kitchens.id, workId, lookbookId].includes(id)), kitchens.id, workId, lookbookId];
+  assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
+  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Work', '  Kitchens', 'Lookbook']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
   // Back to the order the move left, for the steps that follow.
-  assert.equal((await apply([{ type: 'page.reorder', pageIds: order }], 'Save Work before Kitchens')).ok, true);
+  assert.equal((await apply([{ type: 'page.reorder', pageIds: order }], 'Put the order back')).ok, true);
+  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
 
   step('a page titled in Japanese gets its natural address, and another one typed in Page address');
   const menuBefore = (await menuRows()).map((r) => r.row);

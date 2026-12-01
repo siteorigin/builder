@@ -257,6 +257,8 @@ describe('where a new page is listed (#2693)', () => {
     ]);
     // In the order they were made, under About, ahead of Contact.
     expect(titles(s)).toEqual(['Home', 'About', 'Hannah', 'Marcus', 'Sofia', 'Contact']);
+    const rows = pageRows(s.pages, s.site.pageOrder);
+    for (const id of ['pg_hannah01', 'pg_marcus01', 'pg_sofia001']) expect(rows.find((r) => r.id === id)).toEqual({ id, depth: 1, parentId: byTitle(s, 'About').id });
   });
 
   it('lists it after the pages deeper in that section, under the nearest page above its address', () => {
