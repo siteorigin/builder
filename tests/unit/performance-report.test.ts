@@ -45,7 +45,7 @@ describe('who is offered the performance report', () => {
 describe('the performance report the assistant reads', () => {
   it('says nothing is measured until the user exports the website, and that it cannot export', () => {
     const r = performanceReport(state, 7, null, {}, ROOM);
-    expect(r).toEqual({ ok: true, content: { revision: 7, status: 'not_measured', note: expect.stringMatching(/ask the user to export the website \(Publish, then Export files, then Website files\).*You cannot export it yourself\.$/) } });
+    expect(r).toEqual({ ok: true, content: { revision: 7, status: 'not_measured', note: expect.stringMatching(/ask the user to export the website \(in the Publish dialog, Export files, then Website files\).*You cannot export it yourself\.$/) } });
   });
 
   it('lists every page of the site, those with warnings first, with the website’s own findings and when it was measured', () => {

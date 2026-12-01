@@ -326,7 +326,7 @@ describe('opening a project ZIP file (#263)', () => {
     expect(await c.open(websiteZip)).toEqual({ ok: false, message: WEBSITE_ZIP });
     // It says what to ask for, in the words of the sender's Publish dialog: the toolbar has no Export button (#2754).
     expect(WEBSITE_ZIP).toMatch(/editable version/);
-    expect(WEBSITE_ZIP).toMatch(/choose Publish, then Export files, set Save as to ZIP file and choose Editable project/);
+    expect(WEBSITE_ZIP).toMatch(/open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project/);
     expect(WEBSITE_ZIP).not.toMatch(/choose Export\b/);
     const other = tmp('so-other-');
     writeFileSync(join(other, 'notes.txt'), 'hello');

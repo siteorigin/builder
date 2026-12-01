@@ -70,7 +70,7 @@ const EXTRACT_ELSEWHERE = 'Extract it with your computer’s own tools, then ope
 const damagedFile = (name: string) => new ZipError(`${name} in that ZIP file is damaged, so it was not opened. Download or copy the ZIP file again, then try again.`);
 
 export const WEBSITE_ZIP =
-  'That ZIP file holds the finished website for visitors, which SiteOrigin Builder cannot edit. Ask whoever sent it for the editable version: in SiteOrigin Builder they choose Publish, then Export files, set Save as to ZIP file and choose Editable project.';
+  'That ZIP file holds the finished website for visitors, which SiteOrigin Builder cannot edit. Ask whoever sent it for the editable version: in SiteOrigin Builder they open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project.';
 export const NOT_A_PROJECT_ZIP = `That ZIP file does not hold a SiteOrigin Builder project. Choose an editable project ZIP file, with ${MANIFEST} at its top level or inside its one folder.`;
 
 /** Files the systems' own Compress commands add, which are never part of the project. */
