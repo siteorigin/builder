@@ -230,10 +230,10 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             </button>
           )}
           {/* With a stay choice beside it, cancel is the choice that throws the work away, so it reads as one. */}
-          <button ref={req.stayLabel ? undefined : safe} className={req.stayLabel ? 'btn btn-danger' : 'btn'} data-autofocus={req.stayLabel ? undefined : true} onClick={() => req.resolve(false)}>
+          <button ref={req.stayLabel || req.confirmFirst ? undefined : safe} className={req.stayLabel ? 'btn btn-danger' : 'btn'} data-autofocus={req.stayLabel || req.confirmFirst ? undefined : true} onClick={() => req.resolve(false)}>
             {req.cancelLabel ?? 'Cancel'}
           </button>
-          <button className={confirmClass} onClick={() => req.resolve(true)}>
+          <button ref={req.confirmFirst && !req.stayLabel ? safe : undefined} className={confirmClass} data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined} onClick={() => req.resolve(true)}>
             {req.confirmLabel}
           </button>
         </>
