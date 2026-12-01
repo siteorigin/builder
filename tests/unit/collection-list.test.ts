@@ -422,16 +422,27 @@ describe('a layout reading a list field', () => {
     expect(await serverHtml(files, 'entry-list-', 'src/routes/services/plastering/+page.svelte')).not.toContain('Questions answered here');
   });
 
-  it('is not bound to a placed section to show until one can (#2936), even one whose cells fit a list of photos', () => {
+  it("is bound to a placed section's list in the entry layout (#2936), each item field from the cell of its name", () => {
     let s = run(studio(), setFields({ faqs: FAQ, slides: { type: 'list', label: 'Slides', fields: { image: { type: 'image', label: 'Image' }, caption: { type: 'string', label: 'Caption' } } } }));
     const r = applyOperations(s, [{ type: 'node.insert', owner: SERVICES, parentId: null, componentId: 'media.carousel' }]);
     s = r.state;
     const carousel = r.results[0].nodeId as string;
-    expect(refusal(s, { type: 'node.setBinding', owner: SERVICES, nodeId: carousel, field: 'prop', prop: 'slides', binding: { $entry: 'field.slides' } })).toMatch(/“Slides” is a list of rows, which no placed section shows yet/);
-    // Written by hand, the binding is reported.
-    const hand = structuredClone(s);
-    (hand.collections.services.settings.template.nodes[carousel] as InstanceNode).props.slides = { $entry: 'field.slides' };
-    expect(validateState(hand).some((d) => d.message.includes('is a list of rows, which no placed section shows yet'))).toBe(true);
+    s = run(s, { type: 'node.setBinding', owner: SERVICES, nodeId: carousel, field: 'prop', prop: 'slides', binding: { $entry: 'field.slides' } });
+    expect((s.collections.services.settings.template.nodes[carousel] as InstanceNode).props.slides).toEqual({ $entry: 'field.slides', fields: { image: 'image', caption: 'caption' } });
+    expect(errors(s)).toEqual([]);
+  });
+
+  it('is not shown by a section repeated in a collection loop, and one written by hand is reported', () => {
+    const s = studio();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const box = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, primitive: 'container' }]);
+    const r = applyOperations(box.state, [{ type: 'node.insert', owner: home, parentId: box.results[0].nodeId as string, primitive: 'repeat', query: { collectionId: 'services' } }]);
+    const f = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: r.results[0].nodeId as string, componentId: 'faq.list' }]);
+    const faq = f.results[0].nodeId as string;
+    expect(refusal(f.state, { type: 'node.setBinding', owner: home, nodeId: faq, field: 'prop', prop: 'items', binding: { $item: 'field.faqs' } })).toMatch(/“Questions” is a list of rows, which a section shows only in the collection's entry layout/);
+    const hand = structuredClone(f.state);
+    (hand.pages[s.site.homePageId].nodes[faq] as InstanceNode).props.items = { $item: 'field.faqs' };
+    expect(validateState(hand).some((d) => d.nodeId === faq && d.message.includes("which a section shows only in the collection's entry layout"))).toBe(true);
   });
 });
 

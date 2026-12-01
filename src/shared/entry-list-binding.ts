@@ -106,8 +106,9 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
 
 /**
  * One entry's rows as items of `to`, in their order and with their IDs: each item field the map names read from its
- * cell (a choice shown as text by its option's words, a number as readers of `language` write it), the rest each
- * item field's own default. Rows are as the entry's layout reads them (shared/entry-fields.ts).
+ * cell (a choice shown as text by its option's words, a number as `shownNumber` writes it), the rest each item
+ * field's own default, or an empty value where that default is sample words. Rows are as the entry's layout reads them
+ * (shared/entry-fields.ts).
  */
 export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Record<string, string>, rows: readonly ListItem[], shownNumber: (n: number) => string): ListItem[] {
   const cells = cellsOf(field);
@@ -118,7 +119,9 @@ export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Re
       const source = own(map, name);
       const cell = source !== undefined ? own(cells, source) : undefined;
       if (!cell || cellFitProblem(cell, target)) {
-        if (target.default !== undefined) item[name] = structuredClone(target.default);
+        // A default that is only sample words for a new item ("Question?") would show on every row: nothing does.
+        const fallback = (target as { sampleDefault?: boolean }).sampleDefault ? asType(target.type, undefined) : target.default;
+        if (fallback !== undefined) item[name] = structuredClone(fallback);
         continue;
       }
       let v = row[source!];

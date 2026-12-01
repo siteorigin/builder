@@ -5,13 +5,14 @@
  * entries whose field has a value (a featured image, an author), has none, or is (or is not) one value (a choice, a
  * yes/no field, a number). A layout's container can also hide when everything inside it is hidden.
  */
-import { useEffect, useRef } from 'react';
-import type { Collection, ConditionValue, GraphNode, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import { Fragment, useEffect, useRef } from 'react';
+import type { Collection, ConditionValue, EntryBinding, GraphNode, ListFieldSchema, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
+import { cellFills, cellFitProblem, defaultListMap, entryListField, listBindingMap, listBindingProblem } from '@shared/entry-list-binding';
 import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
@@ -31,8 +32,15 @@ interface Place {
   value: unknown;
 }
 
+/** Whether a list property can show a field of the collection: a list field's rows, or a gallery's photos. */
+function listFits(collection: Collection, field: string, schema: PropSchema, to: PropSchema | undefined): boolean {
+  if (schema.type !== 'list') return false;
+  const rows = entryListField(collection, field);
+  return rows ? !listBindingProblem(rows, to, defaultListMap(rows, to)) : !galleryFitProblem(schema, to);
+}
+
 /** The places of a node that can show an entry's field, of those `fields` (the ones it reads entries through). */
-function placesOf(state: ProjectState, node: GraphNode, fields: Record<string, PropSchema>): Place[] {
+function placesOf(state: ProjectState, collection: Collection, node: GraphNode, fields: Record<string, PropSchema>): Place[] {
   const r = node as unknown as Record<string, unknown>;
   switch (node.kind) {
     case 'text':
@@ -55,9 +63,9 @@ function placesOf(state: ProjectState, node: GraphNode, fields: Record<string, P
       // an entry (written by hand), so it can be set back to its own value.
       const destination = formDestinationLookup(state);
       const bound = (prop: string) => Object.hasOwn(node.props, prop) && isBinding(node.props[prop]);
-      // A list of pictures (a Gallery's images, a Carousel's slides) can show a gallery field's photos, while it is
-      // not showing a collection's entries instead.
-      const photos = (prop: string, s: PropSchema) => s.type === 'list' && !Object.hasOwn(node.listSources ?? {}, prop) && Object.values(fields).some((f) => f.type === 'list' && !galleryFitProblem(f, s));
+      // A list can show a list field's rows, and a list of pictures (a Gallery's images, a Carousel's slides) a gallery
+      // field's photos, while it is not showing a collection's entries instead.
+      const photos = (prop: string, s: PropSchema) => s.type === 'list' && !Object.hasOwn(node.listSources ?? {}, prop) && Object.entries(fields).some(([f, schema]) => listFits(collection, f, schema, s));
       return Object.entries(def.properties)
         .filter(([prop, s]) => (kinds.has(s.type) || photos(prop, s) || (s.type === 'list' && bound(prop))) && (bound(prop) || !destination(def.id, prop)))
         .map(([prop, s]) => ({ field: 'prop' as const, prop, label: s.label, nested: s, value: Object.hasOwn(node.props, prop) ? node.props[prop] : undefined }));
@@ -68,10 +76,11 @@ function placesOf(state: ProjectState, node: GraphNode, fields: Record<string, P
 }
 
 /** Which of a collection's fields a place can show: those of a type it takes. */
-function fitting(fields: Record<string, PropSchema>, node: GraphNode, place: Place): string[] {
+function fitting(collection: Collection, fields: Record<string, PropSchema>, node: GraphNode, place: Place): string[] {
   const ok = acceptedTypes(node, place.field, place.nested);
-  // A choice must offer only what the placed section's choice offers; a gallery, only a list that shows its photos.
-  return Object.keys(fields).filter((f) => (!ok || ok.includes(fields[f].type)) && !entryChoiceProblem(fields[f], place.nested) && !(fields[f].type === 'list' && galleryFitProblem(fields[f] as Extract<PropSchema, { type: 'list' }>, place.nested)));
+  // A choice must offer only what the placed section's choice offers; a list field or a gallery, only a list that
+  // shows its rows or its photos.
+  return Object.keys(fields).filter((f) => (!ok || ok.includes(fields[f].type)) && !entryChoiceProblem(fields[f], place.nested) && (fields[f].type !== 'list' || listFits(collection, f, fields[f], place.nested)));
 }
 
 /**
@@ -111,13 +120,14 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
   const reader = readerFor(state, owner, node);
   if (!reader) return null;
   const { collection, key, list } = reader;
-  // A list field's rows are offered to no placed section until one can show them (#2936).
-  const fields = list ? reader.fields : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
+  // A list field's rows are shown by a section in the entry layout, never one repeated in a collection loop; a list
+  // field's own rows offer their cells.
+  const fields = list || key === '$entry' ? reader.fields : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
   const labelOf = (f: string) => (Object.hasOwn(reader.fields, f) ? reader.fields[f].label : list ? f : entryFieldLabel(collection, f));
   const row = list ? list.itemLabel.toLowerCase() : 'entry';
   const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
-  const places = placesOf(state, node, fields);
+  const places = placesOf(state, collection, node, fields);
   const bind = (place: Place, field: string) => {
     const ops: EditOperation[] = [{ type: 'node.setBinding', owner, nodeId: node.id, field: place.field, ...(place.prop ? { prop: place.prop } : {}), binding: field ? ref(field) : null }];
     // A text showing a date states it for machines too (a <time>); showing anything else, it states none.
@@ -137,21 +147,25 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
             : `Every entry of ${collection.settings.name} is shown with this layout. Choose what this shows of each entry.`}
       </p>
       {places.map((place) => {
-        const options = fitting(fields, node, place);
+        const options = fitting(collection, fields, node, place);
         const current = shown(place.value);
         const id = `entry-field-${node.id}-${place.prop ?? place.field}`;
+        const rows = key === '$entry' && place.prop && isEntryBinding(place.value) ? entryListField(collection, current) : undefined;
         return (
-          <Field key={place.prop ?? place.field} label={place.label} controlId={id}>
-            <select id={id} className="select" value={current} data-testid={`entry-field-${place.prop ?? place.field}`} onChange={(e) => bind(place, e.target.value)}>
-              <option value="">Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every {row}</option>
-              {current && !options.includes(current) && <option value={current}>{labelOf(current)} (does not fit)</option>}
-              {options.map((f) => (
-                <option key={f} value={f}>
-                  Each {row}’s {fields[f].label.toLowerCase()}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <Fragment key={place.prop ?? place.field}>
+            <Field label={place.label} controlId={id}>
+              <select id={id} className="select" value={current} data-testid={`entry-field-${place.prop ?? place.field}`} onChange={(e) => bind(place, e.target.value)}>
+                <option value="">Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every {row}</option>
+                {current && !options.includes(current) && <option value={current}>{labelOf(current)} (does not fit)</option>}
+                {options.map((f) => (
+                  <option key={f} value={f}>
+                    Each {row}’s {fields[f].label.toLowerCase()}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {rows && place.prop && isEntryBinding(place.value) && <ListFieldMap owner={owner} node={node} prop={place.prop} to={place.nested} rows={rows} binding={place.value} />}
+          </Fragment>
         );
       })}
       <EntryShowRule owner={owner} node={node} reader={reader} />
@@ -166,6 +180,56 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         />
       )}
     </Section>
+  );
+}
+
+/**
+ * Which cell of each row fills each item field of a list showing a list field's rows: one choice for each item field,
+ * of the cells that can fill it, or its own default where an item need not have it. A cell that no longer fills it
+ * (removed, or of another kind) stays shown until another is chosen.
+ */
+function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRef; node: GraphNode; prop: string; to: PropSchema | undefined; rows: ListFieldSchema; binding: EntryBinding }) {
+  if (!to || to.type !== 'list' || !to.fields || typeof to.fields !== 'object') return null;
+  const items = to.fields;
+  const map = listBindingMap(rows, to, binding);
+  const cells = rows.fields && typeof rows.fields === 'object' ? rows.fields : {};
+  const problem = listBindingProblem(rows, to, map);
+  const pick = (item: string, cell: string) => {
+    const next = { ...map };
+    if (cell) next[item] = cell;
+    else delete next[item];
+    const label = (Object.hasOwn(items, item) ? items[item].label : item).toLowerCase();
+    const words = cell ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}` : `Show the default ${label}`;
+    void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words);
+  };
+  return (
+    <div className="insp-list-map" data-testid={`entry-list-map-${prop}`}>
+      <p className="faint insp-note">Each of the entry’s rows shows as one item. Choose what fills each part of it.</p>
+      {Object.entries(items).map(([item, target]) => {
+        const id = `entry-list-map-${node.id}-${prop}-${item}`;
+        const current = Object.hasOwn(map, item) ? map[item] : '';
+        const options = Object.entries(cells).filter(([, c]) => (target.required ? cellFills(c, target) : !cellFitProblem(c, target)));
+        const fits = !current || options.some(([c]) => c === current);
+        return (
+          <Field key={item} label={target.label} controlId={id}>
+            <select id={id} className="select" value={current} data-testid={`entry-list-map-${prop}-${item}`} onChange={(e) => pick(item, e.target.value)}>
+              {(!target.required || !current) && <option value="">{target.required ? 'Choose what fills it' : 'Its default, the same on every item'}</option>}
+              {!fits && <option value={current}>{Object.hasOwn(cells, current) ? `${cells[current].label} (does not fit)` : `${current} (gone)`}</option>}
+              {options.map(([c, cell]) => (
+                <option key={c} value={c}>
+                  Each row’s {cell.label.toLowerCase()}
+                </option>
+              ))}
+            </select>
+          </Field>
+        );
+      })}
+      {problem && (
+        <p className="field-error" role="alert" data-testid={`entry-list-map-${prop}-problem`}>
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 
