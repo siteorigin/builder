@@ -19,6 +19,7 @@ import type { PropSchema } from '@shared/types';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
 import { RenameOffer } from './RenameOffer';
 import { JoinRequests } from './JoinRequests';
+import { quietFocus } from './Tooltip';
 // The house disclosure, in a module of its own so the failure screens can use it without the store.
 export { Disclosure, DisclosureMark } from './Disclosure';
 
@@ -337,7 +338,8 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
         const o = opener.current;
         // Not to an opener a layout change has stopped drawing (a toolbar control a narrow window lets go).
         const back = o && o.isConnected && o.getClientRects().length > 0 ? o : fallbackIn(region.current);
-        back?.focus({ preventScroll: true });
+        // Back where the person was: their button's tooltip has nothing new to say (components/Tooltip).
+        if (back) quietFocus(back, { preventScroll: true });
         if (dir && back) stepTab(back, dir);
       }, 0);
     };

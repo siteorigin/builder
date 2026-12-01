@@ -1,7 +1,7 @@
 /**
  * The left rail (#2893), in a real browser with the editor's stylesheets: two named groups, the page tools over the
- * workspaces; the selected item is what the window shows; no button acts on the right panel; and the whole rail is one
- * Tab stop.
+ * workspaces; the selected item is what the window shows; no button acts on the right panel; the whole rail is one
+ * Tab stop; and each button is named by the app's tooltip, beside the rail (#2961).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -332,5 +332,59 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(await focused()).toBe('Site settings');
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('after');
+  });
+  const tip = () => page.locator('.tip');
+  const tipText = () => tip().innerText();
+  const awayFromRail = () => page.mouse.move(800, 400, { steps: 3 });
+
+  it('names each button with the app tooltip, and no native title', async () => {
+    expect(await page.locator('.rail [title]').count()).toBe(0);
+    for (const name of [...TOOLS, ...WORKSPACES]) {
+      await awayFromRail();
+      await expect.poll(() => tip().count()).toBe(0);
+      await item(name).hover();
+      await expect.poll(() => tip().count()).toBe(1);
+      expect(await tipText()).toBe(name);
+      // Beside the rail, past its edge, level with the button and on screen.
+      const [t, rail, b] = await Promise.all([tip().boundingBox(), page.locator('.rail').boundingBox(), item(name).boundingBox()]);
+      expect(t!.x, name).toBeGreaterThanOrEqual(rail!.x + rail!.width + 2);
+      expect(Math.abs(t!.y + t!.height / 2 - (b!.y + b!.height / 2)), name).toBeLessThan(2);
+      expect(t!.y).toBeGreaterThanOrEqual(0);
+    }
+    // The name is the button's own, heard once.
+    expect(await item('Layers').getAttribute('aria-describedby')).toBeNull();
+    expect(await item('Layers').getAttribute('aria-description')).toBeNull();
+  });
+
+  it('hands the tooltip from one button to the next at once along the rail', async () => {
+    await awayFromRail();
+    await item('Pages').hover();
+    await expect.poll(() => tip().count()).toBe(1);
+    expect(await tip().getAttribute('data-state')).toBe('delayed-open');
+    await item('Layers').hover();
+    await expect.poll(tipText).toBe('Layers');
+    // Without the hover delay.
+    expect(await tip().getAttribute('data-state')).toBe('instant-open');
+  });
+
+  it('shows the focused button’s tooltip as the keyboard moves through the rail, and Escape closes only it', async () => {
+    await awayFromRail();
+    await page.locator('#after').focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await focused()).toBe('Pages');
+    await expect.poll(tipText).toBe('Pages');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(tipText).toBe('Layers');
+    const before = await read();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => tip().count()).toBe(0);
+    expect(await focused()).toBe('Layers');
+    expect(await read()).toEqual(before);
+    // A press of the button shows nothing more.
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(tipText).toBe('Insert');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => tip().count()).toBe(0);
+    expect(await read()).toMatchObject({ leftTab: 'insert' });
   });
 });

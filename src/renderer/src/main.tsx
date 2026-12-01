@@ -9,6 +9,7 @@ import { followAppearance } from './lib/appearance';
 import { RenderFailure } from './components/RenderFailure';
 import { CatalogueFailed, NoThemes } from './components/StartupFailure';
 import { WindowChrome } from './components/WindowMenuButton';
+import { TooltipProvider } from './components/Tooltip';
 import { markWindowChrome } from './lib/window-chrome';
 
 // Every module the editor's script imports up front has been evaluated (src/shared/perf.ts).
@@ -31,7 +32,10 @@ createRoot(chrome).render(<WindowChrome />);
 // Anything else that fails while rendering (a notice, a dialog host) still leaves a way back.
 root.render(
   <RenderFailure onFailure={abandonLeaves}>
-    <App />
+    {/* One tooltip delay and handoff for the whole app (#2961). */}
+    <TooltipProvider>
+      <App />
+    </TooltipProvider>
   </RenderFailure>
 );
 api.app

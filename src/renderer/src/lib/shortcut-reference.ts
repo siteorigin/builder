@@ -15,45 +15,61 @@ export interface ShortcutGroup {
   rows: ShortcutRow[];
 }
 
+/** The rows a control's tooltip names its shortcut by (components/Tooltip), so the two can never disagree. */
+export type ShortcutId = 'commandMenu' | 'keyboardShortcuts' | 'appSettings' | 'askAi' | 'findReplace' | 'toggleSidebar' | 'toggleRightPanel' | 'appMenu' | 'save' | 'undo' | 'redo' | 'publish' | 'publishChanges' | 'newProject' | 'openProject' | 'closeProject';
+
+/** A row as it is written, once, the Mac way: `hints` are read in each platform's words by `shortcutLabel`. */
+interface RowSource {
+  action: string;
+  hints: string[];
+  join: 'or' | 'then';
+  id?: ShortcutId;
+}
+
 /**
  * Every editor shortcut, for Settings → General → Keyboard shortcuts (#2267), grouped by where it works. `platform` as
  * Node names it (darwin, win32, linux); `askAi` is Edit with AI's binding in use. Keys are written once the Mac way and
  * read on Windows and Linux in their words (see shortcutLabel), and the few that differ by platform are chosen here.
  */
 export function shortcutReference(platform: string, askAi: string): ShortcutGroup[] {
+  return referenceSource(platform, askAi).map((g) => ({ title: g.title, rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join })) }));
+}
+
+function referenceSource(platform: string, askAi: string): { title: string; rows: RowSource[] }[] {
   const mac = platform === 'darwin';
-  const row = (action: string, keys: string[], join: 'or' | 'then' = 'or'): ShortcutRow => ({ action, keys: keys.map((k) => shortcutLabel(k, platform)), join });
+  const row = (action: string, hints: string[], join: 'or' | 'then' = 'or', id?: ShortcutId): RowSource => ({ action, hints, join, ...(id && { id }) });
+  const named = (id: ShortcutId, action: string, hints: string[]) => row(action, hints, 'or', id);
   return [
     {
       title: 'Anywhere in the editor',
       rows: [
-        row('Command menu', ['⌘K']),
-        row('Keyboard shortcuts', ['⌘/']),
-        row('App settings', ['⌘,']),
-        row('Edit with AI', [shortcutHint(askAi)]),
+        named('commandMenu', 'Command menu', ['⌘K']),
+        named('keyboardShortcuts', 'Keyboard shortcuts', ['⌘/']),
+        named('appSettings', 'App settings', ['⌘,']),
+        named('askAi', 'Edit with AI', [shortcutHint(askAi)]),
         // The same key, pressed inside the AI column, hides it (#2895).
         row('Hide AI, from inside it', [shortcutHint(askAi)]),
-        row('Find and replace', ['⇧⌘F']),
+        named('findReplace', 'Find and replace', ['⇧⌘F']),
         row('Move to the next pane', ['F6']),
         row('Move to the previous pane', ['⇧F6']),
-        row('Show or hide the sidebar', ['⌘\\']),
-        row('Show or hide the right panel', ['⇧⌘\\']),
+        named('toggleSidebar', 'Show or hide the sidebar', ['⌘\\']),
+        named('toggleRightPanel', 'Show or hide the right panel', ['⇧⌘\\']),
         // The menu button stands in for a menu bar off macOS.
-        ...(windowChrome(platform).menuButton ? [row('Open the app menu', ['F10'])] : [])
+        ...(windowChrome(platform).menuButton ? [named('appMenu', 'Open the app menu', ['F10'])] : [])
       ]
     },
     {
       title: 'Project',
       rows: [
-        row('Save', ['⌘S']),
-        row('Undo', ['⌘Z']),
+        named('save', 'Save', ['⌘S']),
+        named('undo', 'Undo', ['⌘Z']),
         // As the Edit menu names it on each platform.
-        row('Redo', [platform === 'win32' ? '⌘Y' : '⇧⌘Z']),
-        row('Publish', ['⌘E']),
-        row('Publish changes', ['⇧⌘E']),
-        row('New project', ['⇧⌘N']),
-        row('Open project', ['⌘O']),
-        row('Close project', ['⇧⌘W'])
+        named('redo', 'Redo', [platform === 'win32' ? '⌘Y' : '⇧⌘Z']),
+        named('publish', 'Publish', ['⌘E']),
+        named('publishChanges', 'Publish changes', ['⇧⌘E']),
+        named('newProject', 'New project', ['⇧⌘N']),
+        named('openProject', 'Open project', ['⌘O']),
+        named('closeProject', 'Close project', ['⇧⌘W'])
       ]
     },
     {
@@ -86,4 +102,43 @@ export function shortcutReference(platform: string, askAi: string): ShortcutGrou
       rows: [row('Step Across or Down by 1%', ['↑', '↓']), row('Step by 10%', ['⇧↑', '⇧↓'])]
     }
   ];
+}
+
+/** A control's shortcut, from the same row Settings lists: the keys as the platform writes them, and for
+ *  `aria-keyshortcuts` the same keys in its terms (none for keys pressed one after the other). */
+export interface ControlShortcut {
+  keys: string[];
+  join: 'or' | 'then';
+  aria?: string;
+}
+
+export function controlShortcut(id: ShortcutId, platform: string, askAi: string): ControlShortcut | undefined {
+  const r = referenceSource(platform, askAi)
+    .flatMap((g) => g.rows)
+    .find((row) => row.id === id);
+  if (!r) return undefined;
+  const keys = r.hints.map((k) => shortcutLabel(k, platform));
+  return r.join === 'then' ? { keys, join: r.join } : { keys, join: r.join, aria: r.hints.map((k) => ariaKeys(k, platform === 'darwin')).join(' ') };
+}
+
+/** The Mac's glyphs as `aria-keyshortcuts` names them (UI Events key values): ⌘ is Meta on a Mac, Control elsewhere. */
+const ARIA_MODIFIERS: ReadonlyArray<[glyph: string, mac: string, other: string]> = [
+  ['⌘', 'Meta', 'Control'],
+  ['⌃', 'Control', 'Control'],
+  ['⌥', 'Alt', 'Alt'],
+  ['⇧', 'Shift', 'Shift']
+];
+const ARIA_KEYS: Record<string, string> = { '⌫': 'Backspace', '⌦': 'Delete', '↩': 'Enter', '↵': 'Enter', '⎋': 'Escape', Esc: 'Escape', '⇥': 'Tab', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '+': 'Plus', ' ': 'Space' };
+const ARIA_ORDER = ['Meta', 'Control', 'Alt', 'Shift'];
+
+/** One Mac-written hint (`⇧⌘J`) for `aria-keyshortcuts` (`Meta+Shift+J` on a Mac, `Control+Shift+J` elsewhere). */
+export function ariaKeys(hint: string, mac: boolean): string {
+  const held = new Set<string>();
+  let i = 0;
+  for (let mod = ARIA_MODIFIERS.find(([g]) => hint.startsWith(g, i)); mod; mod = ARIA_MODIFIERS.find(([g]) => hint.startsWith(g, i))) {
+    held.add(mac ? mod[1] : mod[2]);
+    i += mod[0].length;
+  }
+  const rest = hint.slice(i);
+  return [...ARIA_ORDER.filter((m) => held.has(m)), ARIA_KEYS[rest] ?? rest].join('+');
 }
