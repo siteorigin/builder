@@ -129,10 +129,11 @@ function sharedHeader() {
 }
 
 /**
- * Puts the switch in the shared header and keeps it right; \`label()\` gives its name in the language of the page. The
- * returned function takes it away again. Nothing shows on a page without the header.
+ * Puts the switch in the shared header and keeps it right; \`label()\` gives its name in the language of the page, and
+ * \`lang()\`, when given, the language to mark that name with where the header around it is in another (visitor-text.js
+ * visitorTextLang). The returned function takes it away again. Nothing shows on a page without the header.
  */
-export function startThemeToggle(label) {
+export function startThemeToggle(label, lang) {
 	const root = document.documentElement;
 	const media = matchMedia('(prefers-color-scheme: dark)');
 	const current = () => {
@@ -146,6 +147,9 @@ export function startThemeToggle(label) {
 	// Pressed while the dark palette shows. The name stays the same either way, as a toggle button's does.
 	const show = () => {
 		button.setAttribute('aria-label', label());
+		const said = lang?.();
+		if (said) button.lang = said;
+		else button.removeAttribute('lang');
 		button.setAttribute('aria-pressed', String(current() === 'dark'));
 	};
 	const choose = () => {
