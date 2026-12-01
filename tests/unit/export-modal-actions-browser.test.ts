@@ -4240,7 +4240,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       state.site.deployTarget = 'node';
       await open({
         state,
-        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__addAnswer = () => ({ ok: false, code: 'managed-dns-required', message: 'Cloudflare serves test-studio.org on a Worker only once its DNS is on this Cloudflare account.' });`
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__addAnswer = () => ({ ok: false, code: 'managed-dns-required', message: 'Cloudflare serves test-studio.org on a Worker only once its DNS is on this Cloudflare account.' });`
       });
       await section().getByRole('textbox', { name: 'Your domain' }).waitFor();
       await addDomain('test-studio.org');
