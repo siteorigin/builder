@@ -59,6 +59,7 @@ import {
 import { cloudflareDomains } from './cloudflare-domains';
 import { CLOUDFLARE_OAUTH, createCloudflareOAuth } from './cloudflare-oauth';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
+import { isWorkerGate, PAGES_GATE_FILE } from '../password-gate-worker';
 
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
 
@@ -76,6 +77,24 @@ const RULE_FILES = new Set(['_headers', '_redirects']);
 /** What Cloudflare would run as server code, or route to it: no static website has them. */
 const SERVER_FILE_RE = /^(_worker\.js|_worker\.bundle|_routes\.json)(\/|$)/;
 const MAY_BE_LIVE = 'Publishing stopped after Cloudflare was sent the deployment, so it may be live.';
+/** Password protected (#2619): a website that must go up with its password check, built without one. */
+const NO_GATE = 'Password protected is on, but the website was built without its password check for Cloudflare Pages, so nothing was published. Publish again.';
+/** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
+const FAIL_CLOSED_NEEDED =
+  'Password protected is on, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+/**
+ * A `_worker.js` as `wrangler pages deploy` uploads one: a Worker upload of its own, serialized as a multipart body (its
+ * metadata naming the module as the main one, and the module itself).
+ */
+async function workerBundle(code: Buffer): Promise<ArrayBuffer> {
+  const bundle = new FormData();
+  bundle.set('metadata', JSON.stringify({ main_module: PAGES_GATE_FILE }));
+  bundle.set(PAGES_GATE_FILE, new Blob([new Uint8Array(code)], { type: 'application/javascript+module' }), PAGES_GATE_FILE);
+  return new Response(bundle).arrayBuffer();
+}
+
+/** Whether a Pages project, as Cloudflare describes it, keeps its files closed once its Worker can't run: set so, not by default. */
+const failsClosed = (v: unknown): boolean => isObject(v) && isObject(v.deployment_configs) && isObject(v.deployment_configs.production) && v.deployment_configs.production.fail_open === false;
 /** That the token may use neither Pages nor Workers in any account it reaches. */
 const NEEDS_EITHER = `The Cloudflare API token does not have permission to use Cloudflare Pages or Workers. Edit the token in Cloudflare to give it the ${PAGES_PERMISSION} permission (for a static site) or ${WORKERS_PERMISSION} (for a full site) for this account, then try again.`;
 
@@ -320,10 +339,13 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     const assets: { file: DeployFile; key: string }[] = [];
     /** Files never sent (SKIPPED_RE): counted as done from the start. */
     let skipped = 0;
+    /** Password protected (#2619): the password check, sent as a part of its own and never as a file. */
+    let gate: DeployFile | null = null;
     let project: PagesProject;
     try {
       // 1. The project, for its address.
-      const p = projectOf((await retried<unknown>(path, { auth: token, signal })).result);
+      const raw = (await retried<unknown>(path, { auth: token, signal })).result;
+      const p = projectOf(raw);
       if (!p || p.name !== request.siteId) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read, so nothing was uploaded. Try again.');
       project = p;
 
@@ -331,8 +353,14 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       const owner = new Map<string, { sha256: string; ext: string }>();
       for (const file of files) {
         if (signal.aborted) throw new Stopped();
-        if (SERVER_FILE_RE.test(file.path))
+        if (SERVER_FILE_RE.test(file.path)) {
+          // The password check Builder wrote, and only that, is what Pages runs in front of a protected website.
+          if (request.passwordGate && file.path === PAGES_GATE_FILE && isWorkerGate((await bytesOf(file)).toString('utf8'))) {
+            gate = file;
+            continue;
+          }
           throw new HostingError('unsupported-target', `The built website has ${file.path}, which Cloudflare Pages would run as server code. Remove it to publish the website as a static site.`);
+        }
         if (SKIPPED_RE.test(file.path)) {
           skipped++;
           continue;
@@ -349,6 +377,21 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         if (was && (was.sha256 !== file.sha256 || was.ext !== ext)) throw new HostingError('failed', `${file.path} cannot be told apart from another file of the website by Cloudflare. Rename it, then publish again.`);
         owner.set(key, { sha256: file.sha256, ext });
         assets.push({ file, key });
+      }
+      if (request.passwordGate) {
+        if (!gate) throw new HostingError('failed', NO_GATE);
+        // Once the account's free requests run out, a project that fails open serves its files without running the
+        // check: it is set to fail closed (an error page) first, and nothing goes up while it would fail open.
+        if (!failsClosed(raw)) {
+          let after: unknown;
+          try {
+            after = (await call<unknown>(path, { auth: token, method: 'PATCH', json: { deployment_configs: { production: { fail_open: false } } }, signal })).result;
+          } catch (e) {
+            if (e instanceof CloudflareRefused && e.status < 500 && !tokenRefused(e) && !signal.aborted) throw new HostingError('failed', FAIL_CLOSED_NEEDED);
+            throw e;
+          }
+          if (!failsClosed(after)) throw new HostingError('failed', FAIL_CLOSED_NEEDED);
+        }
       }
     } catch (e) {
       throw before(e, 'publish to Cloudflare Pages');
@@ -453,11 +496,24 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         if (signal.aborted) throw new Stopped();
         form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
       }
+      // The password check as `wrangler pages deploy` sends a `_worker.js` (with or without bundling): a Worker upload of
+      // its own (its metadata naming the module, and the module) in the `_worker.bundle` part. Pages runs it in front of
+      // every request (there is no `_routes.json` to send any around it) and never serves it.
+      if (gate) form.append('_worker.bundle', new Blob([await workerBundle(await bytesOf(gate))]), '_worker.bundle');
     } catch (e) {
       throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
-    // The deployment goes live as it is made: the project is still what it was (#2656).
+    // A protected website's project still fails closed: set back since the upload began, nothing goes live (#2619).
+    if (request.passwordGate) {
+      try {
+        if (!failsClosed((await retried<unknown>(path, { auth: token, signal })).result)) throw new HostingError('failed', FAIL_CLOSED_NEEDED);
+      } catch (e) {
+        throw uploading(e, 'publish to Cloudflare Pages');
+      }
+    }
+    // The deployment goes live as it is made: the project is still what it was (#2656). Asked last, with nothing else
+    // awaited before the deployment.
     await request.beforeLive?.();
 
     let deployment: PagesDeployment | null;

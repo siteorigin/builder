@@ -100,6 +100,9 @@ export class StaticPreviews {
           p += 'index.html';
           real = await contained(p);
         }
+        // Nor what Cloudflare Pages runs or routes by and never serves (a password-protected site's check, #2619), by the
+        // file the address comes to, however it is spelled.
+        if (/^(?:_worker\.js|_worker\.bundle|_routes\.json)(?:\/|$)/i.test(relative(realRoot, real).split(sep).join('/'))) throw new Error('denied');
         const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
         const stat = await fs.stat(real);
         if (!stat.isFile()) throw new Error('not a file');

@@ -56,6 +56,11 @@ export interface DeployRequest {
    */
   beforeLive?(): Promise<void>;
   /**
+   * Password protected (#2619): the website carries the password check written for this host (password-gate-worker.ts),
+   * which must go live with it. An adapter that cannot deploy it so it runs refuses before anything goes live.
+   */
+  passwordGate?: true;
+  /**
    * Asked, with nothing waited for after it, before a request that can put the deployment live is sent when time has
    * passed since beforeLive (sent again after the provider's limit, or once its file was read): throws when it no
    * longer may be, as when the site was Password protected meanwhile (#2620).
