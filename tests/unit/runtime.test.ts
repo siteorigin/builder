@@ -87,6 +87,19 @@ describe('production build worker', () => {
     await after;
   });
 
+  it('builds with none of the variables a host sets, whatever the app was started with (#2661)', async () => {
+    const markers = ['VERCEL', 'NETLIFY', 'CF_PAGES', 'WORKERS_CI', 'SITEORIGIN_ADAPTER'];
+    for (const name of markers) vi.stubEnv(name, '1');
+    try {
+      const p = buildProject('/project');
+      for (const name of markers) expect(forked[0].env).not.toHaveProperty(name);
+      workers[0].emit('message', { type: 'built', ok: true, logs: [] });
+      await p;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps what a failed build wrote to stderr', async () => {
     const p = buildProject('/project');
     workers[0].stderr.emit('data', 'no element with id="gone" exists on /contact/\n');

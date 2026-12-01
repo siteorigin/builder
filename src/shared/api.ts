@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -754,7 +754,7 @@ export interface ExportNotesConsent extends ExportNotesChoice {
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'notFound'; from?: string }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
    * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
@@ -2449,6 +2449,13 @@ export interface BuilderApi {
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
     hostingSetBinding(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
+    /**
+     * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
+     * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).
+     */
+    publishingFormer(): Promise<FormerPublishingResult>;
+    /** Keep publishing to the former targets the author was shown, for the project in this folder (#2654). */
+    publishingAdopt(request: AdoptPublishingRequest): Promise<AdoptPublishingResult>;
     /**
      * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
      * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,

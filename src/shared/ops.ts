@@ -1,3 +1,4 @@
+import { ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_SHOWN, type ArchiveShown } from './archive-presets';
 import { z } from 'zod';
 import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
@@ -8,6 +9,7 @@ import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PR
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
+import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
@@ -326,6 +328,25 @@ export const COLLECTION_CARD_FIELDS = z
     `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
   );
 
+/** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
+export const ARCHIVE_PRESET_TEXT =
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+
+/** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
+export const COLLECTION_ARCHIVE_PRESET = z
+  .object({
+    layout: z.enum(ARCHIVE_LAYOUTS),
+    columns: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    imageShape: z.enum(ARCHIVE_IMAGE_SHAPES).optional(),
+    show: z.object(Object.fromEntries(ARCHIVE_SHOWN.map((part) => [part, z.boolean().optional()])) as Record<ArchiveShown, z.ZodOptional<z.ZodBoolean>>).strict().optional()
+  })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -379,6 +400,7 @@ const COLLECTION_SETTINGS = {
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])
     .optional()
     .describe('The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'),
+  archivePreset: COLLECTION_ARCHIVE_PRESET,
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
     .describe('What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'),
@@ -872,7 +894,13 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Relabel one of those links.'),
-    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Default false.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Applies to the mode the site is left in: Public\'s defaults to false, and Coming soon and Maintenance share one that defaults to true; each is kept while the other applies.'),
+    visibility: z
+      .enum(SITE_VISIBILITY_MODES as [SiteVisibilityMode, ...SiteVisibilityMode[]])
+      .optional()
+      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back.'),
+    holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance. "" restores the mode\'s default.'),
+    holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),

@@ -16,6 +16,7 @@ import { planOperations, planPostImport, selectPlan } from '../../src/main/posts
 import { generateHostRedirects } from '@generator/host-redirects';
 import { publishedState } from '@generator/index';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { cpuTime } from './cpu-time';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-archives-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -260,9 +261,8 @@ describe('the harder spellings', () => {
 
   it('reads a long tag split over many lines quickly', async () => {
     const body = `<Note a={\`\n${'>\n'.repeat(30_000)}\`}>inside</Note>`;
-    const started = performance.now();
-    await readMarkdownFolder(folder({ 'a.mdx': post('A', '', body) }), {});
-    expect(performance.now() - started).toBeLessThan(2000);
+    const dir = folder({ 'a.mdx': post('A', '', body) });
+    expect(await cpuTime(() => readMarkdownFolder(dir, {}))).toBeLessThan(2000);
   });
 
   it('keeps an Astro-like site beside a Gemfile from Hugo’s bundle rule', async () => {

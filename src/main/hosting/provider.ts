@@ -187,12 +187,19 @@ export class HostingError extends Error {
    * what Check what's live looks for at the target.
    */
   deployId?: string;
+  /**
+   * The message is the adapter's own words, with nothing the host said in it: a remedy the app may show as it is where
+   * it otherwise says a failure in its own (a variable's, whose host text could hold the value).
+   */
+  readonly remedy: boolean;
   constructor(
     readonly code: HostingErrorCode,
-    message: string
+    message: string,
+    opts: { remedy?: boolean } = {}
   ) {
     super(message);
     this.name = 'HostingError';
+    this.remedy = opts.remedy === true;
   }
 }
 

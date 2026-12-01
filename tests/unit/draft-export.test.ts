@@ -136,6 +136,65 @@ describe('exporting a project with a draft', () => {
     expect(c.snapshot()!.state.pages.pg_winter01.draft).toBe(true);
   });
 
+  it('#2616: delivers only the holding page while Coming soon is on, past links to drafts and the author’s own routes, keeping the project whole', async () => {
+    const dir = temp('project');
+    const start = createStarterState('business', 'Bookshop', false);
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    // A published page that links to a draft, which would stop the whole website's export.
+    let state = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true },
+      { type: 'node.insert', newNodeId: 'n_winter', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_winter', prop: 'primaryLink', value: { type: 'page', target: 'pg_winter01' } },
+      { type: 'site.update', visibility: 'coming-soon', holdingTitle: 'The bookshop opens in May' }
+    ]).state;
+    state.site.redirects = [{ from: '/old-about/', pageId: Object.values(state.pages).find((p) => p.route === '/about/')!.id }];
+    state.site.baseUrl = 'https://books.example';
+    await (await ProjectSession.create(dir, state)).close();
+    // A page of the author's own, beside the generated ones, with a helper module code elsewhere may import; and an HTML
+    // page, a Markdown copy and a file of the author's own in static/.
+    mkdirSync(join(dir, 'src/routes/members'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/members/+page.svelte'), '<h1>Members only</h1>\n');
+    writeFileSync(join(dir, 'src/routes/members/roster.js'), 'export const roster = [];\n');
+    mkdirSync(join(dir, 'static/press'), { recursive: true });
+    writeFileSync(join(dir, 'static/press/index.html'), '<h1>Press</h1>\n');
+    writeFileSync(join(dir, 'static/press.md'), '# Press\n');
+    writeFileSync(join(dir, 'static/price-list.txt'), 'Prices\n');
+    const c = await open(dir);
+    const out = temp('out');
+    env.pick = async () => out;
+    const r = await c.exportStatic('folder');
+    expect(r).toMatchObject({ ok: true, message: 'Exported 1 page.' });
+    const site = filesIn(r.path!);
+    expect(site.filter((f) => f.endsWith('.html')).sort()).toEqual(['404.html', 'index.html']);
+    expect(site).not.toContain('sitemap.xml');
+    expect(site.filter((f) => /press/.test(f))).toEqual([]);
+    // A file that is no page goes as it is.
+    expect(site).toContain('price-list.txt');
+    expect(site).toContain('robots.txt');
+    const index = readFileSync(join(r.path!, 'index.html'), 'utf8');
+    expect(index).toContain('class="so-holding"');
+    expect(index).toContain('The bookshop opens in May');
+    expect(index).toContain('<meta name="robots" content="noindex" />');
+    expect(readFileSync(join(r.path!, '404.html'), 'utf8')).toContain('class="so-holding"');
+    // No old address is kept working: it would lead to a page the website doesn't have.
+    expect(site.filter((f) => f === '_redirects' || /old-about/.test(f))).toEqual([]);
+    // The project keeps every page, and the author's own.
+    expect(existsSync(join(dir, 'src/routes/about/+page.svelte'))).toBe(true);
+    expect(existsSync(join(dir, 'src/routes/members/+page.svelte'))).toBe(true);
+    expect(existsSync(join(dir, 'static/press/index.html'))).toBe(true);
+    expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).not.toContain('so-holding');
+
+    // Public again, the next export is the whole website.
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }, { type: 'node.remove', owner: home, nodeId: 'n_winter' }] })).ok).toBe(true);
+    const again = temp('again');
+    env.pick = async () => again;
+    const whole = await c.exportStatic('folder');
+    expect(whole.ok).toBe(true);
+    expect(filesIn(whole.path!)).toEqual(expect.arrayContaining(['index.html', 'about/index.html', 'contact/index.html', 'members/index.html', 'press/index.html', 'press.md', 'sitemap.xml']));
+    expect(readFileSync(join(whole.path!, 'index.html'), 'utf8')).not.toContain('so-holding');
+  });
+
   /** A site with nothing to say of it: a public URL, and a Home page with something on it. */
   function cleanSite() {
     const blank = createStarterState('blank', 'Bookshop', false);

@@ -136,7 +136,7 @@ const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build()
 };
 
 /** What `p` rejects with, as the author would be told it (and as it would be written anywhere). */
-async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; serialized: string }> {
+async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; remedy: boolean; serialized: string }> {
   const e = await p.then(
     () => {
       throw new Error('expected a failure');
@@ -145,7 +145,7 @@ async function failure(p: Promise<unknown>): Promise<{ code: string; message: st
   );
   expect(e).toBeInstanceOf(HostingError);
   const h = e as HostingError;
-  return { code: h.code, message: h.message, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
+  return { code: h.code, message: h.message, remedy: h.remedy, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
 }
 
 const dirs: string[] = [];
@@ -689,9 +689,13 @@ describe('a Worker’s secrets', () => {
       expect(refused.serialized).not.toContain(value);
     }
 
-    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it.
-    cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? refusal(400, 10214, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
-    expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', message: expect.stringContaining('uploaded but never deployed') });
+    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it. Said as the
+    // remedy the Publish dialog shows as it is (#2526), each code once; the same refusal while listing is no write to remedy.
+    for (const code of [10214, 10215]) {
+      cf.hook = (r) => (r.path.endsWith('/secrets') ? refusal(400, code, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
+      expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('API_KEY: the Worker’s latest version was uploaded but never deployed') });
+      expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({ remedy: false });
+    }
 
     cf.hook = (r) => {
       if (r.path.endsWith('/secrets') && r.method === 'PUT') throw new TypeError('socket hang up');
@@ -708,7 +712,7 @@ describe('a Worker’s secrets', () => {
       cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? new Response('Refused', { status }) : undefined);
       expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET)), String(status)).toMatchObject({ code: 'outcome-unknown' });
     }
-    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(9);
+    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(10);
 
     cf.hook = null;
     cf.workers.get(ACCOUNT)!.delete('bookshop');

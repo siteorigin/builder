@@ -28,6 +28,7 @@ import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Di
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
+import { holdingState, HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
 import { PUBLISH_HISTORY_FILE, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishTargets } from './publish-status';
@@ -48,7 +49,8 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
@@ -63,7 +65,7 @@ import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteStat
 import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
-import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
+import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readFormerDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
@@ -96,6 +98,9 @@ import {
   type HostingBinding,
   type HostingBindingResult,
   type HostingProductionUrlResult,
+  type AdoptPublishingRequest,
+  type AdoptPublishingResult,
+  type FormerPublishingResult,
   type HostingCancelResult,
   type HostingCheckLiveResult,
   type HostingLiveDeployment,
@@ -262,6 +267,11 @@ interface SnapshotOptions {
   /** The brief and to-do list an editable export was asked to carry (#2194): checked against the folder. */
   privateNotes?: ExportNotesChoice;
   forBuild?: boolean;
+  /**
+   * The copy builds the website visitors get (an export or a publish, not a review): in Coming soon or Maintenance its
+   * generated files are the holding website's (generator/holding.ts), and the project's own routes are left out.
+   */
+  website?: boolean;
   /** Files at the project's top the fingerprints cover too (projectInventory). */
   roots?: readonly string[];
   /** The name of the version the export is listed as once delivered; its capture's release goes in `held`. */
@@ -4133,6 +4143,7 @@ export class Controller {
     // From here preview work still under way finds the project gone and starts nothing; an install into the folder is
     // cancelled. Close waits for that work (a copy being made, a removal) before letting the lock go.
     if (this.session === s) this.session = null;
+    if (this.formerOffer?.s === s) this.formerOffer = null;
     // Its notes go with it: a change to them still being made ends as it would, but tells nobody (noteChange).
     if (this.notesStore?.session === s) this.notesStore = null;
     // From here the project is gone, whatever fails while it is put away, so the editor is always told: a project
@@ -7207,8 +7218,9 @@ export class Controller {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
-    // Published pages that link to a draft would send visitors to a page the website leaves out.
-    const drafts = draftLinksStop(s!.state) ?? publishedChanged(s!.state, published);
+    // Published pages that link to a draft would send visitors to a page the website leaves out. Held (#2616), the
+    // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
+    const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
     if (drafts) return { ok: false, ...drafts };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.toolsUnready(s!);
@@ -8183,8 +8195,17 @@ export class Controller {
 
   /** The Git repository the open project publishes to, and what the host last acknowledged, or null: never a credential. */
   async gitRemoteStatus(): Promise<GitRemoteResult> {
+    const s = this.session;
     const r = await this.remoteStatus();
-    return r.ok ? { ok: true, remote: shownRemote(r.state) } : shownRemoteFailure(r);
+    if (!r.ok) return shownRemoteFailure(r);
+    // Connected from the folder the project was in before (#2654), and not kept for this one: not connected here, so a
+    // repository can be chosen for it, until its author keeps that one (publishingAdopt).
+    if (r.state && s && this.session === s) {
+      const owner = this.credentialOwner(s, r.state.binding);
+      const here = await this.remoteCredentials.resolve(r.state.binding.id, owner).catch(() => null);
+      if (!here && (await this.remoteCredentials.former(r.state.binding.id, owner).catch(() => null))) return { ok: true, remote: null };
+    }
+    return { ok: true, remote: shownRemote(r.state) };
   }
 
   /**
@@ -8752,6 +8773,167 @@ export class Controller {
   }
 
   /**
+   * The targets the open project published to from another folder (#2654): its deployment target, and its Git
+   * repository's credential, kept for the folder it was in. `copy` when either folder is still there (or can't be
+   * told to be gone): the original still publishes there. Null when there are none, or the project is open read-only.
+   */
+  private async formerPublishing(s: ProjectSession): Promise<{ copy: boolean; host: { binding: HostingBinding; dir: string } | null; git: { state: RemoteState; dir: string } | null } | null> {
+    if (s.readOnly) return null;
+    const owner = this.deployOwner(s);
+    let host = await readFormerDeployBinding(s.dir, owner).catch(() => null);
+    // A target edited by hand to name a token is never offered, as hostingBinding never shows one.
+    if (host) {
+      const b = host.binding;
+      const tokens = await this.hostingCredentials.values().catch(() => null);
+      if (!tokens || holdsSecretValue([b.accountId, b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens)) host = null;
+    }
+    let git: { state: RemoteState; dir: string } | null = null;
+    const state = await readRemoteState(s.dir).catch(() => null);
+    if (state) {
+      const credOwner = this.credentialOwner(s, state.binding);
+      // Signed in here already: nothing to offer.
+      const here = await this.remoteCredentials.resolve(state.binding.id, credOwner).catch(() => null);
+      const dir = here ? null : await this.remoteCredentials.former(state.binding.id, credOwner).catch(() => null);
+      if (dir) git = { state, dir };
+    }
+    if (!host && !git) return null;
+    const there = async (dir: string) => {
+      try {
+        await fs.stat(dir);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        // Gone: moved or renamed. Anything else (no access, say) may be the original, so it counts as there.
+        if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+        return true;
+      }
+      // The same folder by another way to it: not a copy.
+      return canonicalDir(dir) !== owner.dir;
+    };
+    const copy = (!!host && (await there(host.dir))) || (!!git && (await there(git.dir)));
+    return { copy, host, git };
+  }
+
+  /** What the author was last shown of the targets the open project published to from another folder: exactly what a yes keeps. */
+  private formerOffer: { s: ProjectSession; opening: string; seen: string } | null = null;
+
+  /** Everything an offer of former targets rests on: whether it is a copy, the targets, and the folders they were kept for. */
+  private static formerSeen(f: NonNullable<Awaited<ReturnType<Controller['formerPublishing']>>>): string {
+    return JSON.stringify({ copy: f.copy, host: f.host && { dir: f.host.dir, binding: f.host.binding }, git: f.git && { dir: f.git.dir, binding: f.git.state.binding } });
+  }
+
+  /** Where the open project published to from the folder it was in before, for its author to confirm (#2654), or null. */
+  async publishingFormer(): Promise<FormerPublishingResult> {
+    const s = this.session;
+    const opening = this.workspaceKey;
+    if (!s || !opening || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    const former = await this.formerPublishing(s);
+    if (this.session !== s || this.workspaceKey !== opening) return { ok: false, code: 'closed', message: 'No project open.' };
+    this.formerOffer = former ? { s, opening, seen: Controller.formerSeen(former) } : null;
+    if (!former) return { ok: true, former: null };
+    const { host, git } = former;
+    return {
+      ok: true,
+      former: {
+        copy: former.copy,
+        host: host && { bindingId: host.binding.id, provider: host.binding.provider, siteName: host.binding.siteName },
+        git: git && { bindingId: git.state.binding.id, url: git.state.binding.url, branch: git.state.binding.branch }
+      }
+    };
+  }
+
+  /**
+   * Keep publishing where the open project published to from the folder it was in before (#2654), at its author's
+   * word: only the targets they were last shown (publishingFormer), as they were shown, in the opening they were shown
+   * in, and only as the move or copy they were told of; anything changed since asks again. Moved or renamed, the
+   * targets are kept for this folder as they were, receipts and all. A copy gets targets of its own, the same site and
+   * repository under new bindings with nothing known of them yet, and the original's are left as they are, so it
+   * still publishes there too. All of it is checked and written while this app holds the project, with no publish or
+   * variable being set under way.
+   */
+  publishingAdopt(request: unknown): Promise<AdoptPublishingResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Partial<AdoptPublishingRequest>;
+    if (typeof r.opening !== 'string' || typeof r.copy !== 'boolean' || (r.host !== null && typeof r.host !== 'string') || (r.git !== null && typeof r.git !== 'string') || (r.host === null && r.git === null))
+      return Promise.resolve({ ok: false, code: 'invalid', message: 'Say which targets to keep publishing to.' });
+    const s = this.session;
+    if (!s || r.opening !== this.workspaceKey) return Promise.resolve({ ok: false, code: 'closed', message: 'No project open.' });
+    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'Where this project published to changed before it was kept, so nothing was changed. Check it again.' };
+    const busyNow: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
+    return this.onePublication(async (): Promise<AdoptPublishingResult> => {
+      const blocked = await this.remoteBlocked(s);
+      if (blocked) return blocked as HostingFailure;
+      if (this.hostingRun || this.settingEnv(s)) return busyNow;
+      // Read again, the old folders looked for again: a move whose old folder is back (a copy now), or targets or
+      // folders other than those shown, keep nothing. Looked for outside the project's writes, so an old folder on a
+      // volume that stopped answering never holds up its saves. Whatever this says, the old folder's credential stays.
+      const former = await this.formerPublishing(s);
+      const offer = this.formerOffer;
+      if (!former || !offer || offer.s !== s || offer.opening !== r.opening || offer.seen !== Controller.formerSeen(former)) return changed;
+      if ((former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return changed;
+      const { copy } = former;
+      let out: AdoptPublishingResult = changed;
+      const wrote = await this.writeFence(s)(async () => {
+        if (this.hostingRun || this.settingEnv(s)) return void (out = busyNow);
+        let git = false;
+        if (former.git) {
+          const { state, dir } = former.git;
+          const credOwner = this.credentialOwner(s, state.binding);
+          const failed: HostingFailure = { ok: false, code: 'failed', message: 'The Git repository’s credential could not be kept for this folder, so nothing was changed. Try again.' };
+          // A binding of its own for this folder, signed in with the credential kept for the old one, which stays: a
+          // folder that looked moved may be the original on a volume that is offline. Moved or renamed, what is known
+          // of the repository still holds; a copy starts with nothing known of it.
+          const id = `rb_${randomBytes(12).toString('hex')}`;
+          const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner).catch(() => null);
+          if (kept === null) return void (out = failed);
+          if (!kept) return;
+          // Read again just before it is written, so a change made meanwhile (a sync of the folder, say) is never undone.
+          const now = await readRemoteState(s.dir).catch(() => null);
+          if (!now || !sameBinding(now.binding, state.binding)) {
+            await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            return;
+          }
+          try {
+            await writeRemoteState(s.dir, copy ? { binding: { ...now.binding, id }, content: null, acknowledged: null, receipt: null } : { ...now, binding: { ...now.binding, id } });
+          } catch {
+            // Written, though not confirmed on disk: the project may name the new binding, so its credential goes only
+            // when the project is read back naming another.
+            const back = await readRemoteState(s.dir).then(
+              (r) => ({ id: r?.binding.id ?? null }),
+              () => null
+            );
+            // A file not there (its volume gone a moment) says nothing either way.
+            if (back && back.id !== null && back.id !== id) await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            if (back?.id !== id) return void (out = failed);
+          }
+          git = true;
+        }
+        let host = false;
+        if (former.host) {
+          const was = former.host.binding;
+          const next: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
+          // Read again just before it is written, so a target changed meanwhile (a sync of the folder, say) is never undone.
+          const now = await readFormerDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
+          if (!now || now.dir !== former.host.dir || JSON.stringify(now.binding) !== JSON.stringify(was)) {
+            out = git ? { ok: false, code: 'failed', message: 'This project now publishes to its Git repository here, but the site it published to changed meanwhile. Choose its site again.' } : changed;
+            return;
+          }
+          try {
+            await writeDeployBinding(s.dir, this.deployOwner(s), next);
+            host = true;
+          } catch {
+            out = { ok: false, code: 'failed', message: git ? 'This project now publishes to its Git repository here, but the site it publishes to could not be saved. Choose its site again.' : 'Where the project publishes to could not be saved.' };
+            return;
+          }
+        }
+        this.formerOffer = null;
+        out = { ok: true, host, git };
+      }).catch(() => null);
+      if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
+      if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
+      return out;
+    });
+  }
+
+  /**
    * Publish the open project's website straight to the site it is bound to (#2492): built and checked as the website
    * export does it, searched for the user's secrets, uploaded through the provider's adapter, and, once the provider
    * confirms it went live, recorded as the target's receipt. Only to the target the author confirmed (`bindingId`):
@@ -8956,8 +9138,9 @@ export class Controller {
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
-        // The addresses visitors now reach are the project's published ones, as a website export records them.
-        await this.notePublished(s, live, warn, (n) => void notes.push(n));
+        // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
+        // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
+        if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
         const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
@@ -9130,7 +9313,10 @@ export class Controller {
    * value it was sent, so none is passed on. Anything but the host's definite answer, while setting one, leaves it open
    * whether the host took the value.
    */
-  private hostingEnvFailed(e: unknown, name: string | null): HostingFailure {
+  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = []): HostingFailure {
+    // An adapter's own remedy for a write the host refused, which names no value: said as it is (#2526), unless it holds
+    // what it was sent all the same. Every other failure keeps the app's own words below.
+    if (name && e instanceof HostingError && e.remedy && e.code === 'failed' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
     switch (code) {
       case 'auth-rejected':
@@ -9173,7 +9359,7 @@ export class Controller {
       try {
         listed = names.length ? await at.adapter.listEnv!(at.token, at.target, names) : [];
       } catch (e) {
-        return this.hostingEnvFailed(e, null);
+        return this.hostingEnvFailed(e, null, [at.token]);
       }
       // Only names it was asked about, whatever else the host says it has.
       const set = new Set(Array.isArray(listed) ? listed.filter((n): n is string => typeof n === 'string' && names.includes(n)) : []);
@@ -9240,7 +9426,7 @@ export class Controller {
         try {
           await at.adapter.setEnv!(at.token, at.target, name, value);
         } catch (e) {
-          return this.hostingEnvFailed(e, name);
+          return this.hostingEnvFailed(e, name, [value, at.token]);
         }
       } finally {
         this.hostingEnvWrites.delete(writing);
@@ -9446,7 +9632,11 @@ export class Controller {
       const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
       // A publish straight to a host carries that host's own redirect and header files (#2642).
       const target = opts.host ? onHost(publishedState(shows?.state ?? s.state), opts.host) : shows && publishedState(shows.state);
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, target, drafts))();
+      // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
+      // (under src/routes, or in static/) answers beside it.
+      const held = opts.forBuild && opts.website && !shows && holdingMode(s.state.site) ? holdingState(target || publishedState(s.state)) : undefined;
+      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts))();
+      if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -9496,7 +9686,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.deploy?.mode === 'static' ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.deploy?.mode === 'static' ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -9511,13 +9701,18 @@ export class Controller {
     const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
+    // Coming soon or Maintenance (#2616): visitors get the holding page alone, made from the snapshot as it was copied
+    // (snapshotSourceNow), so nothing of the whole site stops it.
+    const holding = !opts.review && holdingMode(state.site) !== null;
     // The snapshot may differ from what the export was started on (the folder picker gives the project time to
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
-    const draftStop = draftLinksStop(state) ?? publishedChanged(state, shown);
+    const draftStop = holding ? null : (draftLinksStop(state) ?? publishedChanged(state, shown));
     if (draftStop) return { ok: false, ...draftStop };
-    // What visitors get: the published pages and the old addresses that lead to them, with the rules of the host a static
-    // site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
-    const live = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
+    // The published pages and the old addresses that lead to them, whose drafts are kept back, with the rules of the host
+    // a static site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
+    const published = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
+    // What visitors get: those, or the holding website.
+    const live = holding ? holdingState(published) : published;
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
@@ -9531,21 +9726,23 @@ export class Controller {
     if (ownNotFound) return { ok: false, message: ownNotFound, warnings: [] };
     // A file of the author's own at a draft's address the website answers at (an old address kept working there) would
     // be built with the website's page there: the built page alone cannot tell (#1363).
-    const around = await answeredAddressFile(project, state, live);
+    const around = await answeredAddressFile(project, state, published);
     if (around) return { ok: false, message: `The website has ${around.file} at ${around.route}, the address of the draft ${around.draft}. Remove or move the file, then export again.`, warnings: [] };
     // A Node.js server runs the project's own endpoints when visitors ask (#1481): one whose route can answer at a
     // draft's address, or at an old address that leads to one, would publish what the author kept back, and no built
     // file shows it.
     if (runsOnNode(live.site)) {
       const endpoints = await listEndpoints(project);
-      for (const { route, draft } of withheldRoutes(state, live)) {
+      for (const { route, draft } of withheldRoutes(state, published)) {
         const answering = endpoints.find((e) => endpointAnswers(e.route, route));
         if (answering) return { ok: false, message: `The API endpoint ${answering.file} can answer at ${route}, the address of the draft ${draft}, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.`, warnings: [] };
       }
     }
     // An image file the site uses but the folder does not have fails the build without naming the picture: stop first,
     // naming it. The staged copy is checked, not what Project health last saw, so the answer is right for this export.
-    const missingFiles = await timed('export.assets.missing', () => missingWebsiteAssets(project, state))();
+    // What the website is made from: the snapshot, or while held the holding website, which uses the logo and favicon alone.
+    const website = holding ? live : state;
+    const missingFiles = await timed('export.assets.missing', () => missingWebsiteAssets(project, website))();
     const missing = missingFiles.filter((m) => m.used);
     if (missing.length) {
       void this.checkAssetFiles(s);
@@ -9553,16 +9750,16 @@ export class Controller {
     }
     // The snapshot keeps the whole library, as the editable project does; visitors get only the files the site uses.
     // Credits are read first: a page can use a responsive copy whose original is pruned.
-    const credits = await timed('export.assets.credits', () => variantCredits(project, state))();
-    const omitted = await timed('export.assets.prune', () => pruneWebsiteAssets(project, state))();
+    const credits = await timed('export.assets.credits', () => variantCredits(project, website))();
+    const omitted = await timed('export.assets.prune', () => pruneWebsiteAssets(project, website))();
     // What visitors download carries no location or device metadata; the project's own photos keep theirs.
-    const photos = await timed('export.assets.photos', () => cleanWebsitePhotos(project, state, credits))();
+    const photos = await timed('export.assets.photos', () => cleanWebsitePhotos(project, website, credits))();
     // Nor do its videos and recordings carry where they were recorded, or what recorded them (#2197).
-    const media = await timed('export.assets.media', () => cleanWebsiteMedia(project, state))();
+    const media = await timed('export.assets.media', () => cleanWebsiteMedia(project, website))();
     const unclean = uncleanableMessage(photos, media);
     if (unclean) return { ok: false, message: unclean, warnings: [] };
     // The feed says each episode's size as its recording now ships (#2207).
-    await timed('export.feedSizes', () => shipFeedSizes(project, state))();
+    await timed('export.feedSizes', () => shipFeedSizes(project, website))();
     if ((off = calledOff())) return off;
     // The build gets its own copy of the tools: what they write must not land in the project, which may have been
     // taken over by the time the build starts. The copy is kept between exports, checked against the project's tools.
@@ -9750,7 +9947,7 @@ export class Controller {
     // static/, say, would publish the address the author kept back.
     // An archive page, or an old address kept working, the website has at such an address is its own
     // (route/index.html); any other file there is not.
-    for (const { route, draft, answered } of withheldRoutes(state, live)) {
+    for (const { route, draft, answered } of withheldRoutes(state, published)) {
       // A Node.js server answers from its pages' folder and its assets' alike.
       for (const root of publicRoots) {
         if ((!answered && existsSync(join(root, route, 'index.html'))) || existsSync(join(root, `${route.replace(/\/$/, '')}.html`)) || (isFileAddress(route) && fileAtAddress([root], route)))
@@ -9764,6 +9961,31 @@ export class Controller {
     const notFound = notFoundSeen ?? (await readNotFoundPage(pagesRoot));
     const notFoundStop = notFoundPageProblem(notFound);
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
+    // Held (#2616), Home and every missing address show the holding page, and no other page may answer beside it: one
+    // the build still has, among the files it serves, came from the author's own build setup, which the export can only
+    // point out.
+    if (holding) {
+      const label = SITE_VISIBILITY_LABELS[holdingMode(state.site)!];
+      const homeRel = builtRel(pageFile('/'));
+      const isHolding = (html: string | null | undefined) => !!html && new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(html);
+      const homeHtml = await readExportFile(pageFile('/'), 'utf8').catch(() => null);
+      if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
+      // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
+      // A host serves the whole folder its build uploads, around the site's sub-path too.
+      const served = hostBuild ? [''] : publicRoots.map((root) => builtRel(root));
+      const address = (rel: string) => {
+        const root = served.find((r) => !r || rel.startsWith(r + '/'));
+        return root === undefined ? null : '/' + (root ? rel.slice(root.length + 1) : rel);
+      };
+      const others = [...builtPages.keys()]
+        .filter((rel) => rel !== homeRel && rel !== notFoundRel)
+        .flatMap((rel) => address(rel) ?? [])
+        .sort();
+      if (others.length) {
+        const named = others.slice(0, 3).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
+        warn(`${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} visitors can open: ${named}. Remove what puts ${others.length === 1 ? 'it' : 'them'} in the build to keep everyone on the holding page.`);
+      }
+    }
     perf.mark('export.verify.pagesChecked');
     for (const f of await listFiles(out)) {
       if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
@@ -9778,17 +10000,19 @@ export class Controller {
     if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
-    const searchFails = searchSocketNote(state);
-    notes.unshift(...websiteFormNotes(state), ...(searchFails ? [searchFails] : []));
+    // Held, the website has neither (#2616).
+    const searchFails = holding ? null : searchSocketNote(state);
+    notes.unshift(...(holding ? [] : websiteFormNotes(state)), ...(searchFails ? [searchFails] : []));
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
     if (placeholders) warn(placeholders === 1 ? 'One image has not been chosen yet and shows a placeholder.' : `${placeholders} images have not been chosen yet and show placeholders.`);
-    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
+    // The holding page has no content of its own to be blank (#2616).
+    warn(...(holding ? [] : blankPageWarnings(live)), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
     notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
-    warn(...assetSizeWarnings(state, omitted, absent));
+    warn(...assetSizeWarnings(website, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
     const left = omittedAssetsWarning(omitted);
     if (left) warn(left);
@@ -9870,13 +10094,13 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), notFoundLanguageSections(state).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
-    await this.notePublished(s, live, warn, (n) => void notes.push(n));
+    if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n));
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.

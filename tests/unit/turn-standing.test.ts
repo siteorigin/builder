@@ -114,8 +114,12 @@ describe('AI turn standing in History (issue 276)', () => {
       if (String(to).endsWith('history.json')) throw Object.assign(new Error('injected failure'), { code: 'EIO' });
       return real(from, to);
     });
+    const limit = s.historyByteLimit;
     s.historyByteLimit = 1;
     await s.collectGarbage();
+    // Only the sweep under test trims: the one the edit above made due still runs a moment later, and must not
+    // trim the steps this goes on to undo.
+    s.historyByteLimit = limit;
     expect(s.historyInfo().entries.map((e) => e.runId ?? null)).toEqual(['run_kept', null]);
     expect(s.historyInfo().droppedRuns).toEqual({ run_gone: 'undone' });
     vi.restoreAllMocks();

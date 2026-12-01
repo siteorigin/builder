@@ -131,6 +131,9 @@ const HOST_ONLY_METHODS = [
   'project.hostingPublish',
   'project.hostingCancel',
   'project.hostingCheckLive',
+  // Keeping a moved project's targets (#2654).
+  'project.publishingFormer',
+  'project.publishingAdopt',
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',

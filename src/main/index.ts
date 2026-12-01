@@ -1148,6 +1148,9 @@ function registerIpc() {
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
   handle('project:hostingCheckLive', (bindingId: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)));
+  // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.
+  handle('project:publishingFormer', () => controller.publishingFormer());
+  handle('project:publishingAdopt', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)));
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));

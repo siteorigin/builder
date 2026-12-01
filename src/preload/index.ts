@@ -140,6 +140,8 @@ const api: BuilderApi = {
     hostingPublish: invoke('project:hostingPublish'),
     hostingCancel: invoke('project:hostingCancel'),
     hostingCheckLive: invoke('project:hostingCheckLive'),
+    publishingFormer: invoke('project:publishingFormer'),
+    publishingAdopt: invoke('project:publishingAdopt'),
     hostingEnv: invoke('project:hostingEnv'),
     hostingSetEnv: invoke('project:hostingSetEnv'),
     gitRemoteStatus: invoke('project:gitRemoteStatus'),

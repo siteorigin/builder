@@ -295,6 +295,7 @@ const HOSTING_BRIDGE = `
   window.__teams = [{ id: 'acc-1', name: 'Test team' }];
   window.__sites = [{ id: 'site-1', name: 'test-studio', accountId: 'acc-1', kind: 'site', url: 'https://test-studio.netlify.app/' }, { id: 'site-2', name: 'other-site', accountId: 'acc-1', kind: 'site', url: 'https://other-site.netlify.app/' }];
   window.__publishes = [];
+  window.__env = [];
   window.__calls = [];
   window.__cancelAnswer = 'requested';
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.__copied = text) } });
@@ -344,7 +345,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: true, domains: false } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
@@ -354,6 +355,21 @@ const HOSTING_BRIDGE = `
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'hostingCheckLive' ? async (id) => (window.__calls.push(['checkLive', id]), window.__checkLive)
+    // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
+    // waits for window.__envReads.shift()(); a set held by window.__setHold for window.__settleSet(answer?).
+    : key === 'hostingEnv' ? async (bindingId) => {
+        window.__calls.push(['env', bindingId]);
+        if (window.__envHold) await new Promise((r) => (window.__envReads = [...(window.__envReads ?? []), r]));
+        return window.__envAnswer ?? { ok: true, variables: window.__env.map((v) => ({ ...v })) };
+      }
+    : key === 'hostingSetEnv' ? async (request) => {
+        window.__calls.push(['setEnv', { ...request }]);
+        const held = window.__setHold ? await new Promise((r) => (window.__settleSet = r)) : undefined;
+        if (held) return held;
+        const v = window.__env.find((x) => x.name === request.name);
+        v.host = true;
+        return { ok: true, variable: { ...v } };
+      }
     : key === 'staticExportEndpoints' ? async () => {
         // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
         if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
@@ -678,6 +694,37 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+  });
+
+  it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
+    const state = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state, bridge: EXPORT_BRIDGE });
+    const line = page.getByTestId('export-site-visibility');
+    expect(await line.locator('span').first().innerText()).toBe('Coming soon is on: visitors see one page.');
+    expect(await page.getByTestId('export-pages').innerText()).toBe('The holding page alone, at every address, while Coming soon is on.');
+    // The holding page is all the website holds, so links to drafts on the whole site's pages stop nothing.
+    expect(await page.getByTestId('export-draft-links').count()).toBe(0);
+    expect(await inReach()).toEqual([true, true]);
+    const site = page.locator('.export-card:not(.secondary)');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    expect(await site.getAttribute('aria-describedby')).toBeNull();
+    // They still stop the editable project with published content only, which carries the whole site.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await page.locator('#export-draft-links-summary').innerText()).toMatch(/^2 links to a draft stop the editable project with published content only\./);
+    expect(await page.locator('.export-card.secondary').getAttribute('aria-disabled')).toBe('true');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    // The website export starts.
+    await site.click();
+    await page.waitForFunction('window.__exports === 1');
+    await page.getByRole('tab', { name: /Export files/ }).waitFor();
+    await page.getByTestId('export-site-visibility').getByRole('button', { name: 'Change' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
+  it('says nothing of Site visibility while the site is Public (#2616)', async () => {
+    await open(1480, 920, { quiet: true });
+    expect(await page.getByTestId('export-site-visibility').count()).toBe(0);
   });
 
   const withNotes = (base: 'blank' | 'business'): ProjectState => ({ ...createStarterState(base, 'Test Studio', false), brief: { schemaVersion: 1, notes: 'The hall key is with Ana.' }, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } });
@@ -1741,13 +1788,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
 
-  it('lists what to do after a first publish, with a test enquiry only for a site with a contact form (#2664)', async () => {
+  it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact' }));
     const next = page.getByTestId('publish-next');
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Open the live site'),
-      expect.stringContaining('Send a test enquiry'),
+      expect.stringContaining('Send a test inquiry'),
       expect.stringContaining('Use your own domain'),
       expect.stringContaining('Share the address')
     ]);
@@ -1938,6 +1985,162 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
   });
 
+  describe('a full site’s variables on its host (#2526)', () => {
+    const ENV = "window.__binding = { ...window.__binding, mode: 'full' }; window.__env = [{ name: 'HOST_KEY', host: true, local: true }, { name: 'LOCAL_KEY', host: false, local: true }, { name: 'MISSING_A', host: false, local: false }, { name: 'MISSING_B', host: false, local: false }];";
+    const row = (name: string) => page.getByTestId('publish-env').locator(`[data-name="${name}"]`);
+    const place = (name: string) => row(name).getAttribute('data-place');
+    const envCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'setEnv')");
+
+    it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_B')).toBe('none');
+      expect(await place('HOST_KEY')).toBe('host');
+      expect(await place('LOCAL_KEY')).toBe('local');
+      expect(await row('HOST_KEY').innerText()).toContain('Set on Netlify');
+      expect(await row('LOCAL_KEY').innerText()).toContain('Set only on this computer');
+      expect(await row('MISSING_A').innerText()).toContain('Not set anywhere');
+      // Asked only which are set: nothing is sent to the host until the author says so.
+      expect(await envCalls()).toEqual([]);
+      expect(await row('MISSING_A').getByRole('button', { name: /from this computer/ }).count()).toBe(0);
+
+      await row('MISSING_A').getByRole('button', { name: 'Set the value of MISSING_A' }).click();
+      const field = row('MISSING_A').getByLabel('Value for MISSING_A on Netlify');
+      expect(await field.getAttribute('type')).toBe('password');
+      await field.fill('typed-secret-1');
+      await page.evaluate('window.__setHold = true');
+      await row('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
+      // Off the screen as soon as it is sent, and Publish waits for the host's answer.
+      expect(await field.inputValue()).toBe('');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      // The dialog stays until the host answers.
+      expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).isDisabled()).toBe(true);
+      await page.evaluate("window.__env[2].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MISSING_A', host: true, local: false } })");
+      await expect.poll(() => place('MISSING_A')).toBe('host');
+      expect(await field.count()).toBe(0);
+
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      expect(await envCalls()).toEqual([
+        ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'MISSING_A', source: 'entered', value: 'typed-secret-1' }],
+        ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'LOCAL_KEY', source: 'local' }]
+      ]);
+      expect(await page.getByTestId('publish-env-changed').innerText()).toBe('MISSING_A and LOCAL_KEY were set on Netlify from this dialog, and stay as set.');
+      expect(await page.locator('body').innerText()).not.toContain('typed-secret-1');
+    });
+
+    it('warns before publishing with a variable the host lacks, read again once the edits are saved, and goes ahead only when asked', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // Set at the host meanwhile: the warning names only what it lacks as the publish starts.
+      await page.evaluate('window.__env[1].host = true; window.__env[2].host = true');
+      await publishButton().click();
+      const question = page.getByRole('dialog', { name: 'MISSING_B isn’t set on Netlify' });
+      await question.waitFor();
+      expect(await place('MISSING_A')).toBe('host');
+      expect(await place('LOCAL_KEY')).toBe('host');
+      await question.getByRole('button', { name: 'Review variables' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+
+      await page.evaluate('window.__env[2].host = false');
+      await publishButton().click();
+      const both = page.getByRole('dialog', { name: '2 variables aren’t set on Netlify' });
+      await both.waitFor();
+      expect(await both.innerText()).toContain('MISSING_A, MISSING_B');
+      await both.getByRole('button', { name: 'Publish anyway' }).click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect((await lastPublish()).mode).toBe('full');
+    });
+
+    it('says which variables it set once a publish fails or is canceled, which stay set', async () => {
+      await open({ state: full(), setup: ENV.replace("{ name: 'MISSING_A', host: false, local: false }, { name: 'MISSING_B', host: false, local: false }", '') });
+      await expect.poll(() => place('LOCAL_KEY')).toBe('local');
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'build-failed', message: 'The website did not build.', warnings: [] })");
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('build-failed');
+      expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables set from this dialog aren’t undone: LOCAL_KEY stays as set on Netlify.');
+    });
+
+    it('shows the host’s own remedy when a variable can’t be set, and keeps a read asked before a set from undoing it', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('LOCAL_KEY')).toBe('local');
+      const remedy = 'Cloudflare could not set LOCAL_KEY: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.';
+      await page.evaluate(`window.__setHold = true`);
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await page.evaluate(`window.__setHold = false; window.__settleSet({ ok: false, code: 'failed', message: ${JSON.stringify(remedy)} })`);
+      await expect.poll(() => row('LOCAL_KEY').getByTestId('publish-env-failure').innerText()).toBe(remedy);
+      expect(await place('LOCAL_KEY')).toBe('local');
+
+      // A read on its way when the variable is set brings it as it was: it is dropped.
+      await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
+      const stale = await page.evaluateHandle('window.__envReads.shift()');
+      await page.evaluate('window.__envHold = false');
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      await page.evaluate('window.__env[1].host = false');
+      await stale.evaluate((f: () => void) => f());
+      await page.waitForTimeout(100);
+      expect(await place('LOCAL_KEY')).toBe('host');
+      expect(await row('LOCAL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
+    });
+
+    it('shows no variables for a static site, or at a host that can’t read them', async () => {
+      await open({ state: full(), setup: `${ENV} window.__connected = ['netlify'];` });
+      await page.getByTestId('publish-env').waitFor();
+      await radio('Static site').click();
+      await expect.poll(() => page.getByTestId('publish-env').count()).toBe(0);
+      await page.context().close();
+      // A full site's target at a host that can't read them, and a static site's target while Full site is chosen: never asked.
+      for (const setup of [ENV.replace("mode: 'full' }", "mode: 'full' }; window.__noEnv = true"), ENV.replace("mode: 'full' }", "mode: 'static' }")]) {
+        await open({ state: full(), setup });
+        await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+        await page.waitForTimeout(200);
+        expect(await page.getByTestId('publish-env').count()).toBe(0);
+        expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBe(0);
+        await page.context().close();
+      }
+      await open({ state: full(), setup: ENV });
+    });
+
+    it('chooses a Netlify site for the full site, holding the way it goes out until the target is chosen', async () => {
+      await open({ state: full(), setup: ENV.replace("mode: 'full' }", "mode: 'static' }") });
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Choose a site for the full site below to publish it.');
+      const netlify = page.getByTestId('publish-netlify');
+      // The static site's site is not in use for the full site: it is chosen again, here the same one.
+      await expect.poll(() => netlify.getByLabel('Site', { exact: true }).innerText()).toContain('test-studio');
+      await netlify.getByLabel('Site', { exact: true }).selectOption('site-1');
+      await netlify.getByRole('button', { name: 'Use this site' }).click();
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'bind').length")).toBe(1);
+      expect(await page.evaluate("window.__calls.find((c) => c[0] === 'bind')[1]")).toMatchObject({ provider: 'netlify', siteId: 'site-1', mode: 'full' });
+      // While it is chosen, the way it goes out can't change under it.
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
+      await radio('Static site').click({ force: true });
+      expect(await page.evaluate('window.__applied.length')).toBe(0);
+      await page.evaluate('window.__settleBind()');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(false);
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+    });
+
+    it('asks nothing when a publish is called off while its variables are read', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('MISSING_A')).toBe('none');
+      await page.evaluate('window.__envHold = true');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
+      await page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' }).click();
+      await page.evaluate('window.__envHold = false; window.__envReads.shift()()');
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('cancelled');
+      expect(await page.getByRole('dialog', { name: /isn’t set on Netlify|aren’t set on Netlify/ }).count()).toBe(0);
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    });
+  });
+
   it('switches between Static site and Full site as an edit, and asks for a target of the right kind (#2525)', async () => {
     await open();
     expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
@@ -1947,8 +2150,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish as a full site' }]);
     await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
     // The site chosen for the static site is never published to as a full site: another is asked for.
-    // No host has its own controls to choose one here yet (#2499–#2501): it says so, and where to go instead.
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('This site was chosen for a static site. Choosing a site for the full site at Netlify isn’t available in this version yet: export it under Export files');
+    // Netlify's own controls choose one for the full site (#2526).
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('This site was chosen for a static site. Choose a site for the full site below to publish it.');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     await publishButton().click({ force: true });
     expect(await page.evaluate('window.__publishes.length')).toBe(0);

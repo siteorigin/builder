@@ -12,6 +12,8 @@ import type { Diagnostic, EditorDestination } from './api';
 /**
  * Whether the whole site asks search engines not to list it (SiteDoc.noindex, Site visibility): every page, entry and
  * archive says noindex, and the sitemap and the files for AI agents are left out. Each document's own setting is kept.
+ * It is the whole site's (Public's) setting: the holding website a held site delivers carries the holding modes' own
+ * (generator/holding.ts holdingState, shared/site-visibility.ts visibilityNoindex).
  */
 export const siteNoindex = (site: Pick<SiteDoc, 'noindex'> | undefined): boolean => site?.noindex === true;
 
