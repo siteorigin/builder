@@ -2615,7 +2615,10 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, onHome, 'Proofread the About page')).toEqual({ pageId: about, label: 'the About page', choice: 'Just About' });
     // By its address, or an @ mention, the same.
     expect(singlePageChoice(state, onHome, 'Proofread /about/')?.pageId).toBe(about);
-    expect(singlePageChoice(state, onHome, 'Proofread @[Story](page:x)', [{ kind: 'page', pageId: about, label: 'Story' }])?.pageId).toBe(about);
+    // A mention's own words name only it: “Home story” here is the About page, mentioned by its ID.
+    expect(singlePageChoice(state, onHome, `Proofread @[Home story](page:${about})`, [{ kind: 'page', pageId: about, label: 'Home story' }])?.pageId).toBe(about);
+    // A section mentioned on another page names that page too.
+    expect(singlePageChoice(state, onHome, `Proofread @[Hero](section:${other}/n_x) and the About page`, [{ kind: 'section', pageId: other, nodeId: 'n_x', label: 'Hero' }])).toBeNull();
     // Several pages, the open page with another, or none at all.
     expect(singlePageChoice(state, onHome, `Proofread the About and ${otherTitle} pages`)).toBeNull();
     expect(singlePageChoice(state, onHome, 'Copy the Home hero onto the About page')).toBeNull();
@@ -2623,6 +2626,9 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, { kind: 'page', pageId: about, label: 'the About page' }, 'Proofread the About page')).toBeNull();
     // Part of another word, or of another address, names nothing.
     expect(singlePageChoice(state, onHome, 'Proofread the Aboutness essay at /team/about/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Attach /about.pdf to the hero')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Link the hero to /about-us/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Proofread /about.')?.pageId).toBe(about);
     // A page that has gone, mentioned or named.
     expect(singlePageChoice(state, onHome, 'Proofread @[Old](page:pg_gone)', [{ kind: 'page', pageId: 'pg_gone', label: 'Old' }])).toBeNull();
     const gone = structuredClone(state);
@@ -2644,6 +2650,25 @@ describe('page scope (#513)', () => {
     expect(asked(env)!.choices).toEqual(['Yes, allow changes across the whole site', 'No, only change the Home page']);
     env.orch.answer(r.runId!, asked(env)!.id!, 'No, only change the Home page');
     while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+
+    // Offered the page alone, and answered No: the run stays on the page it was sent from.
+    const no = await setup([
+      () => [call('n1', 'request_clarification', { question: 'Allow it?', widenScope: true })],
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toMatch(/Keep changes within the Home page/);
+        return [call('n2', 'upsert_page_with_sections', { slug: '/about/', sections: [{ componentId: 'intro.page', props: { heading: 'Who we are' } }] })];
+      },
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toContain('SCOPE_MISMATCH');
+        return finish('Kept to Home.');
+      }
+    ]);
+    const r2 = await no.orch.send('Proofread the About page', pageCtx(no.session.state.site.homePageId, 'Home'));
+    for (let i = 0; i < 300 && !asked(no); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(asked(no)!.choices).toEqual(['Yes, allow changes across the whole site', 'Just About', 'No, only change the Home page']);
+    no.orch.answer(r2.runId!, asked(no)!.id!, 'No, only change the Home page');
+    while (no.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(no.session.revision).toBe(0);
   });
 
   it.each([

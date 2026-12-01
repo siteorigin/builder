@@ -1085,7 +1085,8 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
   const ids = new Set<string>();
   for (const m of mentions ?? []) {
     // A mention of a page that has gone names nothing the run could be limited to; it still names a page, so it counts.
-    if (m?.kind === 'page' && typeof m.pageId === 'string') ids.add(m.pageId);
+    // A section is on its page, so naming it names that page too.
+    if ((m?.kind === 'page' || m?.kind === 'section') && typeof m.pageId === 'string') ids.add(m.pageId);
   }
   // A mention is written into the message as @[Name](kind:ids): its words name only what the mention does. A title
   // inside an address (/team/about/) is that address, not the page.
@@ -1094,10 +1095,11 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     if (!page) continue;
     const title = typeof page.title === 'string' ? page.title.trim() : '';
-    const byTitle = title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}/])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}/])`, 'iu').test(text);
+    const byTitle = title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}/])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}/])`, 'iu').test(text);
     const route = typeof page.route === 'string' ? page.route : '';
     const bare = route.replace(/\/+$/, '');
-    const byRoute = bare.length > 1 && new RegExp(`(?<![\\w/.-])${escapeRegExp(bare)}/?(?![\\w/-])`, 'i').test(text);
+    // The whole address, never the start of a longer one (/about-us/, /about.pdf, /team/about/).
+    const byRoute = bare.length > 1 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_/.-])${escapeRegExp(bare)}/?(?![\\p{L}\\p{N}\\p{M}_/-]|\\.[\\p{L}\\p{N}])`, 'iu').test(text);
     if (byTitle || byRoute) ids.add(id);
   }
   if (ids.size !== 1) return null;

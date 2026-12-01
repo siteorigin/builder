@@ -2707,6 +2707,8 @@ export class Orchestrator {
     let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
+    /** The room the page's first look has now: shrunk on the first turn when the request does not fit, and kept so. */
+    let glanceRoom = glanceChars;
     let glance = !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
     let slotDetails = true;
@@ -2994,10 +2996,10 @@ export class Orchestrator {
               const page = Object.hasOwn(session.state.pages, single.pageId) ? session.state.pages[single.pageId] : undefined;
               if (!page) return resolve(`${a}. That page is no longer in the site, so nothing more is allowed. Keep changes within ${limit}.`);
               authority = { kind: 'page', pageId: single.pageId, label: pageLabel(page.title) };
-              // The run starts again from that page's sections, as a request sent from it would.
-              if (glance) glance = pageGlance(readState(), single.pageId, glanceChars, indent, slotDetails);
+              // The run goes on from that page's sections, in the room the first look had once the request fitted.
+              if (glance) glance = pageGlance(readState(), single.pageId, glanceRoom, indent, slotDetails);
               requestItem.text = requestMessage();
-              resolve(`${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings. Nothing else, including the page it was sent from: keep changes within it.`);
+              resolve(`${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, not the page this request was sent from. Keep changes within it.`);
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);
           }
@@ -3803,7 +3805,8 @@ export class Orchestrator {
         // first, then sections from the end), then none, before any tool is given up.
         for (const share of [2, 4, 0]) {
           if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !glance || ask || !ctx) break;
-          glance = share ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, Math.floor(glanceChars / share), indent, false) : null;
+          glanceRoom = share ? Math.floor(glanceChars / share) : 0;
+          glance = share ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceRoom, indent, false) : null;
           requestItem.text = requestMessage();
           budget = fit();
         }
