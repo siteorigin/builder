@@ -10,7 +10,7 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceSyncNote } from './SourceSyncNote';
@@ -542,8 +542,9 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
-  // A record's facts under its title (#2869), read for the rows shown; an article's line is its date.
-  const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, rows.map((r) => r.id)) : new Map()), [state, collection, rows]);
+  // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
+  // article's line is its date.
+  const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;

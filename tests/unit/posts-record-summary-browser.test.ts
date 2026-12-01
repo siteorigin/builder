@@ -17,7 +17,7 @@ import { run } from './fixtures/seo-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://posts-record-summary.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/panels/PostsPanel.css'].map((p) => readFileSync(resolve(p), 'utf8')).join('\n');
+const css = [...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/panels/PostsPanel.css'].map((p) => readFileSync(resolve(p), 'utf8')).join('\n');
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -139,15 +139,23 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
     expect(await fr.locator('.post-status').textContent()).toBe('Draft');
     expect(await fr.getAttribute('aria-label')).toBe('Old town walk, draft, left out of the website');
     expect(await fr.getAttribute('aria-description')).toContain('Pair: the-old-town-walk-by-the-river-and-the-cathedral-and-back');
-    const box = await fr.evaluate((el) => {
-      const meta = el.querySelector('.post-meta')!;
-      const line = el.querySelector('.post-summary')!;
-      const badge = el.querySelector('.post-status')!;
+    const box = await fr.evaluate((row) => {
+      type Box = { top: number; right: number; height: number };
+      type El = { scrollWidth: number; clientWidth: number; getBoundingClientRect(): Box; querySelector(s: string): El };
+      const el = row as unknown as El;
+      const line = el.querySelector('.post-summary');
       const r = el.getBoundingClientRect();
       const l = line.getBoundingClientRect();
-      return { metaHeight: meta.getBoundingClientRect().height, cut: line.scrollWidth > line.clientWidth, sameLine: Math.abs(badge.getBoundingClientRect().top - l.top) < 4, inside: l.right <= r.right && el.scrollWidth <= el.clientWidth };
+      const style = (globalThis as unknown as { getComputedStyle(e: unknown): { textOverflow: string; whiteSpace: string } }).getComputedStyle(line);
+      return {
+        metaHeight: el.querySelector('.post-meta').getBoundingClientRect().height,
+        cut: line.scrollWidth > line.clientWidth,
+        ellipsis: style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap',
+        sameLine: Math.abs(el.querySelector('.post-status').getBoundingClientRect().top - l.top) < 4,
+        inside: l.right <= r.right && el.scrollWidth <= el.clientWidth
+      };
     });
-    expect(box).toEqual({ metaHeight: 16, cut: true, sameLine: true, inside: true });
+    expect(box).toEqual({ metaHeight: 16, cut: true, ellipsis: true, sameLine: true, inside: true });
   });
 
   it('shows only the facts chosen for the cards, and none for a record lacking them', async () => {
@@ -161,6 +169,8 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
   it('keeps an article’s date line, with no facts', async () => {
     await mount(project(), 'posts');
     await expect.poll(() => row('en_news').locator('.post-meta time').count()).toBe(1);
+    expect(await row('en_news').locator('.post-meta time').getAttribute('datetime')).toBe('2026-05-01');
+    expect(await row('en_news').locator('.post-meta time').textContent()).toMatch(/May/);
     expect(await row('en_news').locator('.post-summary').count()).toBe(0);
   });
 });

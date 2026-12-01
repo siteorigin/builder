@@ -361,17 +361,24 @@ export interface PostSummary {
 }
 
 /**
- * The summary line of each of `ids` in a structured collection: the facts its card on the index shows (recordFacts:
- * the collection's `cardFields`, else its first few facts the record holds), so the list tells apart records that
- * share a title. None for an article, which shows its date, or a record with no fact to show.
+ * The summary line of each of `ids` in a structured collection, so the list tells apart records that share a title:
+ * the facts the collection chose for its cards (`cardFields`, recordFacts), else its first few facts the record holds
+ * that are values of its own, leaving out the entries it names, which records that share a title often share too and
+ * would crowd out the facts that tell them apart. None for an article, which shows its date, or a record with no fact
+ * to show.
  */
 export function postSummaries(state: ProjectState, collection: Collection, ids: readonly string[]): Map<string, PostSummary> {
   const out = new Map<string, PostSummary>();
   if (collectionKind(collection.settings) !== 'structured') return out;
+  const { settings } = collection;
+  const read =
+    settings.cardFields === undefined
+      ? { ...collection, settings: { ...settings, fields: Object.fromEntries(Object.entries(settings.fields ?? {}).filter(([, f]) => f?.type !== 'reference')) } }
+      : collection;
   for (const id of ids) {
     const entry = Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined;
     if (!entry || typeof entry !== 'object') continue;
-    const facts = recordFacts(state, collection, entry);
+    const facts = recordFacts(state, read, entry);
     if (facts.length) out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
   }
   return out;
