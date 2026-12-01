@@ -94,7 +94,7 @@ try {
   await choices.waitFor({ timeout: 30000 });
   assert.equal(await status(APEX), 'Waiting for DNS');
   assert.match(await choices.innerText(), /never changes your nameservers/);
-  assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
+  assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding there from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
   assert.match(await choices.getByTestId('publish-domain-email-warning').innerText(), /MX, SPF, DKIM and DMARC/);
   assert.equal(await choices.getByRole('button', { name: 'Open Netlify dashboard' }).count(), 1);
 
@@ -119,8 +119,11 @@ try {
   // The first check of its own comes within ten seconds.
   await eventually(async () => assert.equal(await status(WWW), 'Securing HTTPS'), 20000, 250);
   await app.evaluate((_electron, name) => globalThis.__fakeDomains.progress(name, 'live'), WWW);
+  // The next check of its own is ten seconds after the one that saw it move on: Check now answers well before.
+  const asked = (await fake()).calls.length;
   await section.getByRole('button', { name: 'Check now' }).click();
-  await eventually(async () => assert.equal(await status(WWW), 'Live'), 15000);
+  await eventually(async () => assert.equal(await status(WWW), 'Live'), 4000, 100);
+  assert.ok((await fake()).calls.length > asked, 'Check now asked the host');
   assert.equal(await domain(WWW).getByTestId('publish-domain-text').innerText(), `Your website is live at https://${WWW}.`);
 
   step('live, it is offered as the Public URL, asked first, then the website is published with it');
@@ -141,7 +144,7 @@ try {
   assert.equal(await publicUrl(), `https://${WWW}`, 'the Public URL is the live domain');
   const { deploys, html } = await fake();
   assert.equal(deploys, 1, 'published once');
-  assert.ok(html.includes(`https://${WWW}`), 'the website was built with the new address');
+  assert.match(html, new RegExp(`<link[^>]+rel="canonical"[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"|<link[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"[^>]+rel="canonical"`), 'the home page’s canonical link is the new address');
   await eventually(async () => assert.equal(await domain(WWW).getByTestId('publish-domain-is-public-url').count(), 1));
   assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'nothing was taken off the host');
 

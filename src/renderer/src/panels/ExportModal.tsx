@@ -1148,8 +1148,10 @@ export function ExportModal() {
    * sent even when the host already serves the website as it builds (#2651). `resume`: from the Public URL asked for
    * (#2641), for the target it was asked about and no other, the way Publish was pressed then.
    */
-  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume) => {
+  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
+    // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
+    if (confirmed && confirmed.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
@@ -1157,6 +1159,8 @@ export function ExportModal() {
     const bindingId = hosting.binding.id;
     // What the author has seen of the Public URL as they ask (#2641).
     const urlAsked = publicAddress.asked(resume?.without ?? null);
+    // The author has just confirmed that address as the Public URL: it is what they saw, whatever the host names first.
+    if (confirmed) urlAsked.seen = confirmed.url;
     const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
     lastPress.current = how;
     void hosting.publish({
@@ -1192,13 +1196,20 @@ export function ExportModal() {
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);
   publishLatest.current = publishNow;
+  // The target's address as the dialog has it now, for an answer that lands after it changed.
+  const addressNow = useRef(publicAddress);
+  addressNow.current = publicAddress;
+  // What stops a publish as Publish would see it: the offer to publish with a domain waits for it too.
+  const domainPublishBlocked = websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
+  const blockedNow = useRef(domainPublishBlocked);
+  blockedNow.current = domainPublishBlocked;
   /**
    * A domain live at the host made the Public URL (#2645), asked first: then set as an edit like any other, and the
    * website published again, to the target it was asked about and no other.
    */
   const domainAsPublicUrl = async (url: string) => {
     const at = publicAddress.key;
-    if (!at) return;
+    if (!at || domainPublishBlocked) return;
     const answer = await confirmDialog({
       title: 'Make this the Public URL and publish?',
       body: 'Canonical links, social previews, the sitemap and RSS use the Public URL. The website is published again so they use the new address.',
@@ -1209,8 +1220,10 @@ export function ExportModal() {
       cancelLabel: 'Not now',
       key: 'publish-domain-public-url'
     });
-    if (answer !== true || publicAddress.key !== at) return;
-    if (await publicAddress.save(url)) publishLatest.current();
+    // As the dialog stands once answered: another target shown meanwhile, or publishing stopped, asks nothing more.
+    const now = addressNow.current;
+    if (answer !== true || now.key !== at || blockedNow.current) return;
+    if ((await now.save(url)) && addressNow.current.key === at) publishLatest.current(undefined, undefined, undefined, { key: at, url });
   };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1724,7 +1737,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

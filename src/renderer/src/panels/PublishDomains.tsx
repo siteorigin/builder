@@ -26,6 +26,8 @@ export interface PublishDomainsProps {
   readOnly: boolean;
   /** The Public URL can be changed now (an editable project the AI isn't changing); Content mode aside, said here. */
   editable: boolean;
+  /** Why the website can't be published now ('' when it can): the Public URL offer, which publishes, waits for it. */
+  publishBlocked: string;
   /** Ask the author, then make `url` the Public URL and publish again. */
   onUseAsPublicUrl(url: string): void;
 }
@@ -36,6 +38,10 @@ const pending = (d: HostingDomain) => d.status !== 'live' && d.status !== 'faile
 const signature = (list: readonly HostingDomain[]) => JSON.stringify(list.map((d) => [d.name, d.status, d.needsManagedDns, d.records.length]));
 /** A domain waiting for a TXT record the host asks for: checking it asks the host to look again (Netlify adds it again). */
 const waitsForTxt = (d: HostingDomain) => d.status === 'waiting-dns' && d.records.some((r) => r.type === 'TXT');
+/** The www domain used in place of a bare one the host serves only on its own DNS: listed, and not given up on. */
+export const wwwInstead = (d: HostingDomain, list: readonly HostingDomain[]): string | null => (d.needsManagedDns && list.some((w) => w.name === `www.${d.name}` && w.status !== 'failed') ? `www.${d.name}` : null);
+/** Whether any domain is still on its way: a bare domain left for its www one isn't. */
+const waiting = (list: readonly HostingDomain[]) => list.some((d) => pending(d) && !wwwInstead(d, list));
 
 export interface HostingDomainsState {
   domains: HostingDomain[] | null;
@@ -43,6 +49,8 @@ export interface HostingDomainsState {
   checking: boolean;
   adding: string | null;
   failure: { name: string; code: HostingErrorCode; message: string } | null;
+  /** What the last check of each domain came to, when the host refused it: kept until a later check of it succeeds. */
+  notes: Record<string, string>;
   check(): void;
   add(name: string): Promise<boolean>;
 }
@@ -59,6 +67,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [failure, setFailure] = useState<HostingDomainsState['failure']>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const scope = useRef(key);
   scope.current = key;
   const busyNow = useRef(busy);
@@ -72,6 +81,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const seen = useRef('');
   const shown = useRef<HostingDomain[] | null>(null);
   const addingNow = useRef(false);
+  // The section's life for one target: an answer, or an add, from before the target last changed or the section went
+  // (and came back, for the same target) changes nothing and asks nothing more.
+  const epoch = useRef(0);
 
   const stop = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -82,26 +94,32 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const read = useCallback(
     async (manual: boolean, fresh: boolean) => {
       const at = scope.current;
+      const e = epoch.current;
       stop();
       if (!at || busyNow.current) return;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const n = ++reads.current;
+      const current = () => n === reads.current && e === epoch.current && scope.current === at;
       if (manual) setChecking(true);
       try {
         const r: HostingDomainsResult | null = await api.project.hostingDomains(bindingId).catch(() => null);
-        if (n !== reads.current || scope.current !== at) return;
+        if (!current()) return;
         if (!r?.ok) {
           setProblem((r && typeof r.message === 'string' && r.message) || 'The domains at the host could not be read.');
           step.current = fresh ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
         } else {
           let list = r.domains;
           // A domain waiting for its TXT record is looked at again by asking after it, by the editor holding the project.
-          if (writableNow.current)
-            for (const d of list.filter(waitsForTxt)) {
-              const c: HostingDomainResult | null = await api.project.hostingCheckDomain({ bindingId, name: d.name }).catch(() => null);
-              if (n !== reads.current || scope.current !== at) return;
-              if (c?.ok) list = list.map((x) => (x.name === c.domain.name ? c.domain : x));
-            }
+          for (const d of list.filter(waitsForTxt)) {
+            // Not once a publish has begun, or the project became read-only.
+            if (busyNow.current || !writableNow.current) break;
+            const c: HostingDomainResult | null = await api.project.hostingCheckDomain({ bindingId, name: d.name }).catch(() => null);
+            if (!current()) return;
+            if (c?.ok) {
+              list = list.map((x) => (x.name === c.domain.name ? c.domain : x));
+              setNotes(({ [d.name]: _gone, ...rest }) => rest);
+            } else if (c && c.code !== 'busy') setNotes((now) => ({ ...now, [d.name]: c.message || `${d.name} could not be checked.` }));
+          }
           const now = signature(list);
           // Something moved on: checked again soon. Nothing did: a little later each time.
           step.current = fresh || now !== seen.current ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
@@ -111,10 +129,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           setProblem('');
         }
       } finally {
-        if (n === reads.current) {
+        if (n === reads.current && e === epoch.current) {
           setChecking(false);
           // The next check, once this one is done: only while one is on its way, or the list couldn't be read.
-          if (scope.current === at && !busyNow.current && (!shown.current || shown.current.some(pending))) timer.current = setTimeout(() => void read(false, false), DOMAIN_CHECK_DELAYS_MS[step.current]);
+          if (scope.current === at && !busyNow.current && (!shown.current || waiting(shown.current))) timer.current = setTimeout(() => void read(false, false), DOMAIN_CHECK_DELAYS_MS[step.current]);
         }
       }
     },
@@ -126,6 +144,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     setDomains(null);
     setProblem('');
     setFailure(null);
+    setNotes({});
     setChecking(false);
     shown.current = null;
     seen.current = '';
@@ -133,6 +152,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     if (key) void read(false, true);
     return () => {
       reads.current++;
+      epoch.current++;
       stop();
     };
   }, [key, read, stop]);
@@ -165,6 +185,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const add = useCallback(
     async (name: string): Promise<boolean> => {
       const at = scope.current;
+      const e = epoch.current;
       if (!at || addingNow.current || busyNow.current || !writableNow.current) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       addingNow.current = true;
@@ -175,8 +196,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       stop();
       try {
         const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
-        if (scope.current !== at) return false;
+        if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
+          setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);
           setDomains((now) => {
             const list = now ?? [];
             const next = list.some((d) => d.name === r.domain.name) ? list.map((d) => (d.name === r.domain.name ? r.domain : d)) : [...list, r.domain];
@@ -190,13 +212,13 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         addingNow.current = false;
         setAdding(null);
         // Read again whatever came of it: what the host has now, and the timer started afresh.
-        if (scope.current === at) void read(false, true);
+        if (scope.current === at && e === epoch.current) void read(false, true);
       }
     },
     [read, stop]
   );
 
-  return { domains: key ? domains : null, problem: key ? problem : '', checking, adding, failure: key ? failure : null, check, add };
+  return { domains: key ? domains : null, problem: key ? problem : '', checking, adding, failure: key ? failure : null, notes: key ? notes : {}, check, add };
 }
 
 /** What each status is called, and what it means for the author. */
@@ -289,7 +311,7 @@ function RecordGroup({ record }: { record: HostingDnsRecord }) {
  * domain forwarded at the registrar, or the DNS moved in the host's own dashboard, email records checked first. `www`
  * is null where the host takes no subdomain on outside DNS either (a Cloudflare Worker).
  */
-function ManagedDnsChoices({ name, host, www, settings, disabled, onUseWww }: { name: string; host: string; www: string | null; settings: string; disabled: boolean; onUseWww: (www: string) => void }) {
+function ManagedDnsChoices({ name, host, www, attached, settings, disabled, onUseWww }: { name: string; host: string; www: string | null; /** The host has the domain already, waiting for its DNS; else it refused it. */ attached: boolean; settings: string; disabled: boolean; onUseWww: (www: string) => void }) {
   const ids = useId();
   return (
     <div className="publish-domain-managed" data-testid="publish-domain-managed" role="group" aria-labelledby={`${ids}-title`}>
@@ -301,7 +323,7 @@ function ManagedDnsChoices({ name, host, www, settings, disabled, onUseWww }: { 
           <li data-testid="publish-domain-choice-www">
             <strong>Use {www} instead.</strong>
             <span>
-              {host} gives you a CNAME record to add for {www}. Then set up forwarding from {name} to https://{www} at your registrar, so visitors who type {name} arrive there.
+              {host} says which record to add for {www} at your registrar. Then set up forwarding there from {name} to https://{www}, so visitors who type {name} arrive there.
             </span>
             <span className="publish-domain-choice-actions">
               <button type="button" className="btn btn-sm btn-primary" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseWww(www)}>
@@ -313,7 +335,7 @@ function ManagedDnsChoices({ name, host, www, settings, disabled, onUseWww }: { 
         <li data-testid="publish-domain-choice-move">
           <strong>Move {name}’s DNS to {host}.</strong>
           <span>
-            Add {name} in {host}’s dashboard, then change its nameservers at your registrar to the ones {host} gives you. Once {host} shows the domain as active, {www ? `${name} goes live here` : `add ${name} here again`}.
+            Add {name} in {host}’s dashboard, then change its nameservers at your registrar to the ones {host} gives you. Once {host} shows the domain as active, {attached ? 'check again here' : `add ${name} here again`}.
           </span>
           <span className="publish-domain-warn" data-testid="publish-domain-email-warning">
             <TriangleAlert size={13} aria-hidden />
@@ -331,10 +353,10 @@ function ManagedDnsChoices({ name, host, www, settings, disabled, onUseWww }: { 
 }
 
 /** One domain: where it is on its way, the records to add, and what comes next. */
-function DomainRow({ domain, list, host, kind, settings, disabled, writable, adding, onUseWww, offer }: { domain: HostingDomain; list: HostingDomain[]; host: string; kind: HostingBinding['kind']; settings: string; disabled: boolean; writable: boolean; adding: boolean; onUseWww: (www: string) => void; offer: { url: string; editable: boolean; reason: string; current: boolean; onUse: () => void } | null }) {
+function DomainRow({ domain, list, host, kind, settings, disabled, writable, adding, note, onUseWww, offer }: { domain: HostingDomain; list: HostingDomain[]; host: string; kind: HostingBinding['kind']; settings: string; disabled: boolean; writable: boolean; adding: boolean; /** What its last check came to, when the host refused it. */ note?: string; onUseWww: (www: string) => void; offer: { url: string; editable: boolean; reason: string; current: boolean; onUse: () => void } | null }) {
   const ids = useId();
   const www = `www.${domain.name}`;
-  const usingWww = domain.needsManagedDns && list.some((d) => d.name === www) ? www : null;
+  const usingWww = wwwInstead(domain, list);
   const status = statusOf(domain, host, usingWww);
   const Icon = status.tone === 'live' ? CircleCheck : status.tone === 'failed' ? CircleAlert : domain.status === 'issuing-certificate' ? ShieldCheck : Clock;
   return (
@@ -349,8 +371,13 @@ function DomainRow({ domain, list, host, kind, settings, disabled, writable, add
       <p className="publish-domain-text" data-testid="publish-domain-text">
         {status.text}
       </p>
+      {note && (
+        <p className="publish-env-failure" role="alert" data-testid="publish-domain-note">
+          <CircleAlert size={13} aria-hidden /> {note}
+        </p>
+      )}
       {domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0 && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} />}
-      {domain.status === 'waiting-dns' && domain.needsManagedDns && !usingWww && <ManagedDnsChoices name={domain.name} host={host} www={kind === 'worker' || domain.name.startsWith('www.') || !writable ? null : www} settings={settings} disabled={disabled || adding} onUseWww={onUseWww} />}
+      {domain.status === 'waiting-dns' && domain.needsManagedDns && !usingWww && <ManagedDnsChoices name={domain.name} host={host} www={kind === 'worker' || domain.name.startsWith('www.') || !writable ? null : www} attached settings={settings} disabled={disabled || adding} onUseWww={onUseWww} />}
       {offer &&
         (offer.current ? (
           <p className="publish-domain-text faint" data-testid="publish-domain-is-public-url">
@@ -369,7 +396,7 @@ function DomainRow({ domain, list, host, kind, settings, disabled, writable, add
 }
 
 /** The Your own domain section of the bound host's card. */
-export function PublishDomainsSection({ hosting, opening, readOnly, editable, disabled, onUseAsPublicUrl }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
+export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
   const ids = useId();
   const { binding } = hosting;
   const connection = binding ? hosting.connections?.find((c) => c.provider === binding.provider) : undefined;
@@ -377,6 +404,19 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
   const supported = reachable && !!connection?.capabilities.targets[binding!.kind]?.domains;
   const writable = !readOnly;
   const state = useHostingDomains(opening, binding, supported, hosting.busy, writable);
+  const hostLabel = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
+  // Each domain that moves on is said by name, in a region that is always there, so it is heard as it happens.
+  const [announce, setAnnounce] = useState('');
+  const said = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const list = state.domains;
+    if (!list) return void (said.current = null);
+    const before = said.current;
+    said.current = new Map(list.map((d) => [d.name, `${d.status}\n${!!wwwInstead(d, list)}`]));
+    if (!before) return;
+    const moved = list.filter((d) => before.get(d.name) !== said.current!.get(d.name)).map((d) => `${d.name}: ${statusOf(d, hostLabel, wwwInstead(d, list)).label}.`);
+    if (moved.length) setAnnounce(moved.join(' '));
+  }, [state.domains, hostLabel]);
   const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const [typed, setTyped] = useState('');
@@ -401,7 +441,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
   const off = disabled || !writable || !!state.adding || hosting.busy;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (off) return;
+    if (off || !typed.trim()) return;
     const name = hostingDomainName(typed);
     if (!name) return setProblem('Enter a domain you own, like yourbusiness.com or www.yourbusiness.com, without https:// or a path.');
     setProblem('');
@@ -417,7 +457,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
     const url = hostPublicUrl(`https://${d.name}`);
     if (!url) return null;
     const current = publicUrlStanding(saved, url) === 'live';
-    return { url, current, editable: editable && !contentOn, reason: contentOn ? 'Content mode is on, so the Public URL can’t be changed here.' : !editable ? 'The Public URL can’t be changed while the project is read-only or the AI is changing it.' : '', onUse: () => onUseAsPublicUrl(url) };
+    return { url, current, editable: editable && !contentOn && !publishBlocked, reason: contentOn ? 'Content mode is on, so the Public URL can’t be changed here.' : !editable ? 'The Public URL can’t be changed while the project is read-only or the AI is changing it.' : publishBlocked, onUse: () => onUseAsPublicUrl(url) };
   };
   return (
     <section className="publish-domains" aria-labelledby={`${ids}-title`} data-testid="publish-domains" data-supported="true">
@@ -429,6 +469,9 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
           </button>
         )}
       </div>
+      <p className="sr-only" role="status" data-testid="publish-domains-announce">
+        {announce}
+      </p>
       <p className="publish-env-intro">Use an address you own, such as www.yourbusiness.com. {host} adds it to this site, then SiteOrigin Builder shows what to change at your registrar and checks until the website is live there.</p>
       {writable && (
         <form className="publish-env-form" data-testid="publish-domain-form" noValidate onSubmit={(e) => void submit(e)}>
@@ -469,7 +512,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
           <p className="publish-env-failure" role="alert" data-testid="publish-domain-failure" data-code={managedRefusal.code}>
             <Info size={13} aria-hidden /> {managedRefusal.message}
           </p>
-          <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} settings={settings} disabled={off} onUseWww={useWww} />
+          <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} attached={false} settings={settings} disabled={off} onUseWww={useWww} />
         </>
       )}
       {state.problem && (
@@ -480,13 +523,20 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, di
           </button>
         </p>
       )}
+      {Object.entries(state.notes)
+        .filter(([name]) => !list.some((d) => d.name === name))
+        .map(([name, note]) => (
+          <p key={name} className="publish-env-failure" role="alert" data-testid="publish-domain-note" data-domain={name}>
+            <CircleAlert size={13} aria-hidden /> {note}
+          </p>
+        ))}
       {!state.domains && !state.problem ? (
         <p className="publish-env-intro">Checking {host}…</p>
       ) : (
         list.length > 0 && (
-          <ul className="publish-domain-list" aria-live="polite">
+          <ul className="publish-domain-list">
             {list.map((d) => (
-              <DomainRow key={d.name} domain={d} list={list} host={host} kind={binding.kind} settings={settings} disabled={off} writable={writable} adding={!!state.adding} onUseWww={useWww} offer={offerFor(d)} />
+              <DomainRow key={d.name} domain={d} list={list} host={host} kind={binding.kind} settings={settings} disabled={off} writable={writable} adding={!!state.adding} note={state.notes[d.name]} onUseWww={useWww} offer={offerFor(d)} />
             ))}
           </ul>
         )

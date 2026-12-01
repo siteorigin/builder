@@ -428,6 +428,7 @@ const HOSTING_BRIDGE = `
       }
     : key === 'hostingCheckDomain' ? async (request) => {
         window.__calls.push(['checkDomain', { ...request }]);
+        if (window.__checkAnswer) return window.__checkAnswer(request);
         const d = window.__domains.find((x) => x.name === request.name);
         return d ? { ok: true, domain: structuredClone(d) } : { ok: false, code: 'not-found', message: 'Not there.' };
       }
@@ -3621,6 +3622,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const domain = (name: string) => section().locator(`[data-testid="publish-domain"][data-domain="${name}"]`);
     const status = (name: string) => domain(name).getByTestId('publish-domain-status').innerText();
     const domainCalls = (kind: string) => page.evaluate<unknown[]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const types = async (rows: ReturnType<Page['locator']>) => Promise.all((await rows.all()).map((r) => r.getAttribute('data-type')));
     const addDomain = async (typed: string) => {
       await section().getByRole('textbox', { name: 'Your domain' }).fill(typed);
       await section().getByRole('button', { name: 'Add domain' }).click();
@@ -3656,6 +3658,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.clock.runFor(10_000);
       await expect.poll(() => status('www.test-studio.org')).toBe('Securing HTTPS');
       expect((await domainCalls('domains')).length).toBe(before + 1);
+      // Heard by name, from a region that was there before it changed.
+      expect(await section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Securing HTTPS.');
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-records').count()).toBe(0);
       // Check now asks at once.
       await page.evaluate("window.__domains[0].status = 'live'");
@@ -3677,7 +3681,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await addDomain('test-studio.org');
       const rows = domain('test-studio.org').getByTestId('publish-domain-record');
       await expect.poll(() => rows.count()).toBe(2);
-      expect(await rows.evaluateAll((r) => r.map((x) => x.getAttribute('data-type')))).toEqual(['ALIAS', 'A']);
+      expect(await types(rows)).toEqual(['ALIAS', 'A']);
+      expect(await rows.getByTestId('publish-domain-record-value').allInnerTexts()).toEqual(['apex-loadbalancer.netlify.com', '75.2.60.5']);
+      expect(await rows.getByTestId('publish-domain-record-name').allInnerTexts()).toEqual(['test-studio.org', 'test-studio.org']);
       expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your registrar has no ALIAS records, add this one instead:');
       // The host's own refusal is said as it is.
       await page.evaluate("window.__addAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is already attached to another Netlify site.' })");
@@ -3690,7 +3696,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const choices = domain('test-studio.org').getByTestId('publish-domain-managed');
       await choices.waitFor();
       expect(await status('test-studio.org')).toBe('Waiting for DNS');
-      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding from test-studio.org to https://www.test-studio.org at your registrar');
+      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding there from test-studio.org to https://www.test-studio.org');
       expect(await choices.getByTestId('publish-domain-email-warning').innerText()).toContain('MX, SPF, DKIM and DMARC');
       expect(await choices.innerText()).toContain('never changes your nameservers');
       await choices.getByRole('button', { name: 'Open Netlify dashboard' }).click();
@@ -3732,8 +3738,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await applied()).toEqual([]);
       expect(await publishes()).toBe(0);
 
-      // The host serves the website there now, as main reads it once the domain is live.
-      await page.evaluate("window.__live = 'https://www.test-studio.org/'");
+      // The host names another of the site's live addresses first: the one the author confirmed is still the one built with.
+      await page.evaluate("window.__live = 'https://shop.test-studio.org/'");
       await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
       await question.getByRole('button', { name: 'Use it and publish' }).click();
       await expect.poll(publishes).toBe(1);
@@ -3758,14 +3764,65 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await domainCalls('domains')).toHaveLength(during + 1);
     });
 
+    it('publishes nothing for a target that changed while the Public URL was being saved, and offers nothing that can’t publish', async () => {
+      const LIVE_WWW = `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'live', records: [], needsManagedDns: false }];`;
+      await open({ setup: `${LIVE_WWW} window.__applyHeld = true;` });
+      const offer = domain('www.test-studio.org').getByTestId('publish-domain-offer');
+      await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+      await page.getByRole('dialog', { name: 'Make this the Public URL and publish?' }).getByRole('button', { name: 'Use it and publish' }).click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      // Another project shown in the dialog before the save landed.
+      await page.evaluate("window.__setOpening('w2')");
+      await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 150))');
+      expect(await publishes()).toBe(0);
+
+      // A static site with an endpoint that needs a server can't be published: the offer waits, and says why.
+      await page.context().close();
+      await open({ setup: `${LIVE_WWW} window.__routes = ['/api/hello'];` });
+      const blocked = domain('www.test-studio.org').getByTestId('publish-domain-offer');
+      await blocked.waitFor();
+      await expect.poll(() => blocked.getByRole('button', { name: 'Use as Public URL and publish' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await blocked.innerText()).toContain('Clear what stops the website from publishing first');
+      await blocked.getByRole('button', { name: 'Use as Public URL and publish' }).click({ force: true });
+      expect(await page.getByRole('dialog', { name: 'Make this the Public URL and publish?' }).count()).toBe(0);
+    });
+
+    it('offers only moving the DNS for a Worker, which takes no subdomain on outside DNS either', async () => {
+      const state = blank();
+      state.site.deployTarget = 'node';
+      await open({
+        state,
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__addAnswer = () => ({ ok: false, code: 'managed-dns-required', message: 'Cloudflare serves test-studio.org on a Worker only once its DNS is on this Cloudflare account.' });`
+      });
+      await section().getByRole('textbox', { name: 'Your domain' }).waitFor();
+      await addDomain('test-studio.org');
+      const choices = section().getByTestId('publish-domain-managed');
+      await choices.waitFor();
+      expect(await choices.getByTestId('publish-domain-choice-www').count()).toBe(0);
+      expect(await choices.getByTestId('publish-domain-choice-move').innerText()).toContain('add test-studio.org here again');
+      expect(await choices.getByTestId('publish-domain-email-warning').count()).toBe(1);
+      await choices.getByRole('button', { name: 'Open Cloudflare dashboard' }).click();
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://dash.cloudflare.com/?to=/:account/workers-and-pages']]);
+    });
+
+    it('keeps the way to move the DNS when the www domain used instead failed', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }, { name: 'www.test-studio.org', status: 'failed', reason: 'The CNAME points at another host.', records: [], needsManagedDns: false }];` });
+      await domain('test-studio.org').getByTestId('publish-domain-managed').waitFor();
+      expect(await status('test-studio.org')).toBe('Waiting for DNS');
+      expect(await status('www.test-studio.org')).toBe('Setup failed');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('The CNAME points at another host.');
+    });
+
     it('links a host the app can’t add domains at to its own domain settings, and asks it nothing', async () => {
-      await open();
+      await open({ setup: "window.__connected = ['netlify', 'vercel']; window.__binding = { ...window.__binding, provider: 'vercel', siteName: 'test-studio' };" });
       const link = section().getByTestId('publish-domains-settings');
       await link.waitFor();
       expect(await section().getAttribute('data-supported')).toBe('false');
       expect(await section().innerText()).toContain('picked up as the website’s address');
       await link.click();
-      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://app.netlify.com/']]);
+      expect(await section().getByRole('button', { name: /Open Vercel domain settings/ }).count()).toBe(1);
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://vercel.com/dashboard/domains']]);
       expect(await domainCalls('domains')).toEqual([]);
     });
 
@@ -3775,7 +3832,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await domain('shop.test-studio.org').waitFor();
       // Asking after it is how the host looks for its TXT record again (Netlify adds it again).
       await expect.poll(() => domainCalls('checkDomain')).toEqual([['checkDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
-      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-record').evaluateAll((r) => r.map((x) => x.getAttribute('data-type')))).toEqual(['TXT', 'CNAME']);
+      expect(await types(domain('shop.test-studio.org').getByTestId('publish-domain-record'))).toEqual(['TXT', 'CNAME']);
+      // A check the host refuses is said, and stays said once the host no longer lists the domain.
+      await page.evaluate("window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org was added to another Netlify site.' })");
+      await section().getByRole('button', { name: 'Check now' }).click();
+      await expect.poll(() => section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
+      await page.evaluate('window.__domains = []');
+      await section().getByRole('button', { name: 'Check now' }).click({ trial: true }).catch(() => undefined);
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
+      expect(await section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
 
       await page.context().close();
       await open({ setup: TXT });

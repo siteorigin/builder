@@ -1073,6 +1073,8 @@ const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font
 const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
 /** How long a host has to answer about the author's domains (#2645) before the dialog is told it took too long. */
 const DOMAIN_MS = 60_000;
+/** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
+const DOMAIN_GRACE_MS = 5_000;
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -9930,33 +9932,74 @@ export class Controller {
   }
 
   /**
-   * Change the target's domains at its host with `write` (#2645): a check is one too, as Netlify adds a domain again
-   * when it is asked after one waiting for its TXT record. Looked at under the project's write lock first, as setting a
-   * variable is, so it goes to the target the author sees and no other: the same target for the way the website goes
-   * out now, and no publish begun. Counted until the host answers, so no publish starts and no target is chosen meanwhile.
+   * A host's call about the target's domains, given DOMAIN_MS to answer: a host still working past it (an adapter
+   * confirming a lost answer, say) is said to have taken too long, and the dialog is free again. `settled` runs once the
+   * call itself is over, whatever was said meanwhile.
    */
-  private async hostingDomainWrite<T extends { ok: boolean }>(at: { s: ProjectSession; binding: HostingBinding; secrets: string[] }, write: (signal: AbortSignal) => Promise<T>): Promise<T | HostingFailure> {
+  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void): Promise<T | 'late'> {
+    const going = call(AbortSignal.timeout(DOMAIN_MS));
+    // Its end is heard here too, so an answer that comes after the dialog was told is never an unhandled rejection.
+    void going.then(
+      () => settled?.(),
+      () => settled?.()
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), DOMAIN_MS + DOMAIN_GRACE_MS)));
+    try {
+      return await Promise.race([going, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Change the target's domains at its host with `write` (#2645): adding or removing one, or checking one, as Netlify
+   * adds a domain again when it is asked after one waiting for its TXT record. Looked at under the project's write lock
+   * first, as setting a variable is, so it goes to the target the author sees and no other: the same target for the way
+   * the website goes out now, and no publish begun. An add or a removal (`hold`) is counted until the host's call is
+   * over, so no publish starts and no target is chosen meanwhile; a check, of a domain the target already has, holds
+   * nothing up.
+   */
+  private async hostingDomainWrite<T extends { ok: boolean }>(at: { s: ProjectSession; binding: HostingBinding; secrets: string[] }, hold: boolean, write: (signal: AbortSignal) => Promise<T>): Promise<T | HostingFailure> {
     const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then try again.' };
+    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    const unread: HostingFailure = { ok: false, code: 'failed', message: 'The site this project publishes to could not be checked. Try again.' };
     if (this.hostingRun) return busy;
     const writing = { owner: this.deployOwner(at.s) };
-    this.hostingDomainWrites.add(writing);
+    if (hold) this.hostingDomainWrites.add(writing);
+    let handed = false;
+    const release = () => void this.hostingDomainWrites.delete(writing);
     try {
       let refused = null as HostingFailure | null;
       const fenced = await this.writeFence(at.s)(async () => {
         if (this.hostingRun) return void (refused = busy);
         const mode: HostingPublishMode = runsOnNode(at.s.state.site) ? 'full' : 'static';
-        const now = mode === at.binding.mode ? await readDeployBinding(at.s.dir, this.deployOwner(at.s), mode).catch(() => null) : null;
-        if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || !sameHostingTarget(now, at.binding)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-      }).catch(() => false);
+        if (mode !== at.binding.mode) return void (refused = changed);
+        let now: HostingBinding | null;
+        try {
+          now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), mode);
+        } catch {
+          return void (refused = unread);
+        }
+        if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || !sameHostingTarget(now, at.binding)) refused = changed;
+      }).then(
+        (ok) => ok,
+        () => 'failed' as const
+      );
       if (refused) return refused;
-      if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+      if (this.session !== at.s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+      if (fenced === 'failed') return unread;
+      if (!fenced) return { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+      handed = true;
       try {
-        return await write(AbortSignal.timeout(DOMAIN_MS));
+        const r = await Controller.domainBounded(write, release);
+        return r === 'late' ? this.domainFailed(new HostingError('cancelled', 'Took too long.'), at.secrets) : r;
       } catch (e) {
         return this.domainFailed(e, at.secrets);
       }
     } finally {
-      this.hostingDomainWrites.delete(writing);
+      // Before the host was asked: nothing is under way. Once it was asked, the call's own end releases it.
+      if (!handed) release();
     }
   }
 
@@ -9971,12 +10014,15 @@ export class Controller {
       if ('ok' in at) return at;
       let listed: unknown;
       try {
-        listed = await at.adapter.listDomains!(at.token, at.target, AbortSignal.timeout(DOMAIN_MS));
+        listed = await Controller.domainBounded((signal) => at.adapter.listDomains!(at.token, at.target, signal));
       } catch (e) {
         return this.domainFailed(e, at.secrets);
       }
+      if (listed === 'late') return this.domainFailed(new HostingError('cancelled', 'Took too long.'), at.secrets);
       if (!Array.isArray(listed)) return { ok: false, code: 'failed', message: 'The host’s list of domains could not be read. Try again.' };
       const domains = listed.map((d) => shownDomain(d, at.secrets)).filter((d): d is HostingDomain => !!d);
+      // None of them readable: said, rather than shown as a target with no domains.
+      if (listed.length && !domains.length) return { ok: false, code: 'failed', message: 'The host’s answer about the site’s domains could not be read. Check again in a moment.' };
       // Each once, in the order the host gave them.
       return { ok: true, domains: domains.filter((d, i) => domains.findIndex((o) => o.name === d.name) === i) };
     } catch {
@@ -10004,7 +10050,7 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      return await this.hostingDomainWrite(at, async (signal) => {
+      return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
         return Controller.domainShown(said, name, at.secrets);
       });
@@ -10024,7 +10070,7 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      return await this.hostingDomainWrite(at, async (signal): Promise<HostingRemoveDomainResult> => {
+      return await this.hostingDomainWrite(at, true, async (signal): Promise<HostingRemoveDomainResult> => {
         await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
         return { ok: true };
       });
