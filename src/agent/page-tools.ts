@@ -55,15 +55,15 @@ export const MANAGE_PAGES_ARGS = z
     pageId: page('duplicate or setHome: ID or route.').optional(),
     title: z.string().min(1).max(80).optional().describe('duplicate: the copy\'s title.'),
     draft: z.boolean().optional().describe('duplicate: true makes the copy a draft; otherwise it is as the original.'),
-    pageIds: z.array(z.string().min(1).max(600)).min(1).max(PAGES_MAX).optional().describe('reorder: every page (ID or route) once, in its new order. A page\'s subpages stay straight after it, in the order given.'),
+    pageIds: z.array(z.string().min(1).max(600)).min(1).max(PAGES_MAX).optional().describe('reorder: every page (ID or route) once, in its new order.'),
     keepOldAddress: z.boolean().optional().describe('setHome: false drops its old address.')
   })
   .strict();
 export type ManagePagesArgs = z.infer<typeof MANAGE_PAGES_ARGS>;
 
 export const MANAGE_PAGES_DESCRIPTION =
-  'Copy a page beside the original (duplicate), put every page in a new order (reorder; the pages inside a page always follow it, so the result lists the order saved), or make a published page Home at "/" (setHome; the previous Home moves to an address of its own, and an old address the website was exported with keeps working unless keepOldAddress is false).';
-export const MANAGE_PAGES_BRIEF = 'duplicate (pageId, title?, draft?), reorder (pageIds: every page once, in its new order; subpages stay after their page), or setHome (pageId of a published page; keepOldAddress?).';
+  'Copy a page beside the original (duplicate), put every page in a new order (reorder), or make a published page Home at "/" (setHome; the previous Home moves to an address of its own, and an old address the website was exported with keeps working unless keepOldAddress is false).';
+export const MANAGE_PAGES_BRIEF = 'duplicate (pageId, title?, draft?), reorder (pageIds: every page once, in its new order), or setHome (pageId of a published page; keepOldAddress?).';
 
 const SUBPAGES_FOLLOW = 'The pages inside a page always follow it straight after, so subpages named apart from their page were moved to follow it, in the order given.';
 const routesOf = (state: { pages: Record<string, { route: string }> }, ids: readonly string[]) => ids.map((id) => state.pages[id]?.route ?? id).join(', ');
