@@ -12,7 +12,7 @@ import { aiActivity, api, applyOps, commitDraft, commitOps, confirmDialog, getSt
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu } from '../components/ui';
+import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
@@ -182,6 +182,7 @@ export function PagesPanel() {
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
   const [importing, setImporting] = useState(false);
   const importHeld = useRef(false);
+  const optionsShown = useRef<MenuItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -823,7 +824,28 @@ export function PagesPanel() {
     } finally {
       importHeld.current = false;
       setImporting(false);
+      // Opened again during the read, the options menu would sit over the review.
+      if (getState().modal) menu.close();
     }
+  };
+  /** The header's options: actions on the pages as a whole. With none to offer, the head has no options button. */
+  const pageOptions: MenuItem[] = canImport
+    ? [
+        {
+          id: 'import-wordpress',
+          label: importing ? 'Reading the export…' : 'Import from WordPress…',
+          icon: <FileDown />,
+          description: 'Its pages come in as pages of the site, and any posts into Posts',
+          disabled: importing,
+          onSelect: () => void importPages()
+        }
+      ]
+    : [];
+  // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
+  optionsShown.current = pageOptions;
+  const openOptions = (el: HTMLElement) => {
+    setMenuFor(null);
+    menu.openAt(el, () => optionsShown.current, 'Pages options');
   };
   return (
     <div className="pages-panel">
@@ -845,6 +867,11 @@ export function PagesPanel() {
         >
           <Plus aria-hidden="true" /> Add page
         </button>
+        {pageOptions.length > 0 && (
+          <button className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
+            <MoreHorizontal />
+          </button>
+        )}
       </div>
       {showFind && (
         <div className={`search pages-find${query ? ' has-query' : ''}`}>
@@ -1279,13 +1306,6 @@ export function PagesPanel() {
                 Keep menu as is
               </button>
             </div>
-          </div>
-        )}
-        {canImport && !finding && (
-          <div className="pages-import">
-            <button className="btn btn-sm btn-ghost" data-testid="pages-import" onClick={() => void importPages()} disabled={importing} title="Its pages come in as pages of the site, and any posts into Posts">
-              <FileDown aria-hidden="true" /> {importing ? 'Reading the export…' : 'Import from WordPress…'}
-            </button>
           </div>
         )}
         <CollectionLayouts state={st} />
