@@ -24,6 +24,7 @@ import { formDestinationLookup } from './form-destinations';
 import { imageUses } from './image-uses';
 import { placedItemIndex } from './install';
 import { getTree } from './tree';
+import { normalizeRichText } from './values';
 
 export { contentModeOn, CONTENT_MODE_UNLOCK };
 
@@ -83,6 +84,18 @@ function shows(value: unknown): boolean {
   // A picture is the library image it names: one with only a description shows none.
   if (value && typeof value === 'object') return 'assetId' in value && typeof value.assetId === 'string' && value.assetId !== '';
   return !!value;
+}
+
+/**
+ * Whether rich text shows something as it is saved: its text form is read for line markers there, so text that is only
+ * a marker and a break (">\\") saves as nothing. Text the engine refuses shows what it did before, as nothing changes.
+ */
+function richTextShows(state: ProjectState, value: unknown, plainAs: Extract<PropSchema, { type: 'richtext' }>['plainAs']): boolean {
+  try {
+    return normalizeRichText(value, state, 'Text', plainAs).length > 0;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -151,7 +164,7 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
         const fields = Object.entries(op.value);
         for (const [field, value] of fields) {
           const one = { ...op, field, value };
-          if (!isBinding(own(node.props, op.prop)) && sameValue(value, shownValue(node, schema, one))) continue;
+          if (value !== undefined && !isBinding(own(node.props, op.prop)) && sameValue(value, shownValue(node, schema, one))) continue;
           const problem = operationProblem(state, one, formDestination);
           if (problem) return problem;
         }
@@ -170,7 +183,8 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
             : schema;
       if (!target || !CONTENT_PROP_TYPES.has(target.type)) return `“${(schema.label || op.prop).slice(0, 60)}” is part of the design.`;
       if (isBinding(own(node.props, op.prop)) || carriesBinding(op.value)) return 'That content comes from elsewhere.';
-      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !shows(op.value)) return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
+      const showsNow = target.type === 'richtext' ? richTextShows(state, op.value, target.plainAs) : shows(op.value);
+      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !showsNow) return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
       if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
       // A list filled from a collection chooses its entries by these.
       if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;
