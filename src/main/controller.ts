@@ -65,7 +65,7 @@ import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteStat
 import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
-import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
+import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readFormerDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
@@ -98,6 +98,9 @@ import {
   type HostingBinding,
   type HostingBindingResult,
   type HostingProductionUrlResult,
+  type AdoptPublishingRequest,
+  type AdoptPublishingResult,
+  type FormerPublishingResult,
   type HostingCancelResult,
   type HostingConnection,
   type HostingConnectResult,
@@ -4137,6 +4140,7 @@ export class Controller {
     // From here preview work still under way finds the project gone and starts nothing; an install into the folder is
     // cancelled. Close waits for that work (a copy being made, a removal) before letting the lock go.
     if (this.session === s) this.session = null;
+    if (this.formerOffer?.s === s) this.formerOffer = null;
     // Its notes go with it: a change to them still being made ends as it would, but tells nobody (noteChange).
     if (this.notesStore?.session === s) this.notesStore = null;
     // From here the project is gone, whatever fails while it is put away, so the editor is always told: a project
@@ -8188,8 +8192,17 @@ export class Controller {
 
   /** The Git repository the open project publishes to, and what the host last acknowledged, or null: never a credential. */
   async gitRemoteStatus(): Promise<GitRemoteResult> {
+    const s = this.session;
     const r = await this.remoteStatus();
-    return r.ok ? { ok: true, remote: shownRemote(r.state) } : shownRemoteFailure(r);
+    if (!r.ok) return shownRemoteFailure(r);
+    // Connected from the folder the project was in before (#2654), and not kept for this one: not connected here, so a
+    // repository can be chosen for it, until its author keeps that one (publishingAdopt).
+    if (r.state && s && this.session === s) {
+      const owner = this.credentialOwner(s, r.state.binding);
+      const here = await this.remoteCredentials.resolve(r.state.binding.id, owner).catch(() => null);
+      if (!here && (await this.remoteCredentials.former(r.state.binding.id, owner).catch(() => null))) return { ok: true, remote: null };
+    }
+    return { ok: true, remote: shownRemote(r.state) };
   }
 
   /**
@@ -8643,6 +8656,167 @@ export class Controller {
     if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
     await this.refreshPublishing(s);
     return { ok: true, binding: next };
+  }
+
+  /**
+   * The targets the open project published to from another folder (#2654): its deployment target, and its Git
+   * repository's credential, kept for the folder it was in. `copy` when either folder is still there (or can't be
+   * told to be gone): the original still publishes there. Null when there are none, or the project is open read-only.
+   */
+  private async formerPublishing(s: ProjectSession): Promise<{ copy: boolean; host: { binding: HostingBinding; dir: string } | null; git: { state: RemoteState; dir: string } | null } | null> {
+    if (s.readOnly) return null;
+    const owner = this.deployOwner(s);
+    let host = await readFormerDeployBinding(s.dir, owner).catch(() => null);
+    // A target edited by hand to name a token is never offered, as hostingBinding never shows one.
+    if (host) {
+      const b = host.binding;
+      const tokens = await this.hostingCredentials.values().catch(() => null);
+      if (!tokens || holdsSecretValue([b.accountId, b.siteId, b.siteName, b.receipt?.url ?? '', b.receipt?.deployId ?? ''].join('\n'), tokens)) host = null;
+    }
+    let git: { state: RemoteState; dir: string } | null = null;
+    const state = await readRemoteState(s.dir).catch(() => null);
+    if (state) {
+      const credOwner = this.credentialOwner(s, state.binding);
+      // Signed in here already: nothing to offer.
+      const here = await this.remoteCredentials.resolve(state.binding.id, credOwner).catch(() => null);
+      const dir = here ? null : await this.remoteCredentials.former(state.binding.id, credOwner).catch(() => null);
+      if (dir) git = { state, dir };
+    }
+    if (!host && !git) return null;
+    const there = async (dir: string) => {
+      try {
+        await fs.stat(dir);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        // Gone: moved or renamed. Anything else (no access, say) may be the original, so it counts as there.
+        if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+        return true;
+      }
+      // The same folder by another way to it: not a copy.
+      return canonicalDir(dir) !== owner.dir;
+    };
+    const copy = (!!host && (await there(host.dir))) || (!!git && (await there(git.dir)));
+    return { copy, host, git };
+  }
+
+  /** What the author was last shown of the targets the open project published to from another folder: exactly what a yes keeps. */
+  private formerOffer: { s: ProjectSession; opening: string; seen: string } | null = null;
+
+  /** Everything an offer of former targets rests on: whether it is a copy, the targets, and the folders they were kept for. */
+  private static formerSeen(f: NonNullable<Awaited<ReturnType<Controller['formerPublishing']>>>): string {
+    return JSON.stringify({ copy: f.copy, host: f.host && { dir: f.host.dir, binding: f.host.binding }, git: f.git && { dir: f.git.dir, binding: f.git.state.binding } });
+  }
+
+  /** Where the open project published to from the folder it was in before, for its author to confirm (#2654), or null. */
+  async publishingFormer(): Promise<FormerPublishingResult> {
+    const s = this.session;
+    const opening = this.workspaceKey;
+    if (!s || !opening || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    const former = await this.formerPublishing(s);
+    if (this.session !== s || this.workspaceKey !== opening) return { ok: false, code: 'closed', message: 'No project open.' };
+    this.formerOffer = former ? { s, opening, seen: Controller.formerSeen(former) } : null;
+    if (!former) return { ok: true, former: null };
+    const { host, git } = former;
+    return {
+      ok: true,
+      former: {
+        copy: former.copy,
+        host: host && { bindingId: host.binding.id, provider: host.binding.provider, siteName: host.binding.siteName },
+        git: git && { bindingId: git.state.binding.id, url: git.state.binding.url, branch: git.state.binding.branch }
+      }
+    };
+  }
+
+  /**
+   * Keep publishing where the open project published to from the folder it was in before (#2654), at its author's
+   * word: only the targets they were last shown (publishingFormer), as they were shown, in the opening they were shown
+   * in, and only as the move or copy they were told of; anything changed since asks again. Moved or renamed, the
+   * targets are kept for this folder as they were, receipts and all. A copy gets targets of its own, the same site and
+   * repository under new bindings with nothing known of them yet, and the original's are left as they are, so it
+   * still publishes there too. All of it is checked and written while this app holds the project, with no publish or
+   * variable being set under way.
+   */
+  publishingAdopt(request: unknown): Promise<AdoptPublishingResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Partial<AdoptPublishingRequest>;
+    if (typeof r.opening !== 'string' || typeof r.copy !== 'boolean' || (r.host !== null && typeof r.host !== 'string') || (r.git !== null && typeof r.git !== 'string') || (r.host === null && r.git === null))
+      return Promise.resolve({ ok: false, code: 'invalid', message: 'Say which targets to keep publishing to.' });
+    const s = this.session;
+    if (!s || r.opening !== this.workspaceKey) return Promise.resolve({ ok: false, code: 'closed', message: 'No project open.' });
+    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'Where this project published to changed before it was kept, so nothing was changed. Check it again.' };
+    const busyNow: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
+    return this.onePublication(async (): Promise<AdoptPublishingResult> => {
+      const blocked = await this.remoteBlocked(s);
+      if (blocked) return blocked as HostingFailure;
+      if (this.hostingRun || this.settingEnv(s)) return busyNow;
+      // Read again, the old folders looked for again: a move whose old folder is back (a copy now), or targets or
+      // folders other than those shown, keep nothing. Looked for outside the project's writes, so an old folder on a
+      // volume that stopped answering never holds up its saves. Whatever this says, the old folder's credential stays.
+      const former = await this.formerPublishing(s);
+      const offer = this.formerOffer;
+      if (!former || !offer || offer.s !== s || offer.opening !== r.opening || offer.seen !== Controller.formerSeen(former)) return changed;
+      if ((former.host?.binding.id ?? null) !== r.host || (former.git?.state.binding.id ?? null) !== r.git || former.copy !== r.copy) return changed;
+      const { copy } = former;
+      let out: AdoptPublishingResult = changed;
+      const wrote = await this.writeFence(s)(async () => {
+        if (this.hostingRun || this.settingEnv(s)) return void (out = busyNow);
+        let git = false;
+        if (former.git) {
+          const { state, dir } = former.git;
+          const credOwner = this.credentialOwner(s, state.binding);
+          const failed: HostingFailure = { ok: false, code: 'failed', message: 'The Git repository’s credential could not be kept for this folder, so nothing was changed. Try again.' };
+          // A binding of its own for this folder, signed in with the credential kept for the old one, which stays: a
+          // folder that looked moved may be the original on a volume that is offline. Moved or renamed, what is known
+          // of the repository still holds; a copy starts with nothing known of it.
+          const id = `rb_${randomBytes(12).toString('hex')}`;
+          const kept = await this.remoteCredentials.adopt(state.binding.id, dir, id, credOwner).catch(() => null);
+          if (kept === null) return void (out = failed);
+          if (!kept) return;
+          // Read again just before it is written, so a change made meanwhile (a sync of the folder, say) is never undone.
+          const now = await readRemoteState(s.dir).catch(() => null);
+          if (!now || !sameBinding(now.binding, state.binding)) {
+            await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            return;
+          }
+          try {
+            await writeRemoteState(s.dir, copy ? { binding: { ...now.binding, id }, content: null, acknowledged: null, receipt: null } : { ...now, binding: { ...now.binding, id } });
+          } catch {
+            // Written, though not confirmed on disk: the project may name the new binding, so its credential goes only
+            // when the project is read back naming another.
+            const back = await readRemoteState(s.dir).then(
+              (r) => ({ id: r?.binding.id ?? null }),
+              () => null
+            );
+            // A file not there (its volume gone a moment) says nothing either way.
+            if (back && back.id !== null && back.id !== id) await this.remoteCredentials.forget(id, credOwner).catch(() => undefined);
+            if (back?.id !== id) return void (out = failed);
+          }
+          git = true;
+        }
+        let host = false;
+        if (former.host) {
+          const was = former.host.binding;
+          const next: HostingBinding = copy ? { ...was, id: `hb_${randomBytes(12).toString('hex')}`, receipt: null } : was;
+          // Read again just before it is written, so a target changed meanwhile (a sync of the folder, say) is never undone.
+          const now = await readFormerDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
+          if (!now || now.dir !== former.host.dir || JSON.stringify(now.binding) !== JSON.stringify(was)) {
+            out = git ? { ok: false, code: 'failed', message: 'This project now publishes to its Git repository here, but the site it published to changed meanwhile. Choose its site again.' } : changed;
+            return;
+          }
+          try {
+            await writeDeployBinding(s.dir, this.deployOwner(s), next);
+            host = true;
+          } catch {
+            out = { ok: false, code: 'failed', message: git ? 'This project now publishes to its Git repository here, but the site it publishes to could not be saved. Choose its site again.' : 'Where the project publishes to could not be saved.' };
+            return;
+          }
+        }
+        this.formerOffer = null;
+        out = { ok: true, host, git };
+      }).catch(() => null);
+      if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
+      if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
+      return out;
+    });
   }
 
   /**
