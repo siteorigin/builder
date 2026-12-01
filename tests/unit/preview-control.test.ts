@@ -100,6 +100,50 @@ describe('applyPreviewControl', () => {
   });
 });
 
+describe('The page the canvas shows (#2747)', () => {
+  /** A project with Sofia's page two levels down, under Team, and Home on screen. */
+  function nested() {
+    open(false);
+    const snap = store.getState().snapshot as ProjectSnapshot;
+    const home = snap.state.pages[snap.state.site.homePageId];
+    const team = { ...structuredClone(home), id: 'pg_team', title: 'Team', route: '/team/' };
+    const sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/sofia/' };
+    snap.state.pages.pg_team = team;
+    snap.state.pages.pg_sofia = sofia;
+    snap.state.site.pageOrder = [...snap.state.site.pageOrder, 'pg_team', 'pg_sofia'];
+    return { home, snap };
+  }
+
+  it('opens a nested page as Pages does, asking Pages to unfold the pages it is under', () => {
+    nested();
+    const r = applyPreviewControl({ pageId: 'pg_sofia' });
+    expect(r).toMatchObject({ now: { page: { id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/sofia/' } }, changed: ['page'], refused: [] });
+    expect(store.getState()).toMatchObject({ pageId: 'pg_sofia', pageReveal: { opening: 'w1', pageId: 'pg_sofia' } });
+  });
+
+  it('puts away the SEO view and Component Studio for the page, and applies the width asked with it there', () => {
+    nested();
+    store.setState({ leftTab: 'seo', definitionMode: { definitionId: 'x' } });
+    const r = applyPreviewControl({ pageId: 'pg_sofia', viewport: 'phone' });
+    expect(r).toMatchObject({ changed: ['page', 'viewport'], refused: [] });
+    expect(store.getState()).toMatchObject({ pageId: 'pg_sofia', leftTab: 'pages', definitionMode: null, viewport: 390 });
+  });
+
+  it('keeps the page shown when the one asked for has gone, and says so', () => {
+    const { home } = nested();
+    const r = applyPreviewControl({ pageId: 'pg_gone' });
+    expect(r).toMatchObject({ changed: [], refused: [{ setting: 'page' }] });
+    expect(store.getState().pageId).toBe(home.id);
+  });
+
+  it('lists nothing changed for the page already shown, and still unfolds its row', () => {
+    nested();
+    store.setState({ pageId: 'pg_sofia', pageReveal: null });
+    expect(applyPreviewControl({ pageId: 'pg_sofia' })).toMatchObject({ now: { page: { id: 'pg_sofia' } }, changed: [], refused: [] });
+    expect(store.getState().pageReveal).toEqual({ opening: 'w1', pageId: 'pg_sofia' });
+  });
+});
+
 describe("Component Studio's preview bar (#1980)", () => {
   /** The Split hero open in Component Studio, with a yes/no, a choice and an item UI state declared. */
   function studio() {

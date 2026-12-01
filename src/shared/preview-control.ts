@@ -1,7 +1,8 @@
 /**
  * The editor's preview controls as the assistant sets them (#1405): the canvas's width, the palette it previews and
  * Edit or Preview, changed in the editor window as the toolbar changes them, and while Component Studio is open, what
- * its preview bar shows (#1980). Nothing here is the site's: no revision, no History step.
+ * its preview bar shows (#1980), and the page the canvas shows (#2747). Nothing here is the site's: no revision, no
+ * History step.
  */
 
 /** The toolbar's width presets, by name. */
@@ -31,6 +32,8 @@ export interface PreviewControlSettings {
   scheme?: PreviewSchemeChoice;
   mode?: PreviewModeChoice;
   studio?: PreviewStudioSettings;
+  /** The page to show, by its ID, opened as Pages opens it (its row unfolded into view). */
+  pageId?: string;
 }
 
 /** What the main process asks the editor window to do. */
@@ -42,7 +45,7 @@ export interface PreviewControlRequest extends PreviewControlSettings {
 
 /** One setting the editor could not change, and why, in words the author reads too. */
 export interface PreviewControlRefusal {
-  setting: 'viewport' | 'width' | 'scheme' | 'mode' | 'studio';
+  setting: 'viewport' | 'width' | 'scheme' | 'mode' | 'studio' | 'page';
   reason: string;
 }
 
@@ -56,6 +59,8 @@ export type PreviewControlResult =
         scheme: PreviewSchemeChoice;
         mode: PreviewModeChoice;
         darkPalette: boolean;
+        /** The page the canvas shows, once a request names one. */
+        page?: { id: string; title: string; route: string };
         /** Component Studio's bar, while it is open: the content shown (a sample, or a placement's own), each axis's option and each UI state's value. */
         studio?: { component: string; content: PreviewStudioSample | 'placement'; variants: Record<string, string>; states: Record<string, PreviewStudioStateValue> };
       };

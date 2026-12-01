@@ -616,6 +616,34 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'This site has a single color palette.' } });
   });
 
+  it('opens a page nested under others in a question, by its title, without a revision or a History step (#2747)', async () => {
+    const session = await sessionFor();
+    await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
+    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'Sofia Rossi' })], () => finish('Sofia Rossi is open.')]);
+    const result = await run('Open Sofia’s profile; do not edit.', { mode: 'ask' });
+    expect(adapter.requests[0].tools.map((t) => t.name)).toContain('set_preview');
+    expect(adapter.requests[0].system).toContain('go to a page');
+    expect(editor.asked).toEqual([{ pageId: sofia.id }]);
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, changed: ['pageId'] });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries.length).toBe(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('refuses a page the site does not have, or one beside studio, before the editor is asked anything', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'pg_nothere' })], () => [call('c2', 'set_preview', { page: 'Home', studio: { sample: 'long' } })], () => finish('There is no such page.')]);
+    await run('Open the Nowhere page', { mode: 'ask' });
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(resultOf(adapter, 'c1').error.message).toContain('No page has the ID, route or title "pg_nothere"');
+    expect(resultOf(adapter, 'c2')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
+    expect(editor.asked).toEqual([]);
+  });
+
   it('is offered only when the app can run it, after whatever task chose the rest', () => {
     const state = createStarterState('business', 'Studio', false);
     const base = { state, selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 12_288 }, codeEnabled: false, definitionOps: false };

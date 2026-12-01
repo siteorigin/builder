@@ -1059,7 +1059,7 @@ function editorGuidance(run: RunTools): string {
     ...(!run.focused || run.stopAsked ? [STOP_GUIDANCE] : []),
     ...(preview
       ? [
-          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, or to switch between Edit and Preview, call set_preview with just those settings, then say what the preview now shows (and anything it refused). While Component Studio is open, its studio settings show the component with sample content (Starting content, Long copy, Empty fields), another variant option, or a UI state (a tab, an open drawer). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
+          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, to switch between Edit and Preview, or to open, show or go to a page (page: its ID, route or title, even one folded away in Pages), call set_preview with just those settings, then say what the preview now shows (and anything it refused). While Component Studio is open, its studio settings show the component with sample content (Starting content, Long copy, Empty fields), another variant option, or a UI state (a tab, an open drawer). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
         ]
       : []),
     ...(history

@@ -96,6 +96,9 @@ function previewLabel(args: Args): string {
   if (sample) parts.push(sample);
   if (Array.isArray(studio?.variants) && studio.variants.length) parts.push(studio.variants.length === 1 ? 'another variant' : 'other variants');
   if (Array.isArray(studio?.states) && studio.states.length) parts.push(studio.states.length === 1 ? 'another UI state' : 'other UI states');
+  const page = text(args.page, 60);
+  if (page && !parts.length) return `Opening ${page}`;
+  if (page) parts.push(page);
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
 }
 
