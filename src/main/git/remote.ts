@@ -455,7 +455,8 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
       url: `${t.url}/git-upload-pack`,
       method: 'POST',
       headers: { 'Content-Type': 'application/x-git-upload-pack-request', Accept: 'application/x-git-upload-pack-result', 'Git-Protocol': 'version=2', 'User-Agent': agent, ...signed },
-      body: [new Uint8Array(body)]
+      // Whole, as an array (as the bundled Git sends a push), so it can be sent again once the host asks who sends it.
+      body: [new Uint8Array(body)] as unknown as GitHttpRequest['body']
     });
     if (answer.statusCode !== 200) throw failed(answer.statusCode);
     let head: string | null = null;
