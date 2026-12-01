@@ -2396,8 +2396,11 @@ export interface BuilderApi {
     createEndpoint(route: string, language: EndpointLanguage, opening: string): Promise<EndpointWrite>;
     /** Delete an endpoint while it still holds what was read (`hash`), with the folders it leaves empty under src/routes. */
     deleteEndpoint(file: string, hash: string, opening: string): Promise<EndpointDelete>;
-    /** The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with Developer mode off too (#2141). */
-    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }>;
+    /**
+     * The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with
+     * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
+     */
+    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
     /** Send one test request to the project's preview server, calling off any still under way. */
     sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
     /** Call off the test request under way. */
