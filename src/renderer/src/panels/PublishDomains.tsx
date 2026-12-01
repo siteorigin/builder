@@ -1141,13 +1141,13 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
               aria-describedby={problem ? `${ids}-problem` : undefined}
               onChange={(e) => (setTyped(e.target.value), setProblem(''))}
             />
-            <button type="submit" className="btn btn-sm" aria-disabled={off || !typed.trim() || undefined}>
+            <button type="submit" className="btn" aria-disabled={off || !typed.trim() || undefined}>
               {state.adding ? 'Adding…' : 'Add domain'}
             </button>
             {addingAnother && !state.adding && (
               <button
                 type="button"
-                className="btn btn-sm btn-ghost"
+                className="btn btn-ghost"
                 onClick={() => {
                   setAddingAnother(false);
                   setTyped('');

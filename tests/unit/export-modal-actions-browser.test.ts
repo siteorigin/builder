@@ -4877,7 +4877,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await addDomain(' WWW.Test-Studio.org ');
       expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
       await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for Netlify to see the record');
+      // Added: the field folds behind Add another domain (#2866), and comes back empty.
+      expect(await section().getByRole('textbox', { name: 'Your domain' }).count()).toBe(0);
+      await section().getByTestId('publish-domain-add-another').click();
       expect(await section().getByRole('textbox', { name: 'Your domain' }).inputValue()).toBe('');
+      // Its Add domain and Cancel are as tall as the field beside them (#2867).
+      const field = (await section().getByRole('textbox', { name: 'Your domain' }).boundingBox())!.height;
+      expect((await section().getByRole('button', { name: 'Add domain' }).boundingBox())!.height).toBe(field);
+      expect((await section().getByTestId('publish-domain-form').getByRole('button', { name: 'Cancel' }).boundingBox())!.height).toBe(field);
+      await section().getByTestId('publish-domain-form').getByRole('button', { name: 'Cancel' }).click();
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('up to 48 hours');
       expect(await section().getByTestId('publish-domains-auto').innerText()).toBe('SiteOrigin Builder checks again automatically while setup is in progress.');
       const table = domain('www.test-studio.org').getByTestId('publish-domain-records');

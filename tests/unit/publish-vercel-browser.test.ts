@@ -192,9 +192,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0e0123456789abcdef012345', provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', receipt: null };";
 
   it('draws the Vercel mark in the text’s colour, light and dark, beside its name', async () => {
-    // The card's head, with its mark, is drawn once connected: before, the destination chosen above names it.
+    // The destination select draws the chosen host's mark beside its name; the card's head under it no longer draws it
+    // again (#2866), only naming the region for readers of it alone.
     await open(CONNECTED);
-    const mark = card().locator('svg[data-host-mark="vercel"]');
+    const chosen = destinations();
+    const mark = chosen.locator('svg[data-host-mark="vercel"]');
+    expect(await chosen.locator('.option-select-name').innerText()).toBe('Vercel');
     expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(await mark.getAttribute('aria-hidden')).toBe('true');
     expect(await page.getByRole('group', { name: 'Vercel' }).count()).toBe(1);
@@ -202,11 +205,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const colours: string[] = [];
     for (const scheme of ['light', 'dark']) {
       await page.evaluate(`void (document.documentElement.dataset.appearance = '${scheme}')`);
-      const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector('[data-testid="vercel-host"] svg[data-host-mark="vercel"] path')).fill, getComputedStyle(document.querySelector('[data-testid="vercel-host"] .host-panel-title strong')).color]`);
+      const [fill, text] = await page.evaluate<string[]>(`[getComputedStyle(document.querySelector('[data-testid="publish-destination"] [role="combobox"] svg[data-host-mark="vercel"] path')).fill, getComputedStyle(document.querySelector('[data-testid="publish-destination"] [role="combobox"] .option-select-name')).color]`);
       expect(fill).toBe(text);
       colours.push(fill);
       const box = (await mark.boundingBox())!;
-      expect([box.width, box.height]).toEqual([20, 20]);
+      // The select's size for every destination's mark.
+      expect([box.width, box.height]).toEqual([16, 16]);
     }
     expect(colours[0]).not.toBe(colours[1]);
   });
@@ -454,10 +458,17 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   });
 
   it('holds Publish back while the project is being chosen', async () => {
-    await open(CONNECTED + BOUND + "window.__hold = ['create'];");
+    await open(CONNECTED + BOUND + "window.__hold = ['create'];", false);
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    await change();
+    await card().waitFor();
+    // While another site is being chosen, Cancel stands in Publish's place on the target (#2866).
+    expect(await publish().count()).toBe(0);
     await card().getByLabel('Your website’s address', { exact: true }).fill('harbour-two');
     await button('Create site').click();
+    await expect.poll(() => calls('create').then((c) => c.length)).toBe(1);
+    // Called off while the project is still being made: Publish is back on the target, and held.
+    await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
     await publish().click({ force: true });
     // Longer than a publish takes to save its edits and ask the main process.
@@ -550,8 +561,11 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await checkAgain();
     await button('Disconnect').click();
     await expect.poll(() => done('disconnect')).toBe(1);
-    // The token is gone, and the shell has not heard yet: nothing is published meanwhile.
-    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    // The token is gone, and the shell has not heard yet: nothing is published meanwhile. The target still reads as
+    // ready, so Cancel stands in Publish's place while the destinations are open (#2866): there is no Publish to press.
+    expect(await publish().count()).toBe(0);
+    expect(await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).count()).toBe(1);
+    expect(await calls('publish')).toEqual([]);
     await page.evaluate("window.__release('list')");
     await page.waitForTimeout(100);
     expect(await card().getByLabel('Account or team').count()).toBe(0);
