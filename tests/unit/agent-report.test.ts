@@ -525,6 +525,26 @@ describe('check results', () => {
     expect(log.checks(state).map((c) => c.text)).toEqual(['Fits the screen at phone width on Home.', 'The image loads at phone width on Home.', "Couldn't check the layout at desktop width on Home.", `Fits the screen at phone width on ${state.pages[about].title}.`]);
   });
 
+  it('names the address of a failed check whose target is no page, and says an unnamed one once (#2697)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const about = state.site.pageOrder[1];
+    const log = new InspectionLog();
+    // As a run records a refused target: keyed by the raw arguments, with no page in the details.
+    const refused = (pageId: string) => log.record(`?${JSON.stringify({ pageId, viewport: 'phone' })}`, 'phone', false, { viewport: 'phone' });
+    refused('/about/team/hannah-wells/');
+    refused('/about/team/marcus-lee/');
+    refused('about/team/hannah-wells');
+    refused('pg_missing');
+    refused('pg_gone');
+    log.record(about, 'phone', false, { pageId: about, viewport: 'phone' });
+    expect(log.checks(state)).toEqual([
+      { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/hannah-wells/." },
+      { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/marcus-lee/." },
+      { status: 'unverified', text: "Couldn't check the layout at phone width." },
+      { status: 'unverified', text: `Couldn't check the layout at phone width on ${state.pages[about].title}.` }
+    ]);
+  });
+
   it('stops vouching for a page once a later edit changes it, until it is checked again', () => {
     const state = createStarterState('business', 'Test', false);
     const [home, about] = state.site.pageOrder;
