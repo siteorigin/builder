@@ -8,7 +8,6 @@
 import './PostTerms.css';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import type { EditOperation } from '@shared/ops';
 import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, GalleryFieldSchema, ListFieldSchema, ListItem, ProjectState, ReferenceFieldSchema, ScalarPropSchema } from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
@@ -187,30 +186,22 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
   // As GalleryValue: each change builds on the list as the project has it now, and while the last change sent from here
   // has not landed yet, on the list it sent, so two rows removed in quick succession both go.
   const sent = useRef<GallerySending<ListItem> | null>(null);
-  // What the rows waiting need done to the project when they are saved (a link to a section that gets its anchor).
-  const waitingEdits = useRef<EditOperation[]>([]);
   const onList = (op: ListOp) => {
     if (locked) return undefined;
     const edit: ListEdit | null =
       op.kind === 'insert' ? { kind: 'insert', item: op.item } : op.kind === 'remove' ? { kind: 'remove', itemId: op.itemId } : op.kind === 'move' ? { kind: 'move', itemId: op.itemId, index: op.index } : op.kind === 'field' ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value } : null;
     if (!edit) return undefined;
+    // A link to a section of this page names the canvas's page, not the entry's, so only the link is kept (as PostWriter does for a link field); a link to a section that is given an anchor by the change waits until its row is saved.
+    const own = op.kind === 'field' && (op.value as { type?: unknown } | null)?.type !== 'anchor' ? op.edit : undefined;
+    if (own?.operations.length && waiting.current.some((r) => r.id === (edit as { itemId?: string }).itemId)) return undefined;
     const latest = read();
     const now = latest === undefined ? saved : listFieldRows(schema, latest);
     const { base, send } = nextBase(sent.current, now);
     const change = changeList(base, waiting.current, edit, schema);
     if (!change) return undefined;
     hold(change.staged);
-    const own = op.kind === 'field' ? op.edit : undefined;
-    // A row still waiting keeps what its change needs, and brings it when it is saved with the list.
-    if (!change.save) {
-      waitingEdits.current = change.staged.length ? [...waitingEdits.current, ...(own?.operations ?? [])] : [];
-      return undefined;
-    }
+    if (!change.save) return undefined;
     const promoted = change.kind === 'insert';
-    const carried = promoted && waitingEdits.current.length > 0;
-    const operations = promoted ? [...waitingEdits.current, ...(own?.operations ?? [])] : (own?.operations ?? []);
-    if (promoted) waitingEdits.current = [];
-    const edits: PendingEdit | undefined = operations.length ? { ...own, operations, ...(carried ? { expectedRevision: undefined } : {}) } : undefined;
     const label = change.kind === 'insert' ? `Add a ${item} to ${field}` : change.kind === 'remove' ? `Remove a ${item} from ${field}` : change.kind === 'move' ? `Move a ${item} in ${field}` : `Change a ${item} in ${field}`;
     // The rows this save brings out of waiting, to wait again if it is refused.
     const brought = change.save.filter((r) => !base.some((b) => b.id === r.id));
@@ -224,10 +215,14 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
         if (landed !== undefined) sent.current.known.add(JSON.stringify(listFieldRows(schema, landed)));
       }
       if (sent.current === mine) sent.current = null;
-      // A refused row is not lost: it waits again, as it was filled in.
-      if (!ok && promoted) hold([...brought.filter((r) => !waiting.current.some((w) => w.id === r.id)), ...waiting.current]);
+      // A refused row is not lost: it waits again, as it was filled in (unless the project holds it after all).
+      if (!ok && promoted) {
+        const held = read();
+        const there = new Set(held === undefined ? [] : listFieldRows(schema, held).map((r) => r.id));
+        hold([...brought.filter((r) => !there.has(r.id) && !waiting.current.some((w) => w.id === r.id)), ...waiting.current]);
+      }
     };
-    const result = set(name, change.save, label, edits);
+    const result = set(name, change.save, label, own);
     Promise.resolve(result).then(done, () => done(false));
     return result;
   };
