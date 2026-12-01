@@ -3,7 +3,7 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AiEvent, ChatContext, ChatMessage, Conversation, VersionReview } from '@shared/api';
+import { grantsWider, type AiEvent, type ChatContext, type ChatMessage, type Conversation, type VersionReview } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
@@ -17,7 +17,7 @@ import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
-import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
+import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, singlePageChoice, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { displayName, subtreeIds } from '@engine/tree';
@@ -2536,6 +2536,139 @@ describe('page scope (#513)', () => {
         expect(toolResult(env.adapter.requests[2])).toContain('SCOPE_MISMATCH');
       }
     }
+  });
+
+  it('offers the one other page a request names alone, and runs it against that page only (#2611)', async () => {
+    const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.filter((e) => e.message?.questions).at(-1)?.message?.questions?.at(-1);
+    // The request's own message, as it now reads: after a tool result, it is no longer the last item.
+    const requestContext = (req: { items: unknown[] }) => editorContext({ items: [[...req.items].reverse().find((i) => (i as { kind: string; text?: string }).kind === 'user' && (i as { text?: string }).text?.includes('<editor_context>'))] });
+    let home = '';
+    let about = '';
+    const env = await setup([
+      (req) => {
+        expect(requestContext(req).allowedScope).toMatch(/^only the Home page/);
+        return [call('s1', 'request_clarification', { question: 'Proofreading the About page reaches beyond Home. Allow it?', widenScope: true })];
+      },
+      (req) => {
+        // That page's content, tools and limit, and never the whole site's.
+        expect(toolResult(req)).toMatch(/You may now change only the About page \(page pg_\w+\)/);
+        const context = requestContext(req);
+        expect(context.currentPage.id).toBe(about);
+        expect(context.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(env.session.state.pages[about].rootIds);
+        expect(context.allowedScope).toMatch(/^only the About page \(page pg_\w+\)/);
+        expect(req.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+        return [call('s2', 'upsert_page_with_sections', { slug: '/', sections: [{ componentId: 'intro.page', props: { heading: 'Changed from About' } }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).toContain('SCOPE_MISMATCH');
+        return [call('s3', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).toMatch(/SCOPE_MISMATCH.*more than the About page/);
+        return [call('s4', 'upsert_page_with_sections', { slug: '/about/', removeOtherSections: true, sections: [{ componentId: 'intro.page', props: { heading: 'Who we are' } }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).not.toMatch(/"isError":true/);
+        return finish('Proofread the About page.');
+      },
+      // The next request in the conversation starts from the scope it was sent with: Home, never the whole site.
+      (req) => {
+        const context = requestContext(req);
+        expect(context.allowedScope).toMatch(/^only the Home page/);
+        expect(context.currentPage.id).toBe(home);
+        expect(req.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+        return finish('Nothing to change.');
+      }
+    ]);
+    home = env.session.state.site.homePageId;
+    about = Object.values(env.session.state.pages).find((p) => p.route === '/about/')!.id;
+    const homeBefore = structuredClone(env.session.state.pages[home]);
+    const r = await env.orch.send('Proofread the About page', pageCtx(home, 'Home'));
+    for (let i = 0; i < 300 && !asked(env); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = asked(env)!;
+    expect(q.widen).toBe(true);
+    expect(q.choices).toEqual(['Yes, allow changes across the whole site', 'Just About', 'No, only change the Home page']);
+    // The page alone grants nothing wider: the conversation keeps its scope.
+    expect(grantsWider(q, 'Just About')).toBe(false);
+    expect(env.orch.answer(r.runId!, q.id!, 'Just About')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(env.session.state.pages[home]).toEqual(homeBefore);
+    expect(env.session.state.tokens.overrides['color.brand']).toBeUndefined();
+    const page = env.session.state.pages[about];
+    expect(page.rootIds).toHaveLength(1);
+    expect((page.nodes[page.rootIds[0]] as InstanceNode).props.heading).toBe('Who we are');
+    // Landed once.
+    expect(env.session.revision).toBe(1);
+    const { result } = await env.run('Proofread the About page', pageCtx(home, 'Home'));
+    expect(result?.status).toBe('no-changes');
+    expect(env.session.revision).toBe(1);
+  });
+
+  it('offers no single page when the request names several, the open one, none, or one that is gone (#2611)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const id = (route: string) => Object.values(state.pages).find((p) => p.route === route)!.id;
+    const about = id('/about/');
+    const onHome: Authority = { kind: 'page', pageId: home, label: 'the Home page' };
+    const other = state.site.pageOrder.find((p) => p !== home && p !== about)!;
+    const otherTitle = state.pages[other].title;
+    expect(singlePageChoice(state, onHome, 'Proofread the About page')).toEqual({ pageId: about, label: 'the About page', choice: 'Just About' });
+    // By its address, or an @ mention, the same.
+    expect(singlePageChoice(state, onHome, 'Proofread /about/')?.pageId).toBe(about);
+    // A mention's own words name only it: “Home story” here is the About page, mentioned by its ID.
+    expect(singlePageChoice(state, onHome, `Proofread @[Home story](page:${about})`, [{ kind: 'page', pageId: about, label: 'Home story' }])?.pageId).toBe(about);
+    // A section mentioned on another page names that page too.
+    expect(singlePageChoice(state, onHome, `Proofread @[Hero](section:${other}/n_x) and the About page`, [{ kind: 'section', pageId: other, nodeId: 'n_x', label: 'Hero' }])).toBeNull();
+    // Several pages, the open page with another, or none at all.
+    expect(singlePageChoice(state, onHome, `Proofread the About and ${otherTitle} pages`)).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Copy the Home hero onto the About page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Use navy everywhere')).toBeNull();
+    expect(singlePageChoice(state, { kind: 'page', pageId: about, label: 'the About page' }, 'Proofread the About page')).toBeNull();
+    // Part of another word, or of another address, names nothing.
+    expect(singlePageChoice(state, onHome, 'Proofread the Aboutness essay at /team/about/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Attach /about.pdf to the hero')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Link the hero to /about-us/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Proofread /about.')?.pageId).toBe(about);
+    // A page that has gone, mentioned or named.
+    expect(singlePageChoice(state, onHome, 'Proofread @[Old](page:pg_gone)', [{ kind: 'page', pageId: 'pg_gone', label: 'Old' }])).toBeNull();
+    const gone = structuredClone(state);
+    delete gone.pages[about];
+    expect(singlePageChoice(gone, onHome, 'Proofread the About page')).toBeNull();
+    // Two pages with the same title cannot be told apart.
+    const twin = structuredClone(state);
+    twin.pages[other] = { ...twin.pages[other], title: 'About' };
+    expect(singlePageChoice(twin, onHome, 'Proofread the About page')).toBeNull();
+    // Only a run limited to a page is offered one.
+    expect(singlePageChoice(state, { kind: 'site' }, 'Proofread the About page')).toBeNull();
+    expect(singlePageChoice(state, { kind: 'selection', owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0], label: 'Hero' }, 'Proofread the About page')).toBeNull();
+
+    // In a run: a request naming two pages is asked the two choices it always was.
+    const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
+    const env = await setup([() => [call('t1', 'request_clarification', { question: 'Allow it?', widenScope: true })], () => finish('Done.')]);
+    const r = await env.orch.send('Copy the Home hero onto the About page', pageCtx(env.session.state.site.homePageId, 'Home'));
+    for (let i = 0; i < 300 && !asked(env); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(asked(env)!.choices).toEqual(['Yes, allow changes across the whole site', 'No, only change the Home page']);
+    env.orch.answer(r.runId!, asked(env)!.id!, 'No, only change the Home page');
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+
+    // Offered the page alone, and answered No: the run stays on the page it was sent from.
+    const no = await setup([
+      () => [call('n1', 'request_clarification', { question: 'Allow it?', widenScope: true })],
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toMatch(/Keep changes within the Home page/);
+        return [call('n2', 'upsert_page_with_sections', { slug: '/about/', sections: [{ componentId: 'intro.page', props: { heading: 'Who we are' } }] })];
+      },
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toContain('SCOPE_MISMATCH');
+        return finish('Kept to Home.');
+      }
+    ]);
+    const r2 = await no.orch.send('Proofread the About page', pageCtx(no.session.state.site.homePageId, 'Home'));
+    for (let i = 0; i < 300 && !asked(no); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(asked(no)!.choices).toEqual(['Yes, allow changes across the whole site', 'Just About', 'No, only change the Home page']);
+    no.orch.answer(r2.runId!, asked(no)!.id!, 'No, only change the Home page');
+    while (no.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(no.session.revision).toBe(0);
   });
 
   it.each([
