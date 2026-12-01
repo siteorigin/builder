@@ -2226,7 +2226,7 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A target chosen for a static site is never sent a full site, even by its ID: the full site has none until chosen.
     const node = await bound({ node: true, mode: 'static' });
-    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.', warnings: [] });
+    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose the site this project publishes its site with a server to first.', warnings: [] });
     // Chosen again for a full site, the same Netlify site is a new target, with nothing known of it, beside the static site's.
     const again = await node.c.hostingSetBinding(netlifySite('site-1', 'bookshop', 'full'));
     expect(again).toMatchObject({ ok: true, binding: { siteId: 'site-1', mode: 'full', receipt: null } });
@@ -2237,11 +2237,11 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A host whose adapter takes static sites only.
     node.c.hostingProviders = { netlify: { ...node.host.adapter, capabilities: STATIC_ONLY_CAPABILITIES } };
-    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot take a full site in a site from the app yet'), warnings: [] });
+    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot take a site with a server in a site from the app yet'), warnings: [] });
     // A host the app has no builder for yet.
     node.c.hostingProviders = { netlify: node.host.adapter };
     node.c.hostingServerBuilder = null;
-    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('full site is not available yet') });
+    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('site with a server is not available yet') });
     expect(node.builder.calls).toEqual([]);
     expect(node.host.servers).toEqual([]);
     expect(node.host.deploys).toEqual([]);
@@ -2366,7 +2366,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     // An adapter that takes Pages projects alone: the Worker is refused before anything is built or sent.
     c.hostingProviders = { cloudflare: { ...cf.adapter, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } } };
     const builds = (c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length;
-    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a full site in a worker') });
+    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a site with a server in a worker') });
     expect((c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length).toBe(builds);
     expect(cf.servers).toHaveLength(1);
     expect(cf.deploys).toEqual([]);

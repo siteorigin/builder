@@ -615,7 +615,7 @@ interface DeployRun {
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
-const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published as a full site, with its server code. Publish it as a full site, or change it to a static website in Site settings.';
+const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
 /** Why a static website is not published as a full site (#2522). */
 const HOSTING_WANTS_STATIC = 'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
 /** What a website set one way and published the other is told. */
@@ -9139,7 +9139,7 @@ export class Controller {
   async hostingBinding(mode?: unknown): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
     const s = this.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
-    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a full site.' };
+    if (mode !== undefined && !isHostingPublishMode(mode)) return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
     try {
       const binding = await readDeployBinding(s.dir, this.deployOwner(s), mode ?? (runsOnNode(s.state.site) ? 'full' : 'static'));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
@@ -9256,7 +9256,7 @@ export class Controller {
     // A web server folder is chosen with its server, folder and password (hostingSetWebServer, #2659).
     if (t?.provider === 'web-server') return { ok: false, code: 'invalid', message: 'Enter the web server’s address, folder and password to publish there.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
-      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the full site.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a full site only. Choose a target for the static site.` };
+      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the site with a server.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a site with a server only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
     let connectionId: string | undefined;
@@ -9771,7 +9771,7 @@ export class Controller {
     const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
-    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a full site.');
+    if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
     const mode = r.mode;
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
@@ -9816,7 +9816,7 @@ export class Controller {
       } catch (e) {
         return fail('failed', (e as Error).message);
       }
-      if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
+      if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'site with a server' : 'static site'} to first.`);
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
       // Password protected (#2618): nothing is built or sent but to Cloudflare, which checks the password built into the
       // website (#2619), or to a host whose own protection the author confirmed is on (#2620).
@@ -9825,7 +9825,7 @@ export class Controller {
       const locked = passwordStop(s.state.site);
       if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
-      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
+      if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'site with a server' : 'static site'}. Choose a site for the ${mode === 'full' ? 'site with a server' : 'static site'}, then publish again.`);
       run.provider = binding.provider;
       // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
       try {
@@ -9844,10 +9844,10 @@ export class Controller {
       const access = web ? { adapter: web as HostingProviderAdapter, token: '', connectionId: binding.connectionId, secrets: web.secrets } : await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
       if ('ok' in access) return { ...access, warnings: [] };
       // The app builds a full site only once it has a builder for one (#2523, #2524).
-      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a full site is not available yet. Publish it as a static site, or export it to deploy by hand.');
+      if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
       // The host, and the app, can take this way of publishing to this kind of target: else nothing is built.
       if (!hostingCan(this.hostingCapabilities(binding.provider), binding.kind, mode))
-        return fail('unsupported-target', mode === 'full' ? `This host cannot take a full site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
+        return fail('unsupported-target', mode === 'full' ? `This host cannot take a site with a server in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
       if (web) secretValues.push(...web.secrets);
@@ -10369,9 +10369,9 @@ export class Controller {
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.' };
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes its site with a server to first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a full site only: this project publishes a static site there.' };
+    if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a site with a server only: this project publishes a static site there.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
@@ -11087,7 +11087,7 @@ export class Controller {
     // its server code.
     const host = opts.deploy?.mode === 'full' ? opts.deploy.provider : null;
     const serverBuilder = opts.deploy?.server;
-    if (host && !serverBuilder) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
+    if (host && !serverBuilder) return { ok: false, message: 'Publishing a site with a server is not available yet.', warnings: [] };
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()

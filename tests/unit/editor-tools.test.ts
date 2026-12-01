@@ -420,7 +420,7 @@ describe('A question about syncing and custom code is grounded in what an export
     expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
     expect(system).toMatch(/Edit code/);
     expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
-    expect(system).toMatch(/Full site/);
+    expect(system).toMatch(/published with a server|on a site with a server/);
     expect(system).toMatch(/Developer mode/);
     expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
     expect(system).toMatch(/Component Studio[^.]*is not where code files go/);

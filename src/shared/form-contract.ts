@@ -177,7 +177,7 @@ export const PROJECT_ENDPOINT_WORDS = {
   invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
 };
 /** Why a form sending to one of the site's own API endpoints cannot send: the site is not built to run them. */
-export const PROJECT_ENDPOINT_STATIC = 'Only a full site runs the site’s own API endpoints, such as /api/contact: choose Full site under Deployment in Site settings, then publish it or export it as a Node.js server, or use the HTTPS endpoint your form service gives you.';
+export const PROJECT_ENDPOINT_STATIC = 'Only a site with a server runs the site’s own API endpoints, such as /api/contact: choose Site with server under Deployment in Site settings, then publish it or export it as a Node.js server, or use the HTTPS endpoint your form service gives you.';
 
 /** The site a form is placed in, as far as its sending goes: how the site is deployed. */
 export type FormSite = Pick<SiteDoc, 'deployTarget'>;

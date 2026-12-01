@@ -977,8 +977,9 @@ export const OPERATION_SCHEMAS = {
       .describe('The host the website is published on, for its HTTP 301 redirect rules: "cloudflare" (default) writes _redirects for Cloudflare Pages, "netlify" for Netlify, "vercel" also writes vercel.json, "apache" writes .htaccess (with the not-found page) for Apache or LiteSpeed, the usual cPanel hosting.'),
     deployTarget: z
       .enum(['static', 'node'])
+      .nullable()
       .optional()
-      .describe('How the website is built and deployed: "static" (default) prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered.'),
+      .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
     crawlerPolicy: z
       .object({
         preset: z

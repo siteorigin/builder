@@ -123,7 +123,7 @@ const TOO_SLOW = 'Cloudflare took too long to answer. Check the internet connect
 /** The permission a token needs to publish a static site to a Pages project, and a full site to a Worker. */
 export const PAGES_PERMISSION = 'Account › Cloudflare Pages › Edit';
 export const WORKERS_PERMISSION = 'Account › Workers Scripts › Edit';
-export const TOKEN_REFUSED = `Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a full site), then connect again.`;
+export const TOKEN_REFUSED = `Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a site with a server), then connect again.`;
 /** That the token lacks `permission` for `doing` (worded to follow "permission to"). */
 export const needsPermission = (permission: string) => (doing: string) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`;
 export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION);

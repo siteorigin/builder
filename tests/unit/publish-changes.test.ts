@@ -20,6 +20,8 @@ const host = {
   /** The accounts connected to the host (#2653), in place of CONNECTION's one. */
   accounts: null as null | Array<{ id: string; name: string; method: string }>,
   routes: [] as string[],
+  /** The project's own server hook, when it has one (#2798). */
+  hook: undefined as string | undefined,
   holdEndpoints: false,
   holdBinding: false,
   releaseBinding: null as null | (() => void),
@@ -55,7 +57,7 @@ vi.stubGlobal('window', {
       hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
-          const answer = () => resolve({ ok: true, routes: host.routes, complete: true });
+          const answer = () => resolve({ ok: true, routes: host.routes, complete: true, ...(host.hook ? { hook: host.hook } : {}) });
           if (host.holdEndpoints) host.releaseEndpoints = answer;
           else answer();
         }),
@@ -133,7 +135,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -297,6 +299,36 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('opens the dialog when the site’s server code changed the way it publishes since it was set, and publishes as it is set otherwise (#2798)', async () => {
+    const settings = store.getState().settings;
+    try {
+      // A server hook of the author's own, on a site set to publish as a static site: it now publishes with a server.
+      store.setState({ settings: { ...settings, developerMode: false } as never });
+      host.hook = 'src/hooks.server.ts';
+      open();
+      changes.publishChanges();
+      await until(() => store.getState().modal !== null);
+      expect(store.getState().modal).toEqual({ kind: 'export', focus: 'endpoints' });
+      expect(host.publishes).toHaveLength(0);
+      // Its last server code gone from a site set to publish with a server: it now publishes as a static site.
+      host.hook = undefined;
+      host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
+      open({ ...clean, site: { ...clean.site, deployTarget: 'node' } });
+      changes.publishChanges();
+      await until(() => store.getState().modal !== null);
+      expect(store.getState().modal).toEqual({ kind: 'export', focus: 'endpoints' });
+      expect(host.publishes).toHaveLength(0);
+      // In Developer mode the developer's own choice holds: a site with a server, though it has no server code.
+      store.setState({ settings: { ...settings, developerMode: true } as never });
+      open({ ...clean, site: { ...clean.site, deployTarget: 'node' } });
+      changes.publishChanges();
+      await until(() => host.publishes.length === 1);
+      expect(host.publishes[0]).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+    } finally {
+      store.setState({ settings });
+    }
+  });
+
   it('never publishes a Password protected site to Netlify in one click: its protection is confirmed in the dialog (#2620)', async () => {
     open({ ...clean, site: { ...clean.site, visibility: 'password' as const } });
     changes.publishChanges();
@@ -308,6 +340,7 @@ describe('Publish changes', () => {
   it('reviews a full site’s variables in the dialog first when the host lacks one, or can’t say (#2526)', async () => {
     const full = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
     host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
+    host.routes = ['/api/contact'];
     host.env = { ok: true, variables: [{ name: 'SET_KEY', host: true, local: false }, { name: 'API_KEY', host: false, local: true }] };
     open(full);
     changes.publishChanges();

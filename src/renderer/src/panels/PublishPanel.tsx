@@ -2,14 +2,15 @@
  * The Publish dialog's Publish to web tab (#2497): the hosts a website goes to straight from the editor, the site the
  * project publishes to, and the one publish path every host's own controls (#2499, #2500, #2501) share: the run and its
  * stages, calling it off, and the receipt of what went live. A host's controls connect it and choose the site; the
- * shell publishes to whatever site is chosen, the same way for every host. Above them, the way the website goes out
- * (#2525): a static site, or a full site with its own server code, the same setting as Site settings › Deployment.
+ * shell publishes to whatever site is chosen, the same way for every host. Under them, the way the website goes out
+ * (#2525): a static site, or a site with a server that runs its own server code, picked from what the site contains
+ * and chosen only in Developer mode (#2798), the same setting as Site settings › Deployment.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, TriangleAlert } from 'lucide-react';
 import { connectedAccount, namedAccount, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
-import { DEPLOY_TARGET_LABELS } from '@shared/deploy-target';
+import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
@@ -113,20 +114,36 @@ export function listEndpointRoutes(routes: string[]): string {
   return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
 
+/**
+ * Why the site publishes the way SiteOrigin Builder picked for it (#2798), in one line from what it contains: its API
+ * endpoints that need a server, named, and its own server hook. `chosen`, in Developer mode: the way the developer
+ * chose, when it is not the pick, which the line then recommends instead.
+ */
+export function pickedModeText(code: ServerCode, chosen?: HostingPublishMode): string {
+  const picked: HostingPublishMode = pickedDeployTarget(code) === 'node' ? 'full' : 'static';
+  const n = code.routes.length;
+  const endpoints = n ? `${n} API ${n === 1 ? 'endpoint' : 'endpoints'}, ${listEndpointRoutes([...code.routes])},` : '';
+  const hook = code.hook ? `its own server hook, ${code.hook},` : '';
+  const has = endpoints && hook ? `${endpoints} and ${hook}` : endpoints || hook;
+  const what = has ? `Your site has ${has.replace(/,$/, '')}` : 'Your site has no code of its own that runs on each visit';
+  if (chosen && chosen !== picked) return `${what}, so ${PUBLISH_MODE_LABELS[picked]} is recommended for it.`;
+  return `${what}, so it publishes ${picked === 'full' ? 'with a server' : 'as a static site'}.`;
+}
+
 /** Why Static site is unavailable: the endpoints of the site's own a static site's build would stop at, named. */
 export const staticBlockedText = (routes: string[]): string =>
   `Static site isn’t available: the API ${routes.length === 1 ? 'endpoint' : 'endpoints'} ${listEndpointRoutes(routes)} ${routes.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so ${routes.length === 1 ? 'it needs' : 'they need'} a server.`;
 
 /**
- * Why a host cannot take a full site from here, or null when it can: one of its kinds of target takes one, as the app's
+ * Why a host cannot take a site with a server from here, or null when it can: one of its kinds of target takes one, as the app's
  * adapter for it declares (main/controller.ts, hostingCapabilities). Not until that is known: `problem` is why the
  * hosts could not be read, when they could not.
  */
 export function fullSiteUnavailable(provider: HostingProviderId, connection: HostingConnection | null | undefined, problem = ''): string | null {
   const host = HOSTING_PROVIDER_LABELS[provider];
-  if (!connection) return problem ? `Full site isn’t available at ${host} now: what it can take couldn’t be read.` : `Checking whether ${host} takes a full site…`;
-  if (!connection.available) return `Full site isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
-  if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full'))) return `Full site isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
+  if (!connection) return problem ? `Site with server isn’t available at ${host} now: what it can take couldn’t be read.` : `Checking whether ${host} takes a site with a server…`;
+  if (!connection.available) return `Site with server isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
+  if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full'))) return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
   return null;
 }
 
@@ -660,6 +677,16 @@ export interface PublishModeChoice {
   saving: boolean;
   /** The endpoints a static site's build would stop at (main/project/agent-endpoints.ts): Static site is unavailable while there are any. */
   staticRoutes: string[];
+  /** Developer mode is on: the choice shows, the way SiteOrigin Builder picks marked on it (#2798). Otherwise it is only said. */
+  developer: boolean;
+  /** The site's own server code, once a scan could look everywhere: what the pick, and the line saying why, are made from. */
+  code: ServerCode | null;
+  /** The way the site publishes now that Deployment doesn't say yet (an undo of it, Content mode): Publish waits for it. */
+  pending: HostingPublishMode | null;
+  /** Bring Deployment into line with `pending`, while it can be changed here. */
+  onFollow: (() => void) | null;
+  /** The way the site was set to publish before this dialog followed the pick to `mode`, said with where Publish goes now. */
+  flipped: HostingPublishMode | null;
 }
 
 /**
@@ -746,7 +773,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // them yet here can't be (#2499–#2501). Cloudflare's choose a Pages project or a Worker (#2530), Netlify's and
   // Vercel's a site that takes either way (#2526).
   const pickable = (p: HostingProviderId) => !!HOST_PANELS[p] && !!HOST_PANEL_MODES[p]?.includes(mode);
-  const modeWord = (m: HostingPublishMode) => (m === 'full' ? 'full' : 'static');
+  // Each way of publishing in a sentence: “a static site”, “the site with a server”.
+  const modeSite = (m: HostingPublishMode) => (m === 'full' ? 'site with a server' : 'static site');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
   const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
   const targetState = !binding
@@ -760,21 +788,21 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           : hosting.refused.includes(binding.provider)
           ? `${label} refused the saved token. Replace it below to publish to this site.`
           : !hostingCan(bound.capabilities, binding.kind, mode)
-            ? `${label} can’t take a ${modeWord(mode)} site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`
+            ? `${label} can’t take a ${modeSite(mode)} in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`
             : mode === 'static' && staticBlocked
-              ? 'Static site isn’t available for this website. Choose Full site to publish it.'
+              ? 'Static site isn’t available for this website: it publishes with a server.'
               : binding.receipt
                 ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.`
                 : 'Not published from this project yet.';
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
-  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || unconfirmed;
+  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
-  const wrongMode = (p: HostingProviderId) => `Choosing a ${kindFor(p, mode)} for the ${modeWord(mode)} site at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
+  const wrongMode = (p: HostingProviderId) => `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
   // The other way's target, kept for when the website goes out that way again, and how this way gets one of its own.
   const otherText = other
-    ? `Your ${modeWord(otherMode)} site publishes to ${other.siteName} on ${HOSTING_PROVIDER_LABELS[other.provider]}, kept for when you publish it that way. ${pickable(other.provider) ? `Choose a ${kindFor(other.provider, mode)} for the ${modeWord(mode)} site below to publish it.` : wrongMode(other.provider)}`
+    ? `Your ${modeSite(otherMode)} publishes to ${other.siteName} on ${HOSTING_PROVIDER_LABELS[other.provider]}, kept for when you publish it that way. ${pickable(other.provider) ? `Choose a ${kindFor(other.provider, mode)} for the ${modeSite(mode)} below to publish it.` : wrongMode(other.provider)}`
     : '';
   // Where the website goes once a target is chosen that can be published to: said with Publish at the top, and the
   // destinations folded behind Change, so the one to inspect is never mistaken for the one Publish goes to. Open while
@@ -833,8 +861,26 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     if (p === 'web-server') return 'Your own hosting';
     return !connections ? 'Checking…' : c?.connected ? 'Connected' : 'Not connected';
   };
-  const staticDetail = 'Ready-made pages. Right for most business sites, blogs and portfolios.';
-  const fullDetail = 'Also runs your site’s own code when people visit, such as API endpoints. Choose it if your site has some.';
+  // The way SiteOrigin Builder picks from what the site contains (#2798), and why, in one line; the change since the
+  // site was last set, with where Publish goes now.
+  const picked: HostingPublishMode | null = choice.code ? (pickedDeployTarget(choice.code) === 'node' ? 'full' : 'static') : null;
+  const pickedText = choice.code ? pickedModeText(choice.code, choice.developer ? mode : undefined) : null;
+  const flippedText = choice.flipped
+    ? `Until now it was set to publish ${choice.flipped === 'full' ? 'with a server' : 'as a static site'}. ${binding ? `Publish now goes to ${binding.siteName} on ${label}.` : `Choose where to publish the ${modeSite(mode)} below.`}`
+    : null;
+  const pickMark = (m: HostingPublishMode) => (picked === m ? <span className="publish-mode-pick"> Recommended for this site.</span> : null);
+  const staticDetail = (
+    <>
+      {DEPLOY_TARGET_DETAILS.static}
+      {pickMark('static')}
+    </>
+  );
+  const fullDetail = (
+    <>
+      {DEPLOY_TARGET_DETAILS.node}
+      {pickMark('full')}
+    </>
+  );
   return (
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
@@ -1047,7 +1093,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {changing ? 'Cancel' : 'Change'}
               </button>
             )}
-            <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || changing || recovering ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !hosting.checking && !pendingTarget && onPublish()}>
+            <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || changing || recovering ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !hosting.checking && !pendingTarget && onPublish()}>
               {hosting.busy ? 'Publishing…' : live && !live.laterEdits ? 'Publish again' : 'Publish'}
             </button>
           </div>
@@ -1170,30 +1216,59 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           </div>
         )}
       </section>
-      <section className="publish-mode" data-testid="publish-mode" data-mode={mode} aria-labelledby={`${targetId}-mode`}>
+      <section className="publish-mode" data-testid="publish-mode" data-mode={mode} data-developer={choice.developer || undefined} aria-labelledby={`${targetId}-mode`}>
         <h3 id={`${targetId}-mode`}>Site type</h3>
-        {/* Not while a host's controls change the target: one they choose is chosen for the way it goes out now (#2526). */}
-        <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
-          <Segmented<HostingPublishMode>
-            radio
-            cards
-            labelledBy={`${targetId}-mode`}
-            describedBy={`${targetId}-mode-hint`}
-            value={mode}
-            onChange={(m) => !choice.disabled && !choice.saving && !locked && !working && !hosting.held && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
-            options={[
-              { value: 'static', label: PUBLISH_MODE_LABELS.static, detail: staticDetail, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
-              { value: 'full', label: PUBLISH_MODE_LABELS.full, detail: fullDetail, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
-            ]}
-          />
-        </fieldset>
+        {/* Outside Developer mode the way it publishes is picked from what the site contains, and only said (#2798). */}
+        {choice.developer ? (
+          // Not while a host's controls change the target: one they choose is chosen for the way it goes out now (#2526).
+          <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
+            <Segmented<HostingPublishMode>
+              radio
+              cards
+              labelledBy={`${targetId}-mode`}
+              describedBy={`${targetId}-mode-hint`}
+              value={mode}
+              onChange={(m) => !choice.disabled && !choice.saving && !locked && !working && !hosting.held && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
+              options={[
+                { value: 'static', label: PUBLISH_MODE_LABELS.static, detail: staticDetail, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
+                { value: 'full', label: PUBLISH_MODE_LABELS.full, detail: fullDetail, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
+              ]}
+            />
+          </fieldset>
+        ) : (
+          <p className="publish-mode-shown" data-testid="publish-mode-shown">
+            <strong>{PUBLISH_MODE_LABELS[choice.pending ?? mode]}</strong> <span className="faint">{DEPLOY_TARGET_DETAILS[(choice.pending ?? mode) === 'full' ? 'node' : 'static']}</span>
+          </p>
+        )}
         <div className="field-hint publish-mode-hint" id={`${targetId}-mode-hint`}>
-          {staticBlocked && (
-            <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
-              {staticBlockedText(choice.staticRoutes)} Choose Full site, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+          {pickedText ? (
+            <span className="publish-mode-reason" id={`${targetId}-picked`} data-testid="publish-mode-picked" tabIndex={-1}>
+              {pickedText}
+            </span>
+          ) : (
+            !choice.developer && <span className="publish-mode-reason">Checking whether your site has code that runs on each visit…</span>
+          )}
+          {flippedText && (
+            <span className="publish-mode-reason" data-testid="publish-mode-flipped" role="status">
+              {flippedText}
             </span>
           )}
-          {fullOff && (
+          {choice.pending && (
+            <span className="publish-mode-reason" data-testid="publish-mode-pending">
+              Its Deployment setting in Site settings still says {PUBLISH_MODE_LABELS[mode]}, so it isn’t published until that changes.{' '}
+              {choice.onFollow && (
+                <button type="button" className="link-btn" disabled={choice.saving || locked} onClick={() => choice.onFollow?.()}>
+                  {choice.pending === 'full' ? 'Publish with a server' : 'Publish as a static site'}
+                </button>
+              )}
+            </span>
+          )}
+          {choice.developer && staticBlocked && (
+            <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
+              {staticBlockedText(choice.staticRoutes)} Choose Site with server, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+            </span>
+          )}
+          {fullOff && (choice.developer || mode === 'full' || choice.pending === 'full') && (
             <span className="publish-mode-reason" data-testid="publish-full-unavailable">
               {fullOff}
             </span>
@@ -1204,7 +1279,6 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               {HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Builder for now, so {HOSTING_PROVIDER_LABELS[shown]} is shown above.
             </span>
           )}
-          <span>The same setting as Deployment in Site settings.</span>
         </div>
       </section>
       <p className="publish-lock-in" data-testid="publish-lock-in">Your published website keeps working if you stop using or uninstall SiteOrigin Builder.</p>
