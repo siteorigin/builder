@@ -18,7 +18,7 @@ import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
 import { cancelHostingRun, forgetHostingOutcome, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
-import { openSiteSettings, siteSectionShown, siteSettingsOffered, SITE_TYPE_CONTROL } from '../lib/site-settings';
+import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
 import { announceHostingTarget } from '../lib/hosting-target-event';
@@ -906,7 +906,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // one with a server (or a change of the pick, or one Deployment can't follow yet) says so in one line.
   const modeChoice = choice.developer;
   // Deployment, where this setting is kept, when Site settings shows it (Developer mode, or a site that runs on a server).
-  const deploymentReachable = useStore((s) => siteSettingsOffered(s) && siteSectionShown('site-deployment', s));
+  const deploymentReachable = useStore((s) => siteSettingsGroups(s).includes('deployment') && siteSectionShown('site-deployment', s));
   const shownMode = choice.pending ?? mode;
   const modeShown = modeChoice || shownMode === 'full' || picked === 'full' || !!flippedText || staticBlocked;
   return (

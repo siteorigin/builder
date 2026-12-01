@@ -1175,7 +1175,7 @@ export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' |
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
-  | { kind: 'siteSettings'; group: Exclude<SiteSettingsGroup, 'project'>; field?: SiteDetailsField; section?: SiteSettingsSection }
+  | { kind: 'siteSettings'; group: SiteSettingsGroup; field?: SiteDetailsField; section?: SiteSettingsSection }
   | { kind: 'assets'; assetId?: string }
   /** Site settings' Project group (#2897), at `field`: the project summary when none is named. */
   | { kind: 'brief'; field?: ProjectSettingsField }

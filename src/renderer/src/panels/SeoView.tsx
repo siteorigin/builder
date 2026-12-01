@@ -8,7 +8,7 @@ import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
-import { openSiteSettings, siteSettingsOffered } from '../lib/site-settings';
+import { openSiteSettings, siteSettingsGroups } from '../lib/site-settings';
 import { SEO_KIND_SCOPES, archiveOwnDescription, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoFiltering, seoMatches, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoDocumentGroup, type SeoViewSubject } from '../lib/seo-view';
 import { openFromSeoView, seoOpenLabel } from '../lib/actions';
 import { contentMode } from '../lib/content-mode';
@@ -1043,7 +1043,7 @@ export function SeoView({ shown }: { shown: boolean }) {
   const snap = useStore((s) => s.snapshot);
   const guest = useStore(isRemoteShell);
   // Search visibility settings are a link only where Site settings is offered (not in Content mode, not to every guest).
-  const siteSettings = useStore((s) => siteSettingsOffered(s));
+  const siteSettings = useStore((s) => siteSettingsGroups(s).includes('visibility'));
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
   const readOnly = snap?.readOnly ?? null;
