@@ -1581,6 +1581,32 @@ describe('a full site’s variables on its host (#2522)', () => {
     for (const v of [value, SEARCH_KEY, btoa(SEARCH_KEY), TOKEN, HOST_SECRET]) expect(said).not.toContain(v);
   });
 
+  it('says an adapter’s own remedy as it is, but never one that holds the value or the token (#2526)', async () => {
+    const { c, host, binding } = await withVariables();
+    const value = 'typed-value-77231';
+    const remedy = 'Cloudflare could not set SEARCH_KEY: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.';
+    host.duringEnv = async (call) => {
+      if (call.name) throw new HostingError('failed', remedy, { remedy: true });
+    };
+    expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toEqual({ ok: false, code: 'failed', message: remedy });
+    // A remedy carrying what it was sent is said in the app's words instead.
+    for (const leaked of [value, TOKEN]) {
+      host.duringEnv = async (call) => {
+        if (call.name) throw new HostingError('failed', `Set it to ${leaked} at the host.`, { remedy: true });
+      };
+      expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toEqual({ ok: false, code: 'failed', message: 'The host did not set SEARCH_KEY. Try again.' });
+    }
+    // Only a refused write's remedy: one that leaves it open whether the host took the value keeps the app's words.
+    host.duringEnv = async (call) => {
+      if (call.name) throw new HostingError('outcome-unknown', remedy, { remedy: true });
+    };
+    expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may or may not have the new value') });
+    host.duringEnv = async (call) => {
+      if (!call.name) throw new HostingError('failed', 'Deploy the Worker, then try again.', { remedy: true });
+    };
+    expect(await c.hostingEnv(binding.id)).toEqual({ ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' });
+  });
+
   it('reads and sets variables only on a full site’s target, at a host that can, and not while a publish is under way', async () => {
     const flat = await bound({ node: true, mode: 'static' });
     expect(await flat.c.hostingEnv(flat.binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
