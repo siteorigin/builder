@@ -165,7 +165,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
   const empty = !label && !keys && !state;
 
   useEffect(() => {
-    if (!shownNow) return;
+    if (!shownNow || empty) return;
     me.openedAt = performance.now();
     open.add(me);
     // The control's own menu or popover opening (a combobox keeps focus as its list opens) closes it.
@@ -176,7 +176,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
       open.delete(me);
       watch?.disconnect();
     };
-  }, [shownNow, me]);
+  }, [shownNow, empty, me]);
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;
@@ -212,7 +212,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
   } as Partial<ControlProps>);
 
   return (
-    <Tip.Root open={shownNow} onOpenChange={change}>
+    <Tip.Root open={shownNow && !empty} onOpenChange={change}>
       <Tip.Trigger
         asChild
         ref={trigger}

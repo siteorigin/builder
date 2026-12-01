@@ -68,7 +68,7 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
   };
   return (
     // Not draggable: a link dropped on a browser would open there without the confirmation.
-    <Tooltip label={href}>
+    <Tooltip label={children === href ? undefined : href}>
       <a className="md-link" href={href} draggable={false} onDragStart={(e) => e.preventDefault()} onClick={open} onAuxClick={(e) => e.button === 1 && open(e)}>
         {children}
       </a>

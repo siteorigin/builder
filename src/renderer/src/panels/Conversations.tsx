@@ -446,7 +446,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                           </>
                         ) : (
                           // A name that matched wraps, so the match is never cut off at the row's end.
-                          <Tooltip label={titleText}>
+                          <Tooltip label={titleHit ? undefined : titleText}>
                           <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
                             {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
                               <>
