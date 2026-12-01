@@ -29,22 +29,31 @@ vi.mock('electron', () => ({
  */
 /**
  * A stand-in for the process that loads native modules: what it was told, the signals it was sent, whether it ended.
- * One told to ignore SIGTERM (`npm.warmIgnoresTerm`) is a process stuck in a native load, which only SIGKILL ends.
+ * `npm.warmMode` sets how it ends: `stuck` is one waiting inside a native load, which ignores SIGTERM and its input
+ * ending and goes only on SIGKILL; `termFails` cannot be sent SIGTERM (the process emits 'error') and goes on SIGKILL;
+ * `unkillable` never goes; `spawnFails` never starts.
  */
-const warmProcess = vi.hoisted(() => (ignoresTerm: boolean) => {
+type WarmMode = 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails';
+const warmProcess = vi.hoisted(() => (mode: WarmMode) => {
   const { EventEmitter } = require('node:events') as typeof import('node:events');
   const record = { messages: [] as Array<{ root: string; files?: string[] }>, signals: [] as string[], killed: false, exited: false };
-  const child = new EventEmitter() as InstanceType<typeof EventEmitter> & { kill(signal?: string): boolean; stdin: unknown };
+  const child = new EventEmitter() as InstanceType<typeof EventEmitter> & { pid?: number; kill(signal?: string): boolean; stdin: unknown };
+  if (mode !== 'spawnFails') child.pid = 1_000_000 + Math.floor(Math.random() * 1000);
   const exit = () => setTimeout(() => {
     if (record.exited) return;
     record.exited = true;
     child.emit('exit', 0);
   }, 20);
+  if (mode === 'spawnFails') setTimeout(() => child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })), 0);
   child.kill = (signal = 'SIGTERM') => {
-    if (record.exited) return false;
+    if (record.exited || mode === 'spawnFails') return false;
     record.signals.push(signal);
     record.killed = true;
-    if (!ignoresTerm || signal === 'SIGKILL') exit();
+    if (signal === 'SIGTERM' && mode === 'termFails') {
+      setTimeout(() => child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM' })), 0);
+      return false;
+    }
+    if (mode === 'normal' || (signal === 'SIGKILL' && mode !== 'unkillable')) exit();
     return true;
   };
   child.stdin = Object.assign(new EventEmitter(), {
@@ -53,7 +62,7 @@ const warmProcess = vi.hoisted(() => (ignoresTerm: boolean) => {
       return true;
     },
     end: () => {
-      if (!ignoresTerm) exit();
+      if (mode === 'normal') exit();
     }
   });
   return { child, record };
@@ -64,8 +73,8 @@ const npm = vi.hoisted(() => ({
   cwds: [] as string[],
   envs: [] as Array<Record<string, string> | undefined>,
   warmers: [] as Array<{ messages: Array<{ root: string; files?: string[] }>; signals: string[]; killed: boolean; exited: boolean }>,
-  /** The next warming processes ignore SIGTERM and their input ending, as one stuck in a native load does. */
-  warmIgnoresTerm: false,
+  /** How the next warming processes end (warmProcess). */
+  warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails',
   trace: [] as string[],
   results: [] as Array<{ code: number; stderr?: string }>,
   skip: [] as string[],
@@ -82,7 +91,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       // The process that loads a new project's native modules once (macOS): it reads what to load, line by line, and
       // ends when its input does, or a moment after it is killed.
       if (args[0] === '-e') {
-        const warm: ReturnType<typeof warmProcess> = warmProcess(npm.warmIgnoresTerm);
+        const warm: ReturnType<typeof warmProcess> = warmProcess(npm.warmMode);
         npm.warmers.push(warm.record);
         return warm.child;
       }
@@ -172,7 +181,7 @@ afterEach(() => {
   npm.skip.splice(0);
   npm.atSpawn = null;
   npm.hold = null;
-  npm.warmIgnoresTerm = false;
+  npm.warmMode = 'normal';
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -676,12 +685,12 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       expect(npm.warmers[0].exited).toBe(true);
     });
 
-    describe('stuck in a native load, so it ignores SIGTERM and its input ending', () => {
+    describe('when it does not go when asked', () => {
       const limits = { ...WARMER_LIMITS };
       let release: () => void = () => undefined;
       beforeEach(() => {
-        npm.warmIgnoresTerm = true;
-        Object.assign(WARMER_LIMITS, { timeoutMs: 200, killMs: 50 });
+        npm.warmMode = 'stuck';
+        Object.assign(WARMER_LIMITS, { timeoutMs: 60_000, killMs: 50, giveUpMs: 50 });
       });
       afterEach(() => {
         release();
@@ -694,17 +703,23 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         await vi.waitFor(() => expect(npm.warmers).toHaveLength(1));
         return staged;
       };
-
-      it('kills it outright when the install is discarded, so the discard does not wait on it for ever', async () => {
+      /** A stage whose install is done and whose warming process has its list. */
+      const loading = async () => {
         const staged = stage();
         await installed();
         await vi.waitFor(() => expect(npm.warmers[0]?.messages).toHaveLength(1));
+        return staged;
+      };
+
+      it('kills it outright when the install is discarded, so the discard does not wait on it for ever', async () => {
+        const staged = await loading();
         await staged.discard();
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
         expect(npm.warmers[0].exited).toBe(true);
       });
 
       it('kills it outright when it has not finished in time', async () => {
+        Object.assign(WARMER_LIMITS, { timeoutMs: 100 });
         const staged = await holding();
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
@@ -712,28 +727,68 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         await staged.discard();
       });
 
-      it('kills it outright when the creation is called off', async () => {
+      it('asks first and kills it outright only after a moment, when the creation is called off', async () => {
         const abort = new AbortController();
         const staged = await holding(abort.signal);
         abort.abort();
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM']);
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
         release();
         await expect(staged.adopt(() => undefined, owner())).rejects.toThrow();
       });
 
-      it('kills it at once when the app quits', async () => {
-        Object.assign(WARMER_LIMITS, { timeoutMs: 60_000, killMs: 60_000 });
+      it('still kills it outright when SIGTERM could not be sent', async () => {
+        npm.warmMode = 'termFails';
+        const staged = await loading();
+        await staged.discard();
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+        expect(npm.warmers[0].exited).toBe(true);
+      });
+
+      it('gives up waiting for one that outlives SIGKILL, and kills it again when the app quits', async () => {
+        npm.warmMode = 'unkillable';
+        const staged = await loading();
+        await staged.discard();
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+        expect(npm.warmers[0].exited).toBe(false);
+        stopWarmers();
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL', 'SIGKILL']);
+      });
+
+      it('kills it at once when the app quits, and not again once it has gone', async () => {
         const staged = await holding();
         stopWarmers();
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
         expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
-        // Once gone, it is not signalled again.
         stopWarmers();
         expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
         release();
         await staged.discard();
+        expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
       });
+    });
+
+    it('does not kill one that goes when asked', async () => {
+      Object.assign(WARMER_LIMITS, { killMs: 50 });
+      try {
+        const staged = stage();
+        await installed();
+        await vi.waitFor(() => expect(npm.warmers[0]?.messages).toHaveLength(1));
+        await staged.discard();
+        await new Promise((r) => setTimeout(r, 100));
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM']);
+      } finally {
+        Object.assign(WARMER_LIMITS, { killMs: 2_000 });
+      }
+    });
+
+    it('sets the tools up without it when it cannot be started', async () => {
+      npm.warmMode = 'spawnFails';
+      await stage().adopt(() => undefined, owner());
+      expect(npm.warmers).toHaveLength(1);
+      expect(npm.warmers[0].signals).toEqual([]);
+      expect(existsSync(join(project, 'node_modules'))).toBe(true);
     });
   });
 
