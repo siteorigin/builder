@@ -132,6 +132,31 @@ const canonical = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v);
 
 /**
+ * What an update would change of a list field beyond what the call may: its label, what a row is called, its title cell
+ * and its limits are the call's to set, and it adds cells after those it has; every cell it has stays as it is but for
+ * its label and the choices of an enum added after its own, and nothing else of the field changes.
+ */
+function listLoss(field: string, now: Record<string, unknown>, was: Record<string, unknown>): string | null {
+  const own = (v: unknown): Record<string, Record<string, unknown>> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Record<string, unknown>>) : {});
+  const cellsNow = own(now.fields);
+  const cellsWas = own(was.fields);
+  for (const [cell, c] of Object.entries(cellsWas)) {
+    const next = Object.hasOwn(cellsNow, cell) ? cellsNow[cell] : undefined;
+    if (!next) return `The collection tool never removes a cell of a list: “${field}” would lose “${cell}”.`;
+    if (next.type !== c.type) return `The collection tool never changes a cell’s type: “${cell}” of “${field}” is ${String(c.type)}.`;
+    const { label: _a, options: after, ...rest } = next;
+    const { label: _b, options: before, ...kept } = c;
+    if (Array.isArray(before) && (!Array.isArray(after) || before.some((o, i) => canonical(o) !== canonical(after[i])))) return `The collection tool changes no choice of “${cell}” in “${field}”, only adding them after its own.`;
+    if (canonical(rest) !== canonical(kept)) return `The collection tool changes no more of “${cell}” in “${field}” than its label and its choices.`;
+  }
+  const order = Object.keys(cellsNow).filter((k) => Object.hasOwn(cellsWas, k));
+  if (canonical(order) !== canonical(Object.keys(cellsWas))) return `The collection tool puts the cells of “${field}” in no other order than they have.`;
+  const { label: _c, itemLabel: _d, titleField: _e, min: _f, max: _g, fields: _h, ...rest } = now;
+  const { label: _i, itemLabel: _j, titleField: _k, min: _l, max: _m, fields: _n, ...kept } = was;
+  return canonical(rest) !== canonical(kept) ? `The collection tool changes no more of the list “${field}” than its label, what a row is called, its title cell, its limits and its cells.` : null;
+}
+
+/**
  * What an update would lose or change of a collection's fields and groupings beyond what the call was asked to: each
  * field it has stays as it is but for its label, its choices added after its own and those named for removal (and its
  * default, when that was one of them, moving to the first choice left), unless the field is
@@ -152,6 +177,11 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
         return `The collection tool removes only the fields it was asked to: ${name} would lose “${field}”.`;
       }
       if (now.type !== was.type) return `The collection tool never changes a field’s type: “${field}” is ${was.type}.`;
+      if (was.type === 'list') {
+        const problem = listLoss(field, now, was as unknown as Record<string, unknown>);
+        if (problem) return problem;
+        continue;
+      }
       let moved: unknown;
       if (was.type === 'enum') {
         const gone = dropped(field);
