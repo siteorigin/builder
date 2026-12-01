@@ -1672,6 +1672,27 @@ export async function leaveOutDrafts(dir: string, state: ProjectState, live: Pro
 }
 
 /**
+ * In Coming soon or Maintenance (#2616) the website answers only with its holding page, so the project's own routes
+ * (pages and API endpoints of the author's under src/routes, which the generator never writes) are left out of the
+ * staged copy too: no address but the holding page's may answer. `website` is the holding website (generator/holding.ts
+ * holdingState) the copy's generated files were made from. The paths left out, project-relative.
+ */
+export async function leaveOutOwnRoutes(dir: string, website: ProjectState): Promise<string[]> {
+  const generated = generateProject(website, { instrument: false });
+  const routes = join(dir, 'src', 'routes');
+  const removed: string[] = [];
+  for (const rel of await listFiles(routes)) {
+    const path = `src/routes/${rel.split(sep).join('/')}`;
+    if (generated.has(path)) continue;
+    const abs = join(routes, rel);
+    await fs.rm(abs, { force: true });
+    await removeEmptyDirs(dirname(abs), routes);
+    removed.push(path);
+  }
+  return removed.sort();
+}
+
+/**
  * Take the editor's markers (see shared/code-markers.ts), and the text hook they were written through (see
  * withoutCodeMarkers), out of a staged copy's code components, for both exports:
  * the preview finds what it edits in a code component by its markers, and the published site carries none, whoever
