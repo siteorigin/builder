@@ -834,7 +834,8 @@ function askedAddress(key: string, content: unknown): string | undefined {
   } catch {
     return undefined;
   }
-  if (typeof asked !== 'string' || !asked.includes('/') || asked.includes('://')) return undefined;
+  // A URL, with a scheme or without one (`//host/`), is not an address of this site.
+  if (typeof asked !== 'string' || !asked.includes('/') || asked.includes('://') || asked.trim().startsWith('//')) return undefined;
   const route = normalizeRoute(asked);
   return route.length <= 200 ? route : undefined;
 }

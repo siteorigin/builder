@@ -536,11 +536,18 @@ describe('check results', () => {
     refused('about/team/hannah-wells');
     refused('pg_missing');
     refused('pg_gone');
+    // Neither a URL nor an address too long to read is named.
+    refused('https://example.com/team/');
+    refused('//example.com/team/');
+    refused(`/${'x'.repeat(300)}/`);
+    // Arguments refused before any page was looked up say no width, and their address is not read.
+    log.record(`?${JSON.stringify({ pageId: '/about/team/', viewport: 'huge' })}`, '', false, {});
     log.record(about, 'phone', false, { pageId: about, viewport: 'phone' });
     expect(log.checks(state)).toEqual([
       { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/hannah-wells/." },
       { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/marcus-lee/." },
       { status: 'unverified', text: "Couldn't check the layout at phone width." },
+      { status: 'unverified', text: "Couldn't check the layout at that width." },
       { status: 'unverified', text: `Couldn't check the layout at phone width on ${state.pages[about].title}.` }
     ]);
   });
