@@ -151,4 +151,19 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Layout choice in In
       await expect.poll(() => layout(page).inputValue()).toBe('grid');
       expect(await calls(page)).toEqual([update({ archiveTemplate: null, archivePreset: { layout: 'grid' } })]);
     }));
+
+  it('keeps a design that changed while the question waited', () =>
+    withControl(designed, async (page) => {
+      await layout(page).selectOption('grid');
+      await page.getByRole('button', { name: 'Use ready-made layout' }).waitFor();
+      // Someone else edits the design meanwhile.
+      await page.evaluate(`window.store.setState((s) => {
+        const state = structuredClone(s.snapshot.state);
+        state.collections.posts.settings.archiveTemplate.rootIds.push('n_theirs');
+        return { snapshot: { ...s.snapshot, state } };
+      })`);
+      await page.getByRole('button', { name: 'Use ready-made layout' }).click();
+      await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+      expect(await calls(page)).toEqual([]);
+    }));
 });

@@ -224,6 +224,19 @@ describe('the index layout choice', () => {
     expect(resolveArchivePreset(written.collections.projects.settings).layout).toBe('full');
   });
 
+  it('leaves visitor browsing’s results as grid cards over any layout, with no unused styles', () => {
+    const browsing = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2, browse: { search: true } } as EditOperation);
+    for (const layout of ARCHIVE_LAYOUTS) {
+      const out = files(set(browsing, { layout, columns: 4, imageShape: '1/1', show: { readMore: true } }));
+      for (const file of [INDEX, 'src/routes/blog/page/2/+page.svelte']) {
+        const source = out.get(file)!;
+        expect(source, `${layout} ${file}`).toContain('{#snippet results(entries)}');
+        expect(source, `${layout} ${file}`).toContain('<ul class="so-archive__grid">');
+        expect(unused(source), `${layout} ${file}`).toEqual([]);
+      }
+    }
+  });
+
   it('goes back to the default with null', () => {
     const s = set(set(blog(), { layout: 'text' }), null);
     expect(s.collections.posts.settings.archivePreset).toBeUndefined();

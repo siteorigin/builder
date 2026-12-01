@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { ARCHIVE_COLUMNS, ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_LAYOUT_OPTIONS, ARCHIVE_SHOWN, resolveArchivePreset, type ArchiveColumns, type ArchiveImageShape, type ArchiveLayoutId, type ArchivePreset, type ArchiveShown } from '@shared/archive-presets';
 import { collectionKind } from '@shared/collections';
 import type { CollectionDoc } from '@shared/types';
-import { commitOps, confirmDialog, getState, useStore } from '../store';
+import { commitOps, confirmDialog, getState, toast, useStore } from '../store';
 import { Field } from '../components/ui';
 
 const SHAPE_LABEL: Record<ArchiveImageShape, string> = { '16/9': 'Wide (16:9)', '3/2': 'Photo (3:2)', '4/3': 'Classic (4:3)', '1/1': 'Square', '3/4': 'Portrait (3:4)' };
@@ -22,10 +22,18 @@ function layoutNote(chosen: ArchiveLayoutId, drawn: ArchiveLayoutId): string | u
   return undefined;
 }
 
-/** Asks before an index's design of its own gives way to the ready-made layout named. */
-export function confirmReadyMade(name: string, layout: ArchiveLayoutId): Promise<boolean | null> {
+/**
+ * Asks before an index's design of its own gives way to the ready-made layout named. False when the author keeps it, and
+ * when the design or the project open changed while the question waited: what they agreed to give up is not what is there.
+ */
+export async function confirmReadyMade(collectionId: string, name: string, layout: ArchiveLayoutId): Promise<boolean> {
   const label = ARCHIVE_LAYOUT_OPTIONS[layout].label;
-  return confirmDialog({
+  const asked = () => {
+    const snapshot = getState().snapshot;
+    return JSON.stringify([snapshot?.workspaceKey, snapshot?.state.collections[collectionId]?.settings.archiveTemplate]);
+  };
+  const before = asked();
+  const ok = await confirmDialog({
     title: 'Use a ready-made layout?',
     body: `The ${name} index goes back to a ready-made layout, ${label}.`,
     confirmLabel: 'Use ready-made layout',
@@ -39,6 +47,10 @@ export function confirmReadyMade(name: string, layout: ArchiveLayoutId): Promise
       { kind: 'undo', text: 'Undo brings the design back.' }
     ]
   });
+  if (!ok) return false;
+  if (asked() === before) return true;
+  toast(`The ${name} index design changed while you were deciding, so it was kept.`, 'error');
+  return false;
 }
 
 export function CollectionIndexLayout(props: { collectionId: string; name: string; settings: CollectionDoc }) {
@@ -67,7 +79,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
   const choose = async (layout: ArchiveLayoutId) => {
     const label = `Lay out the ${name} index as ${ARCHIVE_LAYOUT_OPTIONS[layout].label}`;
     if (!designed) return commit({ layout }, label);
-    if (await confirmReadyMade(name, layout)) commit({ layout }, label, true);
+    if (await confirmReadyMade(collectionId, name, layout)) commit({ layout }, label, true);
   };
 
   return (

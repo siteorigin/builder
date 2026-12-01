@@ -1364,7 +1364,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
   useEffect(() => setShown(description), [description]);
   const update = (patch: { pageSize?: number; termArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   const backToReadyMade = async () => {
-    if (!(await confirmReadyMade(name, resolveArchivePreset(settings).chosen))) return;
+    if (!(await confirmReadyMade(collectionId, name, resolveArchivePreset(settings).chosen))) return;
     if (await update({ archiveTemplate: null }, `Show a ready-made layout on the ${name} index`)) requestAnimationFrame(() => designRef.current?.focus());
   };
   return (

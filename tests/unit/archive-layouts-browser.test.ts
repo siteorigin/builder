@@ -101,19 +101,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
     html = await render(blog(preset, language));
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${ORIGIN}/blog/`);
-    await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+    await page.waitForFunction('[...document.images].every((i) => i.complete)');
   }
   /** Each post's picture and heading, newest first, where they are drawn. */
   const posts = () =>
-    page.$$eval('article', (articles) =>
-      articles.map((a) => {
-        const box = (el: Element): Box => {
-          const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, width: r.width, height: r.height };
-        };
-        return { card: box(a), image: box(a.querySelector('img')!), title: box(a.querySelector('h2')!) };
-      })
-    );
+    page.evaluate<Array<{ card: Box; image: Box; title: Box }>>(`[...document.querySelectorAll('article')].map((a) => {
+      const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+      return { card: box(a), image: box(a.querySelector('img')), title: box(a.querySelector('h2')) };
+    })`);
   const sides = async () => (await posts()).map((p) => (p.image.x < p.title.x ? 'left' : 'right'));
 
   it.each([
@@ -154,10 +149,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
 
   it('opens a post from anywhere on its card, its Read more among it', async () => {
     await show({ layout: 'image-left', show: { readMore: true } }, 1200);
-    const hit = await page.$eval('.so-archive__more', (more) => {
-      const r = more.getBoundingClientRect();
-      return (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement).closest('a')?.getAttribute('href');
-    });
+    const hit = await page.evaluate<string>(`(() => {
+      const r = document.querySelector('.so-archive__more').getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('a')?.getAttribute('href');
+    })()`);
     expect(hit).toBe('/blog/delta/');
   }, 60_000);
 });
