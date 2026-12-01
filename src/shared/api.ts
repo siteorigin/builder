@@ -486,6 +486,11 @@ export interface ProjectSnapshot {
    * where that export went. Absent before the website's first export; null while nothing has changed since.
    */
   unexported?: UnexportedChanges | null;
+  /**
+   * Whether the live site is up to date with the project, and when and where it was last published (#2649): of the host
+   * and the Git repository the project is bound to. Null with neither; absent while not yet read, or open read-only.
+   */
+  publishStatus?: PublishStatus | null;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -901,6 +906,23 @@ export interface RecentExport {
 
 /** A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or collection's own settings. */
 export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string };
+
+/** The project's bound publishing target and how the project stands against its last publish there (#2649). */
+export interface PublishStatus {
+  /** Up to date, changes since the last publish (or one that may not have arrived), or nothing published to it yet. */
+  state: 'live' | 'changes' | 'never';
+  by: 'host' | 'git';
+  /** The host as the editor names it, or `Git`. */
+  host: string;
+  /** Where, in short: the site's address, or the repository's. */
+  site: string;
+  /** The whole address; before a host's first publish, the name of its site. */
+  address: string;
+  /** The Git branch it goes to. */
+  branch?: string;
+  /** When it was last published there (ISO 8601): absent before the first. */
+  publishedAt?: string;
+}
 
 /**
  * What changed in the website since it was last exported from this computer (#2137): the published pages and entries,

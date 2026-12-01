@@ -851,6 +851,9 @@ describe('publishing a full site (#2522, #2524)', () => {
     // The host has it: the receipt is the new deployment's, with its check.
     expect(host.servers).toHaveLength(2);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
+    // And so it is what is live now, with a version of its own (#2649).
+    expect(c.snapshot()!.publishStatus).toMatchObject({ state: 'live', publishedAt: failed.receipt.publishedAt });
+    expect(c.snapshot()!.versions!.list.filter((v) => v.name.startsWith('Published to Vercel, '))).toHaveLength(2);
   });
 
   it('checks a full site at the address visitors use, and keeps that address when closed during the check', async () => {
@@ -1383,5 +1386,182 @@ describe('searching a file of the website for secrets', () => {
     const huge = gzipSync(Buffer.alloc(65 * 1024 * 1024));
     expect(secretInFile('data.bin.gz', huge, [secret])).toMatch(/too much to search for your secrets/);
     expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
+  });
+});
+
+describe('whether the live site is up to date (#2649)', () => {
+  const status = (c: InstanceType<typeof Controller>) => c.snapshot()!.publishStatus;
+  const published = (c: InstanceType<typeof Controller>) => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+  const rename = async (c: InstanceType<typeof Controller>, name: string) => expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
+  const ROW = 'Published to Netlify, bookshop.netlify.app';
+
+  it('goes from never published to live, to changes not published after an edit, and lists a version for every delivery', async () => {
+    const { c, dir } = await bound();
+    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop' });
+    expect(published(c)).toEqual([]);
+
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.warnings.join(' ')).not.toContain('Saved versions');
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, publishedAt: first.receipt.publishedAt });
+    expect(published(c)).toEqual([ROW]);
+    const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+
+    await rename(c, 'Bookshop & Café');
+    expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(status(c)).toMatchObject({ state: 'live' });
+
+    // The same website again is a delivery of its own, and so is the next change.
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    await rename(c, 'Bookshop & Café');
+    expect((await publish(c, 'p3')).ok).toBe(true);
+    expect(published(c)).toEqual([ROW, ROW, ROW]);
+
+    // Restoring what was live first and publishing it puts it back.
+    const key = c.snapshot()!.workspaceKey;
+    const review = (await c.reviewVersion(original.id, key)).review!;
+    expect((await c.restoreVersion(original.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, key)).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toHaveLength(4);
+
+    // A publish says nothing of the website export, and is still there at the next opening.
+    expect(c.snapshot()!.unexported).toBeUndefined();
+    await c.close();
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'live', by: 'host' }));
+    expect((await again.c.hostingSetBinding(null)).ok).toBe(true);
+    expect(status(again.c)).toBeUndefined();
+  });
+
+  it('records nothing for a publish that did not go live, and calls the site changed after one whose outcome is unknown', async () => {
+    const { c, host, builder } = await bound();
+    host.duringUpload = async () => {
+      expect(c.hostingCancel('p1')).toBe('requested');
+    };
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'cancelled' });
+    c.hostingServerBuilder = builder;
+    expect(status(c)).toMatchObject({ state: 'never' });
+    expect(published(c)).toEqual([]);
+
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    host.duringUpload = async () => {
+      c.hostingCancel('p3');
+      throw new Error('socket hang up');
+    };
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect(published(c)).toEqual([ROW]);
+    // Refused by the host: nothing is listed, and what it holds is as it was.
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    host.duringUpload = async () => {
+      throw new HostingError('failed', 'The host is full.');
+    };
+    expect(await publish(c, 'p5')).toMatchObject({ ok: false, code: 'failed' });
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toEqual([ROW, ROW]);
+  });
+
+  it('does not call the site live when the project closed while a publish was being sent', async () => {
+    const { c, dir, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    let sending!: () => void;
+    const reached = new Promise<void>((r) => (sending = r));
+    host.duringUpload = async (request) => {
+      // Said before anything is sent, so an app stopped here says so at its next opening.
+      expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'publish-history.json'), 'utf8')).host.unconfirmed).toBe(true);
+      sending();
+      await new Promise((_resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('socket hang up')), { once: true }));
+    };
+    const run = publish(c, 'p2');
+    await reached;
+    await c.close();
+    await run;
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'changes' }));
+  });
+
+  it('does not call the site live after a deployment the host confirmed without saying where', async () => {
+    const { c, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const adapter = host.adapter;
+    c.hostingProviders = { netlify: { ...adapter, deployFiles: async (token, request) => ({ ...(await adapter.deployFiles(token, request)), url: '' }) } };
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'failed' });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect(published(c)).toEqual([ROW]);
+  });
+
+  it('sends nothing once another app has taken the project over while the publish was marked', async () => {
+    const { c, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const real = ProjectSession.prototype.whileOwner;
+    env.duringBuild = async () => {
+      vi.spyOn(ProjectSession.prototype, 'whileOwner').mockImplementationOnce(async function (this: InstanceType<typeof ProjectSession>, fn) {
+        const done = await real.call(this, fn);
+        vi.spyOn(this, 'stillOwner').mockResolvedValue(false);
+        return done;
+      });
+    };
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'read-only' });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('tells the editor of a target as it is chosen and let go, with no change to the project', async () => {
+    const { c, sent } = await bound();
+    const told = () => sent.flatMap((m) => ((m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[0] === 'project:changed' ? [(m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[1]] : []));
+    expect(told().some((p) => p.fields?.publishStatus)).toBe(true);
+    expect((await c.hostingSetBinding(null)).ok).toBe(true);
+    expect(told().some((p) => p.dropped?.includes('publishStatus'))).toBe(true);
+  });
+
+  it('keeps what was sent, not what the project held by the time the host answered', async () => {
+    const { c, host } = await bound();
+    host.duringUpload = async () => void (await rename(c, 'Edited during the upload'));
+    const sent = await publish(c, 'p1');
+    expect(sent).toMatchObject({ ok: true, laterEdits: true });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    // Its version holds what was sent too.
+    const row = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+    const review = (await c.reviewVersion(row.id, c.snapshot()!.workspaceKey)).review!;
+    expect((await c.restoreVersion(row.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, c.snapshot()!.workspaceKey)).ok).toBe(true);
+    expect(c.snapshot()!.state.site.name).toBe('Bookshop');
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(status(c)).toMatchObject({ state: 'live' });
+  });
+
+  it('sees a file written by hand changed since the publish', async () => {
+    const { c, dir } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    // A folder of the author's inside the library's, whatever its files are named.
+    mkdirSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
+    writeFileSync(join(dir, 'static', 'assets', 'manuals', 'guide-deadbeef.pdf'), 'guide\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+    // In the library's folder too, under a name no import has.
+    writeFileSync(join(dir, 'static', 'assets', 'handbook.pdf'), 'handbook\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'assets', 'handbook.pdf'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+    writeFileSync(join(dir, 'static', 'notes.txt'), 'Opening hours\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'notes.txt'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
   });
 });
