@@ -708,6 +708,53 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
   });
 });
 
+describe('the site’s own header and footer on a page in another language, as the export prerenders it (issue #2841)', () => {
+  mkdirSync(resolve('.tmp'), { recursive: true });
+  /** Each wrapper around a shared part, as the page's HTML opens it. */
+  const wrappers = (html: string) => html.match(/<div class="so-shell-language"[^>]*>/g) ?? [];
+  /** The mark on the menu button's name, inside the header. */
+  const menuMark = (html: string) => /class="so-header__toggle[\s\S]*?<span class="so-visually-hidden"([^>]*)>/.exec(html)?.[1] ?? 'none';
+  const english = '<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">';
+  const unmarked = '<div class="so-shell-language" style="display: contents">';
+
+  /** An English site whose About page is in Arabic, with no Arabic header or footer of its own. */
+  function arabicAbout() {
+    const base = fresh();
+    const s = apply(base, { type: 'page.update', pageId: byTitle(base, 'About').id, language: 'ar' });
+    return { s, ar: routeId(byTitle(s, 'About').route) };
+  }
+
+  it('says the English header and footer are English, left to right, on an Arabic page, and nothing on an English one', async () => {
+    const { s, ar } = arabicAbout();
+    const files = generateProject(s);
+    expect(files.has(`${RUNTIME_DIR}/ShellLanguage.svelte`)).toBe(true);
+    const page = await prerender(files);
+    const arabic = page(ar);
+    expect(wrappers(arabic)).toEqual([english, english]);
+    // The header sits inside its wrapper and the footer inside its own; the page between them keeps the page's language.
+    expect(arabic.indexOf(english)).toBeLessThan(arabic.indexOf('<header'));
+    expect(arabic.lastIndexOf(english)).toBeGreaterThan(arabic.indexOf('<main id="main">'));
+    expect(arabic).toContain('<main id="main">');
+    // The menu button's name is the Arabic wording: it says so inside the English header.
+    expect(menuMark(arabic)).toBe(' lang="ar"');
+    const home = page('/');
+    expect(wrappers(home)).toEqual([unmarked, unmarked]);
+    expect(menuMark(home)).toBe('');
+  });
+
+  it('adds nothing to a part with a version in the page’s language, nor on a site in one language', async () => {
+    const { s, ar } = arabicAbout();
+    const localized = apply(s, { type: 'shell.localize', part: 'header', language: 'ar' });
+    const files = generateProject(localized);
+    // The Arabic header is the page's own; the footer is still the English one.
+    expect(wrappers((await prerender(files))(ar))).toEqual([english]);
+    expect(files.get('src/routes/+layout.svelte')).not.toContain('shellHeaderLang ');
+    const one = generateProject(fresh());
+    expect(one.get('src/routes/+layout.svelte')).not.toContain('SoShellLanguage');
+    expect(one.has(`${RUNTIME_DIR}/ShellLanguage.svelte`)).toBe(false);
+  });
+});
+
 describe('the visitor’s language selector, as the export prerenders it (issue #1868)', () => {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const base = globalThis as unknown as { __base?: string };
