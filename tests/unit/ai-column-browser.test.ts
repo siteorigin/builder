@@ -393,8 +393,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await open(1728, { aiOpen: true });
     const holder = (sel: string) => page!.evaluate<number>(`Math.round(document.querySelector('${sel}').getBoundingClientRect().right)`);
     // A dock control has focus as the SEO view comes in front: the panel steps aside, and focus goes to the view.
-    await page!.locator('#dock-tab-project').click();
-    await page!.locator('#dock-tab-project').focus();
+    await page!.locator('#dock-tab-inspect').click();
+    await page!.locator('#dock-tab-inspect').focus();
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     let l = await layout();
     expect([l.dock, l.ai > 0]).toEqual([0, true]);
@@ -405,7 +405,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.keyboard.press('Meta+Shift+Backslash');
     l = await layout();
     expect(l.dock).toBeGreaterThan(0);
-    expect(await state('[s.dockOpen, s.rightTab, s.workspace, s.aiOpen]')).toEqual([true, 'project', 'seo', true]);
+    expect(await state('[s.dockOpen, s.rightTab, s.workspace, s.aiOpen]')).toEqual([true, 'inspect', 'seo', true]);
     await page!.locator('#dock-tab-inspect').click();
     await expect.poll(() => page!.locator('#editor-dock .insp-workspace-note').innerText()).toBe('Nothing to inspect in the SEO view.');
     // Hidden again by the author, it stays hidden through the writer and after it.
@@ -415,10 +415,10 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await state('[s.dockOpen, s.workspace]')).toEqual([false, null]);
     // Shown on the page and put aside by the writer, it comes back on leaving, on the tab it showed.
     await page!.keyboard.press('Meta+Shift+Backslash');
-    await page!.locator('#dock-tab-project').click();
-    expect(await state('[s.dockOpen, s.rightTab]')).toEqual([true, 'project']);
+    await page!.locator('#dock-tab-inspect').click();
+    expect(await state('[s.dockOpen, s.rightTab]')).toEqual([true, 'inspect']);
     // From a dock control into the writer, focus goes to the writer too.
-    await page!.locator('#dock-tab-project').focus();
+    await page!.locator('#dock-tab-inspect').focus();
     await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.post-writer-holder')`)).toBe(true);
     l = await layout();
@@ -426,12 +426,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await holder('.post-writer-holder')).toBe(1728 - l.ai);
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
     expect((await layout()).dock).toBeGreaterThan(0);
-    expect(await page!.locator('#dock-tab-project').getAttribute('aria-selected')).toBe('true');
+    expect(await page!.locator('#dock-tab-inspect').getAttribute('aria-selected')).toBe('true');
   });
 
   it('puts focus in Site settings when the command menu, opened from the right panel, opens it there (#2899)', async () => {
     await open(1440);
-    await page!.locator('#dock-tab-project').focus();
+    await page!.locator('#dock-tab-inspect').focus();
     await page!.keyboard.press('Meta+k');
     await page!.locator('.cmdk').waitFor();
     await page!.locator('.cmdk [role="option"]', { hasText: 'Site settings' }).first().click();
@@ -441,7 +441,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
 
   it('keeps the right panel owed when a one-panel window leaves a workspace for a list, and brings it back with the room (#2899)', async () => {
     await open(1440);
-    await page!.locator('#dock-tab-project').click();
+    await page!.locator('#dock-tab-inspect').click();
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     expect((await layout()).dock).toBe(0);
     await page!.setViewportSize({ width: 800, height: 860 });
@@ -452,7 +452,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     // The room for both brings the panel back beside Layers, on its tab.
     await page!.setViewportSize({ width: 1440, height: 860 });
     await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
-    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside, s.rightTab]')).toEqual(['layers', true, false, 'project']);
+    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside, s.rightTab]')).toEqual(['layers', true, false, 'inspect']);
   });
 
   it('brings the AI back with an owed right panel when the window widens again after a one-panel zoom (#2899)', async () => {
