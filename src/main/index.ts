@@ -186,7 +186,7 @@ const aiJournal = automated ? installAiJournal(globalThis) : null;
 // And may serve a source's pictures on this computer, which a sync never fetches from otherwise (sources/test-hosts.ts).
 if (automated) installSourceTestHosts(globalThis);
 // And may stand a test's own adapter in for a hosting provider, which a publish otherwise calls (hosting/test-hook.ts).
-if (automated) installHostingTestHook(globalThis, controller.hostingProviders);
+if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
 const deadlineFetch: typeof fetch | undefined = aiJournal ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init)) : undefined;

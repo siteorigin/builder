@@ -49,6 +49,9 @@ const ENTRY = [
   // The project changed meanwhile (by a collaborator, say), for a test to send.
   "window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));",
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
+  'window.__getProject = () => useStore.getState().snapshot.state;',
+  // The project opened read-only (another window has it, say), for a test to send.
+  'window.__setReadOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
   // The recent exports the main process lists after an export, or a later check of its pages, for a bridge to send.
   'window.__setRecent = (recentExports) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, recentExports } })));'
 
@@ -271,7 +274,9 @@ const GIT_BRIDGE = `
  * The bridge for Publish to web (#2497): Netlify connected, the project publishing to its site test-studio, and each
  * publish held until the test settles it (window.__settlePublish). Every publish asked for, every Cancel publish, and
  * every address opened are kept on window.__publishes and window.__calls; what is copied, on window.__copied. What the
- * main process sends (a publish's stages) is sent by the test with window.__emit.
+ * main process sends (a publish's stages) is sent by the test with window.__emit. An edit (Static site or Full site,
+ * #2525) is kept on window.__applied and lands on the project as the main process would send it back; the endpoints a
+ * static site would stop at are window.__routes.
  */
 const HOSTING_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -341,9 +346,22 @@ const HOSTING_BRIDGE = `
     : key === 'hostingSetBinding' ? (target) => new Promise((resolve) => { window.__calls.push(['bind', target]); window.__settleBind = () => resolve({ ok: true, binding: (window.__binding = { id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
-    : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
+    : key === 'staticExportEndpoints' ? async () => {
+        // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
+        if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
+        return { ok: true, routes: window.__routes ?? [], complete: window.__complete ?? true };
+      }
+    : key === 'apply' ? async (batch, opts) => {
+        window.__applied.push({ operations: batch.operations, opening: opts?.opening, label: opts?.label });
+        const site = { ...window.__getProject().site };
+        for (const op of batch.operations) if (op.type === 'site.update' && 'deployTarget' in op) op.deployTarget === 'node' ? (site.deployTarget = 'node') : delete site.deployTarget;
+        window.__setProject({ ...window.__getProject(), site });
+        return { ok: true, revision: 2, results: batch.operations.map(() => ({})) };
+      }
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
+  window.__applied = [];
+  window.__releaseScans = () => ((window.__scanHeld = false), (window.__scansHeld ?? []).splice(0).forEach((r) => r()));
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
   window.__cf = {
     accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
@@ -1622,7 +1640,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const asked = await lastPublish();
     expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
-    // A static site, the only way the shell publishes (#2521 brings the full site's choice).
+    // A static site, as the project is set (#2525).
     expect(asked.mode).toBe('static');
     expect(asked.published).toEqual(expect.arrayContaining([expect.any(String)]));
     expect(await banner()).toContain('Preparing your website…');
@@ -1764,18 +1782,186 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
   });
 
-  it('opens a Node.js server on Export files, and Publish to web says to export it', async () => {
+  const radio = (name: string) => page.getByTestId('publish-mode').getByRole('radio', { name });
+  const full = () => {
     const start = blank();
-    await open({ state: { ...start, site: { ...start.site, deployTarget: 'node' } } });
-    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+    return { ...start, site: { ...start.site, deployTarget: 'node' as const } };
+  };
+
+  it('opens a full site on Publish to web, and publishes it as a full site to a target chosen for one (#2525)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('false');
+    expect(await page.getByTestId('publish-mode').innerText()).toContain('server code');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const asked = await lastPublish();
+    expect(asked.mode).toBe('full');
+    expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
+    // Once its check at the host begins, the host has it: it says so, and can no longer be called off.
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'smoke' })`);
+    await expect.poll(banner).toContain('Checking the live website…');
+    expect(await page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' }).getAttribute('aria-disabled')).toBe('true');
+    const receipt = { ...RECEIPT, mode: 'full', smoke: { status: 'passed', checks: [] } };
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    // Export files still builds it as a Node.js server to run by hand.
+    await tab('Export files').click();
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
-    await tab('Publish to web').click();
-    const note = page.getByTestId('publish-node');
-    expect(await note.innerText()).toContain('This website runs as a Node.js server.');
-    expect(await page.getByTestId('publish-target').count()).toBe(0);
-    await note.getByRole('button', { name: 'Go to Export files' }).click();
-    await expect.poll(() => tab('Export files').getAttribute('aria-selected')).toBe('true');
-    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Export files');
+  });
+
+  it('switches between Static site and Full site as an edit, and asks for a target of the right kind (#2525)', async () => {
+    await open();
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await radio('Full site').click();
+    // The same edit Site settings › Deployment makes, for the project the dialog was opened on.
+    await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish as a full site' }]);
+    await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // The site chosen for the static site is never published to as a full site: another is asked for.
+    // No host has its own controls to choose one here yet (#2499–#2501): it says so, and where to go instead.
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('This site was chosen for a static site. Choosing a site for the full site at Netlify isn’t available in this version yet: export it under Export files');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Back to Static site from the dialog: the reverse edit, checked for endpoints first.
+    await radio('Static site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
+    expect(await page.evaluate('window.__applied[1]')).toEqual({ operations: [{ type: 'site.update', deployTarget: 'static' }], opening: 'w1', label: 'Publish as a static site' });
+    await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    // Changed elsewhere (an undo, or Site settings): the choice follows the project.
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+    await page.evaluate('window.__setProject({ ...window.__getProject(), site: (({ deployTarget, ...site }) => site)(window.__getProject().site) })');
+    await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
+    // Full site again with the keyboard, as a radio group goes.
+    await radio('Static site').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(3);
+    expect(await page.evaluate('window.__applied[2].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
+  });
+
+  it('shows Full site unavailable at a host that takes static sites only, saying why (#2525)', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    const hosts = page.getByTestId('publish-hosts');
+    await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
+    // Its adapter here declares a Pages project, for a static site, alone.
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Full site isn’t available at Cloudflare: it takes a static site only from SiteOrigin Builder for now.');
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
+    // Netlify takes one.
+    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-full-unavailable').count()).toBe(0);
+  });
+
+  it('makes Static site unavailable while an endpoint needs a server, naming it (#2525)', async () => {
+    await open({ state: full(), setup: "window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    const why = page.getByTestId('publish-static-blocked');
+    expect(await why.innerText()).toContain('Static site isn’t available: the API endpoint /api/hello isn’t set to prerender, so it needs a server.');
+    await radio('Static site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    // The full site still publishes.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('never lets Static site be chosen before the endpoints are known, nor Full site before the host’s capabilities are (#2525)', async () => {
+    await open({ state: full(), setup: "window.__scanHeld = true; window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    // The opening scan is still on its way: choosing Static site asks again, and waits for the answer.
+    await radio('Static site').click();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    await page.evaluate('window.__releaseScans()');
+    await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps Full site when the endpoints could not all be read (#2525)', async () => {
+    await open({ state: full(), setup: "window.__complete = false; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await radio('Static site').click();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // Read whole, it changes.
+    await page.evaluate('window.__complete = true');
+    await radio('Static site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+  });
+
+  it('changes nothing when the dialog closed while Static site was checked (#2525)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate('window.__scanHeld = true');
+    await radio('Static site').click();
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+    await page.evaluate('window.__releaseScans()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+  });
+
+  it('says it is checking a host before offering Full site there (#2525)', async () => {
+    const held = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' ? async () => (await new Promise((r) => (window.__releaseStatus = r)), 0) ||");
+    expect(held).not.toBe(HOSTING_BRIDGE);
+    await open({ bridge: held });
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Checking whether Vercel takes a full site…');
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    await page.evaluate('window.__releaseStatus()');
+    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('never publishes a static site while an endpoint needs a server, even one found as it starts (#2525)', async () => {
+    await open({ setup: "window.__routes = ['/api/hello'];" });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    const described = (await publishButton().getAttribute('aria-describedby'))!.split(' ');
+    expect(await page.evaluate<string[]>(`${JSON.stringify(described)}.map((id) => document.getElementById(id)?.textContent ?? '')`)).toEqual(expect.arrayContaining([expect.stringContaining('/api/hello isn’t set to prerender')]));
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // One that arrives once Publish is asked for (its edits saved) stops it before the host is asked.
+    await page.evaluate('window.__routes = []; window.dispatchEvent(new Event("focus"))');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    await page.evaluate("window.__routes = ['/api/late']");
+    await release.evaluate((r: () => void) => r());
+    await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
+    expect(await page.getByTestId('publish-static-blocked').innerText()).toContain('/api/late');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Focus goes to why: Static site is unavailable.
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('publish-static-blocked');
+  });
+
+  it('publishes nothing when the way it goes out changed while its edits were saved (#2525)', async () => {
+    await open();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await publishButton().click();
+    // An undo in another window, say, sets it to run as a server before the publish is asked for.
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await release.evaluate((r: () => void) => r());
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('unsupported-target');
+    expect(await outcome.innerText()).toContain('How the website is published changed before publishing started');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
+  it('keeps the way it goes out as it is while the project is read-only (#2525)', async () => {
+    await open();
+    await page.evaluate("window.__setReadOnly('Another window has this project open.')");
+    await expect.poll(() => page.evaluate('document.querySelector(".publish-mode-control").disabled')).toBe(true);
+    await radio('Full site').click({ force: true });
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
   });
 
   it('opens on Export files when asked for Client review pages, or for the files', async () => {

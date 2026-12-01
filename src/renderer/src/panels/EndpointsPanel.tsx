@@ -173,9 +173,9 @@ export function EndpointsPanel() {
         <p className="ep-note" role="note">
           This site is exported as a static website, which can’t run endpoints.{' '}
           <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
-            Choose Node.js server
+            Choose Full site
           </button>{' '}
-          under Deployment to export them, or add <code>export const prerender = true</code> to one that answers the same every time.
+          under Deployment to publish or export them, or add <code>export const prerender = true</code> to one that answers the same every time.
         </p>
       )}
       {listError ? (

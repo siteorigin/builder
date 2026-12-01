@@ -133,7 +133,7 @@ describe('in an AI turn with Developer mode on', () => {
       (req) => {
         const r = lastResult(req);
         expect(r).toMatchObject({ ok: true, endpoints: [], deployTarget: 'static' });
-        expect(r.deployNote).toMatch(/Node\.js server/);
+        expect(r.deployNote).toMatch(/Full site deployment/);
         return [call('c2', 'create_endpoint', { route: '/api/solar-lead', language: 'ts', text: LEAD_CODE })];
       },
       (req) => {

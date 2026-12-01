@@ -72,4 +72,24 @@ describe('the hosting test hook', () => {
     expect(() => hook.use('github', fake)).toThrow('not a hosting provider');
     expect(() => hook.use('vercel', { ...fake, deployFiles: undefined } as never)).toThrow('deployFiles');
   });
+
+  it('answers a full site’s check at the host with the test’s own fetch, and asks the network again once done (#2525)', async () => {
+    const smoke: { fetch?: typeof fetch } = {};
+    const hook = installHostingTestHook({}, {}, smoke);
+    // Installing it changes nothing on its own.
+    expect(smoke).toEqual({});
+    const answer: typeof fetch = async () => new Response('ok');
+    hook.smokeFetch(answer);
+    expect(smoke.fetch).toBe(answer);
+    hook.smokeFetch(null);
+    expect(Object.hasOwn(smoke, 'fetch')).toBe(false);
+    // One the controller had of its own comes back.
+    const own: typeof fetch = async () => new Response('own');
+    const kept = { fetch: own };
+    const again = installHostingTestHook({}, {}, kept);
+    again.smokeFetch(answer);
+    again.smokeFetch(null);
+    expect(kept.fetch).toBe(own);
+    expect(() => again.smokeFetch('nope' as never)).toThrow('a function, or null');
+  });
 });

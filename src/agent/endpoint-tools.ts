@@ -125,7 +125,7 @@ export const TEST_ENDPOINT_ARGS = z
   })
   .strict();
 
-const NODE_NOTE = 'An endpoint answers when the site is built as a Node.js server (Site settings, Deployment); a static website prerenders it once, or the export stops.';
+const NODE_NOTE = 'An endpoint answers when the site is built as a full site (Site settings, Deployment: Full site); a static site prerenders it once, or the export stops.';
 
 export const LIST_ENDPOINTS_DESCRIPTION = `List the site's own API endpoints (its +server.ts and +server.js files under src/routes/api/, by route, with the request methods each appears to handle), how the site is deployed, and its environment variables: each name, and whether it has a local value on this computer (never the value). ${NODE_NOTE}`;
 export const LIST_ENDPOINTS_BRIEF = 'The API endpoints under /api/, the deployment, and the variables (names, and whether each has a local value).';
@@ -244,7 +244,7 @@ export async function runListEndpoints(host: ToolHost): Promise<ToolOutcome> {
     content: {
       endpoints: r.endpoints.map((e) => ({ file: e.file, route: e.route, language: e.language, methods: e.methods })),
       deployTarget: node ? 'node' : 'static',
-      ...(node ? {} : { deployNote: 'The site is built as a static website: an endpoint that answers each request differently needs the Node.js server deployment (site.update deployTarget "node"), or the export stops.' }),
+      ...(node ? {} : { deployNote: 'The site is built as a static site: an endpoint that answers each request differently needs the Full site deployment (site.update deployTarget "node"), or the export stops.' }),
       variables: r.environment.variables.map((v) => ({ name: v.name, declared: v.declared, hasLocalValue: v.local })),
       ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Endpoints. You never see values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js: a name declared here must also be declared there.' } : {})
