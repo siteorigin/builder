@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNetlifyAdapter, NETLIFY_API, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
+import { createNetlifyAdapter, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { BOOT, ENTRY, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -416,6 +416,38 @@ describe('Netlify: sites', () => {
     net.intercept = (r) => (r.method === 'POST' ? { status: 408 } : undefined);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
     expect(posts()).toBe(sent + 1);
+  });
+});
+
+describe('Netlify: who can see a site (#2815)', () => {
+  it('reads a site private to its team from its Project visibility, and nothing else as private', () => {
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: false })).toBe('team');
+    expect(netlifyVisitorAccess({ sso_login: false, sso_login_context: 'all' })).toBe('public');
+    // The sign-in asked on previews alone leaves production open.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('public');
+    // Behind its own password, the author's choice (#2620): not said here.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: true })).toBe('unknown');
+    // Not said at all, or said in another way: not known.
+    expect(netlifyVisitorAccess({ id: 'site_1' })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: true })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: 'true', sso_login_context: 'all' })).toBe('unknown');
+    expect(netlifyVisitorAccess(null)).toBe('unknown');
+  });
+
+  it('asks the site who can see it, and opens it to anyone with the field a site is made with', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'PATCH' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, sso_login_context: 'all', has_password: false } } : undefined);
+    expect(await a.openToVisitors!(TOKEN, target)).toBe('public');
+    expect(net.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/sites/site_1', json: { sso_login: false } });
+    // A member who may not change it is told who can.
+    net.intercept = (r) => (r.method === 'PATCH' ? { status: 403, json: { message: 'Forbidden' } } : undefined);
+    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/A team Owner can.*Who can see it/) });
+    net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
+    expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
   });
 });
 
