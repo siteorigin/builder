@@ -25,7 +25,7 @@ describe('site details and search settings (#1494)', () => {
     const settings = ms.filter((m) => m.field.setting).map((m) => [m.field.where, m.field.section, m.field.label]);
     expect(settings).toEqual([
       ['Site details', 'Site details', 'Site name'],
-      ['Site details', 'Site details', 'Default description'],
+      ['Site details', 'Site details', 'Default search description'],
       ['About', 'Search & sharing', 'Search description'],
       ['Contact', 'Search & sharing', 'Search description']
     ]);

@@ -298,7 +298,7 @@ describe('opening a setting the AI located (#1949)', () => {
   it('opens a site, page or entry setting where the editor edits it, once it is checked to still be there', () => {
     const state = createStarterState('business', 'Test Studio', false);
     const about = Object.values(state.pages).find((p) => p.title === 'About')!;
-    const site = { destination: { kind: 'site' as const, field: 'favicon' as const }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] };
+    const site = { destination: { kind: 'site' as const, field: 'favicon' as const }, path: ['Site settings', 'Site details', 'Images', 'Favicon'] };
     expect(locationTarget(state, null, site)).toEqual({ destination: site.destination });
     const page = { destination: { kind: 'pageSeo' as const, pageId: about.id, field: 'socialImage' as const }, path: ['About', 'Search & sharing', 'Sharing image'] };
     expect(locationTarget(state, null, page)).toEqual({ destination: page.destination });

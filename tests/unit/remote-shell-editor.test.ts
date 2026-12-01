@@ -915,11 +915,12 @@ describe('the host’s AI (#769)', () => {
     expect([...session.remoteRightTabs('viewer')].sort()).toEqual(['inspect', 'styles']);
     expect(session.remoteRightTabs(undefined).has('chat')).toBe(false);
     // A copy editor (#1318) has the Inspector alone, and the pages and their layers with nothing to insert, and both
-    // editing roles the Content and SEO views (#2187).
+    // editing roles the Content and SEO views (#2187). A viewer and a collaborator have Site settings, whose Site
+    // details they had in Site styles (#2894); a copy editor never had it.
     expect([...session.remoteRightTabs('copy-editor')]).toEqual(['inspect']);
     expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages']);
+    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo', 'site']);
+    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages', 'site']);
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {

@@ -2146,8 +2146,8 @@ describe('read-only questions (#203)', () => {
     const { result } = await run('Where do I set the site favicon, the public website URL, and the About page’s link preview image?', { mode: 'ask' });
     expect(result).toMatchObject({ status: 'no-changes', summary: answer });
     expect(result?.locations).toEqual([
-      { destination: { kind: 'site', field: 'favicon' }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] },
-      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site styles', 'Site details', 'Website', 'Public URL'] },
+      { destination: { kind: 'site', field: 'favicon' }, path: ['Site settings', 'Site details', 'Images', 'Favicon'] },
+      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site settings', 'Site details', 'Website', 'Public URL'] },
       { destination: { kind: 'pageSeo', pageId: about.id, field: 'socialImage' }, path: ['About', 'Search & sharing', 'Sharing image'] }
     ]);
     // The check asks the model to link what it said, keeping its guidance, and never to talk about its tools.

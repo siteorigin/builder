@@ -154,7 +154,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     ''
   );
   const url = publicUrl(site);
-  lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site styles › Site details)'}`);
+  lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site settings › Site details)'}`);
   lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
   if (bound) {
     const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;

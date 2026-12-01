@@ -194,7 +194,8 @@ const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: str
   { field: 'language', label: 'Languages', keywords: 'site details language multilingual rtl right to left direction locale', icon: <Languages /> },
   { field: 'favicon', label: 'Favicon', keywords: 'site details browser tab icon', icon: <AppWindow /> },
   { field: 'socialImage', label: 'Social sharing image', keywords: 'site details open graph og image link preview facebook twitter', icon: <ImageIcon /> },
-  { field: 'identity', label: 'Publisher', keywords: 'site details organization person business logo profiles contact address telephone email hours schema', icon: <Building2 /> }
+  // Not named Publisher, so typing "Publish" still finds Publish first.
+  { field: 'identity', label: 'Who publishes the site', keywords: 'site details publisher published by organization person business logo profiles contact address telephone email hours schema', icon: <Building2 /> }
 ];
 
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
@@ -486,6 +487,8 @@ export function CommandMenu() {
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
+    if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in Site settings';
+    if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
     if (workspace === 'write' && (c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not while writing a post';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;

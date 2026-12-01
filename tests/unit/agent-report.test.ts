@@ -204,8 +204,9 @@ describe('change descriptions', () => {
     expect(viewOf(/^Replaced the site style .+ with “Accent”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.accent' });
     expect(viewOf(/^Added the site style “Gap”$/)).toEqual({ kind: 'siteStyles', section: 'tok-custom', tokenId: expect.any(String) });
     expect(viewOf(/^Removed the site style /)).toEqual({ kind: 'siteStyles', section: 'tok-custom' });
-    // Site settings are one entry for each section of Site styles they are in; the header menu order has none.
-    expect(viewOf(/^Changed the site name and language$/)).toEqual({ kind: 'siteStyles', section: 'site-settings' });
+    // Site details is one entry, in Site settings at the first field changed (#2894); the other site settings one entry
+    // for each section of Site styles they are in; the header menu order has none.
+    expect(viewOf(/^Changed the site name and language$/)).toEqual({ kind: 'siteSettings', group: 'details', field: 'name' });
     expect(viewOf(/^Changed the site llms\.txt$/)).toEqual({ kind: 'siteStyles', section: 'site-agents' });
     expect(after.site.crawlerPolicy).toMatchObject({ preset: 'block-ai-training' });
     expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteStyles', section: 'site-crawlers' });

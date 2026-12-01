@@ -114,7 +114,7 @@ const formNote = latest.locator('.export-note-line', { hasText: 'Lookbook: the c
 const urlNote = latest.locator('.export-note-line', { hasText: 'No public site URL is set' });
 assert.equal(await formNote.count(), 1, 'the export names the form visitors cannot send');
 assert.equal(await urlNote.count(), 1, 'the export says it has no public URL');
-assert.match(await urlNote.innerText(), /add it as the Public URL in Site styles › Site details/, 'the note names where the field is');
+assert.match(await urlNote.innerText(), /add it as the Public URL in Site settings › Site details/, 'the note names where the field is');
 assert.equal(await formNote.getByRole('button', { name: 'Go to form' }).count(), 1);
 assert.equal(await urlNote.getByRole('button', { name: 'Go to Public URL' }).count(), 1);
 // The form's note leads the notes: failed enquiries matter most.
@@ -123,7 +123,7 @@ await modal.screenshot({ path: join(SHOTS, 'export-readiness-result.png') });
 await formNote.getByRole('button', { name: 'Go to form' }).click();
 await expectAtForm('from the export result');
 
-step('reopened, the export keeps the notes that lead somewhere; Go to Public URL opens Site details on the field, focused');
+step('reopened, the export keeps the notes that lead somewhere; Go to Public URL opens Site settings on the field, focused');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 const kept = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
@@ -131,19 +131,17 @@ await kept.locator('.export-note-line', { hasText: 'No public site URL is set' }
 assert.equal(await kept.locator('.export-note-line').count(), 2, 'the form and the public URL, and not the notes with nothing to fix');
 await kept.locator('.export-note-line', { hasText: 'No public site URL is set' }).getByRole('button', { name: 'Go to Public URL' }).click();
 await modal.waitFor({ state: 'detached' });
-const detailsHead = win.locator('#dock-panel-styles button.section-head', { hasText: 'Site details' });
-await eventually(async () => assert.equal(await detailsHead.getAttribute('aria-expanded'), 'true', 'Site details is open'));
-const urlField = win.locator('#dock-panel-styles').getByRole('textbox', { name: 'Public URL', exact: true });
+const urlField = win.locator('.site-settings-view').getByRole('textbox', { name: 'Public URL', exact: true });
 await eventually(async () => assert.equal(await isFocused(urlField), true, 'the Public URL field has focus'));
-assert.equal(await urlField.isVisible(), true, 'Site styles is shown');
+assert.equal(await urlField.isVisible(), true, 'Site settings is shown');
 
 step('a public URL saved since says the website needs exporting again');
 await urlField.fill('https://lookbook.example');
 await urlField.press('Tab');
 await eventually(() => assert.equal(site().baseUrl, 'https://lookbook.example'));
-const urlHint = win.locator('#dock-panel-styles .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).locator('.field-hint');
+const urlHint = win.locator('.site-settings-view .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).locator('.field-hint');
 await eventually(async () => assert.equal(await urlHint.innerText(), 'Export again to include it'));
-await win.locator('#dock-panel-styles .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('button', { name: 'About Public URL' }).click();
+await win.locator('.site-settings-view .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('button', { name: 'About Public URL' }).click();
 assert.match(await win.getByRole('tooltip').innerText(), /The website you last exported was built without it\./);
 await win.getByRole('button', { name: 'About Public URL' }).click();
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();

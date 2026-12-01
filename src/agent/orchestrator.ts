@@ -600,7 +600,7 @@ const ASK_LOCATE_NUDGE =
 const EDITOR_LABELS = ['Site styles', 'Site settings', 'Site details', 'Publisher', 'Colors', 'Light colors', 'Dark colors', 'Basics', 'Text styles', 'Buttons', 'Site search', 'AI agents', 'Crawlers', 'Redirects', 'Inspector', 'Content', 'Page', 'Search & sharing', 'Structured data', 'Header & footer', 'Pages', 'Layers', 'Assets', 'Settings', 'Project health', 'SEO view', 'History', 'Versions', 'Component Studio'].map((l) => l.toLowerCase());
 
 /**
- * Whether an answer names a path through the editor ("Site styles → Site details → Favicon"), not just any arrow:
+ * Whether an answer names a path through the editor ("Site settings → Site details → Favicon"), not just any arrow:
  * a change of value ("Monthly → Annual", "$10 → $12") or a visitor's way through the site passes through none of
  * the editor's own labels. Quoted text is the site's own copy, not directions.
  */

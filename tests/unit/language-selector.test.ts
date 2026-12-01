@@ -245,10 +245,10 @@ describe('what the AI is told the selector changed', () => {
     expect(visibleReach([{ type: 'page.update', pageId: about, language: 'en-AU' }], off).shared).toBe(false);
   });
 
-  it('links the change to Site details', () => {
+  it('links the change to its field in Site settings’ Site details (#2894)', () => {
     const { s } = sessions();
     const op = { type: 'site.update', languageSelector: false } as const;
     const after = applyOperations(s, [op]);
-    expect(describeOps([op], s, after.state, after.results)).toEqual([expect.objectContaining({ label: 'Changed the site language selector', view: { kind: 'siteStyles', section: 'site-settings' } })]);
+    expect(describeOps([op], s, after.state, after.results)).toEqual([expect.objectContaining({ label: 'Changed the site language selector', view: { kind: 'siteSettings', group: 'details', field: 'languageSelector' } })]);
   });
 });

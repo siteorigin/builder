@@ -2979,11 +2979,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'settings.site-settings',
+    area: 'settings',
+    intent: 'Open the website’s own settings in a workspace of their own, and be taken to the field anything names',
+    start: 'Business site, a section of Home selected',
+    routes: ['tab:site', 'command:settings:site', 'command:details:*', 'panel:Site settings › groups'],
+    outcome: 'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; a copy editor and Content mode never have it',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/site-settings-workspace.test.ts', kind: 'unit' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'settings.site-details',
     area: 'settings',
     intent: 'Set the site’s public address, language, favicon and sharing image',
-    start: 'Business site, Site styles › Site details',
-    routes: ['panel:Site styles › Site details'],
+    start: 'Business site, Site settings › Site details',
+    routes: ['panel:Site settings › Site details'],
     outcome: 'Text the project cannot take stays in the field as an unsaved draft with the reason and a fix beside the saved value; Add https:// saves; Escape discards for the saved value; the favicon and sharing image come from the library’s visual picker',
     scenario: 'Business starter · none',
     proof: [
@@ -3026,8 +3039,8 @@ export const INTERACTIONS: Interaction[] = [
     id: 'settings.site-rename',
     area: 'settings',
     intent: 'Rename the site and have its name change everywhere',
-    start: 'Business site, Site styles › Site details',
-    routes: ['panel:Site styles › Site details › Site name', 'inspector:Footer › Use the site name'],
+    start: 'Business site, Site settings › Site details',
+    routes: ['panel:Site settings › Site details › Site name', 'inspector:Footer › Use the site name'],
     outcome: 'The header’s brand, the footer’s brand and copyright line change in the live and the exported website; a footer name of the author’s own is kept and said so, and can follow the site name again',
     scenario: 'Business starter · none',
     proof: [
