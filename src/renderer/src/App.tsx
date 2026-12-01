@@ -6,6 +6,7 @@ import { Welcome } from './Welcome';
 import { DamagedProjectModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
 import { Toasts, openDialogs, openMenus } from './components/ui';
+import { dismissTooltip } from './components/Tooltip';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { FormRoutingHost } from './components/FormRoutingHost';
 import { forgetComponentThumbs } from './components/ComponentThumb';
@@ -232,6 +233,8 @@ export function App() {
       // While the preview frame has focus, the editor's own keydown handler cannot see keys; the main
       // process forwards the real key presses instead. In Preview the page is the visitor's.
       api.on('input:key', (k) => {
+        // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip).
+        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && dismissTooltip()) return;
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');
         // Keys come from the preview frame, which only the editor shows: its code is loaded by then.
