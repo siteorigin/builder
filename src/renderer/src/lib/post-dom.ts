@@ -98,7 +98,6 @@ export function fillFigure(fig: HTMLElement, state: ProjectState, devUrl: string
     fc.textContent = caption;
     fig.appendChild(fc);
   }
-  fig.title = 'Click to change this picture, its description or its caption';
 }
 
 /** A table as the writer shows it: its heading row in a head of its own, every cell a line to type in. */
