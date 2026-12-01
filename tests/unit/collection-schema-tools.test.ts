@@ -1212,7 +1212,7 @@ describe('in an AI turn', () => {
         expect(req.tools.map((t) => t.name)).not.toContain('upsert_collection_entry');
         expect(req.system).toMatch(/widening does help[^\n]*never answer that you cannot/);
         expect(req.system).toMatch(/Posts, blog posts and news items are entries of the "posts" collection[^\n]*widen[^\n]*upsert_collection_entry/);
-        expect(JSON.stringify(req.tools.find((t) => t.name === 'request_clarification')!.parameters)).toMatch(/writing a collection.s entries or posts/);
+        expect(JSON.stringify(req.tools.find((t) => t.name === 'request_clarification')!.parameters)).toMatch(/entries and posts too/);
         return [call('w1', 'request_clarification', { question: 'Writing posts changes the Posts collection, beyond this layout. Allow it?', widenScope: true })];
       },
       (req) => {
