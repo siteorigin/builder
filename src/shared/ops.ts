@@ -8,6 +8,7 @@ import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PR
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
+import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
@@ -872,7 +873,13 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Relabel one of those links.'),
-    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Default false.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Applies to the mode the site is left in: Public\'s defaults to false, and Coming soon and Maintenance share one that defaults to true; each is kept while the other applies.'),
+    visibility: z
+      .enum(SITE_VISIBILITY_MODES as [SiteVisibilityMode, ...SiteVisibilityMode[]])
+      .optional()
+      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back.'),
+    holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance. "" restores the mode\'s default.'),
+    holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),

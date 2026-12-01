@@ -8,12 +8,15 @@
 import type { ArchiveTerm } from './archives';
 import type { AssetRecord, SiteDoc } from './types';
 import type { Diagnostic, EditorDestination } from './api';
+import { holdingMode, holdingNoindex } from './site-visibility';
 
 /**
- * Whether the whole site asks search engines not to list it (SiteDoc.noindex, Site visibility): every page, entry and
- * archive says noindex, and the sitemap and the files for AI agents are left out. Each document's own setting is kept.
+ * Whether the whole site asks search engines not to list it (Site visibility): every page, entry and archive says
+ * noindex, and the sitemap and the files for AI agents are left out. Each document's own setting is kept. Public reads
+ * SiteDoc.noindex; Coming soon and Maintenance read their own setting, on unless the author turned it off
+ * (shared/site-visibility.ts holdingNoindex).
  */
-export const siteNoindex = (site: Pick<SiteDoc, 'noindex'> | undefined): boolean => site?.noindex === true;
+export const siteNoindex = (site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean => (holdingMode(site) ? holdingNoindex(site) : site?.noindex === true);
 
 /** A document of the website that has metadata of its own: a page, or a collection entry. */
 export type SeoSubject = { kind: 'page'; pageId: string } | { kind: 'entry'; collectionId: string; entryId: string };
