@@ -59,6 +59,13 @@ describe('a record’s summary line in the Content list (#2869)', () => {
     expect(postSummaries(s, s.collections.tours, ['en_bare', 'en_missing']).size).toBe(0);
   });
 
+  it('shows none when the collection chose no facts for its cards, and shows a zero the record gives', () => {
+    let s = run(tours(), { type: 'collection.update', collectionId: 'tours', cardFields: [] } as EditOperation);
+    expect(postSummaries(s, s.collections.tours, ['en_en', 'en_fr', 'en_bare']).size).toBe(0);
+    s = run(tours(), { type: 'entry.update', collectionId: 'tours', entryId: 'en_fr', values: { durationMinutes: 0 } } as EditOperation);
+    expect(summary(s, 'en_fr')?.text).toBe('French · old-town · 0');
+  });
+
   it('gives an article none: it shows its date', () => {
     const s = run(tours(), { type: 'collection.update', collectionId: 'tours', kind: 'editorial' } as EditOperation);
     expect(postSummaries(s, s.collections.tours, ['en_en', 'en_fr']).size).toBe(0);
