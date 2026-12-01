@@ -53,7 +53,7 @@ import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRou
 import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, passwordDeliveryStop, passwordProtected, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
-import { protectPagesSite, protectWorkerSite } from './password-gate-worker';
+import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite } from './password-gate-worker';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -7544,7 +7544,7 @@ export class Controller {
       if (snap.unsaved) warn(snap.unsaved);
       // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
       // as a Node.js server does.
-      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export or publish the website from SiteOrigin Builder, for Cloudflare or as a Node.js server, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
+      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Builder for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
       // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -9521,11 +9521,11 @@ export class Controller {
           },
           // Asked by the adapter again just before the request that can put it live, once the files are up.
           beforeLive: async () => {
-            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
-            // say) never goes live with the one it replaced.
-            if (locked && (this.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
-              throw new HostingError('failed', 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.');
             const changed = await liveGuard();
+            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
+            // say) never goes live with the one it replaced. Read last, once nothing else is awaited before the deployment.
+            if (!changed && locked && (this.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
+              throw new HostingError('failed', 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.');
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
@@ -9741,7 +9741,7 @@ export class Controller {
       // The forms that went with it, by the same fingerprints a publish keeps (#2657).
       const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
       const forms = Object.fromEntries(websiteForms(unknown.live).slice(0, HOSTING_RECEIPT_FORMS).map((f) => [digest(f.key), digest(formPrint(f))]));
-      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
+      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(bound.mode === 'full' || passwordProtected(unknown.live.site) ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
       if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
       this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
@@ -10632,6 +10632,10 @@ export class Controller {
     // A folder that held a static website may still be sent as it is by a web server, and a Node.js server already
     // running from one that asked no password keeps sending its files until it restarts: either way the new pages would
     // go out with no password asked. Only a folder that already holds a Password protected server is updated in place.
+    // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, which an
+    // update in place would keep (#2619).
+    const strayServerFile = locked && !node && opts.update ? PAGES_SERVER_FILES.find((name) => name !== PAGES_GATE_FILE && existsSync(join(dest, name))) : undefined;
+    if (strayServerFile) return { ok: false, message: `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`, warnings: warnings() };
     if (locked && node && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.', warnings: warnings() };
     if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
     const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;

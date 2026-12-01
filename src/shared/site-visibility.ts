@@ -227,7 +227,7 @@ function passwordOnCloudflare(site: Partial<Pick<SiteDoc, 'redirectHost'>> | und
 }
 
 /** What it costs to check the password on Cloudflare (#2619), said wherever it is offered there. */
-export const CLOUDFLARE_PASSWORD_COST = 'Every visit to a page or file runs the password check, which counts against Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers. Past that, the site shows an error until the next day, unless the account is on Workers Paid.';
+export const CLOUDFLARE_PASSWORD_COST = 'Every visit to a page or file runs the password check, which counts against Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers. Past that, visitors get an error page until the next day, unless the account is on Workers Paid.';
 
 /**
  * What Site visibility says about where a password is checked, by how the site is built (SiteDoc.deployTarget) and,
@@ -237,6 +237,7 @@ export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 
   if (!passwordProtected(site)) return null;
   if (site?.deployTarget === 'node')
     return `Exported as a Node.js server, or published to a Cloudflare Worker, the website asks for the password before it sends any page, file or API endpoint. Publishing to Vercel or Netlify waits until the site is Public. On Cloudflare: ${CLOUDFLARE_PASSWORD_COST}`;
-  if (!passwordOnCloudflare(site)) return 'A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, choose Cloudflare Pages under Redirects, or build the site as a Node.js server.';
-  return `Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file: its _worker.js checks every visit. ${CLOUDFLARE_PASSWORD_COST}`;
+  if (!passwordOnCloudflare(site))
+    return 'A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, publish to Cloudflare Pages from SiteOrigin Builder (or choose it under Redirects to export for it), or build the site as a Node.js server.';
+  return `Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file: its _worker.js checks every visit. ${CLOUDFLARE_PASSWORD_COST} Publishing from SiteOrigin Builder sets the Pages project to Fail closed, so its files stay locked then too; set it yourself for a project you upload to by hand.`;
 }

@@ -3392,7 +3392,7 @@ function cpanelNote(base: string): string {
 }
 
 /** The files at the top of a built website that are read only at the root of what the host publishes, or of the domain (#2291). */
-const ROOT_ONLY_FILES = ['_headers', '_redirects', VERCEL_CONFIG_FILE, 'robots.txt'];
+const ROOT_ONLY_FILES = ['_headers', '_redirects', '_worker.js', VERCEL_CONFIG_FILE, 'robots.txt'];
 
 /** Which of the files read only at a root (ROOT_ONLY_FILES) the website built in `out` has, for notFoundHostNote. */
 export function rootOnlyFiles(out: string): string[] {
@@ -3406,7 +3406,8 @@ export function rootOnlyFiles(out: string): string[] {
  */
 function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
   // Apache reads .htaccess in the folder the website is in, so it needs no moving.
-  const rules = host === 'apache' ? [] : files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
+  // A password-protected website's check (#2619) runs only from the root of what Cloudflare Pages publishes, too.
+  const rules = host === 'apache' ? [] : files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects' || (host === 'cloudflare' && name === '_worker.js')));
   const parts: string[] = [];
   const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
   if (host === 'vercel' && rules.length)

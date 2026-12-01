@@ -1557,6 +1557,13 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
     expect(deployed.parts._redirects).toContain('/old/');
     // The project now keeps the site locked once the account's free requests run out.
     expect(cf.projects.get(ACCOUNT)![0].failOpen).toBe(false);
+    // The live check takes the site's own password, and no other.
+    const live = deployedGate(cf);
+    const unlock = (password: string) => live('https://bookshop-7qx.pages.dev/_siteorigin/unlock', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ next: '/about/', password }).toString(), redirect: 'manual' });
+    expect((await unlock('not-it')).status).toBe(401);
+    const right = await unlock('harbour-pass');
+    expect(right.status).toBe(303);
+    expect(right.headers.get('location')).toBe('/about/');
     // The password itself never leaves the computer, nor is it in the project.
     expect(JSON.stringify(cf.deployments)).not.toContain('harbour-pass');
     expect(holds(dir, 'harbour-pass')).toEqual([]);
@@ -1583,7 +1590,9 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
     const open = () => async () => new Response('<h1>Home</h1>', { status: 200, headers: { 'content-type': 'text/html' } });
     const { c } = await protectedOnPages(open);
     const r = await publish(c, 'cf-open');
-    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('instead of HTTP 401 and the lock page'), receipt: { smoke: { status: 'failed' } } });
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('answered HTTP 200 instead of HTTP 401 and the lock page'), receipt: { smoke: { status: 'failed' } } });
+    // Kept as it went live: published, and not seen to ask for the password.
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { mode: 'static', smoke: { status: 'failed' } } } });
   });
 
   it('publishes nothing to a host that can’t check the password', async () => {
@@ -2183,7 +2192,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(text('siteorigin-site.js')).toContain('respond');
     const wrangler = JSON.parse(sent.config.files.find((f) => f.path.endsWith('wrangler.json'))!.bytes.toString('utf8'));
     expect(wrangler.assets.run_worker_first).toBe(true);
-    expect(JSON.stringify(sent)).not.toContain('harbour-pass');
+    for (const f of [...sent.server.files, ...sent.assets.files, ...sent.config.files]) expect([f.path, f.bytes.includes('harbour-pass')]).toEqual([f.path, false]);
   });
 
   it('uploads nothing when the full site’s target is replaced while the server is built', async () => {

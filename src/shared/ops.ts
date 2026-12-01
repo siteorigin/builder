@@ -898,7 +898,7 @@ export const OPERATION_SCHEMAS = {
     visibility: z
       .enum(SITE_VISIBILITY_MODES as [SiteVisibilityMode, ...SiteVisibilityMode[]])
       .optional()
-      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back. "password": the whole website, behind a password its Node.js server checks; visitors without it see a lock page (holdingTitle, holdingMessage). Only the author sets the password, in Site visibility.'),
+      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back. "password": the whole website, behind a password checked where it is delivered (a Node.js server, Cloudflare Pages or a Cloudflare Worker); visitors without it see a lock page (holdingTitle, holdingMessage). Only the author sets the password, in Site visibility.'),
     holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance, and the lock page\'s while Password protected. "" restores the mode\'s default.'),
     holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s (or lock page\'s) message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
     password: z

@@ -348,7 +348,8 @@ describe('the password as the project keeps it', () => {
     expect(passwordHostNote({ visibility: 'password' })).toContain('Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file');
     expect(passwordHostNote({ visibility: 'password' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(CLOUDFLARE_PASSWORD_COST).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
-    expect(passwordHostNote({ visibility: 'password', redirectHost: 'vercel' })).toBe('A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, choose Cloudflare Pages under Redirects, or build the site as a Node.js server.');
+    expect(passwordHostNote({ visibility: 'password', redirectHost: 'vercel' })).toBe('A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, publish to Cloudflare Pages from SiteOrigin Builder (or choose it under Redirects to export for it), or build the site as a Node.js server.');
+    expect(passwordHostNote({ visibility: 'password' })).toContain('Publishing from SiteOrigin Builder sets the Pages project to Fail closed');
     expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain('asks for the password before it sends any page, file or API endpoint');
     expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(passwordHostNote({ deployTarget: 'node' })).toBeNull();

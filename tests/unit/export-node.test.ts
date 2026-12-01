@@ -398,6 +398,20 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(await c.buildStaticTo(fresh)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
   });
 
+  it('updates a folder for Cloudflare Pages in place, unless it holds a file Pages would route by around the check (#2619)', async () => {
+    const { c } = await site('static');
+    const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
+    // The author's own file beside the website, which an update in place keeps.
+    writeFileSync(join(dest, '_routes.json'), '{"version":1,"include":[],"exclude":["/*"]}');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds _routes.json') });
+    expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
+    rmSync(join(dest, '_routes.json'));
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+    expect(isWorkerGate(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
+  });
+
   it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
     const { c } = await site('node', { base: '/harbour', visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'server');
