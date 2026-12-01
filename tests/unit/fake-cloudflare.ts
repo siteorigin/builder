@@ -47,6 +47,8 @@ export type FakeWorkerDomain = {
 export interface FakeProject {
   name: string;
   subdomain: string;
+  /** Whether the project serves its files without its Worker once the account's requests run out: Cloudflare's default. */
+  failOpen?: boolean;
 }
 
 /** One moment of a Pages custom domain, as Cloudflare reports it. */
@@ -214,6 +216,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       production_branch: 'main',
       source: null,
       created_on: '2026-11-01T00:00:00Z',
+      deployment_configs: { preview: { fail_open: true }, production: { fail_open: p.failOpen ?? true } },
       canonical_deployment: last && { id: last, environment: 'production', created_on: '2026-11-20T09:30:00Z', latest_stage: { name: 'deploy', status: 'success' } }
     };
   };
@@ -482,6 +485,12 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!found) return refusal(404, 8000007, 'Project not found. The specified project name does not match any of your existing projects.');
       const rest = m[3] ?? '';
       if (!rest && req.method === 'GET') return envelope(project(found));
+      if (!rest && req.method === 'PATCH') {
+        if (cf.readOnly.has(m[1])) return denied();
+        const fail = (req.json as { deployment_configs?: { production?: { fail_open?: unknown } } } | undefined)?.deployment_configs?.production?.fail_open;
+        if (typeof fail === 'boolean') found.failOpen = fail;
+        return envelope(project(found));
+      }
       // A project's domains set as Cloudflare's raw replies are listed as they are; any other goes through domainsAnswer.
       if (rest === '/domains' && req.method === 'GET' && cf.pagesDomains.has(found.name)) return envelope(cf.pagesDomains.get(found.name));
       if (rest === '/domains' || rest.startsWith('/domains/')) {
