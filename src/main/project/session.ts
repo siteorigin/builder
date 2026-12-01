@@ -3273,7 +3273,7 @@ export class ProjectSession extends EventEmitter {
   appWrites(): (path: string) => boolean {
     const claimed = [...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})];
     const written = this.writtenFiles(this.state);
-    const hook = ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
+    const hook = this.ownServerHook();
     const sources = componentSources(this.state.components);
     const app = new Set([...claimed, ...(written ?? [])].map(foldName));
     return (path) => {
@@ -3281,6 +3281,14 @@ export class ProjectSession extends EventEmitter {
       if (hook !== undefined && foldName(hook) === foldName(path)) return false;
       return app.has(foldName(path)) || sources(path) !== undefined;
     };
+  }
+
+  /**
+   * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
+   * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
+   */
+  ownServerHook(): string | undefined {
+    return ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
   }
 
   /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */

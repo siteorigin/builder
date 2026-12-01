@@ -384,7 +384,7 @@
   /* As wide as its longest label (Publishing…, Publish again), so the title beside it never reflows as it changes. */
   .publish-target-head > .publish-go { min-width: 116px; }
   .publish-target .publish-receipt { padding-left: 30px; }
-  /* A full site's variables on its host (#2526): each with where it is set, and setting it there. */
+  /* A site with a server's variables on its host (#2526): each with where it is set, and setting it there. */
   .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .publish-env h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
   .publish-env-intro, .publish-env-changed { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
@@ -509,8 +509,8 @@
   /* The target card's last line: choosing somewhere else to publish, quiet beside Publish (#2866). */
   .publish-target-foot { display: flex; justify-content: flex-start; padding-top: 8px; border-top: 1px solid var(--border); }
   .publish-target-foot > .publish-change { min-height: 24px; font-size: 12.5px; }
-  /* The site type: Static site or Full site (#2525), one compact row with the chosen one explained under it, and why
-     the other is unavailable when it is. */
+  /* The site type: Static site or Site with server (#2525, #2798), one compact row in Developer mode with the chosen one
+     explained under it, and why the other is unavailable when it is. */
   .publish-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
   .publish-mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -518,6 +518,9 @@
   .publish-mode-reason { color: var(--text-2); }
   /* Help at the foot of the tab (#2788): there for an author who looks, not part of the task. */
   .publish-lock-in { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  /* Outside Developer mode the way it publishes is only said, under its name (#2798); in it, the pick is marked. */
+  .publish-mode-shown { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; align-items: baseline; }
+  .publish-mode-pick { color: var(--accent-text, var(--text-1)); font-weight: 600; }
 
   /* Every destination's controls share one layout (HostPanelParts.tsx): its head, then the token form or its sites,
      then a status line. They sit flat in the Where to publish card. */

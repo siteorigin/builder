@@ -211,14 +211,14 @@ await host('Web server').click();
 await pause(300);
 await shot('host-web-server', '.modal [data-host="web-server"]', LIGHT, { reveal: true });
 
-// Full site, the other way of publishing, chosen with Cloudflare shown: a host that takes one is shown instead. The
+// Site with server, the other way of publishing, chosen with Cloudflare shown: a host that takes one is shown instead. The
 // choice shows only in Developer mode for a site with no server code (#2798).
 await devMode(true);
 await host('Cloudflare').click();
 await pause(300);
-const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Full site' });
+const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Site with server' });
 await eventually(async () => {
-  if ((await fullRadio.getAttribute('aria-disabled')) === 'true') throw new Error('Netlify does not take a full site yet');
+  if ((await fullRadio.getAttribute('aria-disabled')) === 'true') throw new Error('Netlify does not take a site with a server yet');
 }, 30000);
 await fullRadio.click();
 await eventually(async () => {

@@ -66,6 +66,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
+const { updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
@@ -795,6 +796,41 @@ describe('publishing straight to a host', () => {
     const unpacked = await unpackProject(zip, found, temp('unzipped'), 'bookshop');
     expect(existsSync(join(unpacked, 'siteorigin/handover.json'))).toBe(false);
     expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).not.toContain('Published at');
+  });
+
+  it('refuses a static site with a server hook of the author’s own, unless a developer chose a static site for it (#2798)', async () => {
+    const { c, dir } = await bound();
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    await updateSettings({ developerMode: false });
+    expect(await publish(c, 'p', 'static')).toEqual({ ok: false, code: 'unsupported-target', message: 'Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.', warnings: [] });
+    expect(env.builds).toBe(0);
+    // A developer's own choice of a static site is kept: it publishes, the hook running only as the pages are built.
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] })).ok).toBe(true);
+    await updateSettings({ developerMode: true });
+    expect(await publish(c, 'p2', 'static')).toMatchObject({ ok: true });
+    await updateSettings({ developerMode: false });
+  });
+
+  it('stops a static publish at the copy it builds from, for a server hook of the author’s own come since the request was checked (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    // The project as the request was checked: no hook yet. The copy built from has it.
+    const session = (c as unknown as { session: { ownServerHook(): string | undefined } }).session;
+    let asked = 0;
+    session.ownServerHook = () => (asked++, undefined);
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: false, message: expect.stringContaining('Your site has its own server hook, src/hooks.server.ts, which runs only on a site with a server, so nothing was published.') });
+    expect(asked).toBe(1);
+    expect(env.builds).toBe(0);
+  });
+
+  it('publishes a static site whose own server hook was taken away, with the generated hook back in the copy it builds (#2798)', async () => {
+    const { c, dir } = await bound();
+    await updateSettings({ developerMode: false });
+    // The author's own hook took the generated one's place; then it is deleted outside the editor.
+    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    rmSync(join(dir, 'src/hooks.server.ts'));
+    expect(await publish(c, 'p', 'static')).toMatchObject({ ok: true });
   });
 
   it('refuses a server site as a static one, and a project with no target, no token or no adapter, before anything is built', async () => {
@@ -2226,7 +2262,7 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A target chosen for a static site is never sent a full site, even by its ID: the full site has none until chosen.
     const node = await bound({ node: true, mode: 'static' });
-    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose the site this project publishes its full site to first.', warnings: [] });
+    expect(await publish(node.c, 'p', 'full')).toEqual({ ok: false, code: 'not-bound', message: 'Choose where this project publishes with a server first.', warnings: [] });
     // Chosen again for a full site, the same Netlify site is a new target, with nothing known of it, beside the static site's.
     const again = await node.c.hostingSetBinding(netlifySite('site-1', 'bookshop', 'full'));
     expect(again).toMatchObject({ ok: true, binding: { siteId: 'site-1', mode: 'full', receipt: null } });
@@ -2237,11 +2273,11 @@ describe('publishing a full site (#2522, #2524)', () => {
 
     // A host whose adapter takes static sites only.
     node.c.hostingProviders = { netlify: { ...node.host.adapter, capabilities: STATIC_ONLY_CAPABILITIES } };
-    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot take a full site in a site from the app yet'), warnings: [] });
+    expect(await publish(node.c, 'p')).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('This host cannot publish a site with a server to a site from the app yet'), warnings: [] });
     // A host the app has no builder for yet.
     node.c.hostingProviders = { netlify: node.host.adapter };
     node.c.hostingServerBuilder = null;
-    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('full site is not available yet') });
+    expect(await publish(node.c, 'p')).toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('site with a server is not available yet') });
     expect(node.builder.calls).toEqual([]);
     expect(node.host.servers).toEqual([]);
     expect(node.host.deploys).toEqual([]);
@@ -2366,7 +2402,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     // An adapter that takes Pages projects alone: the Worker is refused before anything is built or sent.
     c.hostingProviders = { cloudflare: { ...cf.adapter, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } } };
     const builds = (c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length;
-    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a full site in a worker') });
+    expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a site with a server to a worker') });
     expect((c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length).toBe(builds);
     expect(cf.servers).toHaveLength(1);
     expect(cf.deploys).toEqual([]);

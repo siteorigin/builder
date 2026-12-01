@@ -585,7 +585,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
 
     async deployServer(token, request) {
       if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
-      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A Vercel project is the only kind of target a full site goes to.');
+      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A Vercel project is the only kind of target a site with a server goes to.');
       const artifact = request.artifact;
       if (!artifact || artifact.provider !== 'vercel') throw new HostingError('failed', 'The website’s server was not built for Vercel, so nothing was published.');
       // Each file at its place in the Build Output API folder: `.vercel/output/<its part's folder>/<its path>`, and each
