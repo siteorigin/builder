@@ -10,7 +10,7 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceSyncNote } from './SourceSyncNote';
@@ -542,6 +542,9 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
+  // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
+  // article's line is its date.
+  const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -1680,11 +1683,12 @@ export function PostsPanel() {
             const date = dated && r.date ? shortDate(r.date, language) : null;
             // The row's name says the date with its year, which the row itself leaves out for this year's.
             const status = [r.draft && 'draft, left out of the website', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
+            const summary = dated ? undefined : summaries.get(r.id);
             const isPicked = !!picked?.has(r.id);
             const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', rowMenu.isOpen && rowMenuFor === r.id && 'menu-open'].filter(Boolean).join(' ');
             const why = reason(r);
-            const meta = r.draft || !!date;
-            // On a dated row the … sits at the end of the Draft and date line, so the title keeps the row's whole width;
+            const meta = r.draft || !!date || !!summary;
+            // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
             // a row with no such line keeps it in a slot of its own.
             const actions = (
               <span className="actions">
@@ -1714,10 +1718,10 @@ export function PostsPanel() {
                 aria-selected={picked ? isPicked : current}
                 aria-current={current || undefined}
                 aria-label={status ? `${r.title}, ${status}` : r.title}
-                aria-description={[why?.text, r.route].filter(Boolean).join('. ') || undefined}
+                aria-description={[summary?.spoken, why?.text, r.route].filter(Boolean).join('. ') || undefined}
                 aria-keyshortcuts="Shift+F10"
                 tabIndex={r.id === tabStop ? 0 : -1}
-                title={[r.title, r.route].filter(Boolean).join('\n')}
+                title={[r.title, summary?.text, r.route].filter(Boolean).join('\n')}
                 // Shift's click picks rows, never the page's text between them.
                 onMouseDown={(e) => !readOnly && e.shiftKey && e.preventDefault()}
                 onClick={(e) => {
@@ -1766,6 +1770,7 @@ export function PostsPanel() {
                     <span className="post-meta">
                       {r.draft && <span className="badge amber post-status">Draft</span>}
                       {date && <time dateTime={r.date}>{date}</time>}
+                      {summary && <span className="post-summary">{summary.text}</span>}
                       {actions}
                     </span>
                   )}

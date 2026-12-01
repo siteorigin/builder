@@ -2252,6 +2252,28 @@ export const INTERACTIONS: Interaction[] = [
     gaps: []
   },
   {
+    id: 'export.publish-web-server',
+    area: 'export',
+    intent: 'Publish the website to a folder on hosting the author already has (cPanel and the like), reached over SFTP or FTPS',
+    start: 'Blank site publishing nowhere yet; an account on a local SFTP server whose public_html holds an old website, and a local FTPS server',
+    routes: ['dialog:Publish › Publish to web › Web server', 'dialog:Publish › Web server › Browse…', 'dialog:Publish › Web server › Trust this server', 'dialog:Publish › Web server › Use this server', 'dialog:Publish › Back up and replace the site'],
+    outcome: 'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
+    scenario: 'Blank starter · local SFTP and FTPS servers (tests/unit/sftp-test-server.ts, ftps-test-server.ts)',
+    proof: [
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the card is Your own web server, offering FTPS first as cPanel hosting does' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Browse connects over SFTP, and asks to accept the host key before the password is sent' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'accepted, the account’s home is listed with public_html suggested, which is chosen' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'saved with the site’s address: the target keeps the host key accepted, and the password stays in the main process' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the first publish stops at the website already in public_html, before anything is written there' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'replaced at the author’s word, the old files backed up first, and live at the address given' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'after one edit, publishing again sends only the files that changed' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it' },
+      { test: 'tests/unit/web-server-publish.test.ts', kind: 'unit' },
+      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: []
+  },
+  {
     id: 'export.zip',
     area: 'export',
     intent: 'Hand the editable project to someone as a ZIP file, and find it on disk',

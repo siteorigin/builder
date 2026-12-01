@@ -730,6 +730,10 @@ describe('component packages: export and import (#371)', () => {
     const unsafe = await importAsRun(dest, tracking);
     expect(unsafe.ok).toBe(false);
     expect(unsafe.error!.message).toMatch(/Code in a component package may not use network requests/);
+    // Nor to the site's own endpoints, which the assistant's own code may call (#2830): a package was written for another site.
+    const api = await importAsRun(dest, writePackage(codePackage(`<script>\n  import { onMount } from 'svelte';\n  let { title = 'Hello' } = $props();\n  onMount(() => { fetch('/api/track', { method: 'POST' }); });\n</script>\n\n<h3>{title}</h3>\n`)));
+    expect(api.ok).toBe(false);
+    expect(api.error!.message).toMatch(/Code in a component package may not use network requests/);
     const broken = await importInto(dest, writePackage(codePackage(`<script>\n  let x = ;\n</script>\n\n<h3>{x}</h3>\n`)));
     expect(broken.ok).toBe(false);
     expect(broken.error!.message).toMatch(/The code for "Card" has problems/);

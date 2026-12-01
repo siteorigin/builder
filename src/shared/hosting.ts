@@ -719,7 +719,40 @@ export interface WebServerBindingRequest {
   password?: string;
   privateKey?: string;
   passphrase?: string;
+  /**
+   * The identity the author accepted while browsing the server's folders (#2660), kept with the target so the first
+   * publish doesn't ask again. Taken only when a browse of this very server, from this project, signed in with it.
+   */
+  trustedFingerprint?: string;
 }
+
+/**
+ * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it
+ * (left without a password or key, the one kept for the open project's target on the same account), the folder to list
+ * (`.`, the account's home, when left out), and the identity the author accepted when the server asked.
+ */
+export interface WebServerBrowseRequest {
+  protocol: WebServerProtocol;
+  host: string;
+  port?: number;
+  username: string;
+  auth: 'password' | 'key';
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  /** Below the account's home folder (`public_html/blog`), or absolute; `.` for the home folder itself. */
+  directory?: string;
+  trustedFingerprint?: string;
+}
+
+/** The most folders a browse lists. */
+export const WEB_SERVER_BROWSE_MAX = 500;
+
+/**
+ * The folders in a folder on a web server (#2660), by name and sorted, as `directory` is written (`.` for the account's
+ * home). `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it.
+ */
+export type WebServerBrowseResult = { ok: true; directory: string; folders: string[]; truncated: boolean } | HostingFailure | WebServerTrustFailure;
 
 /** The most bytes of a password, passphrase or private key kept. */
 export const WEB_SERVER_SECRET_MAX = 16 * 1024;

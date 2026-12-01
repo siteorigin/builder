@@ -353,6 +353,44 @@ export async function inspectWebServer(target: WebServerTarget, connect: WebServ
 }
 
 /** The target folder as the server is asked for it: `.` for the home folder, without a trailing slash. */
+/** How long a browse waits for the server to list a folder before giving up. */
+const BROWSE_TIMEOUT_MS = 30_000;
+
+/** A folder name as it can be chosen: one part of a path the target keeps (webServerFolder), shown as the server gives it. */
+const browsableName = (name: string): boolean => name !== '.' && name !== '..' && name.length > 0 && name.length <= 255 && !name.includes('/') && !name.includes('\\') && name === name.trim() && !/[\u0000-\u001f\u007f]/.test(name);
+
+/**
+ * Sign in and list the folders in `dir` on the server (#2660), for the author to choose where the website goes: one
+ * connection, closed whatever happens, that changes nothing there. Their names sorted, or null when there is no such
+ * folder. Throws WebServerError at the step that fails: an identity to accept, a refused password, no answer.
+ */
+export async function listWebServerFolders(target: WebServerTarget, connect: WebServerConnector, dir: string, signal: AbortSignal, timeoutMs = BROWSE_TIMEOUT_MS): Promise<string[] | null> {
+  const secrets = credentialSecrets(target);
+  const remote = await connect(target, signal);
+  let timedOut = false;
+  const onAbort = () => remote.close();
+  const timer = setTimeout(() => ((timedOut = true), remote.close()), timeoutMs);
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    if (signal.aborted) throw new WebServerError('cancelled', 'Looking at the server’s folders was canceled.', 'folder');
+    const entries = await remote.list(normalizeFolder(dir));
+    if (!entries) return null;
+    return [...entries]
+      .filter(([name, e]) => e.type === 'dir' && browsableName(name))
+      .map(([name]) => name)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+  } catch (e) {
+    if (e instanceof WebServerError) throw e;
+    if (signal.aborted) throw new WebServerError('cancelled', 'Looking at the server’s folders was canceled.', 'folder');
+    if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not list the folder in time.`, 'folder');
+    throw new WebServerError('failed', `The server at ${target.host} could not list the folder: ${reasonOf(e, secrets)}.`, 'folder');
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+    remote.close();
+  }
+}
+
 export function normalizeFolder(folder: string): string {
   const trimmed = folder.trim();
   if (trimmed === '' || trimmed === '.' || trimmed === './') return '.';

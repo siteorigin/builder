@@ -4455,6 +4455,8 @@ export class ProjectSession extends EventEmitter {
         const errors = (
           await checkSvelteSource(def.source, {
             strict: strictCode || installed,
+            // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
+            siteApi: opts.source === 'ai' && !installed && !(files && built),
             filename: def.sourcePath,
             tokens: projectTokenVars(next),
             packages: await declared(),

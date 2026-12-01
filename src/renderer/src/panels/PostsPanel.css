@@ -261,6 +261,9 @@
      (as in Pages). */
   .post-meta > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% - 2px)); }
   .post-meta time { font-variant-numeric: tabular-nums; }
+  /* A record's facts (#2869): one line beside its Draft badge, cut with an ellipsis; a zero basis keeps a long line
+     from wrapping under the badge, and the whole of it is in the row's description. */
+  .post-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* The badge size (11px, 600) on the meta line's 16px, on an opaque ground so a hovered row's tint cannot thin it. */
   .post-status.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
   /* On the open entry's tint the badge keeps a solid fill, so its small text stays readable. */

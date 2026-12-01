@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { claimsEdit, LIMITS, plainFailure, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
+import { claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
@@ -416,6 +416,8 @@ describe('agent orchestrator', () => {
     const { result } = await run('Rename a page');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/failed twice/);
+    // The failed step only carries the generic fallback, so the summary must not send the author to it.
+    expect(result?.summary).not.toMatch(/details are in the steps/);
   });
 });
 
@@ -4546,8 +4548,30 @@ describe('tool definitions', () => {
   });
 
   it('reads whether an answer says the request needs Developer mode, not that it only mentions it (#1329)', () => {
-    for (const said of ['A calculator needs Developer mode.', 'Developer mode is required for this change.', 'This requires **Developer mode**.', 'Custom code requires Developer mode, which is off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
-    for (const said of ['They do not require Developer mode.', 'It doesn’t need Developer mode.', "Developer mode isn't required.", 'No Developer mode is required.', 'No **Developer mode** is required.', 'I built the tabs with Developer mode off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
+    for (const said of [
+      'A calculator needs Developer mode.',
+      'Developer mode is required for this change.',
+      'This requires **Developer mode**.',
+      'Custom code requires Developer mode, which is off.',
+      'No changes were made. Developer mode is required for custom code.',
+      'No custom code or plugins are installed; Developer mode is required.',
+      'Visitor browsing needs no code, though custom full-body search requires Developer mode.'
+    ])
+      expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
+    for (const said of [
+      'They do not require Developer mode.',
+      'It doesn’t need Developer mode.',
+      "Developer mode isn't required.",
+      'No Developer mode is required.',
+      'No **Developer mode** is required.',
+      'Neither custom code nor Developer mode is required.',
+      'Neither custom code nor **Developer mode** is needed.',
+      'No custom code or Developer mode is required.',
+      'No custom code or **Developer mode** needed.',
+      'Without custom code or Developer mode required.',
+      'I built the tabs with Developer mode off.'
+    ])
+      expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
   });
 
   it('reads a negation that names Developer mode in a list as saying it is not needed (#2856)', () => {
@@ -9680,5 +9704,16 @@ describe('deleting a library file the site uses (#2838)', () => {
     expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
     expect(env.events.some((e) => e.status === 'awaiting-input')).toBe(false);
     expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+  });
+});
+
+describe('repeatedFailureSummary', () => {
+  it('never points to step details that only carry the generic fallback', () => {
+    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).not.toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary(undefined)).not.toMatch(/details are in the steps/);
+  });
+  it('points to the steps when a step says more', () => {
+    expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
   });
 });

@@ -274,6 +274,21 @@ describe('connecting a Cloudflare API token', () => {
 });
 
 describe('Cloudflare Pages projects', () => {
+  it('lists more than ten projects across pages, asking for no more than Cloudflare allows to a page', async () => {
+    const { cf, adapter } = setup();
+    for (let i = 0; i < 24; i++) cf.projects.get(ACCOUNT)!.push({ name: `site-${i}`, subdomain: `site-${i}.pages.dev` });
+    const listed = await adapter.listSites(TOKEN);
+    expect(listed.sites).toHaveLength(25);
+    const sizes = cf.requests.filter((r) => r.path.includes('/pages/projects?')).map((r) => Number(new URLSearchParams(r.path.split('?')[1]).get('per_page')));
+    expect(sizes.length).toBeGreaterThan(2);
+    expect(Math.max(...sizes)).toBe(10);
+    // The fake refuses what Cloudflare refuses, and answers a request that names no size.
+    const get = (q: string) => cf.fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/pages/projects${q}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect((await get('?page=1&per_page=11')).status).toBe(400);
+    expect((await get('?page=1&per_page=10')).status).toBe(200);
+    expect((await get('')).status).toBe(200);
+  });
+
   it('lists every project of every account, an account with none among them, at the address each is served', async () => {
     const { cf, adapter } = setup();
     cf.pageCap = 1;
