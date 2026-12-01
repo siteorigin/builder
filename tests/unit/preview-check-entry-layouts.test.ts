@@ -17,7 +17,7 @@ const site = () =>
     { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/team/', fields: { role: { type: 'string', label: 'Role' } } }
   );
 /** A style change to the root of a collection's entry layout. */
-const restyle = (s: ProjectState, collectionId: string): EditOperation => ({ type: 'node.setStyle', owner: { kind: 'template', id: collectionId }, nodeId: s.collections[collectionId].settings.template.rootIds[0], property: 'paddingBlock', value: '2rem' });
+const restyle = (s: ProjectState, collectionId: string): EditOperation => ({ type: 'node.setStyle', owner: { kind: 'template', id: collectionId }, nodeId: s.collections[collectionId].settings.template.rootIds[0], scope: 'base', property: 'paddingBlock', value: '2rem' });
 
 /** The card rows a run says it could not check, after landing each batch. */
 function unchecked(s: ProjectState, ...batches: EditOperation[][]) {
