@@ -10,7 +10,7 @@ export interface EditorViewMenuState {
   sidebar: boolean;
   /** Whether the right panel is open. */
   rightPanel: boolean;
-  /** Whether the AI assistant is visible (`dockOpen && rightTab === 'chat'`). */
+  /** Whether the AI assistant's column is visible (`aiOpen`, #2895). */
   ai: boolean;
   /** Active editor mode: `'other'` while another centre workspace such as SEO is open, so neither Edit nor Preview is checked. */
   mode: 'edit' | 'preview' | 'other';
