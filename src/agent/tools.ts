@@ -388,7 +388,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   request_clarification:
     'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. A choice with a trade-off can be {label, description}: one line on what it entails. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
   locate_field:
-    'Find where the author changes one thing in the editor: a placed component\'s content field, a site setting or color in Site styles, a page\'s own setting (its title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Returns its current value and the exact labels the editor shows on the way to it, and gives the author a button that opens it.',
+    'Find where the author changes one thing in the editor: a placed component\'s content field, a site setting or color in Site styles, a page\'s own setting (its title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Returns its current value and the exact labels the editor shows on the way to it, and gives the author a button that opens it. A description, when the field has one, says what it does: claim no more for the field than that, whatever its label suggests.',
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor: openDescription(true),
@@ -473,7 +473,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   audit_performance: 'What the last website export measured of each page’s first visit: bytes by kind against budgets, hero preload, picture sizing, caching. route narrows it to one page. Only the user can export. More: offset=nextOffset.',
   request_clarification:
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices ({label, description} for a trade-off); they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
-  locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value and the exact labels on the way to it, with a button that opens it.',
+  locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value, any description of what it does (go by it, not the label) and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
   open_in_editor: openBrief(true),
   save_version: 'Save a named version of the site, when the author asks. name: theirs. when: "now" (before any change) or "after_changes" (saved once your changes are kept). Never an Undo step.',
@@ -2703,6 +2703,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           value: found.value,
           // A choice is stored by its value; the Inspector shows its label.
           ...(found.shown !== undefined ? { shownAs: found.shown } : {}),
+          // What the field does, which its label alone can mislead about (a notice's end date takes nothing down).
+          ...(found.description ? { description: found.description } : {}),
           note: 'Give the author this path exactly as written. The chat shows a button that opens it.'
         }
       };
