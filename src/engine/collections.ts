@@ -4,7 +4,7 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
-import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
+import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
@@ -48,7 +48,8 @@ import { starterArchiveLayout } from './collection-sources';
 import { MAX_ENTRY_CHARS, normalizeImage, normalizeLink, normalizeRichText, normalizeScalar, richTextChars } from './values';
 import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
-import { isCellValue, listFieldRows } from '@shared/list-field';
+import { isCellValue, listCellDefaults, listCellLabel, listFieldCells, listFieldRows } from '@shared/list-field';
+import { libraryAlt } from '@shared/asset-alt';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
 import { listFieldValue, normalizeListField } from './list-field';
 import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
@@ -1762,11 +1763,22 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (fieldsDamaged) out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its custom fields are damaged.`, owner });
     // Links in fields' defaults go where links in an entry's fields do.
     for (const [k, f] of Object.entries(fields)) if ((f?.type === 'link' || f?.type === 'richtext') && !damaged(f)) out.push(...linkProblems(state, f.default, `${name}: the default of ${f.label}`, owner, `default|${k}`));
+    // And in the defaults of a list's cells, each of which a row that leaves the cell out shows.
+    for (const [k, f] of Object.entries(fields))
+      if (f?.type === 'list' && !damaged(f))
+        for (const [key, cell] of listCellDefaults(f, ['link', 'richtext', 'audio'])) out.push(...listCellProblems(state, cell, cell.default, `${name}: the default of ${f.label} › ${cell.label || key}`, owner, `default|${k}|${key}`));
     // Its layout is checked as a tree, element by element, with the others (validate.ts); here only that there is one.
     const t = s.template as Partial<NodeTree> | undefined;
     if (!t || typeof t !== 'object' || !Array.isArray(t.rootIds) || !t.nodes || typeof t.nodes !== 'object')
       out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its layout is damaged, so its entries cannot be shown.`, owner });
     for (const [k, f] of Object.entries(fields)) {
+      if (f?.type === 'list' && !damaged(f))
+        for (const [key, cell] of listCellDefaults(f, ['image'])) {
+          const id = (cell.default as { assetId?: unknown } | undefined)?.assetId;
+          const a = typeof id === 'string' && id ? own(assets, id) : undefined;
+          if (typeof id === 'string' && id && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${name}: the default of ${f.label} › ${cell.label || key} shows an image that is not in the library.`, owner, site: `default|${k}|${key}` });
+          else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${name}: the default of ${f.label} › ${cell.label || key} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `default|${k}|${key}|${a.id}` });
+        }
       const a = f?.type === 'image' && f.default?.assetId ? own(assets, f.default.assetId) : undefined;
       if (f?.type === 'image' && f.default?.assetId && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${name}: the default of ${f.label} shows an image that is not in the library.`, owner, site: `default|${k}` });
       else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${name}: the default of ${f!.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `default|${k}|${a.id}` });
@@ -1879,7 +1891,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           continue;
         }
         if (f.type === 'list') {
-          // The rows it can read still show; a damaged one is left out, and a cell of another kind shows its default.
+          // The rows it can read still show; a damaged one is left out, a cell of another kind shows its default, and a
+          // section heading or a picture in a rich text cell is left out of it, as a rich text field's is.
           // What its pictures and links go to is checked with every other use of them (#2935).
           const rows = listFieldRows(f, v);
           const cells = Object.entries(f.fields);
@@ -1887,8 +1900,11 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
             Array.isArray(v) &&
             rows.length === v.length &&
             v.length <= Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) &&
-            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || isCellValue(cell, row[c])));
+            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || (isCellValue(cell, row[c]) && !(cell.type === 'richtext' && (row[c] as unknown[]).some(isArticleBlock)))));
           if (!whole) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of rows the field takes, so the rows or cells that are not show nothing.`, owner: eo, site: `values|${k}` });
+          // Each row's own pictures, recordings and links, as the field of their kind's are (#2935), each by its row's ID
+          // and the cell's name, which stay its own however the rows are reordered.
+          for (const cell of listFieldCells(f, v)) out.push(...listCellProblems(state, cell.cell, cell.value, `${what}: ${listCellLabel(f, cell)}`, eo, `values|${k}|${cell.rowId}|${cell.key}`));
           continue;
         }
         const fits =
@@ -1963,6 +1979,28 @@ export function bodyImageProblems(state: ProjectState, body: RichText, what: str
  * Links in an entry's text, one of its fields or a field's default that go nowhere: a page, an entry or a document that
  * is no longer there. `what` names the place ("…: a link in its text"), `site` the field.
  */
+/**
+ * What is wrong with one cell of a list's row, or a cell's default, as a field of its kind would be judged (#2935): a
+ * picture or a recording the library no longer has or holds as another kind, a picture with no description where the
+ * library suggests none either (a decorative one needs none), and a link that goes nowhere, one in rich text included.
+ */
+function listCellProblems(state: ProjectState, cell: ListFieldCellSchema, v: unknown, what: string, owner: CollectionDiagnostic['owner'], site: string): CollectionDiagnostic[] {
+  if (cell.type === 'link' || cell.type === 'richtext') return linkProblems(state, v, what, owner, site);
+  if (cell.type !== 'image' && cell.type !== 'audio') return [];
+  const value = v && typeof v === 'object' ? (v as { assetId?: unknown; alt?: unknown; decorative?: unknown }) : {};
+  const id = value.assetId;
+  if (typeof id !== 'string' || !id) return [];
+  const a = own(state.assets.assets, id);
+  if (cell.type === 'audio') {
+    if (!a) return [{ severity: 'error', code: 'ASSET_MISSING', message: `${what} plays a recording that is not in the library.`, owner, site }];
+    return a.kind === 'audio' ? [] : [{ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${what} plays “${a.name}”, which is a ${a.kind}, not a recording.`, owner, site: `${site}|${a.id}` }];
+  }
+  if (!a) return [{ severity: 'error', code: 'ASSET_MISSING', message: `${what} shows an image that is not in the library.`, owner, site }];
+  if (a.kind !== 'image') return [{ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `${site}|${a.id}` }];
+  if (value.decorative === true || (typeof value.alt === 'string' && value.alt.trim()) || libraryAlt(a)) return [];
+  return [{ severity: 'warning', code: 'ALT_MISSING', message: `${what} shows a picture with no description. Describe it, or mark it decorative.`, owner, site: `${site}|alt` }];
+}
+
 function linkProblems(state: ProjectState, value: unknown, what: string, owner: CollectionDiagnostic['owner'], site: string): CollectionDiagnostic[] {
   const gone = new Set<string>();
   for (const l of linksIn(value)) {

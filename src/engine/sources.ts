@@ -5,11 +5,12 @@
  * only the main process gives (see `SourceSyncGrant`).
  */
 import type { Diagnostic } from '@shared/api';
-import type { EntryDoc, EntrySource, ProjectState, SourceConfig, SourceDoc, SourceMapping } from '@shared/types';
+import type { EntryDoc, EntrySource, ListFieldSchema, ProjectState, SourceConfig, SourceDoc, SourceMapping } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation, Op } from '@shared/ops';
 import { cleanMapping, CONVERTER_FILE, isSourceId, sourceDocProblem } from '@shared/sources';
 import { galleryAssetIds } from '@shared/gallery-field';
+import { listFieldReferences } from '@shared/list-field';
 import { audioAssetId } from '@shared/audio';
 import { EngineError, fail } from './tree';
 
@@ -152,8 +153,8 @@ export function finishSourceSync(state: ProjectState, grant: SourceSyncGrant, be
 
 /**
  * What an entry depends on, where its collection's schema puts it: its featured and sharing images, its image fields'
- * pictures, the pictures and links of its text and of its rich text and link fields, and the entries its reference
- * fields name. Plain values are never read as either, whatever they are called.
+ * pictures, the pictures and links of its text and of its rich text and link fields, the entries its reference
+ * fields name, and the pictures, recordings and links of its list fields' rows. Plain values are never read as either, whatever they are called.
  */
 function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { assets: Set<string>; entries: Set<string>; pages: Set<string> } {
   const out = { assets: new Set<string>(), entries: new Set<string>(), pages: new Set<string>() };
@@ -185,7 +186,14 @@ function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { 
     else if (f?.type === 'audio') {
       const id = audioAssetId(v);
       if (id) out.assets.add(id);
-    } else if (f?.type === 'reference') for (const id of [v].flat()) if (typeof id === 'string' && id) out.entries.add(id);
+    } else if (f?.type === 'reference') {
+      for (const id of [v].flat()) if (typeof id === 'string' && id) out.entries.add(id);
+    } else if (f?.type === 'list' && (f as ListFieldSchema).fields && typeof (f as ListFieldSchema).fields === 'object') {
+      // Each row's pictures, recordings and links, as the row reads them (#2935).
+      const refs = listFieldReferences(f as ListFieldSchema, v);
+      for (const id of [...refs.pictures, ...refs.recordings]) out.assets.add(id);
+      refs.links.forEach(link);
+    }
   }
   return out;
 }

@@ -3,6 +3,7 @@ import { parseAssetIcon } from '@shared/asset-icons';
 import { allTrees, subtreeIds } from './tree';
 import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
+import { listCellDefaults, listFieldCells } from '@shared/list-field';
 
 /**
  * A use in a collection entry: its featured image, the image it is shared with, the `n`th picture in its text
@@ -13,13 +14,17 @@ export interface EntryImagePlace {
   /** Empty for a collection's own default of a picture field, which no one entry holds. */
   entryId: string;
   title: string;
-  field: 'featured' | 'sharing' | 'body' | 'value' | 'default' | 'gallery';
+  field: 'featured' | 'sharing' | 'body' | 'value' | 'default' | 'gallery' | 'list';
   n?: number;
-  /** A picture or gallery field's label (`value`, `default`, `gallery`). */
+  /** A picture or gallery field's label (`value`, `default`, `gallery`), or a list's picture cell's (`list`, `default`). */
   label?: string;
-  /** A gallery's field name and the photo's own ID (`gallery`), which stay the photo's however the gallery is reordered. */
+  /**
+   * A gallery's or list's field name and the photo's or row's own ID (`gallery`, `list`), which stay its own however
+   * the list is reordered; for a list, the picture cell's name too.
+   */
   name?: string;
   photo?: string;
+  cell?: string;
 }
 
 /**
@@ -313,8 +318,8 @@ export function variantBackgrounds(state: ProjectState, assetId?: string): Varia
 
 /**
  * The uses of a library image in collection entries, drafts included: each entry's featured image, the image it is
- * shared with and the pictures in its text, in the collections' and entries' own order. They are changed only with
- * every other use.
+ * shared with, the pictures in its text, its picture fields, its galleries' photos and its lists' picture cells, in the
+ * collections' and entries' own order. They are changed only with every other use.
  */
 export function entryImageUses(state: ProjectState, assetId: string): ImageUse[] {
   const out: ImageUse[] = [];
@@ -324,7 +329,12 @@ export function entryImageUses(state: ProjectState, assetId: string): ImageUse[]
     // Picture fields: each one's default, and each entry's own value below, change with every other use too.
     const pictures = Object.entries(c.settings?.fields ?? {}).filter(([, f]) => f?.type === 'image');
     const galleries = Object.entries(c.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
+    // A list's picture cells (#2935): each one's default, and each row's own below.
+    const lists = Object.entries(c.settings?.fields ?? {}).flatMap(([name, f]) => (f?.type === 'list' ? [[name, f] as const] : []));
     for (const [, f] of pictures) if ((f.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: f.label } });
+    for (const [name, f] of lists)
+      for (const [key, cell] of listCellDefaults(f, ['image']))
+        if ((cell.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: `${f.label} › ${cell.label || key}`, name, cell: key } });
     for (const e of orderedEntries(c)) {
       if (!e || typeof e !== 'object') continue;
       const at = { collectionId: id, entryId: e.id, title: typeof e.title === 'string' ? e.title : e.id };
@@ -333,6 +343,10 @@ export function entryImageUses(state: ProjectState, assetId: string): ImageUse[]
       for (const [name, f] of pictures) if ((e.values?.[name] as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { ...at, field: 'value', label: f.label } });
       // Each photo of a gallery showing it, by its place in the gallery.
       for (const [name, f] of galleries) galleryRows(e.values?.[name]).forEach((row, i) => row.image.assetId === assetId && out.push({ target: null, entry: { ...at, field: 'gallery', label: f.label, name, photo: row.id, n: i + 1 } }));
+      // Each row of a list showing it in a picture cell, by its place in the list.
+      for (const [name, f] of lists)
+        for (const c of listFieldCells(f, e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined, ['image']))
+          if ((c.value as { assetId?: unknown }).assetId === assetId) out.push({ target: null, entry: { ...at, field: 'list', label: `${f.label} › ${c.cell.label || c.key}`, name, photo: c.rowId, cell: c.key, n: c.index + 1 } });
       let n = 0;
       for (const b of Array.isArray(e.body) ? e.body : []) {
         if (!b || typeof b !== 'object' || b.type !== 'image') continue;

@@ -83,6 +83,7 @@ import { isVideoMime, videoFormat } from '@shared/video-files';
 import { videoAssetId } from '@shared/video';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
+import { listCellDefaults, listFieldCells } from '@shared/list-field';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
@@ -949,14 +950,18 @@ export type CollectionAssetValue = { value: unknown } & (
 );
 
 /**
- * Every such value of a collection: each picture, gallery, link, rich text or recording field's default (only those hold one),
+ * Every such value of a collection: each picture, gallery, link, rich text, recording or list field's default (only those hold one),
  * then, entry by entry, its values of those fields and its text. What counts, replaces and lists uses all read it.
+ * A list field's are its picture, link, rich text and recording cells (#2935): each such cell's default, then each
+ * row's own value of it (listFieldCells), every one the stored value itself, so a replacement changes it. Its other
+ * cells are plain values, whatever they are named.
  */
 export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[] = Object.values(c.entries)): CollectionAssetValue[] {
-  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext' || f?.type === 'audio');
-  const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.default }));
+  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext' || f?.type === 'audio' || f?.type === 'list');
+  const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.type === 'list' ? listCellDefaults(field).map(([, cell]) => cell.default) : field.default }));
   for (const entry of entries) {
-    for (const [name, field] of holding) if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: entry.values[name] });
+    for (const [name, field] of holding)
+      if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: field.type === 'list' ? listFieldCells(field, entry.values[name]).map((cell) => cell.value) : entry.values[name] });
     out.push({ entry, value: entry.body });
   }
   return out;
@@ -1044,7 +1049,8 @@ function entryBodyImages(state: ProjectState, assetId: string): Array<{ value: {
 
 /**
  * The picture values of collections' image and gallery fields showing `assetId`: each picture field's default and each
- * entry's value, and the picture of each photo of each entry's gallery.
+ * entry's value, the picture of each photo of each entry's gallery, and each picture cell of a list field: its default,
+ * and each row's own (#2935).
  */
 function collectionImageValues(state: ProjectState, assetId: string): ImageValue[] {
   const out: ImageValue[] = [];
@@ -1056,6 +1062,12 @@ function collectionImageValues(state: ProjectState, assetId: string): ImageValue
       if (f?.type === 'gallery') {
         // The photo's own picture value, so its ID, place, caption and description stay as they are.
         for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name) && Array.isArray(e.values[name])) for (const row of e.values[name] as unknown[]) pick((row as { image?: unknown } | null)?.image);
+        continue;
+      }
+      if (f?.type === 'list') {
+        // The row's own picture value, so its row, the row's other cells and its description stay as they are.
+        for (const [, cell] of listCellDefaults(f, ['image'])) pick(cell.default);
+        for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) for (const cell of listFieldCells(f, e.values[name], ['image'])) pick(cell.value);
         continue;
       }
       if (f?.type !== 'image') continue;
