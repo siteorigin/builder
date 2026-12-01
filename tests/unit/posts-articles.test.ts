@@ -4,7 +4,7 @@
  * replaces them, a used image cannot be removed), Project health checks them, and the post's page renders them.
  */
 import { describe, expect, it } from 'vitest';
-import type { AltReview, AssetRecord, ProjectState, RichText } from '@shared/types';
+import type { AltReview, AssetRecord, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@engine/apply';
@@ -448,6 +448,28 @@ describe('the Posts list', () => {
     expect(postRows(c, 'ana', 'newest').map((r) => r.id)).toEqual(['en_winter']);
     expect(postRows(c, '', 'newest').find((r) => r.id === 'en_spring')).toMatchObject({ draft: false, date: '2027-03-02', route: '/blog/spring-open-studio/' });
     expect(postRows(c, '', 'newest').find((r) => r.id === 'en_winter')?.draft).toBe(true);
+  });
+
+  it('lists entries of the same day, or of none, in their titles natural order rather than by their IDs (#2848)', () => {
+    const ids = ['en_q7', 'en_b2', 'en_x9', 'en_a1', 'en_m4', 'en_c3', 'en_z0', 'en_k5', 'en_d6', 'en_y8', 'en_f1', 'en_r2'];
+    const s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'studies', name: 'Studies' },
+      // Added out of sequence, so only the order itself puts them in it.
+      ...ids.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${String(i + 1).padStart(i % 2 ? 2 : 1, '0')}`, publishedAt: '2026-12-01' })).reverse()
+    );
+    const c = s.collections.studies;
+    const inSequence = ids.map((_, i) => `Study ${String(i + 1).padStart(i % 2 ? 2 : 1, '0')}`);
+    expect(postRows(c, '', 'newest').map((r) => r.title)).toEqual(inSequence);
+    expect(postRows(c, '', 'oldest').map((r) => r.title)).toEqual(inSequence);
+    expect(postRows(c, '', 'order').map((r) => r.title)).toEqual(inSequence);
+    const undated = structuredClone(c);
+    for (const e of Object.values(undated.entries)) delete (e as Partial<EntryDoc>).publishedAt;
+    expect(postRows(undated, '', 'newest').map((r) => r.title)).toEqual(inSequence);
+    // Distinct dates still decide first.
+    const later = run(s, { type: 'entry.update', collectionId: 'studies', entryId: 'en_q7', publishedAt: '2026-11-30' }).collections.studies;
+    expect(postRows(later, '', 'newest').map((r) => r.title)).toEqual([...inSequence.slice(1), 'Study 1']);
+    expect(postRows(later, '', 'oldest').map((r) => r.title)).toEqual(inSequence);
   });
 
   it('says which field each post was found by, finding its whole address and its words without their accents', () => {
