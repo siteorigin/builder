@@ -442,7 +442,8 @@ export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { o
       ? ({ $archive: true } as const)
       : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}), ...emptyOf(op.source.empty) };
   const was = node.list;
-  node.list = list;
+  // A message that is not text is kept for loopProblem to refuse, and put back with the rest.
+  node.list = list as RepeatNode['list'];
   const problem = loopProblem(state, op.owner, tree, node);
   if (problem) {
     node.list = was;

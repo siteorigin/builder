@@ -7,6 +7,8 @@ import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-pr
 import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
+import { normalizeCollectionQuery } from '@shared/collection-query';
+import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { declaredTokens, styleSection } from '@engine/tokens';
@@ -68,6 +70,23 @@ const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
 const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 const quoted = (s: string) => `“${s}”`;
+
+/**
+ * Whether a list source's change only sets, changes or removes what it says when nothing matches (#2870): a connected
+ * list's query, fields and browsing, or a loop's query and browsing, all as they were.
+ */
+function onlyMessageChanged(was: unknown, now: unknown): boolean {
+  const rest = (raw: unknown): string | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const r = raw as { $query?: unknown; query?: unknown; fields?: unknown; browse?: unknown };
+    if (Object.hasOwn(r, '$query')) return JSON.stringify({ q: normalizeCollectionQuery(r.$query), b: r.browse === true });
+    const c = normalizeConnection({ ...r, empty: undefined });
+    return c ? JSON.stringify(c) : null;
+  };
+  const message = (raw: unknown) => listEmptyMessage((raw as { empty?: unknown } | null)?.empty);
+  const a = rest(was);
+  return a !== null && a === rest(now) && message(was) !== message(now);
+}
 /** A task's title as a change names it: its first words, when it is long. */
 const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
 /** Where a change to the to-do list opens: the Project tab. */
@@ -378,11 +397,17 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.setListSource': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
+        const wasNode = nodeIn(before, op.owner, op.nodeId);
+        const wasSource = wasNode?.kind === 'instance' ? wasNode.listSources?.[op.prop] : undefined;
+        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source)) return plain(op, `${op.source.empty ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
         return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
       }
-      case 'node.setRepeatSource':
+      case 'node.setRepeatSource': {
+        const wasNode = nodeIn(before, op.owner, op.nodeId);
+        if (wasNode?.kind === 'repeat' && onlyMessageChanged(wasNode.list, op.source)) return plain(op, `${'empty' in op.source && op.source.empty ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         return plain(op, `Changed which entries ${name(op.owner, op.nodeId)} shows on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+      }
       case 'instance.listInsert':
       case 'instance.listRemove':
       case 'instance.listMove': {

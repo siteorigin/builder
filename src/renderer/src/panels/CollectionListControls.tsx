@@ -273,8 +273,8 @@ function EmptyMessageField({ value, onCommit }: { value: string; onCommit: (text
   );
 }
 
-/** A source's empty-state message as an edit sends it: trimmed, and left out when blank. */
-const withEmpty = (text: string | undefined): { empty?: string } => (text?.trim() ? { empty: text.trim() } : {});
+/** A source's empty-state message as an edit sends it: trimmed, and left out when blank or not text (damaged by hand). */
+const withEmpty = (text: unknown): { empty?: string } => (typeof text === 'string' && text.trim() ? { empty: text.trim() } : {});
 
 /**
  * Whether visitors can search, filter and sort what a list shows (`what`: its items, its entries), only that and in

@@ -6,6 +6,8 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type { CollectionQuery } from '@shared/collection-query';
+import { describeOps } from '@agent/report';
 import { EditOperationSchema, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -581,8 +583,8 @@ describe('last review regressions', () => {
 
 describe('an empty-state message (#2870)', () => {
   /** Only Cara Diaz, a draft, is in Bristol: nothing published matches until she is. */
-  const BRISTOL = { collectionId: 'team', where: [{ field: 'field.location', op: 'eq', value: 'Bristol' }] };
-  const NO_CLIENT = { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq', value: 'Nobody' }] };
+  const BRISTOL: CollectionQuery = { collectionId: 'team', where: [{ field: 'field.location', op: 'eq', value: 'Bristol' }] };
+  const NO_CLIENT: CollectionQuery = { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq', value: 'Nobody' }] };
   const publishCara = (s: ProjectState) => run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_diaz', draft: false } as EditOperation);
 
   it("shows a connected Team grid's message after it, in the site's container, while its query finds no published entry, and drops it once one is", async () => {
@@ -593,8 +595,10 @@ describe('an empty-state message (#2870)', () => {
     expect((s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources!.people).toEqual({ query: BRISTOL, fields: PEOPLE, empty: 'Nobody in <Bristol> {yet}.' });
     const html = await serverHtml(generateProject(publishedState(s)), 'empty-team-');
     // Text, never markup or a Svelte expression, after the section and not inside it.
-    expect(html).toMatch(/<div class="so-container"><p class="so-collection-empty">Nobody in &lt;Bristol(>|&gt;) \{yet\}\.<\/p><\/div>/);
-    expect(html.indexOf('so-collection-empty')).toBeGreaterThan(html.lastIndexOf('</section>', html.indexOf('so-collection-empty')));
+    // Just after the Team grid's own section, never inside it.
+    expect(html).toMatch(/<\/section>(\s|<!--[^>]*-->)*<div class="so-container"><p class="so-collection-empty">Nobody in &lt;Bristol(>|&gt;) \{yet\}\.<\/p><\/div>/);
+    // The site's stylesheet has its rule though no loop on the site has a message.
+    expect(generateProject(publishedState(s)).get(`${STYLES_DIR}/components.css`)).toContain(':where(.so-collection-empty)');
     expect(html).not.toContain('Cara Diaz');
     const html2 = await serverHtml(generateProject(publishedState(publishCara(s))), 'empty-team2-');
     expect(html2).toContain('Cara Diaz');
@@ -617,6 +621,8 @@ describe('an empty-state message (#2870)', () => {
     expect((s.pages[s.site.homePageId].nodes[loop] as RepeatNode).list).toEqual({ $query: NO_CLIENT, empty: 'No projects for this client yet.' });
     const html = await serverHtml(generateProject(publishedState(s)), 'empty-loop-');
     expect(html).toContain('<p class="so-collection-empty">No projects for this client yet.</p>');
+    // In the loop's own place: what its rows show when there are none.
+    expect(generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))).toMatch(/\{:else\}\s*<p class="so-collection-empty">\{"No projects for this client yet\."\}<\/p>\s*\{\/each\}/);
     // The site's stylesheet stretches it across a grid's columns.
     expect(generateProject(publishedState(s)).get(`${STYLES_DIR}/components.css`)).toContain(':where(.so-collection-empty) { grid-column: 1 / -1;');
     const matching = run(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: { collectionId: 'projects' }, empty: 'No projects for this client yet.' } });
@@ -635,8 +641,8 @@ describe('an empty-state message (#2870)', () => {
     const holder = Object.values(nodes).find((n) => n.kind === 'element' && n.children.includes(loop))!;
     (holder as { tag: string }).tag = 'ul';
     const file = generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(file).toContain('<li class="so-collection-empty">{"Aucun projet pour le moment."}</li>');
-    expect(file).toContain('<p class="so-collection-empty">{"لا توجد مشاريع بعد."}</p>');
+    expect(file).toMatch(/<ul[^>]*>\s*\{#each [^\n]*\n[\s\S]*?\{:else\}\s*<li class="so-collection-empty">\{"Aucun projet pour le moment\."\}<\/li>\s*\{\/each\}\s*<\/ul>/);
+    expect(file).toMatch(/\{:else\}\s*<p class="so-collection-empty">\{"لا توجد مشاريع بعد\."\}<\/p>\s*\{\/each\}/);
   });
 
   it('is decided on the date the list is seen on, for a query comparing a date with today', async () => {
@@ -650,6 +656,10 @@ describe('an empty-state message (#2870)', () => {
     };
     const upcoming = make('gte');
     expect(errors(upcoming)).toEqual([]);
+    // Both are decided as the page shows them, on the visitor's date, never fixed when the site is generated.
+    const file = generateProject(publishedState(upcoming)).get(pageFile(upcoming.pages[upcoming.site.homePageId]))!;
+    expect(file).toMatch(/\{#if soPickOnDay\([^\n]*\)\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"Nobody listed for today\."\}/);
+    expect(file).toMatch(/\{#each soOnDay\([\s\S]*?\{:else\}\s*<p class="so-collection-empty">\{"Nothing on the list for today\."\}/);
     const html = await serverHtml(generateProject(publishedState(upcoming)), 'empty-today-');
     expect(html).toContain('<p class="so-collection-empty">Nothing on the list for today.</p>');
     expect(html).toContain('<p class="so-collection-empty">Nobody listed for today.</p>');
@@ -668,6 +678,7 @@ describe('an empty-state message (#2870)', () => {
     // The operations' own schemas hold the same line before the engine sees them.
     const parse = (op: unknown) => EditOperationSchema.safeParse(op).success;
     expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'None yet.' } })).toBe(true);
+    expect(parse({ type: 'instance.setListSource', owner: home(s), nodeId: team.id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(300) } })).toBe(true);
     expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 5 } })).toBe(false);
     expect(parse({ type: 'instance.setListSource', owner: home(s), nodeId: team.id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(301) } })).toBe(false);
     expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $archive: true, empty: 'None yet.' } })).toBe(false);
@@ -677,5 +688,18 @@ describe('an empty-state message (#2870)', () => {
     const damagedTeam = structuredClone(team.s);
     (damagedTeam.pages[damagedTeam.site.homePageId].nodes[team.id] as InstanceNode).listSources = { people: { query: BRISTOL, fields: PEOPLE, empty: 7 as unknown as string } };
     expect(errors(damagedTeam).map((d) => d.code)).toContain('COLLECTION_SOURCE');
+    expect(errors(damagedTeam).map((d) => d.message).join('\n')).toMatch(/message for when nothing matches that is not text/);
+  });
+
+  it("says in the assistant's report when only the message changed", () => {
+    let { s, id } = withTeam(studio());
+    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE } });
+    const ops: EditOperation[] = [{ type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'Nobody yet.' } }];
+    const r = applyOperations(s, ops);
+    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Changed what the people of .* says when nothing matches$/)]);
+    // A new query is still reported as one.
+    const other: EditOperation[] = [{ type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: 'Nobody yet.' } }];
+    const r2 = applyOperations(s, other);
+    expect(describeOps(other, s, r2.state, r2.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Showed “team” in the people/)]);
   });
 });

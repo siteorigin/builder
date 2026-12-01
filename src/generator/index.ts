@@ -1655,10 +1655,11 @@ function placementEmptyMessage(ctx: EmitCtx, nodeId: string, text: string, when?
 /** The class of a collection list's empty-state message (#2870). */
 export const LIST_EMPTY_CLASS = 'so-collection-empty';
 
-/** Whether a tree holds a collection loop with an empty-state message (#2870). */
-const saysWhenEmpty = (tree: NodeTree | undefined) => Object.values(tree?.nodes ?? {}).some((n) => !!n && loopEmptyMessage(n) !== undefined);
+/** Whether a tree holds a collection loop, or a placement's connected list, with an empty-state message (#2870). */
+const saysWhenEmpty = (tree: NodeTree | undefined) =>
+  Object.values(tree?.nodes ?? {}).some((n) => !!n && (loopEmptyMessage(n) !== undefined || (n.kind === 'instance' && Object.values(n.listSources ?? {}).some((c) => listEmptyMessage((c as { empty?: unknown } | undefined)?.empty) !== undefined))));
 
-/** Whether any page, layout, shared header or footer, or design has a collection loop that says when it finds nothing. */
+/** Whether any page, layout, shared header or footer, or design has a collection list that says when it finds nothing. */
 function usesListEmpty(state: ProjectState): boolean {
   return treeOwners(state).some((t) => saysWhenEmpty(t.tree)) || sortedDefs(state).some((d) => d.kind === 'managed' && saysWhenEmpty(d.tree));
 }
@@ -4030,11 +4031,14 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const items = connected ? js(resolveValue(ownItems(schema), connected, rctx)) : '';
     // What the list says beside the placement while it shows no entry (#2870): only ever on a day it lists none, for
     // one picked on the visitor's date.
+    // The shared header's menu, which ends with the links to the site's other languages, says it only while it has none.
     if (listing?.empty !== undefined) {
+      const appended = propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id) ? `${ctx.menuSwitch.expr}.length === 0` : undefined;
       if (listing.today) {
         useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
-        empties.push({ text: listing.empty, when: `soPickOnDay(${js(listing.today.dates)}, ${js(listing.today.sel)}, ${dayExpr(listing.today)}).length === 0` });
-      } else if (!listing.items.length) empties.push({ text: listing.empty });
+        const none = `soPickOnDay(${js(listing.today.dates)}, ${js(listing.today.sel)}, ${dayExpr(listing.today)}).length === 0`;
+        empties.push({ text: listing.empty, when: appended ? `${none} && ${appended}` : none });
+      } else if (!listing.items.length) empties.push({ text: listing.empty, ...(appended ? { when: appended } : {}) });
     }
     let expr = connected
       ? listing!.today

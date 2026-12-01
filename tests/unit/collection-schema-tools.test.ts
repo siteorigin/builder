@@ -738,13 +738,14 @@ describe('connect_collection_list', () => {
     const fields = [{ itemField: 'title', entryField: 'title' }];
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query, fields, browse: true, empty: ' Aucun membre pour le moment. ' })).ok).toBe(true);
     expect(grid().listSources?.items).toEqual({ query, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
-    // A new query keeps it, as it keeps browsing; the message alone changes only the message.
-    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query: { collectionId: 'team' }, fields })).ok).toBe(true);
-    expect(grid().listSources?.items).toEqual({ query: { collectionId: 'team' }, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
+    // A new query keeps it, as it keeps browsing; the message alone changes only the message, the whole query kept.
+    const next = { collectionId: 'team', sort: [{ field: 'title', direction: 'desc' }], limit: 4 };
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query: next, fields })).ok).toBe(true);
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: 'No one yet.' })).ok).toBe(true);
-    expect(grid().listSources?.items).toEqual({ query: { collectionId: 'team' }, fields: { title: 'title' }, browse: true, empty: 'No one yet.' });
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true, empty: 'No one yet.' });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: '' })).ok).toBe(true);
-    expect(grid().listSources?.items).toEqual({ query: { collectionId: 'team' }, fields: { title: 'title' }, browse: true });
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true });
     // Not with disconnect, and not alone on a list that shows no collection.
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', disconnect: true, empty: 'x' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/disconnect takes no query, fields, browse or empty/) } });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', disconnect: true })).ok).toBe(true);
@@ -758,9 +759,10 @@ describe('connect_collection_list', () => {
     const { h, now } = host(s, { kind: 'template', owner, label: 'the Team index layout' });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/say which entries the loop repeats/) } });
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, archivePage: true, empty: 'Nothing here yet.' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/always has some to show/) } });
-    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, query: { collectionId: '$current' } })).ok).toBe(true);
+    const query = { collectionId: '$current', sort: [{ field: 'title' }], limit: 3 };
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, query, browse: true })).ok).toBe(true);
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).ok).toBe(true);
-    expect(now().collections.team.settings.archiveTemplate!.nodes[loop]).toMatchObject({ list: { $query: { collectionId: '$current' }, empty: 'Nothing here yet.' } });
+    expect(now().collections.team.settings.archiveTemplate!.nodes[loop].list).toEqual({ $query: query, browse: true, empty: 'Nothing here yet.' });
   });
 
   it("changes which entries a collection loop repeats, and returns an index loop to the index page's own", async () => {
