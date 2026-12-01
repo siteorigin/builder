@@ -26,6 +26,7 @@ import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
+import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -578,7 +579,7 @@ export interface PublishModeChoice {
  * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
  * naming those notes for the Publish button; `locked` while any job runs.
  */
-export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (replaceLive?: string, force?: boolean) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+export function PublishPanel({ hosting, env, envDisabled, domains, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; /** The author's own domain on the target (#2645). */ domains: PublishDomainsProps; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (replaceLive?: string, force?: boolean) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
@@ -846,6 +847,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} title="Last published from this project" line={`Published ${publishedOn(binding.receipt.publishedAt)}`} />}
           <PublishEnvSection env={env} disabled={locked || envDisabled} />
+          <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} />
         </section>
       )}
       {other && (
