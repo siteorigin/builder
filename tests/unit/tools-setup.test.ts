@@ -55,6 +55,7 @@ const warmProcess = vi.hoisted(() => () => {
 const npm = vi.hoisted(() => ({
   runs: [] as string[][],
   cwds: [] as string[],
+  envs: [] as Array<Record<string, string> | undefined>,
   warmers: [] as Array<{ messages: Array<{ root: string; files?: string[] }>; killed: boolean; exited: boolean }>,
   trace: [] as string[],
   results: [] as Array<{ code: number; stderr?: string }>,
@@ -68,7 +69,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   const { EventEmitter } = await import('node:events');
   return {
     ...(await importOriginal<typeof import('node:child_process')>()),
-    spawn: (_cmd: string, args: string[], opts: { cwd: string }) => {
+    spawn: (_cmd: string, args: string[], opts: { cwd: string; env?: Record<string, string> }) => {
       // The process that loads a new project's native modules once (macOS): it reads what to load, line by line, and
       // ends when its input does, or a moment after it is killed.
       if (args[0] === '-e') {
@@ -78,6 +79,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       }
       npm.runs.push(args);
       npm.cwds.push(opts.cwd);
+      npm.envs.push(opts.env);
       npm.trace.push(`npm ${args.find((a) => a === '--offline' || a === '--prefer-offline')}`);
       npm.atSpawn?.(args);
       const result = npm.results.shift() ?? { code: 0 };
@@ -154,6 +156,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   npm.runs.splice(0);
   npm.cwds.splice(0);
+  npm.envs.splice(0);
   npm.warmers.splice(0);
   npm.trace.splice(0);
   npm.results.splice(0);
@@ -191,6 +194,35 @@ describe('a development build, with no tools shipped', () => {
     if (process.platform !== 'linux') expect(npm.runs[0].some((a) => a.startsWith('--libc'))).toBe(false);
     else expect(npm.runs[0].some((a) => /^--libc=(glibc|musl)$/.test(a))).toBe(true);
     expect(existsSync(marker())).toBe(true);
+  });
+
+  it('passes proxy and CA environment variables to the npm subprocess while stripping secrets (#2918)', async () => {
+    fill(userCache());
+    npm.results.push({ code: 1, stderr: 'npm error code ENOTCACHED\nnpm error the cached copy could not be used\n' });
+    vi.stubEnv('HTTP_PROXY', 'http://proxy.example:8080');
+    vi.stubEnv('HTTPS_PROXY', 'http://secure-proxy.example:8443');
+    vi.stubEnv('NO_PROXY', 'localhost,127.0.0.1');
+    vi.stubEnv('NODE_EXTRA_CA_CERTS', '/certs/corp-root.pem');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-openai-secret');
+    vi.stubEnv('VERCEL_TOKEN', 'vercel-test-token');
+    try {
+      await install();
+      expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
+      for (const spawned of npm.envs) {
+        expect(spawned).toMatchObject({
+          ELECTRON_RUN_AS_NODE: '1',
+          npm_config_update_notifier: 'false',
+          HTTP_PROXY: 'http://proxy.example:8080',
+          HTTPS_PROXY: 'http://secure-proxy.example:8443',
+          NO_PROXY: 'localhost,127.0.0.1',
+          NODE_EXTRA_CA_CERTS: '/certs/corp-root.pem'
+        });
+        expect(spawned).not.toHaveProperty('OPENAI_API_KEY');
+        expect(spawned).not.toHaveProperty('VERCEL_TOKEN');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('never marks package files changed while npm ran as set up (#1480)', async () => {

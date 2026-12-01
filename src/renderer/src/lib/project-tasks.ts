@@ -6,9 +6,13 @@ import type { ElementRef, ProjectState, ProjectTask, ProjectTaskTarget, TaskSite
 import { findEntry, orderedEntries } from '@shared/collections';
 import { TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
 import { childLists, displayName } from '@engine/tree';
-import { getState, setState, toast } from '../store';
+import { getState, setState, toast, type NotesFocusTarget } from '../store';
+import { claimDialogFocus } from '../components/ui';
 import { openPost, revealSection, selectPage, setMode } from './actions';
+import { refreshNotes } from './notes-feed';
 import { openEditorDestination } from './open-destination';
+import { flushOpenPost } from './post-draft';
+import { isRemoteShell } from './remote-session';
 import { activeWorkspace } from './workspace';
 import { postShown } from './posts';
 
@@ -49,26 +53,37 @@ export function taskTargetLabel(state: ProjectState, target: ProjectTaskTarget):
 }
 
 /** Open where a task leads, as the editor's own controls for it do; a place that has gone since is said, and nothing moves. */
-export function openTaskTarget(target: ProjectTaskTarget): void {
+export async function openTaskTarget(target: ProjectTaskTarget, still?: () => boolean): Promise<boolean> {
   const s = getState();
   const state = s.snapshot?.state;
-  if (!state) return;
-  if (!taskTargetFound(state, target)) return toast(GONE_TOAST[target.kind], 'info');
+  if (!state) return false;
+  if (!taskTargetFound(state, target)) {
+    toast(GONE_TOAST[target.kind], 'info');
+    return false;
+  }
   switch (target.kind) {
     case 'page':
       if (s.mode !== 'edit') setMode('edit');
-      return selectPage(target.pageId, null);
+      selectPage(target.pageId, null);
+      return true;
     case 'section': {
       if (s.mode !== 'edit') setMode('edit');
       const ref: ElementRef = { owner: { kind: 'page', id: target.pageId }, instancePath: [], nodeId: target.nodeId };
-      return revealSection(target.pageId, ref);
+      revealSection(target.pageId, ref);
+      return true;
     }
     case 'entry': {
       const found = findEntry(state, target.entryId)!;
-      return void openPost(found.collection.settings.id, target.entryId);
+      if (s.post?.entryId !== target.entryId && !(await flushOpenPost())) {
+        toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error');
+        return false;
+      }
+      if (still && !still()) return false;
+      return openPost(found.collection.settings.id, target.entryId);
     }
     case 'site':
-      return openEditorDestination({ kind: 'site', field: target.field });
+      openEditorDestination({ kind: 'site', field: target.field });
+      return true;
   }
 }
 
@@ -134,30 +149,18 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
   return { here, pages, entries, site };
 }
 
-/** The id of the field a new task is typed in. */
-export const TASK_COMPOSER_ID = 'project-task-new';
-
 /**
- * Show the to-do list in the Project tab, with the field a task is typed in focused when `add` (the Command Menu's
- * "Add a project task"). The panel shows once the dock has switched to it, and focus is taken once a dialog closing
- * meanwhile has given the window back, so it is tried for a few frames.
+ * Open the toolbar's Notes & tasks popover at the project's to-do list, or at its new-task field when `add`
+ * (the Command Menu's "Add a project task…"). No-op in a live-session guest, where tasks are private to the host.
  */
 export function showProjectTasks(add: boolean): void {
-  setState({ rightTab: 'project', dockOpen: true });
-  let tries = 0;
-  const go = () => {
-    const list = document.querySelector<HTMLElement>('[data-tasks]');
-    const field = add ? document.getElementById(TASK_COMPOSER_ID) : null;
-    if (list && (!add || field)) {
-      (field ?? list).scrollIntoView({ block: 'nearest' });
-      if (!field) return;
-      // Refused while a closing dialog still holds the window: tried again next frame, and never again once it lands.
-      field.focus();
-      if (document.activeElement === field) return;
-    }
-    if (++tries < 12) requestAnimationFrame(go);
-  };
-  requestAnimationFrame(go);
+  const s = getState();
+  const snap = s.snapshot;
+  if (!snap || isRemoteShell(s) || s.leaving) return;
+  claimDialogFocus();
+  refreshNotes();
+  const target: NotesFocusTarget = add && !snap.readOnly ? 'new-task' : 'tasks';
+  setState({ notesOpen: true, notesFocusRequest: { opening: snap.workspaceKey, target } });
 }
 
 /** The open tasks and the completed ones, each in the list's order. */

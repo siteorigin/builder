@@ -21,7 +21,10 @@ import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
-import { appMenuTemplate, noticesFile, offersDeveloperItems } from './app-menu';
+import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
+import type { GuestRole } from '@shared/live/limits';
+import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
+import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
 import { createMenuPopups } from './app-menu-popup';
 import { opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
@@ -794,16 +797,28 @@ function registerIpc() {
       fixAbort?.abort();
       for (const test of testAborts) test.abort();
     }
-    const s = await updateSettings(patch);
-    // Reload and the developer tools come and go with Developer mode.
-    if (s.developerMode !== developerModeOn) {
-      developerModeOn = s.developerMode;
-      // A packaged build traces while Developer mode is on (a build run from the source always does).
-      if (logging && app.isPackaged && developerModeOn && !tracing()) beginTrace();
-      else if (logging && app.isPackaged && !developerModeOn) stopTrace();
-      buildMenu();
-      // The code workspace's checks run project code only while Developer mode is on.
-      if (!s.developerMode) void controller.stopProjectChecks();
+    let s: Awaited<ReturnType<typeof updateSettings>>;
+    let rebuildMenu = false;
+    try {
+      s = await updateSettings(patch);
+      // Reload and the developer tools come and go with Developer mode.
+      if (s.developerMode !== developerModeOn) {
+        developerModeOn = s.developerMode;
+        // A packaged build traces while Developer mode is on (a build run from the source always does).
+        if (logging && app.isPackaged && developerModeOn && !tracing()) beginTrace();
+        else if (logging && app.isPackaged && !developerModeOn) stopTrace();
+        rebuildMenu = true;
+        // The code workspace's checks run project code only while Developer mode is on.
+        if (!s.developerMode) void controller.stopProjectChecks();
+      }
+    } finally {
+      // Reconcile View > AI Assistant's accelerator with the committed shortcut, including after a failed save rollback.
+      const committedAskAi = currentShortcuts().askAi;
+      if (committedAskAi !== askAiShortcut) {
+        askAiShortcut = committedAskAi;
+        rebuildMenu = true;
+      }
+      if (rebuildMenu) buildMenu();
     }
     // The editor redraws itself; Electron keeps following this computer, so the website preview never changes with it.
     if (s.appearance !== appearance) {
@@ -1485,6 +1500,17 @@ function registerIpc() {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     if (typeof id === 'number') menuCommands.received(id);
   });
+  ipcMain.on('menu:view-state', (event, raw: unknown) => {
+    if (!win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    if (raw === null) {
+      if (cachedViewState?.win === win) cachedViewState = null;
+      updateViewMenu();
+      return;
+    }
+    if (!isEditorViewMenuSnapshot(raw)) return;
+    cachedViewState = { win, state: { target: raw.target, sidebar: raw.sidebar, rightPanel: raw.rightPanel, ai: raw.ai, mode: raw.mode } };
+    updateViewMenu();
+  });
   ipcMain.on('inspect:result', (event, requestId: string, report: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     pendingInspections.get(requestId)?.(report);
@@ -1696,6 +1722,7 @@ async function createWindow() {
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
     menuCommands.unready(self);
+    clearViewState(self);
     leaveGate.editorGone();
     // A project ZIP file being unpacked for this editor is called off: no one is left to answer its trust prompt.
     controller.cancelOpen();
@@ -1746,6 +1773,7 @@ async function createWindow() {
     // A new page is the editor again, however it was loaded: an answer to an earlier crash's question does nothing.
     recovery.settle();
     menuCommands.unready(self);
+    clearViewState(self);
     controller.cancelOpen();
     // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
     controller.cancelSiteExports();
@@ -1771,6 +1799,7 @@ async function createWindow() {
     reviewShooter.dispose();
     pageChecker.dispose();
     menuCommands.closed(self);
+    clearViewState(self);
     leaveGate.editorGone();
     controller.cancelOpen();
     // Nobody is left to see the host's project: this app's place in another computer's live session is given up (#766).
@@ -1831,10 +1860,64 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = !controller.remote.active;
   }
+  updateViewMenu();
 }
 
 /** Developer mode as last read, for the menu, which is built synchronously. */
 let developerModeOn = false;
+/** Edit with AI's shortcut as last read, for View > AI Assistant's accelerator. */
+let askAiShortcut = DEFAULT_SHORTCUTS.askAi;
+/** The mounted editor window's latest View menu state, keyed to the window and opening it came from (#2889). */
+let cachedViewState: { win: BrowserWindow; state: EditorViewMenuSnapshot } | null = null;
+/** The project opening captured when the Windows/Linux application popup menu opened; undefined when no popup is open. */
+let activePopupTarget: string | null | undefined = undefined;
+
+/** The open project or admitted live session that View menu items may act on right now, if any. */
+function activeViewTarget(): { target: string; guestRole: GuestRole | null } | null {
+  const remote = controller.remote.state;
+  if (remote.phase === 'admitted') return { target: `remote:${remote.joinId}`, guestRole: remote.role };
+  if (controller.remote.active) return null;
+  if (controller.openingKey !== null) return { target: controller.openingKey, guestRole: null };
+  return null;
+}
+
+/** The View menu state for the currently mounted editor, or null when no matching editor is showing a project. */
+function currentViewMenuState(): { view: EditorViewMenuState | null; target: string | null; guestRole: GuestRole | null } {
+  const active = activeViewTarget();
+  if (!active || !win || win.isDestroyed()) return { view: null, target: null, guestRole: active?.guestRole ?? null };
+  if (!cachedViewState || cachedViewState.win !== win || cachedViewState.state.target !== active.target) {
+    return { view: null, target: null, guestRole: active.guestRole };
+  }
+  const { sidebar, rightPanel, ai, mode } = cachedViewState.state;
+  return { view: { sidebar, rightPanel, ai, mode }, target: active.target, guestRole: active.guestRole };
+}
+
+/** Sync the View menu's panel and mode items to the mounted editor's state and active project or guest role. */
+function updateViewMenu() {
+  const appMenu = Menu.getApplicationMenu();
+  if (!appMenu) return;
+  const { view, guestRole } = currentViewMenuState();
+  const active = view !== null;
+  const modeAvailable = active && view.mode !== 'other';
+  const aiAvailable = active && viewMenuAiAvailable(guestRole);
+  const set = (id: string, enabled: boolean, checked: boolean) => {
+    const item = appMenu.getMenuItemById(id);
+    if (!item) return;
+    item.enabled = enabled;
+    item.checked = enabled && checked;
+  };
+  set('view-sidebar', active, view?.sidebar ?? false);
+  set('view-right-panel', active, view?.rightPanel ?? false);
+  set('view-ai', aiAvailable, view?.ai ?? false);
+  set('view-edit', modeAvailable, view?.mode === 'edit');
+  set('view-preview', modeAvailable, view?.mode === 'preview');
+}
+
+function clearViewState(w: BrowserWindow) {
+  if (cachedViewState?.win !== w) return;
+  cachedViewState = null;
+  updateViewMenu();
+}
 
 /** The commit and time this build was made from, as electron.vite.config.ts stamped them (none when run unbundled). */
 const BUILD: BuildStamp = {
@@ -1900,8 +1983,29 @@ function buildMenu() {
     if (headless || (win && focused === win)) controller.send('menu:paste-plain');
     else BrowserWindow.getFocusedWindow()?.webContents.pasteAndMatchStyle();
   };
-  const options = { projectOpen: controller.openingKey !== null, remoteActive: controller.remote.active, developer: offersDeveloperItems({ packaged: app.isPackaged, automated, developerMode: developerModeOn }) };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
+  const view = (action: ViewMenuAction) => (_item: MenuItem, focused: BaseWindow | undefined, event: KeyboardEvent) => {
+    // Electron toggles checkbox items before calling click: restore the editor's truth immediately
+    // so rejected, no-op or accelerator-sourced callbacks never leave a stale check mark.
+    updateViewMenu();
+    if (menuKeyCopy(event, process.platform === 'darwin')) return;
+    if (!headless && (!win || focused !== win)) return;
+    const current = currentViewMenuState();
+    if (!current.view || !current.target || !win || win.isDestroyed()) return;
+    if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
+    if (action === 'ai' && !viewMenuAiAvailable(current.guestRole)) return;
+    if ((action === 'edit' || action === 'preview') && current.view.mode === 'other') return;
+    win.webContents.send('menu:view-command', { action, target: current.target });
+  };
+  const { view: currentView, guestRole } = currentViewMenuState();
+  const options = {
+    projectOpen: controller.openingKey !== null,
+    remoteActive: controller.remote.active,
+    developer: offersDeveloperItems({ packaged: app.isPackaged, automated, developerMode: developerModeOn }),
+    askAiShortcut,
+    guestRole,
+    view: currentView
+  };
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
   hideMenuBar();
 }
 
@@ -1929,6 +2033,7 @@ const menuPopups = createMenuPopups();
  */
 function popupApplicationMenu(at: unknown): Promise<void> {
   const w = win && !win.isDestroyed() ? win : null;
+  updateViewMenu();
   const menu = Menu.getApplicationMenu();
   if (!w || !menu || !windowChrome(process.platform).menuButton) return Promise.resolve();
   const [width, height] = w.getContentSize();
@@ -1939,14 +2044,35 @@ function popupApplicationMenu(at: unknown): Promise<void> {
     return Promise.resolve();
   }
   const contents = w.webContents;
+  const popupTarget = currentViewMenuState().target;
   return menuPopups.open(
-    (closed) => menu.popup({ window: w, x: point.x, y: point.y, callback: closed }),
+    (closed) => {
+      activePopupTarget = popupTarget;
+      try {
+        menu.popup({
+          window: w,
+          x: point.x,
+          y: point.y,
+          callback: () => {
+            activePopupTarget = undefined;
+            closed();
+          }
+        });
+      } catch (err) {
+        activePopupTarget = undefined;
+        throw err;
+      }
+    },
     (gone) => {
-      w.once('closed', gone);
-      contents.once('render-process-gone', gone);
+      const cleanup = () => {
+        activePopupTarget = undefined;
+        gone();
+      };
+      w.once('closed', cleanup);
+      contents.once('render-process-gone', cleanup);
       return () => {
-        w.off('closed', gone);
-        if (!contents.isDestroyed()) contents.off('render-process-gone', gone);
+        w.off('closed', cleanup);
+        if (!contents.isDestroyed()) contents.off('render-process-gone', cleanup);
       };
     }
   );
@@ -2051,7 +2177,9 @@ app.whenReady().then(async () => {
   useVersionsGit({ enabled: async () => (await loadSettings()).settings.gitSnapshots, repository: (root) => gitClient.repository(root) });
   // Theme packs are verified once the first window is loading (createWindow): every request waits for them (handle()).
   registerIpc();
-  developerModeOn = (await loadSettings()).settings.developerMode;
+  const initialSettings = (await loadSettings()).settings;
+  developerModeOn = initialSettings.developerMode;
+  askAiShortcut = initialSettings.shortcuts.askAi;
   if (logging && app.isPackaged && developerModeOn) beginTrace();
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).

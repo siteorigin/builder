@@ -1,4 +1,3 @@
-import { projectTasks } from '@shared/tasks';
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
@@ -69,6 +68,8 @@ import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
 import { cyclePane, notePaneFocus } from './lib/pane-cycle';
+import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
+import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named. */
@@ -703,7 +704,26 @@ export function Editor() {
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
+    // Keep the native View menu's panel and mode items in sync with this editor (#2889).
+    let lastView: EditorViewMenuSnapshot | null = null;
+    let publishedView = false;
+    const publishView = (next: EditorViewMenuSnapshot | null) => {
+      if (publishedView && sameEditorViewMenuSnapshot(lastView, next)) return;
+      publishedView = true;
+      lastView = next;
+      api.menuViewState(next);
+    };
+    const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
+      if (openDialogs.length || openMenus.count || getState().leaving) return;
+      runViewMenuAction(action, target);
+    });
+    publishView(editorViewMenuSnapshot(getState()));
+    const offViewStore = useStore.subscribe((s) => publishView(editorViewMenuSnapshot(s)));
     return () => {
+      cancelPendingAiFocus();
+      offViewStore();
+      offViewCmd();
+      api.menuViewState(null);
       window.removeEventListener('keydown', onPaneKey, true);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
@@ -860,7 +880,6 @@ export function Editor() {
     if (next) return view === 'studio' ? `${name} in Component Studio. Design changes apply everywhere; the preview choices change only what you see.` : `Editing ${name} everywhere. Design changes apply wherever it is used.`;
     return prev ? `Finished editing ${name} everywhere` : null;
   });
-  const openTaskCount = useStore((s) => (s.snapshot ? projectTasks(s.snapshot.state).filter((t) => !t.done).length : 0));
   const dockViews: Record<RightTab, { label: ReactNode; icon: ReactNode; extra?: ReactNode; panel: () => ReactNode }> = {
     chat: {
       label: aiBusy ? <span title={`AI: ${aiLabel}`}>AI</span> : 'AI',
@@ -900,8 +919,6 @@ export function Editor() {
     project: {
       label: 'Project',
       icon: <NotebookPen />,
-      // The open to-do items stay in view from every other tab (#2315).
-      extra: openTaskCount > 0 ? <span className="dock-tab-count" data-testid="project-tab-count">{openTaskCount}<span className="sr-only"> open {openTaskCount === 1 ? 'task' : 'tasks'}</span></span> : undefined,
       panel: () =>
         timedPanel(
           'project',

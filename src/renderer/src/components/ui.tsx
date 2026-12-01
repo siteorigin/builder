@@ -286,13 +286,13 @@ const boxOf = (el: HTMLElement): Box => {
  * modal, so the first press outside (in the page preview too) only closes it. Focus returns to the trigger (else whatever had focus when it opened) unless an action
  * moved it somewhere, such as into a dialog.
  */
-export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; trigger?: HTMLElement; focusLast?: boolean; above?: boolean }) {
+export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; portalOwner?: string }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
   const opener = useRef<HTMLElement | null>(returnTo ?? (document.activeElement as HTMLElement | null));
   // If an action removes the opener (Delete removes the chip), focus stays in the same region instead.
-  const region = useRef<HTMLElement | null>(opener.current?.closest<HTMLElement>('.canvas, [role="tabpanel"], .side-panel-view, .toolbar') ?? null);
+  const region = useRef<HTMLElement | null>(opener.current?.closest<HTMLElement>('.canvas, [role="tabpanel"], .side-panel-view, .toolbar, [role="dialog"]') ?? null);
   /** Set when Tab closed the menu: focus then continues from the opener in that direction (APG menu). */
   const tabbed = useRef<0 | 1 | -1>(0);
   const [anchor, setAnchor] = useState<Box>(() => (trigger ? boxOf(trigger) : { left: x, top: y, width: 0, height: 0 }));
@@ -466,6 +466,7 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
         <DropdownMenu.Content
           ref={contentRef}
           className={`menu${lead ? ' has-lead' : ''}`}
+          data-menu-owner={portalOwner}
           // Named by its label, not by the hidden anchor Radix would otherwise point at; described by its facts.
           aria-label={label}
           aria-labelledby={undefined}
@@ -560,7 +561,7 @@ export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((k
  * tells apart the buttons that share one hook). primitives.css draws that button pressed in while its menu is up.
  */
 export function useMenu() {
-  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; focusLast?: boolean; above?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; focusLast?: boolean; above?: boolean; portalOwner?: string } | null>(null);
   const close = useCallback(() => setMenu(null), []);
   // The same function until another trigger's menu opens or it closes, so what is handed it (MenuTriggers, which every
   // Layers row reads) changes only then, and a row a selection change leaves alone stays so.
@@ -584,11 +585,11 @@ export function useMenu() {
     /** Open below a trigger button; small icon triggers align the menu's right edge with theirs. With
      *  `focusLast` (Up arrow on the trigger), a keyboard-opened menu starts on its last item. With `above`, it opens
      *  over the trigger instead (a control at the foot of a panel, so the menu does not cover what sits under it). */
-    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean }) => {
+    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; portalOwner?: string }) => {
       if (menu?.trigger === el) return setMenu(null);
       const r = el.getBoundingClientRect();
       const narrow = r.width < 48;
-      setMenu({ key: ++menuKey, x: narrow ? r.right : r.left, y: r.bottom + 4, items, label, trigger: el, owner: el.dataset.menuTrigger, alignEnd: narrow, focusLast: opts?.focusLast, above: opts?.above });
+      setMenu({ key: ++menuKey, x: narrow ? r.right : r.left, y: r.bottom + 4, items, label, trigger: el, owner: el.dataset.menuTrigger, alignEnd: narrow, focusLast: opts?.focusLast, above: opts?.above, portalOwner: opts?.portalOwner });
     }
   };
 }
@@ -1291,6 +1292,8 @@ interface DraftInputProps {
   /** The input or textarea itself. */
   inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   onLive?: (v: string) => void;
+  /** The field put the saved value back over what was typed (a held or refused edit): whatever showed the typed text as it came should stop. */
+  onRevert?: () => void;
   multiline?: boolean;
   /** A single line of text that wraps (a post's title, a table cell): all of it shows, Enter saves it as in any
    *  single-line field, and line breaks, however they arrive, become spaces. Without `multiline`, which keeps lines. */
@@ -1371,6 +1374,7 @@ function DraftField({
   value,
   onCommit,
   onLive,
+  onRevert,
   multiline,
   wrap,
   onPaste,
@@ -1482,6 +1486,8 @@ function DraftField({
   draftRef.current = draft;
   const sameTextRef = useRef(sameText);
   sameTextRef.current = sameText;
+  const onRevertRef = useRef(onRevert);
+  onRevertRef.current = onRevert;
   /** Show the saved value, unless what is shown already says the same. */
   const showSaved = (saved: string) => {
     if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) setDraft(saved);
@@ -1842,6 +1848,9 @@ function DraftField({
         held.current = false;
         mark(false);
         forget();
+        // Text that was typed and not kept (held or refused) was shown as it came (a live preview): that preview is
+        // told it is gone, as the field puts the saved value back.
+        if (draftRef.current !== valueRef.current) onRevertRef.current?.();
         showSaved(valueRef.current);
       }, 400)
     );

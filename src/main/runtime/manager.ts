@@ -35,6 +35,18 @@ function workerPath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), 'runtime-worker.js');
 }
 
+const PROXY_AND_CA_VARS = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR'
+] as const;
+
+const LOWERCASE_PROXY_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const;
+
 /** Minimal environment for project processes. Credentials and unrelated secrets are never passed through. */
 export function projectEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {
@@ -42,9 +54,13 @@ export function projectEnv(extra: Record<string, string> = {}): Record<string, s
     HOME: process.env.HOME ?? app.getPath('home'),
     TMPDIR: process.env.TMPDIR ?? app.getPath('temp'),
     LANG: process.env.LANG ?? 'en_US.UTF-8',
-    NODE_ENV: 'development',
-    ...extra
+    NODE_ENV: 'development'
   };
+  // An empty value is a choice too (disabling a proxy or CA source), so any defined value is kept.
+  // On Windows, process.env lookups are case-insensitive, so reading only the uppercase names avoids duplicate keys.
+  const networkVars = process.platform === 'win32' ? PROXY_AND_CA_VARS : [...PROXY_AND_CA_VARS, ...LOWERCASE_PROXY_VARS];
+  for (const k of networkVars) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  Object.assign(env, extra);
   if (process.platform === 'win32') {
     for (const k of ['SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec']) if (process.env[k]) env[k] = process.env[k]!;
   }
