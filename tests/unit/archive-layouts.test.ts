@@ -237,17 +237,54 @@ describe('the index layout choice', () => {
     expect(resolveArchivePreset(written.collections.projects.settings).layout).toBe('full');
   });
 
-  it('leaves visitor browsing’s results as grid cards over any layout, with no unused styles', () => {
+  it('draws visitor browsing’s results in the layout, with its options and no unused styles', () => {
     const browsing = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2, browse: { search: true } } as EditOperation);
+    const results = (source: string) => source.slice(source.indexOf('{#snippet results'), source.indexOf('{/snippet}') + 10);
+    const listOf = (source: string) => source.match(/<ul class="(so-archive__(?:grid|masonry|list)[^"]*)">/)![1];
+    const classesOf = (source: string) => [...new Set([...source.matchAll(/so-archive__[a-z-]+/g)].map((m) => m[0]))].sort();
     for (const layout of ARCHIVE_LAYOUTS) {
       const out = files(set(browsing, { layout, columns: 4, imageShape: '1/1', show: { readMore: true } }));
       for (const file of [INDEX, 'src/routes/blog/page/2/+page.svelte']) {
         const source = out.get(file)!;
         expect(source, `${layout} ${file}`).toContain('{#snippet results(entries)}');
-        expect(source, `${layout} ${file}`).toContain('<ul class="so-archive__grid">');
         expect(unused(source), `${layout} ${file}`).toEqual([]);
       }
+      const page = markup(out.get(INDEX)!);
+      const live = results(page);
+      // Full post has no body among results, and Featured first no lead: each is drawn as the layout beside it.
+      const drawn = layout === 'full' ? 'standard' : layout;
+      const twin = markup(index(set(browsing, { layout: drawn, columns: 4, imageShape: '1/1', show: { readMore: true } })));
+      if (layout !== 'full' && layout !== 'featured') {
+        const listed = twin.slice(twin.indexOf('<ul class="so-archive__'), twin.indexOf('</ul>'));
+        expect(listOf(live), layout).toBe(listOf(listed));
+        // The prerendered cards and the results use the same parts of the layout.
+        const written = classesOf(listed).filter((c) => !/card--|__more|__media|__image|__photo|__text|__title|__meta|__excerpt|__category|__card$/.test(c));
+        expect(classesOf(live), layout).toEqual(expect.arrayContaining(written));
+      }
+      expect(live, layout).toContain(`<ul class="${listOf(live)}">`);
+      // Full post has no read-more cue to show.
+      if (layout !== 'full') expect(live, layout).toContain('so-archive__more');
     }
+    const live = (layout: ArchivePreset['layout'], more: Partial<ArchivePreset> = {}) => results(markup(index(set(browsing, { layout, ...more }))));
+    expect(live('masonry', { columns: 2 })).toContain('<ul class="so-archive__masonry so-archive__masonry--2">');
+    expect(live('masonry')).toContain('class="so-archive__photo"');
+    expect(live('grid', { columns: 4, imageShape: '1/1' })).toContain('<ul class="so-archive__grid so-archive__grid--4">');
+    expect(live('grid', { columns: 4, imageShape: '1/1' })).toContain('so-archive__card--shaped');
+    expect(live('grid')).not.toContain('so-archive__card--shaped');
+    expect(live('standard')).toContain('so-archive__list so-archive__list--narrow');
+    expect(live('text')).not.toContain('<SoImage');
+    expect(live('image-left')).toContain('so-archive__card--side');
+    expect(live('image-left')).not.toContain('so-archive__card--flip');
+    expect(live('image-right')).toContain("' so-archive__card--flip'");
+    expect(live('alternating')).toContain('i % 2 === 1');
+    // Full post falls back to Standard.
+    expect(live('full')).toContain('so-archive__list so-archive__list--narrow');
+    expect(live('full')).not.toContain('SoRichText');
+    // Options: a part left out is left out of the results.
+    const bare = live('grid', { show: { excerpt: false, date: false, author: false, categories: false } });
+    for (const part of ['entry.excerpt', 'entry.date', 'entry.byline', 'entry.categories']) expect(bare).not.toContain(part);
+    expect(live('grid')).not.toContain('so-archive__more');
+    expect(live('grid', { show: { readMore: true } })).toContain('so-archive__more');
   });
 
   it('shows the excerpt of a whole post that has no text yet', () => {

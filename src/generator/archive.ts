@@ -9,7 +9,7 @@
  * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
-import { resolveArchivePreset, type ArchiveImageShape } from '@shared/archive-presets';
+import { resolveArchivePreset, type ArchiveImageShape, type ResolvedArchivePreset } from '@shared/archive-presets';
 import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, hasArchiveLayout, sameTerm } from '@shared/archives';
 import { entryRow, recordFacts, type EntryRow } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
@@ -287,11 +287,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // With the ready-made cards, the cards that match take the place of the page's own.
   if (browsing && !layout) {
-    for (const part of ['grid', 'card', 'image', 'category', 'categoryLink', 'excerpt'] as const) uses.add(part);
-    // A browse index's records have no date or author, and an article has no facts.
-    uses.add(records ? 'facts' : 'meta');
     const content = body.splice(0).map((b) => b.replace(/^/gm, '\t'));
-    body.push([`\t\t${browseOpen}`, browseResults(records), ...content, `\t\t</SoBrowse>`].join('\n'));
+    body.push([`\t\t${browseOpen}`, browseResults(preset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n'));
   }
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
@@ -374,32 +371,77 @@ function designedBrowse(open: string, top: string, markup: string, pages: string
 }
 
 /**
- * The snippet an index's browse component lists the entries that match with: the grid of ready-made cards, each card
- * written from the entry's row in the collection's browse index (see generator/collection-browse.ts) as the page's own
- * cards are written from the entry.
+ * The snippet an index's browse component lists the entries that match with: each entry drawn in the collection's
+ * ready-made layout with its shared options, written from the entry's row in the collection's browse index (see
+ * generator/collection-browse.ts) as the page's own cards are written from the entry. A result carries no post body, so
+ * Full post draws as Standard, and Featured first as its grid (there is no lead among results). Every part it uses is
+ * added to `uses`, and every picture shape to `shapes`, so the page's styles cover it.
  */
-function browseResults(records: boolean): string {
-  return [
-    `\t\t\t{#snippet results(entries)}`,
-    `\t\t\t\t<ul class="so-archive__grid">`,
-    `\t\t\t\t\t{#each entries as entry (entry.id)}`,
-    `\t\t\t\t\t\t<li>`,
-    `\t\t\t\t\t\t\t<article class="so-archive__card">`,
-    `\t\t\t\t\t\t\t\t{#if entry.image}<SoImage image={entry.image} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" class="so-archive__image" />{/if}`,
-    `\t\t\t\t\t\t\t\t<div class="so-archive__text">`,
-    `\t\t\t\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, i (i)}{#if i}, {/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`,
-    records
-      ? `\t\t\t\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, i (i)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`
-      : `\t\t\t\t\t\t\t\t\t{#if entry.date || entry.byline}<p class="so-archive__meta">{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}{#if entry.date && entry.byline}{' '}{/if}{#if entry.byline}<span>{entry.byline}</span>{/if}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t\t{#if entry.excerpt}<p class="so-archive__excerpt">{entry.excerpt}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t</div>`,
-    `\t\t\t\t\t\t\t</article>`,
-    `\t\t\t\t\t\t</li>`,
-    `\t\t\t\t\t{/each}`,
-    `\t\t\t\t</ul>`,
-    `\t\t\t{/snippet}`
-  ].join('\n');
+function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: string }, records: boolean, rtl: boolean, uses: Set<ArchivePart>, shapes: Set<ArchiveImageShape>): string {
+  const layout = preset.layout === 'full' ? 'standard' : preset.layout;
+  const columns = preset.columns === 3 ? '' : (String(preset.columns) as '2' | '4');
+  let list: string;
+  if (layout === 'grid' || layout === 'featured') {
+    uses.add('grid');
+    if (columns) uses.add(`grid${columns}`);
+    list = `so-archive__grid${columns ? ` so-archive__grid--${columns}` : ''}`;
+  } else if (layout === 'masonry') {
+    uses.add('masonry');
+    if (columns) uses.add(`masonry${columns}`);
+    list = `so-archive__masonry${columns ? ` so-archive__masonry--${columns}` : ''}`;
+  } else {
+    uses.add('list');
+    uses.add('divide');
+    const narrow = layout === 'standard' || layout === 'text';
+    if (narrow) uses.add('narrow');
+    list = `so-archive__list${narrow ? ' so-archive__list--narrow' : ''}`;
+  }
+  const pictured = layout !== 'text';
+  const whole = layout === 'masonry';
+  const side = layout === 'image-left' || layout === 'image-right' || layout === 'alternating';
+  const shaped = pictured && !whole && !!preset.shape && preset.shape !== '3/2';
+  uses.add('card');
+  if (pictured) uses.add(whole ? 'photo' : 'image');
+  if (side) uses.add('side');
+  // The side the picture goes on: the screen's own for left and right; alternating starts where reading starts.
+  const flip = !side ? '' : layout === 'alternating' ? 'i % 2 === 1' : (layout === 'image-right') !== rtl ? 'true' : '';
+  if (flip) uses.add('flip');
+  if (shaped) shapes.add(preset.shape!);
+  const sizes = side ? SIZES.side : layout === 'standard' ? SIZES.column : SIZES[preset.columns];
+  const picture = `<SoImage image={entry.image} sizes=${js(sizes)} class="so-archive__${whole ? 'photo' : 'image'}" />`;
+  // A card without a picture has none of the picture's classes.
+  const withPicture = [side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(Boolean) as string[];
+  const classes = withPicture.map((c) => (c === 'so-archive__card--flip' && flip !== 'true' ? `{entry.image && ${flip} ? ' ${c}' : ''}` : `{entry.image ? ' ${c}' : ''}`));
+  const dynamic = `class="so-archive__card${classes.join('')}"`;
+  const lines = [`{#snippet results(entries)}`, `\t<ul class="${list}">`, `\t\t{#each entries as entry, i (entry.id)}`, `\t\t\t<li>`, `\t\t\t\t<article ${dynamic}>`];
+  if (pictured) lines.push(side ? `\t\t\t\t\t{#if entry.image}<div class="so-archive__media">${picture}</div>{/if}` : `\t\t\t\t\t{#if entry.image}${picture}{/if}`);
+  lines.push(`\t\t\t\t\t<div class="so-archive__text">`);
+  if (preset.show.categories) {
+    uses.add('category');
+    uses.add('categoryLink');
+    lines.push(`\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}, {/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`);
+  }
+  lines.push(`\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`);
+  if (records) {
+    uses.add('facts');
+    lines.push(`\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`);
+  } else if (preset.show.date || preset.show.author) {
+    uses.add('meta');
+    const date = preset.show.date ? `{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}` : '';
+    const byline = preset.show.author ? `{#if entry.byline}<span>{entry.byline}</span>{/if}` : '';
+    const gap = preset.show.date && preset.show.author ? `{#if entry.date && entry.byline}{' '}{/if}` : '';
+    lines.push(`\t\t\t\t\t\t{#if ${[preset.show.date && 'entry.date', preset.show.author && 'entry.byline'].filter(Boolean).join(' || ')}}<p class="so-archive__meta">${date}${gap}${byline}</p>{/if}`);
+  }
+  if (preset.show.excerpt) {
+    uses.add('excerpt');
+    lines.push(`\t\t\t\t\t\t{#if entry.excerpt}<p class="so-archive__excerpt">{entry.excerpt}</p>{/if}`);
+  }
+  if (preset.show.readMore) {
+    uses.add('more');
+    lines.push(`\t\t\t\t\t\t<span class="so-archive__more" aria-hidden="true">{${js(words.archiveReadMore)}}</span>`);
+  }
+  lines.push(`\t\t\t\t\t</div>`, `\t\t\t\t</article>`, `\t\t\t</li>`, `\t\t{/each}`, `\t</ul>`, `{/snippet}`);
+  return lines.map((l) => `\t\t\t${l}`).join('\n');
 }
 
 /** The parts of an archive page that not every one has, each with rules of its own. */
