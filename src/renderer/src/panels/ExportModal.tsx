@@ -896,8 +896,9 @@ export function ExportModal() {
   useEffect(() => {
     if (!askedNow) return;
     focusAsked.current = askedNow;
-    // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open.
-    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'outcome') setTab('publish');
+    // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
+    // the forms that can't work on its host (#2657), which only that tab names.
+    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
   }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;

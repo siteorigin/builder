@@ -198,6 +198,29 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().count()).toBe(0);
   });
 
+  it('keeps a result that came while another dialog was open, shown once it closes', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.getByLabel('Elsewhere').click();
+    await page.evaluate("window.set({ modal: { kind: 'settings' } })");
+    await page.evaluate(`window.__settle({ ok: false, code: 'outcome-unknown', message: 'The host may or may not have it.', warnings: [] })`);
+    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+    expect(await popover().count()).toBe(0);
+    await page.evaluate('window.set({ modal: null })');
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('outcome-unknown');
+  });
+
+  it('asks for a test inquiry from the forms new or changed in the publish, with Open details (#2657)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: ['Contact'] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
+    expect(await popover().getByTestId('publish-form-tests').innerText()).toBe('Send a test inquiry from Contact on the live site, and check that it reaches you.');
+    expect(await popover().getByRole('button', { name: 'Open details' }).count()).toBe(1);
+  });
+
   it('opens the dialog at what is in the way instead of publishing', async () => {
     await load();
     await page.evaluate("window.set({ runStatus: 'thinking' })");

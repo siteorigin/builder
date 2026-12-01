@@ -263,5 +263,6 @@ export const keepOutcome = (opening: string | undefined, outcome: ShownOutcome |
 /** What was kept for a dialog opening on `opening`: the dialog takes it once (keepOutcome(.., null) after). */
 export const keptOutcome = (opening: string | undefined): ShownOutcome | null => (kept && kept.opening === opening ? kept.outcome : null);
 
-/** The host a kept outcome says refused its token, for the dialog opening on `opening`. */
-export const keptRefusal = (opening: string | undefined): HostingProviderId | null => (kept && kept.opening === opening && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? kept.provider : null);
+/** The host a kept outcome says refused its token, and for which way of publishing, for the dialog opening on `opening`. */
+export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; mode?: HostingPublishMode } | null =>
+  kept && kept.opening === opening && kept.provider && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;

@@ -112,7 +112,8 @@ export function publishChanges(): void {
     const now = getState();
     if (now.snapshot?.workspaceKey !== opening) return;
     if (end.kind === 'stopped') openPublishDialog(end.stop);
-    // Put away while it ran: what it came to shows again, without taking focus from wherever the author is now.
-    else if (!now.publishOpen && !now.modal && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome) setState({ publishOpen: 'quiet' });
+    // Put away while it ran: what it came to shows again, without taking focus from wherever the author is now, or
+    // once a dialog open now is closed (the popover never shows over one).
+    else if (!now.publishOpen && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome) setState({ publishOpen: 'quiet' });
   });
 }

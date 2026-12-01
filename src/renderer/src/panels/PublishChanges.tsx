@@ -11,6 +11,7 @@ import { getState, setState, useStore, type State } from '../store';
 import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import { hostingStageText, LiveReceipt } from './PublishPanel';
+import { listedPages } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
 const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey ? s.hostingRun : null);
@@ -171,7 +172,13 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
                 Changes saved while it was being built aren’t live yet. Publish again to put them online.
               </span>
             )}
-            {(live.unverified || live.notes.length > 0 || live.firstPublish) && (
+            {/* The forms new or changed in it (#2657): a test sent from them, as the dialog's receipt asks. */}
+            {live.formTests.length > 0 && (
+              <span className="export-note-line" data-testid="publish-form-tests">
+                Send a {live.form === 'signup' ? 'test signup' : 'test inquiry'} from {listedPages(live.formTests)} on the live site, and check that it reaches you.
+              </span>
+            )}
+            {(live.unverified || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0) && (
               <button type="button" className="link-btn publish-popover-details" onClick={details}>
                 {live.notes.length > 0 ? `Open details (${live.notes.length} ${live.notes.length === 1 ? 'note' : 'notes'})` : 'Open details'}
               </button>

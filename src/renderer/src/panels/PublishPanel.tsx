@@ -261,7 +261,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     const was = keptRefused.current;
     keptRefused.current = null;
     // Only where the host has controls here to replace the token or try again with, for the way it was refused.
-    setRefusedHosts(was && HOST_PANELS[was] ? { ...NOT_REFUSED, [mode]: [was] } : NOT_REFUSED);
+    setRefusedHosts(was && HOST_PANELS[was.provider] ? { ...NOT_REFUSED, [was.mode ?? mode]: [was.provider] } : NOT_REFUSED);
     void refresh();
     // A change still under way as the dialog opens holds it too, until what it came to is read.
     let here = true;

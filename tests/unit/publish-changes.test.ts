@@ -78,7 +78,7 @@ type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingR
 type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
-let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown) => void; keptOutcome: (o: string) => unknown };
+let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown };
 let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
@@ -314,6 +314,18 @@ describe('Publish changes', () => {
     expect(store.getState().modal).toEqual({ kind: 'export', focus: 'outcome' });
     expect(run.keptOutcome('w1')).toBe(outcome);
     expect(run.keptOutcome('w2')).toBeNull();
+    // A refused token is kept with the host and the way it was refused for, for the dialog to show it so.
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 3);
+    host.settle!({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    const refused = store.getState().hostingRun!.outcome!;
+    expect(refused).toMatchObject({ kind: 'failed', code: 'auth-rejected', mode: 'static' });
+    run.keepOutcome('w1', refused, 'netlify');
+    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static' });
+    run.keepOutcome('w1', outcome, 'netlify');
+    expect(run.keptRefusal('w1')).toBeNull();
   });
 
   it('publishes to the host the project is bound to though a Git repository was published to last', async () => {
