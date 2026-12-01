@@ -2008,7 +2008,7 @@ describe('read-only questions (#203)', () => {
     // The tool told the model the exact path and the value it found there.
     const located = adapter.requests[2].items.at(-1) as { content: string };
     expect(JSON.parse(located.content)).toMatchObject({ path: path.join(' → '), value: 'Monday to Friday, 9am – 5pm' });
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification', 'read_source']);
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification', 'read_source', 'request_tools']);
     expect(adapter.requests[0].system).toMatch(/read-only question/);
     expect(lock).toEqual([]);
     expect(compiles).toBe(0);
@@ -3103,8 +3103,8 @@ describe('page scope (#513)', () => {
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
-    // and page settings the focused macro tools carry (#1950).
-    ['a native model with a small window', { contextWindowTokens: 27_000 }],
+    // and page settings the focused macro tools carry (#1950), and request_tools' menu of what the request may ask for (#2342).
+    ['a native model with a small window', { contextWindowTokens: 27_500 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -4339,11 +4339,15 @@ describe('run budget, parallel calls and validation', () => {
   });
 
   it('uses the adapter output budget and retries a cut-off turn with a request for smaller steps', async () => {
-    const { session, run, adapter } = await setup([
-      () => [{ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [] }],
-      () => [call('p1', 'apply_operations', create('Gallery', 0))],
-      () => finish('Added a gallery page.')
-    ]);
+    // A window with room for the whole output budget beside the general tools, whatever they add.
+    const { session, run, adapter } = await setup(
+      [
+        () => [{ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [] }],
+        () => [call('p1', 'apply_operations', create('Gallery', 0))],
+        () => finish('Added a gallery page.')
+      ],
+      { capabilities: { contextWindowTokens: 200_000 } }
+    );
     const { result } = await run('Add a blank gallery page');
     expect(result?.status).toBe('completed');
     expect(Object.values(session.state.pages).some((p) => p.title === 'Gallery')).toBe(true);
@@ -9674,7 +9678,8 @@ describe('a code component open in Component Studio, edited from Chat (#1410)', 
       const { result } = await env.run('Give the paragraph a class', { component: { id: ids.note, name: 'Note' } });
       // Every model gets the same small set: the source to read and patch, pinned to this component.
       // The editor's Undo and Redo come after it (#1405), on a small model only when the request asks for them.
-      expect(offered).toEqual(['read_source', 'apply_source_patch', 'search_assets', 'request_clarification', ...(window > 8_000 ? ['step_history'] : [])]);
+      // Tools the request may ask for (#2342) are one more, last.
+      expect(offered).toEqual(['read_source', 'apply_source_patch', 'search_assets', 'request_clarification', ...(window > 8_000 ? ['step_history'] : []), 'request_tools']);
       expect(pinned).toEqual([
         { type: 'string', enum: [ids.note] },
         { type: 'string', enum: [ids.note] }
@@ -9982,5 +9987,181 @@ describe('repeatedFailureSummary', () => {
   it('points to the steps when a step says more', () => {
     expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
     expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
+  });
+});
+
+describe('tools a request asks for in any language (#2342)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  /** The groups request_tools offered on step `i`. */
+  const menu = (adapter: FakeAdapter, i = 0) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined)?.groups.items.enum ?? []);
+  const openings = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-editor').map((e) => e.opening);
+  /** Wait for the run's question, and give it `answer`. */
+  const answerWith = async (env: Awaited<ReturnType<typeof setup>>, runId: string, answer: string) => {
+    const asked = () => env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked(); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = asked()!;
+    expect(env.orch.answer(runId, q.id!, answer)).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    return q;
+  };
+  const ctxOf = (session: ProjectSession): ChatContext => ({ pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+
+  it('opens Site styles for the same request in English, French, German and Japanese', async () => {
+    const english = await setup([() => [call('x', 'open_in_editor', { view: 'site_styles' })], () => finish('Site styles is open.')]);
+    await english.run('Open Site Styles');
+    expect(offered(english.adapter)).toContain('open_in_editor');
+    expect(openings(english.events)).toEqual([{ kind: 'view', view: 'site_styles' }]);
+    for (const request of ['Ouvre les styles du site', 'Öffne die Website-Stile', 'サイトスタイルを開いてください']) {
+      const env = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'site_styles' })], () => finish('OK.')]);
+      await env.run(request);
+      // Not offered from the first step, as nothing the app reads asks for it: the menu does, in any language.
+      expect(offered(env.adapter), request).not.toContain('open_in_editor');
+      expect(menu(env.adapter), request).toContain('editor_views');
+      expect(lastResult(env.adapter, 1), request).toMatchObject({ ok: true, opened: ['editor_views'], tools: ['open_in_editor'] });
+      expect(offered(env.adapter, 1), request).toContain('open_in_editor');
+      expect(env.adapter.requests[1].system, request).toContain('call open_in_editor');
+      expect(openings(env.events), request).toEqual([{ kind: 'view', view: 'site_styles' }]);
+    }
+  });
+
+  it('saves a version asked for in French, German or Japanese once the author confirms it, and the English request as before', async () => {
+    const english = await setup([() => [call('v', 'save_version', { name: 'Launch', when: 'now' })], () => finish('Saved.')]);
+    await english.run('Save a version called Launch');
+    expect(english.session.versionsInfo().list.map((v) => v.name)).toEqual(['Launch']);
+    expect(english.events.some((e) => e.message?.questions?.length)).toBe(false);
+    for (const request of ['Enregistre une version nommée Launch', 'Speichere eine Version namens Launch', '「Launch」という名前でバージョンを保存してください']) {
+      const env = await setup([() => [call('t', 'request_tools', { groups: ['save_version'] })], () => [call('v', 'save_version', { name: 'Launch', when: 'now' })], () => finish('OK.')]);
+      const r = await env.orch.send(request, ctxOf(env.session));
+      const q = await answerWith(env, r.runId!, 'Save version');
+      expect(offered(env.adapter), request).not.toContain('save_version');
+      expect(menu(env.adapter), request).toContain('save_version');
+      expect(offered(env.adapter, 1), request).toContain('save_version');
+      expect(q.text).toBe('Save a version of the site as it is now, called “Launch”?');
+      expect(q.choices).toEqual(['Save version', 'Cancel']);
+      expect(lastResult(env.adapter, 2), request).toMatchObject({ ok: true, saved: { name: 'Launch' } });
+      expect(env.session.versionsInfo().list.map((v) => v.name), request).toEqual(['Launch']);
+    }
+  });
+
+  it('saves nothing the author declines, and holds back a change planned beside it', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('t', 'request_tools', { groups: ['save_version'] })],
+      () => [
+        calls(
+          ['v', 'save_version', { name: 'Avant', when: 'now' }],
+          ['e', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Accueil' }] }],
+          ['d', 'create_download', { filename: 'pages', format: 'csv', content: 'title\nHome\n' }]
+        )
+      ],
+      // A new response is no longer held back: a second version asked for is asked about again.
+      () => [call('v2', 'save_version', { name: 'Avant', when: 'now' })],
+      () => finish('Nothing saved.')
+    ]);
+    session = env.session;
+    const revision = session.revision;
+    const r = await env.orch.send('Enregistre d’abord une version nommée Avant, puis renomme la page d’accueil en Accueil, et fais-moi un CSV des pages', ctxOf(session));
+    // Each question the run asks, in order, answered Cancel.
+    const questions = () => [...new Map(env.events.flatMap((e) => e.message?.questions ?? []).map((q) => [q.id, q])).values()];
+    for (const n of [1, 2]) {
+      for (let i = 0; i < 300 && questions().length < n; i++) await new Promise((res) => setTimeout(res, 10));
+      const q = questions()[n - 1];
+      expect(q?.text).toBe('Save a version of the site as it is now, called “Avant”?');
+      expect(env.orch.answer(r.runId!, q.id!, 'Cancel')).toBe(true);
+    }
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    const results = (env.adapter.requests[2].items.filter((i) => i.kind === 'tool_result') as Array<{ callId: string; content: string }>).map((i) => ({ id: i.callId, result: JSON.parse(i.content) }));
+    expect(results.find((x) => x.id === 'v')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/the author did not confirm saving the version "Avant"/) } });
+    expect(results.find((x) => x.id === 'e')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm an earlier step/) } });
+    expect(results.find((x) => x.id === 'd')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm an earlier step/) } });
+    expect(session.versionsInfo().list).toEqual([]);
+    expect(session.revision).toBe(revision);
+    const result = env.events.filter((e) => e.message?.result).at(-1)!.message!.result!;
+    expect(result.files ?? []).toEqual([]);
+  });
+
+  it('makes a file asked for in French, German or Japanese, in a question too', async () => {
+    const english = await setup([() => [call('d', 'create_download', { filename: 'pages', format: 'csv', content: 'title\nHome\n' })], () => finish('Here it is.')]);
+    await english.run('Give me the page titles as a CSV file', { mode: 'ask' });
+    expect(offered(english.adapter)).toContain('create_download');
+    for (const request of ['Donne-moi la liste des titres des pages à télécharger', 'Gib mir die Seitentitel zum Herunterladen', 'ページタイトルの一覧をダウンロードできるようにしてください']) {
+      const env = await setup([() => [call('t', 'request_tools', { groups: ['download'] })], () => [call('d', 'create_download', { filename: 'pages', format: 'csv', content: 'title\nHome\n' })], () => finish('OK.')]);
+      const { result } = await env.run(request, { mode: 'ask' });
+      expect(offered(env.adapter), request).not.toContain('create_download');
+      expect(menu(env.adapter), request).toContain('download');
+      // A question is never offered what would change the project or keep a write.
+      expect(menu(env.adapter), request).not.toContain('save_version');
+      expect(menu(env.adapter), request).not.toContain('save_to_library');
+      expect(lastResult(env.adapter, 2), request).toMatchObject({ ok: true, name: 'pages.csv' });
+      expect(result?.files?.map((f) => f.name), request).toEqual(['pages.csv']);
+    }
+  });
+
+  it('saves a component to the library asked for in another language once the author confirms it', async () => {
+    const saved: string[] = [];
+    const library: AgentLibrary = {
+      list: async () => [],
+      save: async (definitionId) => {
+        saved.push(definitionId);
+        return { ok: true, id: 'saved_new', name: 'Estimador', replaced: false, notes: [] };
+      },
+      insert: async () => ({ ok: false, message: 'Not here.' })
+    };
+    let definitionId = '';
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['save_to_library'] })], () => [call('s', 'save_component_to_library', { definitionId })], () => finish('OK.')], { library });
+    const owner = { kind: 'page' as const, id: env.session.state.site.homePageId };
+    const section = (await env.session.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    definitionId = (await env.session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Estimador' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const r = await env.orch.send('Guarda el Estimador en mi biblioteca personal', ctxOf(env.session));
+    for (let i = 0; i < 300 && !env.events.some((e) => e.message?.questions?.length); i++) await new Promise((res) => setTimeout(res, 10));
+    // Nothing is written while the author is asked.
+    expect(saved).toEqual([]);
+    const q = await answerWith(env, r.runId!, 'Save to library');
+    expect(offered(env.adapter)).not.toContain('save_component_to_library');
+    expect(q.text).toMatch(/^Save the component “Estimador” to your personal library/);
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: true, saved: { savedId: 'saved_new' } });
+    expect(saved).toEqual([definitionId]);
+  });
+
+  it('refuses a group the step did not offer, a tool asked for in the same response, and a view open_in_editor does not offer', async () => {
+    const asked = await setup([() => [call('t', 'request_tools', { groups: ['save_version'] })], () => finish('Switch to Edit.')]);
+    await asked.run('Enregistre une version nommée Launch', { mode: 'ask' });
+    expect(lastResult(asked.adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/"save_version" is not offered/) } });
+    expect(asked.session.versionsInfo().list).toEqual([]);
+
+    const early = await setup([() => [calls(['t', 'request_tools', { groups: ['editor_views'] }], ['x', 'open_in_editor', { view: 'site_styles' }])], () => finish('OK.')]);
+    await early.run('Ouvre les styles du site');
+    const results = (early.adapter.requests[1].items.filter((i) => i.kind === 'tool_result') as Array<{ callId: string; content: string }>).map((i) => JSON.parse(i.content));
+    expect(results[0]).toMatchObject({ ok: true });
+    expect(results[1]).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(openings(early.events)).toEqual([]);
+
+    // Opening views opens none of the import of posts, whatever view the model sends.
+    const forged = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import_posts', importKind: 'wordpress' })], () => finish('OK.')]);
+    await forged.run('Ouvre les styles du site');
+    expect(lastResult(forged.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/does not open "import_posts"/) } });
+    expect(openings(forged.events)).toEqual([]);
+
+    // A question in a project open read-only imports nothing, even one that names WordPress, nor makes a file.
+    const locked = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import_posts', importKind: 'wordpress' })], () => finish('OK.')]);
+    locked.session.readOnly = { reason: 'Read-only.', canUnlock: true };
+    await locked.run('Ouvre l’import de mon export WordPress', { mode: 'ask' });
+    expect(menu(locked.adapter)).not.toContain('import_posts');
+    expect(menu(locked.adapter)).not.toContain('download');
+    const view = (locked.adapter.requests[1].tools.find((t) => t.name === 'open_in_editor')?.parameters.properties as { view: { enum: string[] } }).view.enum;
+    expect(view).not.toContain('import_posts');
+    expect(lastResult(locked.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(openings(locked.events)).toEqual([]);
+  });
+
+  it('offers no menu to a request that has every group it could be given, and carries nothing opened to the next request', async () => {
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['open_page'] })], () => finish('OK.'), () => finish('Done.')]);
+    await env.run('Va à la page À propos');
+    expect(offered(env.adapter, 1)).toContain('open_page');
+    expect(menu(env.adapter, 1)).not.toContain('open_page');
+    await env.run('Change rien');
+    expect(offered(env.adapter, 2)).not.toContain('open_page');
+    expect(menu(env.adapter, 2)).toContain('open_page');
   });
 });

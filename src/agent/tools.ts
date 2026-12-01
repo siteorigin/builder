@@ -70,6 +70,7 @@ import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionHasList, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
+import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, TOOL_GROUPS } from './tool-groups';
 import { LIST_VERSIONS_ARGS, LIST_VERSIONS_BRIEF, LIST_VERSIONS_DESCRIPTION, RESTORE_VERSION_ARGS, RESTORE_VERSION_BRIEF, RESTORE_VERSION_DESCRIPTION, REVIEW_VERSION_ARGS, REVIEW_VERSION_BRIEF, REVIEW_VERSION_DESCRIPTION, runListVersions, runRestoreVersion, runReviewVersion, type VersionToolHost } from './version-tools';
 import { ENTRY_FIELDS, PAGE_FIELDS, SITE_FIELDS, locate } from '@engine/locate';
 import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
@@ -236,6 +237,8 @@ export const TOOL_ARGS = {
       .describe('What to find: a placed component\'s content field (prop), a site setting (site), a color (colors), a page\'s own setting (pageSeo), or a collection entry\'s field (entry).')
   }),
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
+  // Its groups are those request_tools offers in the step (tool-groups.ts): the run checks each against them (#2342).
+  request_tools: z.object({ groups: z.array(z.string().max(40)).min(1).max(TOOL_GROUPS.length) }),
   open_in_editor: z.object({
     view: z
       .enum(['entry', 'section', 'outline', 'find_replace', 'component_studio', 'entry_layout', 'archive_layout', 'page_settings', 'page_seo', 'source_settings', 'import_posts', ...EDITOR_VIEWS])
@@ -395,6 +398,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor: openDescription(true),
+  request_tools: REQUEST_TOOLS_DESCRIPTION,
   save_component_to_library:
     "Save one of the project's own components to the author's personal library, when they ask, so Insert offers it in every project on this computer. Saving it again replaces the earlier saved copy (replaced: true). notes say what the saved copy leaves out, such as links to this site's pages or its own fonts: tell the author. It changes nothing in the site and adds no Undo step. Say it was saved only after this succeeds.",
   insert_saved_component:
@@ -478,6 +482,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices ({label, description} for a trade-off); they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value, any description of what it does (go by it, not the label) and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
+  request_tools: REQUEST_TOOLS_BRIEF,
   open_in_editor: openBrief(true),
   save_version: 'Save a named version of the site, when the author asks. name: theirs. when: "now" (before any change) or "after_changes" (saved once your changes are kept). Never an Undo step.',
   list_versions: LIST_VERSIONS_BRIEF,
@@ -789,7 +794,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
  * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
  * collection ID, and a run offered none of them cannot make a collection.
  */
-const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
+const LIVE_TOOLS = new Set<string>(['request_tools', 'upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
 
 /**
  * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the
@@ -840,7 +845,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -1111,6 +1116,8 @@ export function toolsForRun(
     pageRequest?: boolean;
     openRequest?: boolean;
     importRequest?: boolean;
+    /** The project is open read-only (#2342): open_in_editor never opens the import of posts or a source's settings. */
+    readOnly?: boolean;
     versionRequest?: boolean;
     versionReadRequest?: boolean;
     restoreRequest?: boolean;
@@ -1127,7 +1134,7 @@ export function toolsForRun(
   }
 ): RunTools {
   const notes = opts.notesRequest;
-  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: !!opts.sourceRequest || !!opts.importRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask, notes: !!notes?.list, resolveNotes: !!notes?.list && !!notes.resolve && !opts.ask, pinNote: !!notes?.list && !!notes.pin && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: (!!opts.sourceRequest || !!opts.importRequest) && !opts.readOnly, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask, notes: !!notes?.list, resolveNotes: !!notes?.list && !!notes.resolve && !opts.ask, pinNote: !!notes?.list && !!notes.pin && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.
@@ -1814,6 +1821,11 @@ export interface ToolHost {
   /** Whether this run may read the to-do list: never a live-session guest's (#1928). */
   tasksReadable?(): boolean;
   /**
+   * Opens the groups of tools request_tools asks for (#2342), from the run's next step: each must be one the step offered.
+   * Returns the tools each opened group brings, or why none was opened.
+   */
+  requestTools?(groups: string[]): { ok: true; opened: string[]; tools: string[] } | { ok: false; message: string };
+  /**
    * `targets`: measure only these elements and what is inside them (see layout-targets.ts); omitted, the whole page.
    * `focus`: list only the findings on these elements (validate_project narrowed to them).
    */
@@ -1910,7 +1922,7 @@ export interface ToolHost {
    * Queue the client review edition this request asks for (capture_review_edition, #1984), captured once the run's
    * changes are kept: the pages and widths it will capture, or why it cannot. Without it the tool says it cannot run.
    */
-  queueReviewEdition?(pages: ReviewPage[], widths: ReviewWidth[]): { ok: true; pages: ReviewPage[]; widths: ReviewWidth[] } | { ok: false; message: string };
+  queueReviewEdition?(pages: ReviewPage[], widths: ReviewWidth[]): Promise<{ ok: true; pages: ReviewPage[]; widths: ReviewWidth[] } | { ok: false; message: string }>;
   /**
    * The author's personal component library (#1970), as this request may list it: without Developer mode, none that
    * would bring code into the project. Absent where the library is not the request's to read (a guest's request).
@@ -2817,6 +2829,21 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         }
       };
     }
+    case 'request_tools': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['request_tools']>;
+      if (!host.requestTools) return toolError('SCOPE_MISMATCH', 'No more tools can be offered to this request. Do what you can with the tools you have, and tell the author what is left.', { recoverable: false });
+      const r = host.requestTools(a.groups);
+      if (!r.ok) return toolError('INVALID_ARGUMENT', r.message);
+      return {
+        ok: true,
+        content: {
+          revision: host.revision(),
+          opened: r.opened,
+          tools: r.tools,
+          note: `From your next step you also have ${r.tools.join(', ')}. Use them for what the author asked, and nothing else.`
+        }
+      };
+    }
     case 'open_page': {
       const a = args as z.infer<(typeof TOOL_ARGS)['open_page']>;
       const found = findPageToOpen(state, a.page);
@@ -2886,7 +2913,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if ('error' in widths) return toolError('INVALID_ARGUMENT', widths.error);
       const pages = pickReviewPages(reviewPages(publishedState(state)), routes);
       if ('error' in pages) return toolError('INVALID_ARGUMENT', `${pages.error} Use the routes read_project lists for published pages, entries and archives.`);
-      const r = host.queueReviewEdition(pages, widths);
+      const r = await host.queueReviewEdition(pages, widths);
       if (!r.ok) return toolError('CONFLICT', r.message, { recoverable: false });
       return {
         ok: true,

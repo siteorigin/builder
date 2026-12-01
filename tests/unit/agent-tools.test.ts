@@ -1729,7 +1729,7 @@ describe('selection tools', () => {
     expect(hero.variants?.tone).toBe('muted');
     expect(nodeAt(session.state, 1).props).toEqual(before);
     // The hero has an image, so it can also look up assets and ask which one to use; it has no list.
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['update_selected_props', 'style_selected_element', 'request_wider_scope', 'search_assets', 'request_clarification']);
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['update_selected_props', 'style_selected_element', 'request_wider_scope', 'search_assets', 'request_clarification', 'request_tools']);
     // A constrained model reads the image rules beside the tools it uses for them.
     const prompt = adapter.requests[0].system + envelopeInstructions(adapter.requests[0].tools);
     expect(prompt).toContain('An image is set by its assetId');
@@ -2235,8 +2235,9 @@ describe('selection tools', () => {
     expect(text).toContain('"selection"');
     expect(text).not.toContain('"shell"');
     expect(text).not.toContain('Navigation');
-    // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70);
+    // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run; and for
+    // request_tools' menu (#2342), named alone on a small model's set: 93.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100);
   });
 });
 

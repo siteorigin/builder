@@ -308,6 +308,8 @@ const CASES = {
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
   // Asked in so many words: a "go on" carries on a request, and never steps History again (#2012).
   step_history: { where: 'site', seed: authorEdit, request: 'Undo my last change', ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
+  // More tools for a request (#2342): only a group the step offered opens.
+  request_tools: { where: 'ask', request: 'What is on the home page?', ok: () => ({ groups: ['download'] }), fail: () => ({ groups: ['nothing'] }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
@@ -492,7 +494,9 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     },
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],
-    queueReviewEdition: (pages, widths) => ({ ok: true, pages, widths }),
+    queueReviewEdition: async (pages, widths) => ({ ok: true, pages, widths }),
+    // As the orchestrator opens a group of tools the step offered (#2342): here, a file to download.
+    requestTools: (groups) => (groups.every((g) => g === 'download') ? { ok: true, opened: groups, tools: ['create_download'] } : { ok: false, message: `${groups.join(', ')} is not offered to this request.` }),
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
     insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
