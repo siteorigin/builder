@@ -22,9 +22,12 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  'window.mount = (state, collectionId, entryId) => {',
+  // `copyEditor`: admitted to a host\u2019s live session to change words only (#2187).
+  'window.mount = (state, collectionId, entryId, copyEditor) => {',
+  "  const remote = copyEditor ? { phase: 'admitted', joinId: 'join-1', role: 'copy-editor', projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
+  "  const readOnly = copyEditor ? { reason: 'You edit words and pictures.', copyOnly: { props: {}, paused: false } } : null;",
   '  flushSync(() => useStore.setState({',
-  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    screen: 'editor', remote, snapshot: { workspaceKey: copyEditor ? 'remote:join-1' : 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: { collectionId, entryId }, postView: 'write'",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
@@ -66,6 +69,7 @@ const site = (): ProjectState =>
     createStarterState('blank', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { icon: { type: 'string', label: 'Card icon' } } },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_audit', title: 'Water-use review', publishedAt: '2026-01-10', draft: false, excerpt: '45-minute visit, R500.' },
+    { type: 'entry.create', collectionId: 'services', entryId: 'en_bare', title: 'Leak check', publishedAt: '2026-01-10', draft: false },
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2026-01-10', draft: false }
   );
@@ -77,8 +81,9 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
   let page: Page;
   let errors: string[];
 
-  const mount = (collectionId: string, entryId: string) =>
-    page.evaluate(([state, c, e]) => (globalThis as unknown as { mount(s: unknown, c: string, e: string): void }).mount(state, c as string, e as string), [site(), collectionId, entryId] as const);
+  const mount = (collectionId: string, entryId: string, copyEditor = false) =>
+    page.evaluate(([state, c, e, g]) => (globalThis as unknown as { mount(s: unknown, c: unknown, e: unknown, g: unknown): void }).mount(state, c, e, g), [site(), collectionId, entryId, copyEditor] as const);
+  const choose = () => image().getByRole('button', { includeHidden: true }).first();
   const excerpt = () => page.locator('[data-entry-field="excerpt"] textarea');
   const image = () => page.getByRole('group', { name: 'Featured image', includeHidden: true });
   const details = () => page.locator('.post-details:not(.post-seo, .post-translations)');
@@ -116,6 +121,20 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
     expect(await image().count()).toBe(1);
     expect(await image().isVisible()).toBe(true);
     expect(await details().locator('[data-entry-field="excerpt"]').count()).toBe(0);
+  });
+
+  it('are there to fill in on a record that has neither yet', async () => {
+    await mount('services', 'en_bare');
+    expect(await excerpt().isVisible()).toBe(true);
+    expect(await excerpt().inputValue()).toBe('');
+    expect(await image().isVisible()).toBe(true);
+    expect(await choose().isEnabled()).toBe(true);
+  });
+
+  it('leave a copy editor the excerpt to write, and not the picture', async () => {
+    await mount('services', 'en_audit', true);
+    expect(await excerpt().isEnabled()).toBe(true);
+    expect(await choose().isDisabled()).toBe(true);
   });
 
   it('stay in a post’s details', async () => {
