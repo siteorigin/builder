@@ -260,6 +260,55 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
   });
 });
 
+describe('A question about reviewing with others is grounded in what Builder offers (#2779)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  const systemFor = async (text: string, mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
+    const session = await sessionFor();
+    const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run(text, { mode });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s that the offline review sheet is read-only pictures with no annotation or feedback import', async (_name, capabilities) => {
+    const system = await systemFor('Explain which review work is available while the host is closed, and how an offline Client Review file differs. Do not restart or publish.', 'ask', capabilities);
+    expect(system).toMatch(/static, read-only set of (page )?pictures/);
+    expect(system).toMatch(/text and the edition('s)? ID/);
+    expect(system).toMatch(/no (way to comment, mark up or )?annotat/);
+    expect(system).toMatch(/Builder imports no feedback file and nothing syncs back|nothing syncs back and Builder imports no feedback file/);
+    expect(system).toContain('quoting the edition ID');
+    expect(system).toMatch(/live session(, started from Share,| \(Share\)) runs only while the host has the project open/);
+  });
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s that copy editors have no AI and guest AI is a collaborator\'s, when the host allows it', async (_name, capabilities) => {
+    const system = await systemFor("Explain this guest's (Copy editor) editing and AI permissions in our live session, and what remains host-only. Do not edit.", 'ask', capabilities);
+    expect(system).toMatch(/Viewers watch .*browser/);
+    expect(system).toMatch(/Copy editors [^;]*(own Builder|own copy of SiteOrigin Builder|own copy of Builder)[^;]*no AI/);
+    expect(system).toMatch(/Collaborators [^;.]*layout and styles[^;.]*host's AI only when the host/);
+    expect(system).toMatch(/(stay with the host|Host-only:)/);
+  });
+
+  it('lists what stays with the host, for a larger model', async () => {
+    const system = await systemFor('What can guests not do in a live session?', 'ask', native);
+    expect(system).toContain('Viewers and Copy editors never use AI in the session');
+    expect(system).toContain('Allow AI editing');
+    expect(system).toMatch(/Host-only: admitting, removing and changing guests' roles, AI access, exporting and publishing, versions and History/);
+  });
+
+  it('keeps an edit\'s instructions free of it', async () => {
+    const system = await systemFor('Add a heading', 'edit', native);
+    expect(system).not.toContain('Reviewing the site with others');
+  });
+});
+
 describe('Chat undoes and redoes (#1405)', () => {
   it('"Undo my last change" steps History once, reports it, and steps it no more', async () => {
     const session = await sessionFor();
