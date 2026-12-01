@@ -3286,7 +3286,8 @@ export class Orchestrator {
         const widen = !ask && !!widenScope && authority.kind !== 'site';
         const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' || authority.kind === 'template' ? authority.label : 'the selection';
         const [yes, no] = widenChoices(authority);
-        // A request that names exactly one other page may be allowed that page alone (#2611), by its ID as it was offered.
+        // A request that names exactly one other page may be allowed that page alone (#2611), and one sent from a selection
+        // the page it is on (#2904), by its ID as it was offered.
         const single = widen ? singlePageChoice(readState(), authority, requestText, ctx?.mentions) : null;
         const offered = widen ? (single ? [yes, single.choice, no] : [yes, no]) : choices;
         const id = newId('q');
@@ -3312,10 +3313,13 @@ export class Orchestrator {
               const page = Object.hasOwn(session.state.pages, single.pageId) ? session.state.pages[single.pageId] : undefined;
               if (!page) return resolve(`${a}. That page is no longer in the site, so nothing more is allowed. Keep changes within ${limit}.`);
               authority = { kind: 'page', pageId: single.pageId, label: pageLabel(page.title) };
-              // The run goes on from that page's sections, in the room the first look had once the request fitted.
+              // The run goes on from that page's sections, in the room the first look had once the request fitted. A
+              // selection's run had no first look, and none is added now, past the room it was measured in: it reads the page.
               if (glance) glance = pageGlance(readState(), single.pageId, glanceRoom, indent, slotDetails);
               requestItem.text = requestMessage();
-              resolve(`${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, not the page this request was sent from. Keep changes within it.`);
+              resolve(
+                `${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, ${single.current ? 'not other pages' : 'not the page this request was sent from'}. Keep changes within it.`
+              );
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);
           }
