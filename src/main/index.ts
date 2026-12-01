@@ -1138,12 +1138,12 @@ function registerIpc() {
   // Publishing straight to a hosting provider (#2492). A token comes from the editor only to connect, and never goes back.
   // Choosing the target and publishing write to the project, so they need the writer lock, as an export does.
   handle('project:hostingStatus', () => controller.hostingStatus());
-  handle('project:hostingConnect', (provider: unknown, token: unknown) => controller.hostingConnect(provider, token));
-  handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
+  handle('project:hostingConnect', (provider: unknown, token: unknown, replace?: unknown) => controller.hostingConnect(provider, token, replace));
+  handle('project:hostingDisconnect', (provider: unknown, connectionId?: unknown) => controller.hostingDisconnect(provider, connectionId));
   handle('project:hostingSignIn', (provider: unknown) => controller.hostingSignIn(provider));
   handle('project:hostingSignInCancel', () => controller.hostingSignInCancel());
-  handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
-  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
+  handle('project:hostingListSites', (provider: unknown, connectionId?: unknown) => controller.hostingListSites(provider, connectionId));
+  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId));
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
   handle('project:hostingSetBinding', (target: unknown, options?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)));
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
