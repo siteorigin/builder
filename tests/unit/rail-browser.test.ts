@@ -121,9 +121,9 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(errors).toEqual([]);
   });
 
-  const offer = (role: string | null = null, contentOn = false) => page.evaluate(([r, c]) => (window as never as { offer: (r: unknown, c: unknown) => void }).offer(r, c), [role, contentOn] as const);
-  const show = (patch: Record<string, unknown>) => page.evaluate((p) => (window as never as { show: (p: unknown) => void }).show(p), patch);
-  const read = () => page.evaluate(() => (window as never as { read: () => Shown }).read());
+  const offer = (role: string | null = null, contentOn = false) => page.evaluate(([r, c]) => (globalThis as never as { offer: (r: unknown, c: unknown) => void }).offer(r, c), [role, contentOn] as const);
+  const show = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as never as { show: (p: unknown) => void }).show(p), patch);
+  const read = () => page.evaluate(() => (globalThis as never as { read: () => Shown }).read());
   const item = (name: string) => page.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
   const group = (name: string) => page.getByRole('group', { name, exact: true });
   const names = (g: string) => group(g).getByRole('button').evaluateAll(labelOf);
@@ -131,7 +131,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
 
   beforeEach(async () => {
     await show({ screen: 'editor', mode: 'edit', post: null, postView: 'write', leftTab: 'pages', dockOpen: true, rightTab: 'inspect' });
-    await page.evaluate(() => (window as never as { unmount: () => void }).unmount());
+    await page.evaluate(() => (globalThis as never as { unmount: () => void }).unmount());
     await offer();
   });
 
@@ -211,12 +211,12 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     await page.setViewportSize({ width: 1200, height: 700 });
     try {
       await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview', selection: null });
-      await page.evaluate(() => (window as never as { reselectAfterPreview: () => void }).reselectAfterPreview());
+      await page.evaluate(() => (globalThis as never as { reselectAfterPreview: () => void }).reselectAfterPreview());
       await item('Pages').click();
       expect(await read()).toMatchObject({ leftTab: 'pages', mode: 'edit', centre: null });
       expect(await pressed()).toEqual(['Pages']);
     } finally {
-      await page.evaluate(() => (window as never as { stopReselect: () => void }).stopReselect());
+      await page.evaluate(() => (globalThis as never as { stopReselect: () => void }).stopReselect());
       await page.setViewportSize({ width: 1600, height: 700 });
     }
   });
