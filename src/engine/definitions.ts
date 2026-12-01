@@ -7,9 +7,9 @@ import type { Collection, ComponentDefinition, Comparison, GraphNode, InstanceNo
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
 import { isArticleDate } from '@shared/articles';
-import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isStateRef, slotChildren } from '@shared/types';
+import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop, isStateRef, slotChildren } from '@shared/types';
 import { rowFieldSchema } from '@shared/collection-rows';
-import { loopCollection, loopMembers } from './collection-sources';
+import { loopMembers, loopScope, type RowScope } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { codeImports } from './code-imports';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
@@ -957,15 +957,20 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
     const ref = condition ? conditionRef(current) : current;
     if (!(isBinding(ref) && '$item' in ref)) return undefined;
   }
-  const collection = loopCollection(state, op.owner, loop) ?? fail(`${describeNode(getNode(tree, loop.id))} shows a collection the project does not have. Choose its collection first.`);
-  return entrySetBinding(state, op, { tree, collection, read: '$item' });
+  const loopNode = getNode(tree, loop.id);
+  const scope = loopScope(state, op.owner, loop) ?? fail(`${describeNode(loopNode)} ${isEntryListLoop(loop) ? 'repeats a list field the entries do not have. Choose one of their list fields first.' : 'shows a collection the project does not have. Choose its collection first.'}`);
+  const collection = scope.collection ?? (Object.hasOwn(state.collections, op.owner.id) ? state.collections[op.owner.id] : fail(`Collection "${op.owner.id}" does not exist.`));
+  return entrySetBinding(state, op, { tree, collection, read: '$item', scope });
 }
 
-/** node.setBinding reading an entry: the entry a layout is shown for (`$entry`), or a collection loop row's (`$item`). */
-function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { tree: NodeTree; collection: Collection; read: '$entry' | '$item' }): OpResult {
-  const { collection } = at;
+/**
+ * node.setBinding reading an entry: the entry a layout is shown for (`$entry`), or a row of a loop (`$item`): a
+ * collection loop's entry, or a row of the entry's list field (`scope`).
+ */
+function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { tree: NodeTree; collection: Collection; read: '$entry' | '$item'; scope?: RowScope }): OpResult {
+  const { collection, scope } = at;
   const readField = (b: object): string => String((b as Record<string, unknown>)[at.read]);
-  const schemaOf = (f: string) => (at.read === '$item' ? rowFieldSchema(collection, f) : entryFieldSchema(collection, f));
+  const schemaOf = (f: string) => (scope ? scope.field(f) : at.read === '$item' ? rowFieldSchema(collection, f) : entryFieldSchema(collection, f));
   const node = getNode(at.tree, op.nodeId);
   const field = op.field as BindField;
   const kinds = FIELD_KINDS[field];
@@ -996,27 +1001,27 @@ function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { t
   }
   const b = op.binding;
   if (at.read === '$entry' && !isEntryBinding(b)) fail(`A collection's layout shows the entry's fields: bind to { "$entry": field }. Properties, list items and UI state belong to components.`);
-  if (at.read === '$item' && !('$item' in b && Object.keys(b).length === 1)) fail('An element of a collection loop shows a field of each entry: bind to { "$item": field }.');
+  if (at.read === '$item' && !('$item' in b && Object.keys(b).length === 1)) fail(scope?.list ? 'An element of a repeated list shows a field of each row: bind to { "$item": field }.' : 'An element of a collection loop shows a field of each entry: bind to { "$item": field }.');
   const read = readField(b);
-  const schema = schemaOf(read) ?? fail(`Entries of ${collection.settings.name} have no field "${read.slice(0, 60)}".`);
+  const schema = schemaOf(read) ?? fail(scope?.list ? `Rows of “${scope.list.label}” have no field "${read.slice(0, 60)}"${Object.keys(scope.list.fields ?? {}).length ? `: use ${Object.keys(scope.list.fields).join(', ')}` : ''}.` : `Entries of ${collection.settings.name} have no field "${read.slice(0, 60)}".`);
   // Where a form sends what visitors write is the site's own, never an entry's: its service, its setting, or a design's
   // property that passes one of them on. Said before whether the field would fit, since no field ever may.
   if (field === 'prop' && formDestinationLookup(state)((node as InstanceNode).definitionId, op.prop!))
     fail(`${describeNode(node)} cannot take where it sends what visitors write (“${own(state.components[(node as InstanceNode).definitionId]?.properties, op.prop!)?.label ?? op.prop}”) from “${schema.label}”: a form's destination is set on the form, never read from an entry.`);
   if (schema.type === 'enum' && !Array.isArray((schema as { options?: unknown }).options)) fail(`"${schema.label}" is damaged: it has no choices. Set its choices in the collection's settings first.`);
-  if (field === 'datetime' && !isEntryDateField(collection, read)) fail(`"${schema.label}" is not a date: a text can state the publication date (publishedAt), the last update (updatedAt) or a date field.`);
+  if (field === 'datetime' && !(scope ? scope.date(read) : isEntryDateField(collection, read))) fail(`"${schema.label}" is not a date: a text can state the publication date (publishedAt), the last update (updatedAt) or a date field.`);
   const ok = acceptedTypes(node, field, nested);
   if (ok && !ok.includes(schema.type)) fail(`"${schema.label}" cannot be shown as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}: it needs a ${ok.join(' or ')} field.`);
   const choice = entryChoiceProblem(schema, nested);
   if (choice) fail(`"${schema.label}" ${choice}`);
   // A gallery's photos fill a list of pictures, item by item; a list filled from a collection shows its entries instead.
   if (field === 'prop' && schema.type === 'list') {
-    const fit = entryRowsBindingProblem(collection, read) ?? galleryFitProblem(schema, nested);
+    const fit = (scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested);
     if (fit) fail(fit);
     if (own((node as InstanceNode).listSources, op.prop!) !== undefined) fail(`${describeNode(node)} shows entries of a collection as “${nested?.label ?? op.prop}”. Disconnect it from the collection first.`);
   }
   const comparison = op.eq !== undefined ? ({ ref: clone(b), eq: op.eq } as Comparison) : op.ne !== undefined ? ({ ref: clone(b), ne: op.ne } as Comparison) : undefined;
-  const compared = comparison ? entryComparisonProblem(collection, read) : null;
+  const compared = comparison ? (scope ? scope.comparison(read) : entryComparisonProblem(collection, read)) : null;
   if (compared) fail(compared);
   const problem = bindingProblem(state, { node, field, prop: op.prop, comparison }, schema);
   if (problem) fail(`${describeNode(node)} ${problem}`);

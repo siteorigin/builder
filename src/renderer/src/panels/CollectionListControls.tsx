@@ -428,9 +428,52 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
   );
 }
 
-/** A collection loop's entries: what it repeats, for a loop selected on the canvas. */
+/**
+ * In a collection's layout, what a repeat repeats: the entries a query finds, or the rows of one of the entry's list
+ * fields (#2937). Elsewhere a repeat shows a query's entries alone, and this is not shown.
+ */
+function RepeatKindField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: RepeatNode }) {
+  const id = useId();
+  const collection = owner.kind === 'template' && Object.hasOwn(state.collections, owner.id) ? state.collections[owner.id] : undefined;
+  if (!collection) return null;
+  const lists = Object.entries(collection.settings.fields ?? {}).filter(([, f]) => f && typeof f === 'object' && f.type === 'list');
+  const read = (node.list as { $entry?: unknown }).$entry;
+  const current = typeof read === 'string' ? read : '';
+  // A repeat already showing the entries of a query has no list field to offer when the collection has none.
+  if (!lists.length && !current) return null;
+  const choose = (value: string) => {
+    if (value === current) return;
+    const name = value ? lists.find(([n]) => `field.${n}` === value)?.[1].label : undefined;
+    void applyOps([{ type: 'node.setRepeatSource', owner, nodeId: node.id, source: value ? { $entry: value } : { $query: { collectionId: collection.settings.id } } }], value ? `Repeat each row of ${name ?? 'the list'}` : 'Repeat the entries a query finds');
+  };
+  return (
+    <Field label="Repeats" controlId={id}>
+      <select id={id} className="select" value={current} data-testid="repeat-source-kind" onChange={(e) => choose(e.target.value)}>
+        <option value="">Entries a query finds</option>
+        {current && !lists.some(([n]) => `field.${n}` === current) && <option value={current}>{current} (gone)</option>}
+        {lists.map(([n, f]) => (
+          <option key={n} value={`field.${n}`}>
+            Each row of the entry’s {f.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+/** A collection loop's entries, or an entry's list rows: what it repeats, for a loop selected on the canvas. */
 export function LoopSourceControls({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: RepeatNode }) {
-  const list = node.list as { $query?: unknown; $archive?: unknown; empty?: unknown };
+  const list = node.list as { $query?: unknown; $archive?: unknown; $entry?: unknown; empty?: unknown };
+  if (Object.hasOwn(list, '$entry')) {
+    const problem = loopProblem(state, owner, getTree(state, owner), node);
+    return (
+      <>
+        <RepeatKindField state={state} owner={owner} node={node} />
+        {problem && <p className="insp-note error">{problem}</p>}
+        <p className="insp-note faint">Repeats once for each row the entry shown holds, in its order, and shows nothing for an entry with none. Each element inside shows a field of each row: bind it in its content.</p>
+      </>
+    );
+  }
   if (list.$archive === true)
     return (
       <p className="insp-note field-hint">
@@ -447,6 +490,7 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
   const collection = loopCollection(state, owner, node);
   return (
     <>
+      <RepeatKindField state={state} owner={owner} node={node} />
       <QueryControls state={state} owner={owner} query={query} onChange={(q) => send(q, browse, 'Choose which entries the list shows')} note={<FoundEntries state={state} owner={owner} query={query} />} />
       <EmptyMessageField value={empty} onCommit={(text) => send(query, browse, 'Change what the list says when nothing matches', text)} />
       {collection && <ListBrowsing collection={collection} on={browse} what="entries" onChange={(on) => send(query, on, on ? 'Let visitors search, filter and sort the list' : 'Stop letting visitors search, filter and sort the list')} />}

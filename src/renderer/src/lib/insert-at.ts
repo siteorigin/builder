@@ -274,7 +274,33 @@ export function slotWhere(st: ProjectState, target: SlotTarget): Where {
  * that fill it.
  */
 export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, nodeId?: string): EditOperation[] {
-  const { columns, starter, loop: loopOf, ...rest } = spec;
+  const { columns, starter, loop: loopOf, rows: entryList, ...rest } = spec;
+  if (entryList !== undefined) {
+    // An entry's list: a Stack repeating each row of it, starting with its title cell (or its picture, for a list of
+    // pictures), shown in each row that has one, for the author to design. The Stack hides on an entry with no rows, leaving no blank band.
+    const stack = nodeId ?? newId('n');
+    const [loop, first] = [newId('n'), newId('n')];
+    const cell: EditOperation[] =
+      entryList.title !== undefined
+        ? [
+            { type: 'node.insert', newNodeId: first, owner: at.owner, parentId: loop, primitive: 'heading', text: 'Title' },
+            { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'text', binding: { $item: entryList.title } },
+            { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'when', binding: { $item: entryList.title } }
+          ]
+        : entryList.image !== undefined
+          ? [
+              { type: 'node.insert', newNodeId: first, owner: at.owner, parentId: loop, primitive: 'image' },
+              { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'image', binding: { $item: entryList.image } },
+              { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'when', binding: { $item: entryList.image } }
+            ]
+          : [];
+    return [
+      ...insertOps(at, { ...rest, primitive: 'stack' }, role, stack),
+      { type: 'node.setContent', owner: at.owner, nodeId: stack, field: 'collapseEmpty', value: true },
+      { type: 'node.insert', newNodeId: loop, owner: at.owner, parentId: stack, primitive: 'repeat', entryList: entryList.field },
+      ...cell
+    ];
+  }
   if (loopOf !== undefined) {
     // A collection list: a Stack whose loop repeats each entry, starting with its title, for the author to design.
     const stack = nodeId ?? newId('n');

@@ -95,7 +95,13 @@ export function missingSections(state: ProjectState | undefined, pageId: string,
   const shown = measuredTree(state, pageId);
   if (!r || r.error || !Array.isArray(r.sections) || !shown) return [];
   const rendered = new Set(r.sections);
-  return shown.tree.rootIds.filter((id) => !rendered.has(`${shown.ctx}|${id}`));
+  // A repeat at the top of an entry's layout (its list's rows, a query's entries) has no element of its own to mark
+  // it: what it repeats does, in each row it shows. (One with no rows is not in the entry's page at all.)
+  const roots = shown.tree.rootIds.flatMap((id) => {
+    const n = shown.tree.nodes[id];
+    return n?.kind === 'repeat' && Array.isArray(n.children) ? n.children : [id];
+  });
+  return roots.filter((id) => !rendered.has(`${shown.ctx}|${id}`));
 }
 
 /** How many images the measured load could not load (see the bridge's image check). */

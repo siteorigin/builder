@@ -46,7 +46,7 @@ import type {
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
-import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -2316,7 +2316,7 @@ function stateWidgets(ctx: EmitCtx): StateWidgets {
     const n = tree.nodes[id];
     if (!n || plain.has(id)) return;
     plain.add(id);
-    if ((n.kind === 'element' && !rendersAsCard(ctx, n) && !isCarouselTrack(n)) || (n.kind === 'repeat' && !isCollectionLoop(n))) n.children.forEach(walk);
+    if ((n.kind === 'element' && !rendersAsCard(ctx, n) && !isCarouselTrack(n)) || (n.kind === 'repeat' && !isRowLoop(n))) n.children.forEach(walk);
   };
   tree.rootIds.forEach(walk);
   /**
@@ -3142,7 +3142,7 @@ function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, prese
   // A loop that says when it finds nothing is always there to say it.
   if (node.kind === 'repeat' && isCollectionLoop(node) && loopEmptyMessage(node) !== undefined) {
     // Nothing to add.
-  } else if (node.kind === 'repeat' && isCollectionLoop(node)) {
+  } else if (node.kind === 'repeat' && isRowLoop(node)) {
     const loop = ctx.loops?.get(node.id);
     // One picked on the visitor's date shows while it lists any row that day.
     if (loop?.today && loop.rows.length) {
@@ -3772,8 +3772,8 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
     case 'repeat': {
       const v = `item${ctx.items.length ? ctx.items.length + 1 : ''}`;
       // A collection loop's rows are written in (see ./collection-loops); one with none prepared shows nothing.
-      const loop = isCollectionLoop(node) ? ctx.loops?.get(node.id) : undefined;
-      let list = isCollectionLoop(node) ? js(loop?.rows ?? []) : bindExpr(ctx, node.list);
+      const loop = isRowLoop(node) ? ctx.loops?.get(node.id) : undefined;
+      let list = isRowLoop(node) ? js(loop?.rows ?? []) : bindExpr(ctx, node.list);
       const rows = list;
       if (loop?.today) list = onDayRows(ctx, rows, loop.today);
       // In an index's own design that visitors browse, a loop over the page's entries shows the rows that match once
@@ -3784,8 +3784,8 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       const slot = loop && loopBrowses(node) ? ctx.browse?.get(`repeat:${node.id}`) : undefined;
       const browsed = slot ? listingBrowse(ctx.state, loop!.collection, loop!.entries) : undefined;
       if (slot && browsed) list = browsedRows(ctx, slot, loop!.today ? rows : list, browsed, loop!.collection!.settings.name, loop!.today);
-      const listSchema = loop ? loop.schema : isCollectionLoop(node) ? undefined : bindingSchema(ctx, node.list);
-      if (isCollectionLoop(node)) ctx.inLoop = (ctx.inLoop ?? 0) + 1;
+      const listSchema = loop ? loop.schema : isRowLoop(node) ? undefined : bindingSchema(ctx, node.list);
+      if (isRowLoop(node)) ctx.inLoop = (ctx.inLoop ?? 0) + 1;
       ctx.items.push(v);
       ctx.repeats = [...(ctx.repeats ?? []), node.id];
       ctx.lists = [...(ctx.lists ?? []), ...(listSchema ? [listSchema] : [])];
@@ -3798,7 +3798,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       ctx.items.pop();
       ctx.repeats = ctx.repeats.slice(0, -1);
       if (listSchema) ctx.lists = ctx.lists.slice(0, -1);
-      if (isCollectionLoop(node)) ctx.inLoop! -= 1;
+      if (isRowLoop(node)) ctx.inLoop! -= 1;
       // A query's loop that finds nothing says so in its rows' place, if the author gave it words (#2870). One that
       // visitors browse is only ever empty on a date it lists nothing, never because of what a visitor searched for:
       // the controls say that themselves.

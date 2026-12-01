@@ -6,7 +6,7 @@
  * that the generator writes as it writes a page.
  */
 import type { Collection, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, ProjectState, PropSchema } from '@shared/types';
-import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
+import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop } from '@shared/types';
 import { asType } from '@shared/collection-rows';
 import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
 import { isDraftEntry, siteEntries } from './index';
@@ -165,6 +165,14 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
         if (key === 'when' ? !holds : holds) hidden.add(node.id);
       }
       delete r[key];
+    }
+    // A repeat over the entry's list field with no rows shows nothing, so a container left empty by it collapses. Its
+    // rows are written where the page is (see ./collection-loops).
+    if (node.kind === 'repeat' && isEntryListLoop(node)) {
+      const field = (node.list as { $entry?: unknown }).$entry;
+      const f = typeof field === 'string' && field.startsWith('field.') ? own(collection.settings.fields, field.slice(6)) : undefined;
+      if (f?.type !== 'list' || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw'))) hidden.add(node.id);
+      continue;
     }
     if (node.kind === 'instance') {
       for (const [prop, value] of boundProps(state, read, node, withoutBody)) {

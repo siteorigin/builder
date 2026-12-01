@@ -4,7 +4,7 @@
  * collection's own fields in it. A layout nobody has edited is the collection's default, and keeps up with its fields,
  * its text and its kind as they change; once edited it is the author's.
  */
-import type { CollectionDoc, CollectionFieldSchema, ComponentDefinition, GraphNode, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
+import type { CollectionDoc, CollectionFieldSchema, ComponentDefinition, GraphNode, ListFieldSchema, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
@@ -58,13 +58,15 @@ const BYLINE: ReadonlySet<string> = new Set(['publishedAt', 'updatedAt', 'author
  * How a record's page shows one field: a fact in its list of details (text, a number, a choice, a date, entries it
  * names, each linked to its page), a feature shown by its name when it holds (yes/no), a link to follow, a passage of its own under its name
  * (rich or multi-line text), a picture, a recording to play (after its text, with the passages), or a gallery of photos
- * (a band of its own after the page's content).
+ * (a band of its own after the page's content), or a list of rows (with the passages, each row its cells).
  */
-type FieldBlock = 'fact' | 'feature' | 'link' | 'passage' | 'picture' | 'gallery' | 'recording';
+type FieldBlock = 'fact' | 'feature' | 'link' | 'passage' | 'picture' | 'gallery' | 'recording' | 'rows';
 function blockOf(f: CollectionFieldSchema): FieldBlock {
   // The facts are those a record's card on its collection's index shows too (#1857).
   if (isFactField(f)) return 'fact';
   switch (f.type) {
+    case 'list':
+      return 'rows';
     case 'gallery':
       return 'gallery';
     case 'audio':
@@ -146,8 +148,7 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
     nodes[id] = { ...n, id, ...(n.styles ? { styles: styles(n.styles as ResponsiveStyles) } : {}) } as unknown as GraphNode;
     return id;
   };
-  // A list field's rows get a block of their own with #2937; until then the ready-made layout leaves them out.
-  const entries = Object.entries(fields).filter(([, f]) => f && typeof f === 'object' && f.type !== 'list');
+  const entries = Object.entries(fields).filter(([, f]) => f && typeof f === 'object');
   const of = (block: FieldBlock) => entries.filter(([, f]) => blockOf(f) === block);
   const label = (f: CollectionFieldSchema) => (typeof f.label === 'string' && f.label.trim() ? f.label.trim() : 'Field');
   const lead: string[] = [];
@@ -216,6 +217,20 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
     const body = add(f.type === 'richtext' ? { kind: 'text', tag: 'div', name: 'Text', text: bound, rich: true } : { kind: 'text', tag: 'p', name: 'Text', text: bound, styles: { base: { customCss: 'white-space: pre-line' } } });
     passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, body], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } } }));
   }
+  // Lists: each under its own heading, after the text, a row for each of the entry's rows (#2937) with its cells one
+  // after another: its title cell as the row's heading, words, rich text, a picture, a link to follow, a yes/no cell's
+  // name while it holds, a recording in the theme's audio player. Each cell shows only while the row holds it.
+  for (const [name, f] of of('rows')) {
+    const bound = { $entry: `field.${name}` };
+    // A list with nothing a row can show (a recording alone, in a theme with no player) gets no block at all.
+    const cells = rowCells(f as ListFieldSchema, add, player);
+    if (!cells.length) continue;
+    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: label(f), styles: { base: { textStyle: { token: 'text.h3' } } } });
+    const row = add({ kind: 'element', tag: 'li', name: typeof (f as ListFieldSchema).itemLabel === 'string' && (f as ListFieldSchema).itemLabel.trim() ? (f as ListFieldSchema).itemLabel.trim() : 'Item', children: cells, styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
+    const repeat = add({ kind: 'repeat', name: 'Rows', list: bound, children: [row] });
+    const list = add({ kind: 'element', tag: 'ul', name: 'List', children: [repeat], styles: { base: { layout: 'stack' } } });
+    passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, list], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } } }));
+  }
   // Recordings: the theme's audio player, named and titled as the field is, playing the entry's recording while it has
   // one. A theme without one plays none; an author can place a player of their own.
   if (player?.properties.audio?.type === 'audio')
@@ -236,6 +251,43 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
       galleries.push(add({ kind: 'instance', name: label(f), definitionId: gallery.id, props, when: bound }));
     }
   return { nodes, lead, pictures, passages, galleries };
+}
+
+/**
+ * The cells of one row of a list field as a record's layout shows them, in the field's order: the title cell as the
+ * row's heading first; text and choices as words, numbers too; rich text; a picture; a link named as its cell is; a
+ * yes/no cell's name while it holds; a recording in the theme's audio player (none in a theme without one). Each one
+ * shows only while the row holds it.
+ */
+function rowCells(f: ListFieldSchema, add: (n: Record<string, unknown>) => string, player: ComponentDefinition | undefined): string[] {
+  const cells = Object.entries(f.fields && typeof f.fields === 'object' ? f.fields : {}).filter(([, c]) => c && typeof c === 'object');
+  const title = typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && (c.type === 'string' || c.type === 'number' || c.type === 'enum')) ? f.titleField : undefined;
+  const named = (c: { label?: unknown }, k: string) => (typeof c.label === 'string' && c.label.trim() ? c.label.trim() : k);
+  const ordered = title ? [...cells.filter(([k]) => k === title), ...cells.filter(([k]) => k !== title)] : cells;
+  return ordered.flatMap(([k, c]): string[] => {
+    const item = { $item: k };
+    switch (c.type) {
+      case 'string':
+      case 'number':
+      case 'enum':
+        return [add({ kind: 'text', tag: k === title ? 'h3' : 'p', name: named(c, k), text: item, when: item, ...(k === title ? { styles: { base: { textStyle: { token: 'text.h4' } } } } : c.type === 'string' && c.multiline ? { styles: { base: { customCss: 'white-space: pre-line' } } } : {}) })];
+      case 'richtext':
+        return [add({ kind: 'text', tag: 'div', name: named(c, k), text: item, rich: true, when: item })];
+      case 'image':
+        return [add({ kind: 'image', name: named(c, k), image: item, fallbackAlt: named(c, k), when: item, styles: { base: { width: 'fill', radius: { token: 'radius.md' } } } })];
+      case 'link':
+        return [add({ kind: 'link', name: named(c, k), link: item, label: named(c, k), appearance: 'secondary', when: item })];
+      case 'boolean':
+        return [add({ kind: 'text', tag: 'p', name: named(c, k), text: named(c, k), when: item, styles: { base: { textStyle: { token: 'text.small' } } } })];
+      case 'audio': {
+        if (player?.properties.audio?.type !== 'audio') return [];
+        const props = { ...(player.properties.title?.type === 'string' ? { title: named(c, k) } : {}), ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}), audio: item };
+        return [add({ kind: 'instance', name: named(c, k), definitionId: player.id, props, when: item })];
+      }
+      default:
+        return [];
+    }
+  });
 }
 
 /**
@@ -325,9 +377,19 @@ function tightenOnPhones(tree: NodeTree, summary: GraphNode) {
   band.styles = { ...band.styles, phone: { ...band.styles.phone, paddingBlock: { token: 'space.2xl' } } };
 }
 
-/** Every container of a record's layout shows only while something in it does, so a sparse record leaves no blank band. */
+/**
+ * Every container of a record's layout shows only while something in it does, so a sparse record leaves no blank band.
+ * A container a list repeats for each row is the row's own, whose cells each show while the row holds them.
+ */
 function collapseWhenEmpty(tree: NodeTree) {
-  for (const n of Object.values(tree.nodes)) if (n.kind === 'element' && n.children.length) n.collapseEmpty = true;
+  const repeated = new Set<string>();
+  const within = (id: string) => {
+    if (repeated.has(id)) return;
+    repeated.add(id);
+    childrenOf(own(tree.nodes, id))?.forEach(within);
+  };
+  for (const n of Object.values(tree.nodes)) if (n.kind === 'repeat') n.children.forEach(within);
+  for (const n of Object.values(tree.nodes)) if (n.kind === 'element' && n.children.length && !repeated.has(n.id)) n.collapseEmpty = true;
 }
 
 /** The layout a collection of these settings starts with: a record's for records, the theme's article for articles with text. */

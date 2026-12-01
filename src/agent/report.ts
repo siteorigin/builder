@@ -624,6 +624,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         });
         sources.set(key, op.source);
         if (onlyMessageChanged(wasList, op.source)) return plain(op, `${listEmptyMessage((op.source as { empty?: unknown }).empty) ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
+        if ('$entry' in op.source) return plain(op, `Changed which list ${name(op.owner, op.nodeId)} repeats on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
         return plain(op, `Changed which entries ${name(op.owner, op.nodeId)} shows on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'instance.listInsert':

@@ -1,12 +1,13 @@
 /**
  * Collections shown in lists (#677): placed sections whose list property is connected to a collection
- * (`InstanceNode.listSources`), collection loops (repeats over `{ $query }` or `{ $archive }`), and what the elements
- * inside a loop read of each entry (`{ $item: field }`). What can be wrong with each, said the same way by validation,
+ * (`InstanceNode.listSources`), collection loops (repeats over `{ $query }` or `{ $archive }`), repeats over a list
+ * field of the entry a collection's layout shows (`{ $entry }`, #2937), and what the elements inside each read of its
+ * rows (`{ $item: field }`). What can be wrong with each, said the same way by validation,
  * by the edits that make them, and by the check that refuses any batch leaving one of them broken (a collection
  * removed, a field retyped, a list property renamed), whichever operation did it.
  */
-import type { Collection, ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
-import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, isEntryBinding } from '@shared/types';
+import type { Collection, ComponentDefinition, GraphNode, InstanceNode, ListFieldSchema, NodeTree, OwnerRef, ProjectState, PropSchema, RepeatNode } from '@shared/types';
+import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, isEntryBinding, isEntryListLoop, isRowLoop } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
 import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
@@ -175,14 +176,14 @@ export function connectionProblem(state: ProjectState, owner: OwnerRef, node: In
   return null;
 }
 
-/** The collection loop a node is repeated by in its tree, or undefined; and whether a repeat stands between them. */
+/** The row loop (a collection loop, or an entry's list) each node of a tree is repeated by. */
 function enclosingLoops(tree: NodeTree): Map<string, RepeatNode> {
   const out = new Map<string, RepeatNode>();
   const visit = (id: string, loop: RepeatNode | undefined, depth: number) => {
     const n = own(tree.nodes, id);
     if (!n || depth > 200) return;
     if (loop) out.set(id, loop);
-    const inner = n.kind === 'repeat' ? (isCollectionLoop(n) ? n : undefined) : loop;
+    const inner = n.kind === 'repeat' ? (isRowLoop(n) ? n : undefined) : loop;
     for (const cl of childLists(n)) for (const c of cl.ids) visit(c, inner, depth + 1);
   };
   for (const id of Array.isArray(tree.rootIds) ? tree.rootIds : []) visit(id, undefined, 0);
@@ -197,10 +198,74 @@ export function loopCollection(state: ProjectState, owner: OwnerRef, loop: Pick<
   return q ? queryCollectionOf(state, owner, q) : undefined;
 }
 
-/** What is wrong with a collection loop placed in `owner`'s tree, or null. */
+/**
+ * What the elements a row loop repeats read of each row (`{ $item: field }`): the fields of a collection's entries, or
+ * the cells of the list field whose rows it shows.
+ */
+export interface RowScope {
+  /** The rows, as a message names them: "entries of Projects", "rows of “FAQs”". */
+  rows: string;
+  /** The collection whose entries are the rows; absent for a list field's rows. */
+  collection?: Collection;
+  /** The list field whose rows they are, by its schema. */
+  list?: ListFieldSchema;
+  /** A field each row has, by its schema, or undefined. */
+  field(name: string): PropSchema | undefined;
+  /** Whether a field is a date (YYYY-MM-DD), which a `<time>` can state. */
+  date(name: string): boolean;
+  /** Why a condition cannot compare a field with one value, or null. */
+  comparison(name: string): string | null;
+}
+
+/** The list field a repeat over an entry's list shows the rows of, with its schema, in a collection's layout. */
+export function entryListField(state: ProjectState, owner: OwnerRef, loop: Pick<RepeatNode, 'list'>): { collection: Collection; name: string; schema: ListFieldSchema } | undefined {
+  const read = (loop.list as { $entry?: unknown }).$entry;
+  const collection = owner.kind === 'template' ? own(state.collections, owner.id) : undefined;
+  if (!collection || typeof read !== 'string' || !read.startsWith('field.')) return undefined;
+  const f = own(collection.settings.fields, read.slice(6));
+  return f && typeof f === 'object' && f.type === 'list' ? { collection, name: read.slice(6), schema: f } : undefined;
+}
+
+/** What each row of a loop placed in `owner`'s tree holds, or undefined when its rows cannot be read. */
+export function loopScope(state: ProjectState, owner: OwnerRef, loop: Pick<RepeatNode, 'kind' | 'list'>): RowScope | undefined {
+  if (isEntryListLoop(loop)) {
+    const at = entryListField(state, owner, loop);
+    if (!at) return undefined;
+    const cells = at.schema.fields && typeof at.schema.fields === 'object' ? at.schema.fields : {};
+    const label = typeof at.schema.label === 'string' && at.schema.label ? at.schema.label : at.name;
+    return { rows: `rows of “${label}”`, list: at.schema, field: (name) => own(cells, name) as PropSchema | undefined, date: () => false, comparison: () => null };
+  }
+  const collection = loopCollection(state, owner, loop);
+  if (!collection) return undefined;
+  return {
+    rows: `entries of ${collection.settings.name}`,
+    collection,
+    field: (name) => rowFieldSchema(collection, name),
+    date: (name) => isEntryDateField(collection, name),
+    comparison: (name) => entryComparisonProblem(collection, name)
+  };
+}
+
+/** What is wrong with a repeat over a list field of the entry shown, placed in `owner`'s tree, or null. */
+function entryListProblem(state: ProjectState, owner: OwnerRef, list: Record<string, unknown>): string | null {
+  if (owner.kind !== 'template') return "repeats the rows of an entry's list field, which only a collection's layout has.";
+  if (Object.keys(list).length !== 1) return "repeats an entry's list field together with something else; repeat one of them.";
+  const collection = own(state.collections, owner.id);
+  if (!collection) return null;
+  const read = list.$entry;
+  const f = typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
+  if (!f || typeof f !== 'object') return `repeats "${String(read).slice(0, 60)}", which entries of ${collection.settings.name} do not have. Repeat one of its list fields ("field.<name>").`;
+  if (f.type !== 'list') return `repeats “${f.label}”, which is not a list field: only a list field's rows can be repeated.`;
+  return null;
+}
+
+/** What is wrong with a row loop (a collection loop, or a repeat over an entry's list) placed in `owner`'s tree, or null. */
 export function loopProblem(state: ProjectState, owner: OwnerRef, tree: NodeTree, node: RepeatNode, parentsOf?: Map<string, GraphNode>): string | null {
   const list = node.list as Record<string, unknown>;
-  if (Object.hasOwn(list, '$archive')) {
+  if (Object.hasOwn(list, '$entry')) {
+    const problem = entryListProblem(state, owner, list);
+    if (problem) return problem;
+  } else if (Object.hasOwn(list, '$archive')) {
     if (owner.kind === 'archive' && list.$archive === true && Object.hasOwn(list, 'browse') && Object.keys(list).length === 2)
       return "has visitor browsing of its own, but it repeats the index page's entries, which visitors browse by the collection's browse setting. Leave it out.";
     if (owner.kind !== 'archive' || list.$archive !== true || Object.keys(list).length !== 1) return "repeats the entries of the archive page it is on, which only a collection's archive layout has.";
@@ -237,7 +302,7 @@ function parentNodes(tree: NodeTree): Map<string, GraphNode> {
  * What is wrong with what one element inside a loop reads of its entries: each a message that follows its name, with
  * the place it is about (a field, or a section's property), which names it apart from its wording.
  */
-export function loopBindingProblems(state: ProjectState, collection: Collection, n: GraphNode, destination: FormDestinationLookup = formDestinationLookup(state), routesOnly = false): Array<{ place: string; message: string; destination?: true }> {
+export function loopBindingProblems(state: ProjectState, scope: RowScope, n: GraphNode, destination: FormDestinationLookup = formDestinationLookup(state), routesOnly = false): Array<{ place: string; message: string; destination?: true }> {
   const found: Array<{ place: string; message: string; destination?: true }> = [];
   for (const slot of bindingSlots(n)) {
     const out = { push: (message: string, routes?: true) => found.push({ place: `${slot.field}:${slot.prop ?? ''}`, message, ...(routes ? { destination: routes } : {}) }) };
@@ -245,9 +310,9 @@ export function loopBindingProblems(state: ProjectState, collection: Collection,
     const b = condition ? conditionRef(slot.value) : isBindingRef(slot.value) ? slot.value : undefined;
     if (!b || !isBinding(b) || !('$item' in b)) continue;
     const field = b.$item;
-    const schema = typeof field === 'string' ? rowFieldSchema(collection, field) : undefined;
+    const schema = typeof field === 'string' ? scope.field(field) : undefined;
     if (!schema) {
-      if (!routesOnly) out.push(`shows "${String(field).slice(0, 60)}", which entries of ${collection.settings.name} do not have.`);
+      if (!routesOnly) out.push(`shows "${String(field).slice(0, 60)}", which ${scope.rows} do not have.`);
       continue;
     }
     // Where a form sends what visitors write is the site's own, never an entry's: its service, its setting, or a
@@ -264,7 +329,7 @@ export function loopBindingProblems(state: ProjectState, collection: Collection,
       out.push(`takes its ${slot.field} from “${schema.label}”; that is the list's own, the same for every entry. Only content can show an entry's field.`);
       continue;
     }
-    if (slot.field === 'datetime' && !isEntryDateField(collection, field)) {
+    if (slot.field === 'datetime' && !scope.date(field)) {
       out.push(`states “${schema.label}” as its date, which is not a date.`);
       continue;
     }
@@ -284,13 +349,13 @@ export function loopBindingProblems(state: ProjectState, collection: Collection,
       continue;
     }
     // A gallery's photos fill a list of pictures, as in a collection's layout (see shared/gallery-field.ts).
-    const fit = slot.field === 'prop' && schema.type === 'list' ? (entryRowsBindingProblem(collection, field) ?? galleryFitProblem(schema, nested?.[slot.prop!])) : null;
+    const fit = slot.field === 'prop' && schema.type === 'list' ? ((scope.collection && entryRowsBindingProblem(scope.collection, field)) || galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows “${schema.label}” in "${slot.prop}", but ${fit}`);
       continue;
     }
     const comparison = condition && isComparison(slot.value) ? slot.value : undefined;
-    const compared = comparison ? entryComparisonProblem(collection, field) : null;
+    const compared = comparison ? scope.comparison(field) : null;
     if (compared) {
       out.push(`compares ${compared}`);
       continue;
@@ -373,14 +438,14 @@ export function collectionSourceProblems(state: ProjectState, trees: Array<{ own
           const problem = connectionProblem(state, owner, n, prop, raw);
           if (problem) out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:list:${prop}`, message: problem });
         }
-      if (!themed && isCollectionLoop(n) && n.kind === 'repeat') {
+      if (!themed && isRowLoop(n) && n.kind === 'repeat') {
         const problem = loopProblem(state, owner, tree, n, (parents ??= parentNodes(tree)));
         if (problem) out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:loop`, message: problem });
       }
       const loop = loops.get(n.id);
-      const collection = loop ? loopCollection(state, owner, loop) : undefined;
-      if (collection)
-        for (const problem of loopBindingProblems(state, collection, n, destination, themed))
+      const scope = loop ? loopScope(state, owner, loop) : undefined;
+      if (scope)
+        for (const problem of loopBindingProblems(state, scope, n, destination, themed))
           out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:item:${problem.place}${problem.destination ? ':destination' : ''}`, message: problem.message, ...(problem.destination ? { destination: true as const } : {}) });
       for (const problem of destinationProblems(state, owner, n, destination)) out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:destination:${problem.place}`, message: problem.message, destination: true });
     }
@@ -427,22 +492,37 @@ export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: {
   return {};
 }
 
-/** A new collection loop, for node.insert: a repeat over a query's entries or (`archive`) the archive page's. */
-export function loopNode(state: ProjectState, owner: OwnerRef, source: { query?: Record<string, unknown>; archive?: true }): RepeatNode {
-  if (source.query !== undefined && source.archive) fail('A collection loop repeats a query\'s entries or the archive page\'s, not both.');
-  const list = source.archive ? ({ $archive: true } as const) : { $query: normalizeCollectionQuery(source.query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.') };
+/**
+ * A new row loop, for node.insert: a repeat over a query's entries, (`archive`) the archive page's, or (`entryList`)
+ * the rows of a list field of the entry a collection's layout shows.
+ */
+export function loopNode(state: ProjectState, owner: OwnerRef, source: { query?: Record<string, unknown>; archive?: true; entryList?: string }): RepeatNode {
+  if ([source.query !== undefined, !!source.archive, source.entryList !== undefined].filter(Boolean).length > 1) fail("A repeat repeats a query's entries, the archive page's, or an entry's list field: one of them.");
+  const list: RepeatNode['list'] =
+    source.entryList !== undefined
+      ? { $entry: source.entryList }
+      : source.archive
+        ? { $archive: true }
+        : { $query: normalizeCollectionQuery(source.query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.') };
   const node: RepeatNode = { id: newId('n'), kind: 'repeat', list, children: [], styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } };
   const problem = loopProblem(state, owner, { rootIds: [node.id], nodes: { [node.id]: node } }, node);
-  if (problem) fail(`A collection loop here ${problem}`);
+  if (problem) fail(`${source.entryList !== undefined ? 'A repeated list' : 'A collection loop'} here ${problem}`);
   return node;
 }
 
-/** node.setRepeatSource: which entries a collection loop repeats. Its rows' elements keep what they show. */
-export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true; empty?: string } | { $archive: true } }): Record<string, never> {
+/**
+ * node.setRepeatSource: which entries a collection loop repeats, or which list field of the entry a repeat in a
+ * collection's layout repeats the rows of. Its rows' elements keep what they show; the batch is refused when one reads
+ * what the new rows do not have.
+ */
+export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true; empty?: string } | { $archive: true } | { $entry: string } }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
-  if (node.kind !== 'repeat' || !isCollectionLoop(node)) fail(`${displayName(state, node)} is not a collection loop. A component's list repeats one of its properties.`);
+  if (node.kind !== 'repeat' || !isRowLoop(node)) fail(`${displayName(state, node)} is not a collection loop. A component's list repeats one of its properties.`);
+  if ('$entry' in op.source && Object.keys(op.source).length !== 1) fail(`${displayName(state, node)} repeats an entry's list field together with something else; repeat one of them.`);
   const list =
-    '$archive' in op.source
+    '$entry' in op.source
+      ? { $entry: op.source.$entry }
+      : '$archive' in op.source
       ? ({ $archive: true } as const)
       : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}), ...emptyOf(op.source.empty) };
   const was = node.list;
