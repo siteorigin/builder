@@ -42,7 +42,7 @@ import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { newPageAt, pageParents, pageRows, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
+import { newPageAt, pageParents, pageRows, parentFirstOrder, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -252,6 +252,9 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   // Nor as a consequence of what it does elsewhere (a menu following the pages, a list losing a deleted page's card).
   const locked = lockedViews(state, op);
   const result = applyOne(state, op, ctx);
+  // Whatever a page edit did to the pages' order or addresses, each page's subpages follow it (#2716), before a header
+  // menu that follows the pages takes that order.
+  if (op.type.startsWith('page.')) keepSectionsTogether(state);
   keepHeaderOrder(state, before);
   if (locked) refuseLockedDrift(state, locked);
   // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it
@@ -262,6 +265,18 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
     if (was && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, was, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
   }
   return result;
+}
+
+/**
+ * List each page's subpages, at any depth, straight after it (#2716): an order that splits a section shows its pages
+ * listed apart in Pages and breaks folding them. Siblings keep their order, so a page named to follow one in another
+ * section, a reorder that lists subpages apart, or an address change that gives pages a new parent leaves each section
+ * whole. Pages are read without copying them.
+ */
+function keepSectionsTogether(state: ProjectState) {
+  const pages = state.pages;
+  const order = parentFirstOrder(state.site.pageOrder, (id) => (Object.hasOwn(pages, id) ? peek(pages, id)?.route : undefined));
+  if (order) state.site.pageOrder = order;
 }
 
 /**
