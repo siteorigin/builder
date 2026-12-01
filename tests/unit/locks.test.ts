@@ -195,6 +195,28 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     if (def) expect(() => run(locked, { type: 'node.rename', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], name: 'Renamed' })).not.toThrow();
   });
 
+  it('leaves a locked menu that was already out of Pages order as it is, and takes the page edit (#2615)', () => {
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const made = run(createStarterState('business', 'Locks', false), { type: 'site.update', headerMenuOrder: 'follow' });
+    const headerId = made.site.shell.header.rootIds[0];
+    const s = lock(made, headerId, true, header);
+    // A hand edit of the stored document: the first two page links trade places.
+    const links = (st: ProjectState) => (st.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ link: { type: string; target?: string } }>;
+    const at = links(s).flatMap((l, i) => (l.link.type === 'page' ? [i] : []));
+    [links(s)[at[0]], links(s)[at[1]]] = [links(s)[at[1]], links(s)[at[0]]];
+    const stored = structuredClone(s.site.shell.header);
+
+    const renamed = run(s, { type: 'page.update', pageId: s.site.homePageId, title: 'Start' });
+    expect(renamed.pages[s.site.homePageId].title).toBe('Start');
+    expect(renamed.site.shell.header).toEqual(stored);
+    const added = run(s, { type: 'page.create', title: 'Prices' }, { type: 'page.update', pageId: s.site.homePageId, title: 'Start' });
+    expect(added.site.shell.header).toEqual(stored);
+    // A Pages order that asks something else of the menu is still a change of what the lock protects.
+    expect(() => run(s, { type: 'page.reorder', pageIds: [...s.site.pageOrder].reverse() })).toThrow(/which is locked/);
+    // Unlocked, it is put back in Pages order, as before.
+    expect(links(lock(s, headerId, false, header))).not.toEqual(links(s));
+  });
+
   it('finds a locked node moved with what holds it, and reads the same content in any key order as the same', () => {
     const s = lock(built(), 'n_para');
     const moved = structuredClone(s);
@@ -377,6 +399,28 @@ describe('the assistant and a lock (#2404)', () => {
     await env.send('Add a Prices page to the menu');
     expect(result).toMatchObject({ ok: true, created: true, navigation: { header: 'locked' } });
     expect(JSON.stringify(result.warnings)).toMatch(/header is locked by the author/);
+    expect(env.s.state.site.shell.header).toEqual(locked.site.shell.header);
+  });
+
+  it('says a locked menu is locked, not full, when it has no room either (#2615)', async () => {
+    const s = createStarterState('business', 'Locks', false);
+    const headerId = s.site.shell.header.rootIds[0];
+    const node = s.site.shell.header.nodes[headerId] as InstanceNode;
+    // As many links as the menu takes: another page's link would not fit even unlocked.
+    const schema = s.components[node.definitionId].properties.links as { max?: number; maxTopLevel?: number };
+    const room = schema.maxTopLevel ?? schema.max!;
+    node.props.links = Array.from({ length: room }, (_, i) => ({ id: `i_full${i}`, label: `Link ${i}`, link: { type: 'url', target: 'https://example.com' } })) as never;
+    const locked = lock(s, headerId, true, { kind: 'shell', id: 'header' });
+    let result: Record<string, unknown> = {};
+    const env = await assistant(locked, [
+      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, sections: [{ componentId: 'layout.section' }] })],
+      (req) => {
+        result = lastResult(req);
+        return finish('Built Prices; the header is locked.');
+      }
+    ]);
+    await env.send('Add a Prices page to the menu');
+    expect(result).toMatchObject({ ok: true, created: true, navigation: { header: 'locked' } });
     expect(env.s.state.site.shell.header).toEqual(locked.site.shell.header);
   });
 

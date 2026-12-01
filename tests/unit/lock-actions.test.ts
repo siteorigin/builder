@@ -56,6 +56,7 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   structuralTarget: (ref: ElementRef | null) => ElementRef | null;
   canInlineEdit: (ref: ElementRef) => boolean;
   deleteLayers: () => Promise<void>;
+  heldByLock: (st: ProjectState, ref: ElementRef | null, group: { owner: OwnerRef; ids: string[] } | null) => boolean;
 };
 const locks = (await load('../../src/renderer/src/lib/locks')) as { lockCommand: (st: ProjectState, ref: ElementRef | null) => Lock; selectionLock: (st: ProjectState, ref: ElementRef | null) => { own: boolean; node: { id: string } } | null };
 
@@ -106,6 +107,15 @@ describe('locking from the editor (#2404)', () => {
     store.setState({ snapshot: { ...store.getState().snapshot!, readOnly: { reason: 'Read only' } } as unknown as ProjectSnapshot });
     expect(locks.lockCommand(st(), at('n_stack'))).toBeNull();
     expect(locks.lockCommand(st(), at('n_head'))).toBeNull();
+  });
+
+  it('holds layers selected together where they are when any one of them is locked, whichever is picked (#2615)', async () => {
+    const group = { owner: home(), ids: ['n_stack', 'n_head'] };
+    expect(actions.heldByLock(st(), at('n_head'), group)).toBe(false);
+    await locks.lockCommand(st(), at('n_stack'))!.run();
+    // The chip's move arrows go by this: picked on the unlocked one, they are still refused for the two.
+    expect(actions.heldByLock(st(), at('n_head'), group)).toBe(true);
+    expect(actions.heldByLock(st(), at('n_head'), null)).toBe(false);
   });
 
   it('holds back delete, duplicate, move and typing on the page for locked content, saying why', async () => {

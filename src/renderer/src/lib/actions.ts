@@ -376,6 +376,14 @@ function lockedGroup(st: ProjectState, g: Group, moving = true): string | null {
   return null;
 }
 
+/**
+ * Whether a lock (#2404) holds where they are what a move or delete would act on: the layers selected together (one
+ * locked, inside a locked layer or holding one holds them all), else `ref`. Their move controls are then not offered.
+ */
+export function heldByLock(st: ProjectState, ref: ElementRef | null, group: Group | null): boolean {
+  return (group ? group.ids.map((id) => layerRef(group.owner, id)) : [ref]).some((r) => !!structuralLockWhy(st, r));
+}
+
 /** Whether the author is still where `plan` was made: the same selection (and the same layers with it: an Escape
  *  meanwhile kept just one), in the same opening of the project. */
 const stillOn = (plan: LayersPlan) => getState().selection === plan.selection && getState().layerSet === plan.layerSet && getState().snapshot?.workspaceKey === plan.snap.workspaceKey;

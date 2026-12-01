@@ -157,6 +157,32 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await chat()).toEqual(['edit', 'chat']);
   });
 
+  it('offers no move or delete for layers selected together with a locked one (#2615)', async () => {
+    const a = await sections().nth(0).getAttribute('data-node');
+    const b = await sections().nth(1).getAttribute('data-node');
+    const labels = async () => {
+      await sections().nth(1).locator('.layer-name').dispatchEvent('contextmenu');
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Duplicate' }).waitFor();
+      const out = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())`);
+      await page.keyboard.press('Escape');
+      await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+      // The commands' names, without the shortcut written after them.
+      return out.flatMap((l) => /^(Move (up|down|within|into|to page)|Delete)/.exec(l)?.[0] ?? []);
+    };
+    const pick = `window.store.setState({ selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: '${b}' }, layerSet: { owner: { kind: 'page', id: window.home }, ids: ['${a}', '${b}'], anchor: '${a}' } })`;
+    await page.evaluate(pick);
+    expect(await labels()).toEqual(expect.arrayContaining(['Move up', 'Move down', 'Delete']));
+    // The first of the two locked; the menu is opened on the other.
+    await page.evaluate(`(() => {
+      const { snapshot } = window.store.getState();
+      const state = structuredClone(snapshot.state);
+      state.pages[window.home].nodes['${a}'].locked = true;
+      window.store.setState({ snapshot: { ...snapshot, state, revision: 2 } });
+    })()`);
+    await page.evaluate(pick);
+    expect(await labels()).toEqual([]);
+  });
+
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/')!;
     await expect.poll(() => subject().getAttribute('aria-label')).toBe('Home, switch page');

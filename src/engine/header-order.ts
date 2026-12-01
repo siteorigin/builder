@@ -7,6 +7,7 @@
  * stays where the author put it, and every submenu stays whole.
  */
 import { isBinding, type InstanceNode, type LinkValue, type ProjectState } from '@shared/types';
+import { lockedAt } from './locks';
 import { headerMenu, isSubItem, menuGroups, shellMenus, shownUnder, topLevelCount } from './tree';
 
 /** A shared part's menu: its placement, and the list it shows. */
@@ -96,6 +97,8 @@ export interface MenuBefore {
   sorted: ReadonlySet<string>;
   /** By row ID: the ID of the top-level row it shows under, or null for a top-level row. */
   head: ReadonlyMap<string, string | null>;
+  /** For a menu already out of Pages order (only a hand edit leaves one so): its rows as following would have them. */
+  wanted?: string;
 }
 
 const shownIn = (groups: boolean, list: ReadonlyArray<MenuItem>) => (groups ? shownUnder(list) : list.map(() => false));
@@ -126,7 +129,8 @@ function oneMenuBefore(state: ProjectState, menu: Menu): MenuBefore | null {
     if (!under[i]) top = id;
     if (id) head.set(id, under[i] ? top : null);
   });
-  return { sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)), head };
+  const order = headerOrder(state, menu);
+  return { sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)), head, ...(order?.changed ? { wanted: JSON.stringify(order.desired) } : {}) };
 }
 
 /**
@@ -149,12 +153,20 @@ function peers(under: boolean[], at: number): number[] {
  * longer one of two to its page: one `before` did not count) and is out of order among the rows that sort at its
  * level goes in at its page's place there, as a page added to the menu does, with only the links that showed under it
  * before the edit; the rest then sort among the places they hold. A menu shown from its definition's list gets a list
- * of its own only when it moves.
+ * of its own only when it moves. A locked menu (#2404) that was out of order before the edit, which asks nothing new of
+ * its order, is left as it is, so the edit isn't refused for a change it never asked for.
  */
 export function keepHeaderOrder(state: ProjectState, before?: ReadonlyMap<string, MenuBefore> | null): void {
   if (!followsPageOrder(state)) return;
   // Each language's own header keeps its menu in Pages order too (shared/shell-languages.ts).
-  for (const menu of shellMenus(state, 'header')) keepMenuOrder(state, menu, before ? (before.get(menu.node.id) ?? null) : undefined);
+  for (const menu of shellMenus(state, 'header')) {
+    const was = before ? (before.get(menu.node.id) ?? null) : undefined;
+    const links = menu.node.props.links;
+    keepMenuOrder(state, menu, was);
+    if (was?.wanted === undefined || !lockedAt(state.site.shell.header, menu.node.id) || JSON.stringify(menuItems(menu)) !== was.wanted) continue;
+    if (links === undefined) delete menu.node.props.links;
+    else menu.node.props.links = links;
+  }
 }
 
 function keepMenuOrder(state: ProjectState, menu: Menu, before: MenuBefore | null | undefined): void {
