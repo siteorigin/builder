@@ -1,7 +1,8 @@
 // The SEO view (#700): a rail entry opens a workspace in the canvas's place, listing every page in the site's page order
 // and every post by collection, drafts included. Choosing one shows it as the view's document. The canvas stays loaded
 // underneath, out of reach: no key acts on what is selected there, the toolbar and the Inspector name the view, and
-// leaving it (the rail entry again, another panel, the sidebar shortcut) brings the canvas back as it was. The chosen
+// leaving it (the rail entry again, another panel, Edit or Preview) brings the canvas back as it was; hiding and showing
+// the sidebar only hides and shows the view's own list (#2886). The chosen
 // document survives switching away and back, falls back cleanly when it is deleted, and no window is ever shown.
 // With nothing chosen the view shows the overview (#707): every page and post with where it stands in search results,
 // the ones with something to fix first, kept up to date as the site changes, filtered to problems, each row opening
@@ -841,7 +842,7 @@ assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true');
 assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'with Home’s section selected again'));
 
-step('the chosen document survives switching away and back, and another panel leaves the view too');
+step('the chosen document survives switching away and back, another panel leaves the view, and hiding the sidebar does not (#2886)');
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'the view opens on the post it had chosen'));
 await rail('layers').click();
@@ -851,12 +852,35 @@ await eventually(async () => assert.equal(await inspected.innerText(), sectionNa
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+const sidebar = win.locator('#editor-sidebar');
+/** The SEO view still in front, on the post it had chosen, with its list hidden or shown. */
+const seoHeld = async (how, listShown) => {
+  await eventually(async () => assert.equal(await sidebar.isVisible(), listShown, `${how}: the sidebar is ${listShown ? 'shown' : 'hidden'}`));
+  if (listShown) assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', `${how}: on the SEO list, not Pages`);
+  assert.equal(await holder.isVisible(), true, `${how}: the view stays`);
+  assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', `${how}: on the same post`);
+  assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', `${how}: the Mode toggle still has SEO`);
+  assert.equal(await canvasInert(), true, `${how}: the canvas stays out of reach`);
+  assert.equal(await frameKept(), true, `${how}: the preview is still the one it was`);
+};
 await win.keyboard.press(`${MOD}+\\`);
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'the sidebar shortcut leaves the view with the sidebar'));
-assert.equal(await frameKept(), true, 'the preview is still the one it was');
+await seoHeld('the sidebar shortcut', false);
+await win.keyboard.press(`${MOD}+\\`);
+await seoHeld('the sidebar shortcut again', true);
+const sidebarButton = win.locator('.toolbar [aria-label="Sidebar"]');
+await sidebarButton.click();
+await seoHeld('the toolbar’s Sidebar button', false);
+await sidebarButton.click();
+await seoHeld('the Sidebar button again', true);
+const splitter = win.getByRole('separator', { name: 'Resize sidebar' });
+await splitter.focus();
+await win.keyboard.press('Enter');
+await seoHeld('Enter on the sidebar’s splitter', false);
+await splitter.focus();
+await win.keyboard.press('Enter');
+await seoHeld('Enter on the splitter again', true);
 
 step('a page chosen in the toolbar puts the view away and opens that page');
-await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await win.locator('.toolbar .project-title').click();
 const menu = win.getByRole('menu');
@@ -1107,10 +1131,17 @@ await view.locator('#page-structured-price').fill('129');
 await view.locator('#page-structured-price').press('Tab');
 await eventually(async () => assert.equal((await aboutPage()).seo.structuredData?.price, '129', 'a structured fact saves'));
 assert.equal(await latest(), 'Change price (About)');
-// A focused description left by the sidebar’s shortcut is saved once, as a click away would save it.
+// The sidebar’s shortcut, with the description focused, hides and shows the list: the view and what was typed stay.
 await description.fill('Wheel and hand-building classes by the river.');
 await win.keyboard.press(`${MOD}+\\`);
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'the shortcut leaves the view'));
+await eventually(async () => assert.equal(await sidebar.isVisible(), false, 'the shortcut hides the list'));
+await win.keyboard.press(`${MOD}+\\`);
+await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'and shows it again'));
+assert.equal(await holder.isVisible(), true, 'the view stays');
+assert.equal(await description.inputValue(), 'Wheel and hand-building classes by the river.', 'with what was typed');
+// Left for the canvas, the focused description is saved once, as a click away would save it.
+await modeButton('Edit').click();
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'Edit leaves the view'));
 await eventually(async () => assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved'));
 assert.equal(await latest(), 'Change page description (About)');
 await allSaved();
@@ -1143,7 +1174,7 @@ await canonical.press('Enter');
 await eventually(async () => assert.equal((await aboutPage()).seo.canonical, original, 'the canonical URL saves'));
 assert.equal(await latest(), 'Change canonical URL (About)');
 await canonical.fill('journal.example/about');
-await win.keyboard.press(`${MOD}+\\`);
+await modeButton('Edit').click();
 await eventually(async () => assert.equal(await holder.isVisible(), false));
 await eventually(async () => assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address'));
 assert.match(await fieldAlert(inspField('canonical')).innerText(), /Not saved/, 'with why it is not saved');
