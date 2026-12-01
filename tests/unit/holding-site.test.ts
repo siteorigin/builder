@@ -88,6 +88,31 @@ describe('Site visibility’s holding modes', () => {
     }
   });
 
+  it('delivers the whole site while Password protected, hidden from search engines by default, its password kept as a hash alone (#2618)', () => {
+    const s = site();
+    const record = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    const locked = run(s, { type: 'site.update', visibility: 'password', password: record });
+    expect(locked.site.visibility).toBe('password');
+    expect(locked.site.password).toEqual(record);
+    // Not held: the published site is the whole site, every page asking not to be listed while the switch is on.
+    expect(isHoldingWebsite(holdingState(publishedState(locked)))).toBe(false);
+    expect(siteNoindex(locked.site)).toBe(true);
+    expect(generateProject(locked).get('src/routes/services/+page.svelte')).toContain(NOINDEX);
+    // Turned off while protected, it is the setting the holding modes share; Public's stays as it was.
+    const listed = run(locked, { type: 'site.update', noindex: false });
+    expect(listed.site.holdingPage).toEqual({ noindex: false });
+    expect(Object.hasOwn(listed.site, 'noindex')).toBe(false);
+    expect(generateProject(listed).get('src/routes/services/+page.svelte')).not.toContain(NOINDEX);
+    // The lock page's text is the holding page's fields, with its own defaults.
+    expect(holdingText(locked.site)).toEqual(HOLDING_DEFAULTS.password);
+    // Back to Public, the password is kept for the next time; null forgets it; a record no server can check is refused.
+    const back = run(locked, { type: 'site.update', visibility: 'public' });
+    expect(back.site.password).toEqual(record);
+    expect(siteNoindex(back.site)).toBe(false);
+    expect(Object.hasOwn(run(back, { type: 'site.update', password: null }).site, 'password')).toBe(false);
+    expect(() => run(s, { type: 'site.update', password: { ...record, iterations: 5 } })).toThrow(/password record/);
+  });
+
   it('projects the published site to one page at Home, with nothing else to answer', () => {
     const s = hold(site());
     const live = publishedState(s);

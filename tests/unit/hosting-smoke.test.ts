@@ -82,6 +82,34 @@ describe('checking a full site at the host', () => {
     expect(smokeMessage(failed)).toContain('/venue/ answered with another page instead of the holding page');
   });
 
+  it('expects HTTP 401 and the lock page at every address of a Password protected site whose host checks it (#2618)', async () => {
+    const lock = () => new Response('<!doctype html><main class="so-holding so-lock"><form><input name="password" type="password"></form></main>', { status: 401, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+    const locked = publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'password' }]).state);
+    const at = site(() => lock());
+    const smoke = await smokeCheck({ url: 'https://harbour.workers.dev/', live: locked, endpoints: [HELLO], locked: true, signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    // The endpoint answers the lock page too; no old address is asked, since every address asks for the password.
+    expect(smoke).toEqual({
+      status: 'passed',
+      checks: [
+        { kind: 'page', result: 'passed', path: '/venue/' },
+        { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+        { kind: 'redirect', result: 'skipped' },
+        { kind: 'endpoint', result: 'passed', path: '/venue/api/hello' }
+      ]
+    });
+    // The whole site answering as it is, a bare 401, or one a cache may keep, is no lock.
+    const open = site(() => undefined);
+    const failed = await smokeCheck({ url: 'https://harbour.workers.dev/', live: locked, endpoints: [HELLO], locked: true, signal: new AbortController().signal, fetch: open.fetch, ...fast });
+    expect(failed.checks[0]).toEqual({ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 200' });
+    expect(smokeMessage(failed, false, true)).toContain('/venue/ answered HTTP 200 instead of HTTP 401 and the lock page');
+    const bare = site(() => new Response('Unauthorized', { status: 401, headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-type': 'text/html' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: locked, endpoints: [], locked: true, signal: new AbortController().signal, fetch: bare.fetch, ...fast })).checks[0].answer).toBe('HTTP 401 without the lock page');
+    const cached = site(() => new Response('<main class="so-lock"><input type="password"></main>', { status: 401, headers: { 'content-type': 'text/html', 'x-robots-tag': 'noindex' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: locked, endpoints: [], locked: true, signal: new AbortController().signal, fetch: cached.fetch, ...fast })).checks[0].answer).toBe('HTTP 401 that may be stored');
+    // A Public site is checked as it always was, whatever it is told.
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: live(), endpoints: [], locked: true, signal: new AbortController().signal, fetch: at.fetch, ...fast })).checks[0]).toMatchObject({ result: 'failed', answer: 'HTTP 401' });
+  });
+
   it('expects HTTP 503 with Retry-After and the holding page at every address of a site in Maintenance whose host sends it (#2617)', async () => {
     const unavailable = () => new Response('<!doctype html><section class="so-holding svelte-1x2y3z">', { status: 503, headers: { 'content-type': 'text/html', 'retry-after': '3600' } });
     const held = holdingState(publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'maintenance' }]).state));

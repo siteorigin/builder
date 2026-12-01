@@ -410,6 +410,8 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     const held = { ...state, site: { ...state.site, visibility: 'maintenance' as const } };
     expect(await projectPublication(copy, held)).toEqual({ ok: false, message: 'Maintenance is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.', warnings: [] });
     expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'coming-soon' as const } })).toMatchObject({ ok: false, message: expect.stringMatching(/^Coming soon is on, and a publication carries the whole website/) });
+    // Password protected (#2618): a host building the source would put the whole site live with no password.
+    expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'password' as const } })).toMatchObject({ ok: false, message: expect.stringContaining('a host that builds the site from its repository can’t check a password') });
   });
 
   it('carries none of the developer’s own setup files or tests, which a snapshot holds (#1484)', async () => {
