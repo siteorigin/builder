@@ -22,10 +22,12 @@ const HOURS = '09:00–17:00';
 const PHONE = '+27 00 000 0000';
 const DATE = '12 أبريل 2027';
 const DURATION = '90 دقيقة';
+/** Two lines: each takes its direction from its own words, the amount left to right and the Arabic note right to left. */
+const TWO_LINES = '1,250 R\nمغلق السبت';
 const MAP = { type: 'url', target: 'https://maps.example.com/tour' } as const;
 
 /** Each value twice, as a plain value and as a link to a map (a link that is neither `tel:` nor `mailto:`). */
-const VALUES = [AMOUNT, CODE, HOURS, PHONE, DATE, DURATION];
+const VALUES = [AMOUNT, CODE, HOURS, PHONE, DATE, DURATION, TWO_LINES];
 
 function exportedSite() {
   const s = createStarterState('business', 'Cedar Tours', false);
@@ -48,10 +50,10 @@ async function pageHtml(): Promise<string> {
 }
 
 interface ValueReading {
-  /** The value's characters in the order they appear on screen, from left to right. */
-  visual: string;
-  /** How many lines its characters sit on. */
-  lines: number;
+  /** Each line's characters in the order they appear on screen, from left to right, top line first. */
+  lines: string[];
+  /** The link the value's words sit in, if any. */
+  href: string | null;
   /** Room between the value's words and its cell's right edge, where a right-to-left cell starts. */
   right: number;
 }
@@ -76,9 +78,10 @@ async function readValues(page: Page): Promise<ValueReading[]> {
       all.selectNodeContents(cell);
       const words = all.getBoundingClientRect();
       const box = cell.getBoundingClientRect();
+      const tops = [...new Set(chars.map((c) => c.top))].sort((a, b) => a - b);
       return {
-        visual: chars.sort((a, b) => a.x - b.x).map((c) => c.ch).join(''),
-        lines: new Set(chars.map((c) => c.top)).size,
+        lines: tops.map((top) => chars.filter((c) => c.top === top).sort((a, b) => a.x - b.x).map((c) => c.ch).join('')),
+        href: cell.querySelector('a')?.getAttribute('href') ?? null,
         right: Math.round(box.right - parseFloat(getComputedStyle(cell).paddingRight) - words.right)
       };
     });
@@ -123,13 +126,25 @@ describe.each(ENGINES)('Key facts on a right-to-left page in %s', (_name, engine
           const [figures, ...words] = v.split(' ');
           return v === DATE ? `${words[1]}${reversed(words[0])}${figures}` : `${reversed(words.join(' '))}${figures}`;
         };
-        const expected = [written(AMOUNT), written(CODE), written(HOURS), written(PHONE), arabic(DATE), arabic(DURATION)];
+        const expected = [
+          [written(AMOUNT)],
+          [written(CODE)],
+          [written(HOURS)],
+          [written(PHONE)],
+          [arabic(DATE)],
+          [arabic(DURATION)],
+          // Each line of a two-line value finds its own direction.
+          [written(AMOUNT), reversed('مغلق السبت')]
+        ];
         for (const [i, cell] of cells.entries()) {
-          const kind = i < VALUES.length ? 'plain' : 'linked';
-          expect(cell.lines, `${kind} ${cell.visual}`).toBe(1);
-          expect(cell.visual, `${kind} ${VALUES[i % VALUES.length]}`).toBe(expected[i % VALUES.length]);
+          const linked = i >= VALUES.length;
+          const kind = linked ? 'linked' : 'plain';
+          const value = VALUES[i % VALUES.length];
+          // Linked rows really are links, so both the plain and the linked rule are under test.
+          expect(cell.href, `${kind} ${value}`).toBe(linked ? MAP.target : null);
+          expect(cell.lines, `${kind} ${value}`).toEqual(expected[i % VALUES.length]);
           // Every value still starts on the page's start edge, the cell's right.
-          expect(Math.abs(cell.right), `${kind} ${cell.visual}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(cell.right), `${kind} ${value}`).toBeLessThanOrEqual(1);
         }
       } finally {
         await page.close();
