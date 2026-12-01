@@ -258,7 +258,7 @@ describe('the RSS feed', () => {
       s,
       { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' } as EditOperation,
       { type: 'entry.create', collectionId: 'projects', entryId: 'en_mural', title: 'Harbour mural', publishedAt: '2027-04-01', draft: false } as EditOperation,
-      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_bbbb', 'en_aaaa'] }
+      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_aaaa', 'en_bbbb'] }
     );
     expect(feedOf(two).items.map((i) => i.title)).toEqual(['Harbour mural', 'Same day 2', 'Same day 10', 'Spring pottery classes']);
   });

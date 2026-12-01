@@ -322,7 +322,7 @@ describe('collection query sorting and slicing', () => {
     expect(ids(s, { collectionId: 'posts' })).toEqual(['en_third', 'en_first', 'en_second', 'en_samedate']);
   });
 
-  it('sorts texts, numbers and dates either way, ties by entry ID', () => {
+  it('sorts texts, numbers and dates either way, ties by title, then entry ID', () => {
     expect(ids(s, { collectionId: 'posts', sort: [{ field: 'title' }] })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
     expect(
       ids(s, {
@@ -330,8 +330,8 @@ describe('collection query sorting and slicing', () => {
         sort: [{ field: 'title', direction: 'desc' }]
       })
     ).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
-    expect(ids(s, team(undefined, [{ field: 'field.years', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_chen', 'en_okafor']);
-    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
+    expect(ids(s, team(undefined, [{ field: 'field.years', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
     expect(ids(s, { collectionId: 'posts', sort: [{ field: 'publishedAt' }] })).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
     expect(
       ids(s, {
@@ -629,16 +629,22 @@ describe('collection query edges', () => {
     expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder', direction: 'desc' }] })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
   });
 
-  it('breaks a numeric tie by entry ID whatever the editorial order says', () => {
+  it('breaks a numeric tie by title, then ID, whatever the editorial order says', () => {
     const s = project();
-    s.collections.team.settings.entryOrder = ['en_okafor', 'en_chen', 'en_ruiz'];
+    s.collections.team.settings.entryOrder = ['en_chen', 'en_okafor', 'en_ruiz'];
+    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
+    s.collections.team.entries.en_okafor.title = s.collections.team.entries.en_chen.title = 'Same name';
     expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
   });
 
   it('lists entries of the same day in their titles natural order, as the editor does, not by ID (#2848)', () => {
     const s = project();
-    // IDs would give Chen, Okafor, Ruiz.
+    // IDs would give Chen, Okafor, Ruiz; the files are read in neither order.
+    s.collections.team.entries = Object.fromEntries(Object.entries(s.collections.team.entries).reverse());
     expect(ids(s, team(undefined))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    // A list sorted by date breaks the day's ties the same way.
+    expect(ids(s, team(undefined, [{ field: 'publishedAt', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    expect(ids(s, { ...team(undefined, [{ field: 'publishedAt', direction: 'desc' }]), limit: 1 })).toEqual(['en_ruiz']);
     s.collections.team.entries.en_ruiz.title = 'Study 10';
     s.collections.team.entries.en_okafor.title = 'Study 2';
     s.collections.team.entries.en_chen.title = '  ';

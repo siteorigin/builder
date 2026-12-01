@@ -474,7 +474,7 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   const except = query.excludeCurrent ? place.entry?.entryId : undefined;
   let found = candidates(state, collection, ordered).filter((e) => !isDraftEntry(e) && e.id !== except && filters.every((f) => f(e)));
   if (keys.length) {
-    const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)) }));
+    const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)), title: entryTitleKey(e) }));
     rows.sort((a, b) => {
       for (let i = 0; i < keys.length; i++) {
         const x = a.k[i];
@@ -487,7 +487,8 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
         const o = rank(x!, y!);
         if (o) return keys[i].desc ? -o : o;
       }
-      return a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0;
+      // Entries every key ties on go as the editor lists entries of one day: by title, then ID.
+      return compareSameDayEntries(a.title, a.e.id, b.title, b.e.id);
     });
     found = rows.map((r) => r.e);
   } else {

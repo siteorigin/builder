@@ -4,7 +4,7 @@
  * replaces them, a used image cannot be removed), Project health checks them, and the post's page renders them.
  */
 import { describe, expect, it } from 'vitest';
-import type { AltReview, AssetRecord, ProjectState, RichText } from '@shared/types';
+import type { AltReview, AssetRecord, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@engine/apply';
@@ -455,7 +455,8 @@ describe('the Posts list', () => {
     const s = run(
       blog(),
       { type: 'collection.create', collectionId: 'studies', name: 'Studies' },
-      ...ids.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${String(i + 1).padStart(i % 2 ? 2 : 1, '0')}`, publishedAt: '2026-12-01' }))
+      // Added out of sequence, so only the order itself puts them in it.
+      ...ids.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${String(i + 1).padStart(i % 2 ? 2 : 1, '0')}`, publishedAt: '2026-12-01' })).reverse()
     );
     const c = s.collections.studies;
     const inSequence = ids.map((_, i) => `Study ${String(i + 1).padStart(i % 2 ? 2 : 1, '0')}`);

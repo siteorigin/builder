@@ -275,7 +275,8 @@ describe('collections', () => {
     const studies = run(
       site(),
       { type: 'collection.create', collectionId: 'studies', name: 'Studies' },
-      ...ids12.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${i + 1}`, publishedAt: '2026-12-01' }))
+      // Added out of sequence, so only the order itself puts them in it.
+      ...ids12.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${i + 1}`, publishedAt: '2026-12-01' })).reverse()
     );
     const titles = (c: ProjectState['collections'][string]) => orderedEntries(c).map((e) => e.title);
     const inSequence = ids12.map((_, i) => `Study ${i + 1}`);
@@ -284,14 +285,13 @@ describe('collections', () => {
     expect(Object.values(studies.collections.studies.entries).sort(byPublication).map((e) => e.title)).toEqual(inSequence);
     // Undated entries too, after every dated one, a missing date and a blank one alike.
     const mixed = structuredClone(studies.collections.studies);
-    mixed.entries = Object.fromEntries(Object.entries(mixed.entries).reverse());
     mixed.entries.en_b2.publishedAt = '';
     delete (mixed.entries.en_q7 as Partial<EntryDoc>).publishedAt;
     expect(titles(mixed)).toEqual([...inSequence.filter((t) => t !== 'Study 1' && t !== 'Study 2'), 'Study 1', 'Study 2']);
     // The same title: by ID.
     const twins = structuredClone(studies.collections.studies);
-    twins.entries.en_q7.title = twins.entries.en_b2.title = 'Study';
-    expect(orderedEntries(twins).slice(0, 2).map((e) => e.id)).toEqual(['en_b2', 'en_q7']);
+    twins.entries.en_r2.title = twins.entries.en_a1.title = 'Study';
+    expect(orderedEntries(twins).slice(0, 2).map((e) => e.id)).toEqual(['en_a1', 'en_r2']);
     const undated = structuredClone(studies.collections.studies);
     for (const e of Object.values(undated.entries)) delete (e as Partial<EntryDoc>).publishedAt;
     expect(titles(undated)).toEqual(inSequence);
