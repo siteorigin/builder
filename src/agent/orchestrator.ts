@@ -735,17 +735,24 @@ const ASK_NO_IMAGE_VISION =
   "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description. Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows. An image's description is a private note: never suggest it as alt text (start from altSuggestion).";
 
 /**
- * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, a compatible server on
- * this computer (a loopback address, which the local adapter checks before sending), or one on another machine.
+ * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, or the compatible server
+ * at a loopback address (which the local adapter checks before sending) or at another machine's. The address is only
+ * where Builder sends it: a server there may pass the request on, so where the model runs is never claimed. A
+ * collaborator's question in a live session goes to the host's Builder first, and from there to the host's AI.
  */
-export function askDestination(to: { provider: ProviderId; localServer?: string | null }): string {
-  if (to.provider !== 'local') return `Builder sends this request to ${PROVIDER_LABELS[to.provider]}, a hosted AI provider, over the internet, as chosen in Settings > AI assistant: the model is not on this computer.`;
+export function askDestination(to: { provider: ProviderId; localServer?: string | null }, delegated = false): string {
+  const via = delegated ? "This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder, and from there " : '';
+  const settings = delegated ? "the host's Settings > AI assistant" : 'Settings > AI assistant';
+  const lead = `${via}Builder sends this request`;
+  const current = ' This is where the current request goes: an earlier reply in the conversation may describe an earlier request sent elsewhere.';
+  if (to.provider !== 'local') return `${lead} to ${PROVIDER_LABELS[to.provider]}, a hosted AI provider, over the internet, as chosen in ${settings}: the model does not run on this computer.${current}`;
   const check = to.localServer ? checkLocalBaseURL(to.localServer, true) : null;
-  if (!check?.ok) return 'Builder sends this request to the compatible server chosen in Settings > AI assistant, and which machine that server is on is not known here: say so rather than guess.';
+  if (!check?.ok) return `${lead} to the compatible server chosen in ${settings}, and its address is not known here: say so rather than guess whether it is on this computer.${current}`;
   const host = new URL(check.url).host;
+  const onward = ' Where the model runs depends on that server, which may pass the request on to another service.';
   return check.remote
-    ? `Builder sends this request to a compatible server on another machine, ${host}, as chosen in Settings > AI assistant (Allow a server on another machine is on): the model is not on this computer, and the request crosses the network to that machine.`
-    : `Builder sends this request to a compatible server on this computer, at the loopback address ${host}, as chosen in Settings > AI assistant: the model runs on the computer running SiteOrigin Builder (in a live session, the host's).`;
+    ? `${lead} to the compatible server at ${host}, an address on another machine, as chosen in ${settings} (Allow a server on another machine is on), so it crosses the network to that machine.${onward}${current}`
+    : `${lead} to the compatible server at the loopback address ${host}, on the computer running SiteOrigin Builder${delegated ? " (the host's)" : ''}, as chosen in ${settings}.${onward}${current}`;
 }
 
 /**
@@ -753,12 +760,12 @@ export function askDestination(to: { provider: ProviderId; localServer?: string 
  * than checked: it describes Builder's request, not every connection the computer makes.
  */
 function aiDataGuidance(destination: string): string {
-  return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} With each request Builder sends the author's message and the recent conversation, the editor context (the open page's ID and title, anything selected, the preview width and a project summary such as the pages with their titles and addresses), the text of text files attached in chat (Markdown, plain text, CSV, TSV or JSON), and what your reads return, such as a page's text and structure; the project brief and a summary of open to-dos may be included. For pictures and other library files it sends only their details by ID (name, alt text, description, size), never the image itself. This is what Builder sends to the model, not an audit of every connection the computer makes: checking a page loads it in the preview, where the site's own code and embeds may contact other websites, and a connected external source is fetched from its own service. Never say nothing leaves the computer.`;
+  return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} Each request carries the author's message, the recent conversation (older turns as a summary), and the editor context: the open page or view, anything selected, the preview width and a project summary, which can list draft pages' titles and addresses. Text files attached in chat (Markdown, plain text, CSV, TSV or JSON) go as text, whole or in part as space allows, and earlier ones by name and ID. Later steps also carry what your reads return, such as a page's text and structure, drafts included; the project brief and a summary of open to-dos may be included too. Pictures and other library files go only as text about them: an attached picture by its name and asset ID, and a library lookup with its dimensions, description and suggested alt text; never the file or its pixels. This is what Builder sends to the model, not an audit of every connection the computer makes: a layout check loads the page in the preview, where the site's own scripts and embeds may contact other websites, and sampling a connected external source fetches records from that service and can send a sample of them to the model. Never say nothing leaves the computer.`;
 }
 
 /** The same, in the fewest words, for a grammar-constrained local model's question. */
 function aiDataShort(destination: string): string {
-  return `Answer questions about the AI from here, without checks: ${destination} Builder sends the message, recent conversation, editor context (open page ID and title, selection, project summary), attached text files' text, what your reads return (page text and structure), and maybe the brief and open to-dos; for pictures only their details by ID, never the image. That is Builder's request, not every connection: the previewed site's own code and connected sources can reach other websites.`;
+  return `Answer questions about the AI from here, without checks: ${destination} Builder sends the message, recent conversation, editor context (open page, selection, project summary), attached text files' text as space allows, what your reads return, and maybe the brief and open to-dos; pictures only as text by ID, never the file. Not every connection: a previewed page's scripts and a sampled external source can reach other websites.`;
 }
 
 /**
@@ -766,11 +773,11 @@ function aiDataShort(destination: string): string {
  * main/export.ts: without it, a model calls an export the live site and tells the author to delete drafts.
  */
 const EXPORTS_GUIDANCE =
-  "Exports, drafts and private notes (answer from this): Publish your website, Export files offers two exports, each saved as a folder or a .zip on this computer. Website files, ready to upload (Node.js server, ready to run, for a full site) is the public website: it leaves out draft pages and draft entries, the library files only drafts use, and the author's private project brief and to-do list. Exporting it changes no live website: visitors see it only once its files are uploaded to a host, or the site is published with Publish to web. Editable project is the project itself, to edit in SiteOrigin Builder or as source code: by default it keeps the drafts (their documents in `siteorigin/pages/` and `siteorigin/collections/`), with library files only drafts use moved to `siteorigin/draft-assets/` so its build leaves them out, and it leaves out the brief and to-do list unless the author ticks Include the project brief (or the to-do list) in the editable project, which is off each time and lets anyone with the copy read them. Its Published content only switch, for a handoff, leaves out the drafts, unused library files and the originals of cropped images, and removes where photos were taken. So to keep draft-only pictures off the public website, keep the drafts as drafts and export Website files or publish: there is no need to delete unpublished posts or pages. The brief and to-do list are never part of the website.";
+  "Exports, drafts and private notes (answer from this): Publish your website, Export files offers two exports, each saved as a folder or a .zip where the author chooses. Website files, ready to upload (Node.js server, ready to run, for a full site) is the public website: it leaves out draft pages and draft entries, the library files only drafts use, and the author's private project brief and to-do list. Exporting puts nothing on a host: visitors see those files once they are uploaded to one (or the site is published with Publish to web), though exporting again into a folder a server already serves updates it in place. Editable project is the project itself, to edit in SiteOrigin Builder or as source code: by default it keeps the drafts (their documents in `siteorigin/pages/` and `siteorigin/collections/`), with library files only drafts use moved to `siteorigin/draft-assets/` so a build of the copy as exported leaves them out (opening it in Builder puts them back). Its Published content only switch, for a handoff, leaves out the drafts, unused library files and the originals of cropped images, and removes where photos were taken. The brief and to-do list go in the editable project only when the author ticks its Include the project brief (or the to-do list, or both) in the editable project checkbox, with Published content only on or off; it starts unticked and clears after an editable export, and anyone with that copy can read them. So to keep draft-only pictures off the public website, keep the drafts as drafts and export Website files or publish: there is no need to delete unpublished posts or pages. The brief and to-do list are never part of the website.";
 
 /** The same, in the fewest words, for a grammar-constrained local model's question. */
 const EXPORTS_SHORT =
-  "Exports (Publish your website, Export files) are saved on this computer and change no live site until uploaded or published with Publish to web. Website files, ready to upload is the public website: no drafts, no library files only drafts use, no brief or to-do list. Editable project keeps drafts by default (draft-only library files in `siteorigin/draft-assets/`, left out of its build), and the brief and to-do list only when Include the project brief (or to-do list) is ticked; Published content only leaves out drafts, unused library files and cropped images' originals. To keep draft pictures off the website, keep them as drafts and export Website files: never delete drafts for it.";
+  "Exports (Publish your website, Export files) put nothing on a host until uploaded, or published with Publish to web. Website files, ready to upload (Node.js server for a full site) is the public website: no drafts, no library files only drafts use, no brief or to-do list. Editable project keeps drafts by default (draft-only library files in `siteorigin/draft-assets/`, left out of its build); Published content only leaves out drafts, unused library files and cropped images' originals, and photo locations. The brief and to-do list go with it only when Include the project brief (or to-do list) is ticked, with Published content only on or off. To keep draft pictures off the website, keep them as drafts and export Website files: never delete drafts for it.";
 
 /**
  * The instructions for a read-only question, for every model: what it can read, and how to point at a field. A
@@ -2578,7 +2585,7 @@ export class Orchestrator {
     // this one runs, and the transcript keeps saying which model each turn was for.
     msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}), ...(server ? { localServer: server } : {}) };
     // Where this request goes, for a question about it (#2910): fixed for the run, as the recipient is.
-    const destination = askDestination({ provider: ad.provider, localServer: server });
+    const destination = askDestination({ provider: ad.provider, localServer: server }, !!run.delegation);
     this.emitMessage(msg, runId);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
