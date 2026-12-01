@@ -16,28 +16,44 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF } from ${renderer('components/Tooltip')};`,
   `import { useMenu } from ${renderer('components/ui')};`,
+  `import { setState } from ${renderer('store')};`,
   'window.clicks = [];',
   'window.TIMES = { delay: TOOLTIP_DELAY, handoff: TOOLTIP_HANDOFF };',
   'const button = (id, label, extra = {}) => h("button", { id, className: "icon-btn", "aria-label": label, onClick: () => window.clicks.push(id), ...extra }, label.slice(0, 1));',
+  // A combobox keeps focus as its list opens (OptionSelect).
+  'function Combo() {',
+  '  const [expanded, setExpanded] = useState(false);',
+  '  return h(Tooltip, { label: "Font" }, button("combo", "Font", { "aria-haspopup": "listbox", "aria-expanded": expanded, onKeyDown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); setExpanded(true); } } }));',
+  '}',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
   '    h("div", { style: { display: "flex", gap: "6px", padding: "120px 200px", height: "200vh", alignItems: "flex-start" } },',
-  '      h(Tooltip, { label: "Alpha" }, button("alpha", "Alpha")),',
+  '      h(Tooltip, { label: "Alpha" }, button("alpha", "Alpha", { "aria-describedby": "note" })),',
   '      h(Tooltip, { label: "Beta" }, button("beta", "Beta")),',
   '      h(Tooltip, { label: "Show or hide the sidebar", shortcut: "toggleSidebar" }, button("sidebar", "Show or hide the sidebar")),',
-  '      h(Tooltip, { label: "Publish", state: "Nothing has changed since the last publish." }, button("publish", "Publish", { disabled: true })),',
+  '      h(Tooltip, { label: "Publish", state: "Nothing has changed since the last publish." }, button("publish", "Publish", { disabled: true, onKeyDown: () => window.clicks.push("publish-key"), onPointerDown: () => window.clicks.push("publish-down") })),',
   '      h(Tooltip, { label: "More" }, button("more", "More", { ...menu.triggerProps("more"), onClick: (e) => menu.openAt(e.currentTarget, [{ label: "One", onSelect: () => window.clicks.push("one") }], "More") })),',
-  '      h("button", { id: "plain" }, "Plain")),',
+  '      h("button", { id: "plain" }, "Plain"),',
+  '      h(Combo),',
+  '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
+  '      h("p", { id: "note" }, "Alpha’s own note")),',
+  // A pane beside the controls, scrolled on its own.
+  '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
   '    menu.node);',
   '}',
   'const root = createRoot(document.getElementById("root"));',
-  'window.mount = () => flushSync(() => root.render(h(TooltipProvider, null, h(Fixture))));',
+  'window.mount = () => { flushSync(() => root.render(h(TooltipProvider, null, h(Fixture)))); document.activeElement?.blur?.(); };',
+  'window.setAskAi = (askAi) => flushSync(() => setState({ settings: { shortcuts: { askAi } } }));',
+  'window.active = () => { const el = document.activeElement; return { id: el?.id ?? "", visible: !!el?.matches(":focus-visible") }; };',
+  // Resolves once the pane has said it scrolled, past every listener on the way.
+  'window.scrollPane = (id) => new Promise((done) => { const el = document.getElementById(id); el.addEventListener("scroll", () => done(), { once: true }); el.scrollBy(0, 40); });',
+  'window.keyLook = () => { const s = getComputedStyle(document.querySelector(".tip .tip-key")); return { border: s.borderTopStyle, font: s.fontSize }; };',
   'window.unmount = () => flushSync(() => root.render(null));',
   // Stand-ins for the editor's Escape (deselect, leave a workspace), on the window as the editor's are, added after the
   // tooltip's module has loaded as the editor's are when it mounts.
@@ -74,7 +90,18 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-type Win = { clicks: string[]; escapes: number; platform: string; mount: () => void; unmount: () => void; TIMES: { delay: number; handoff: number } };
+type Win = {
+  clicks: string[];
+  escapes: number;
+  platform: string;
+  mount: () => void;
+  unmount: () => void;
+  setAskAi: (binding: string) => void;
+  active: () => { id: string; visible: boolean };
+  scrollPane: (id: string) => Promise<void>;
+  keyLook: () => { border: string; font: string };
+  TIMES: { delay: number; handoff: number };
+};
 
 describe.skipIf(!browserInstalled)('the app tooltip', () => {
   let browser: Browser;
@@ -94,6 +121,8 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.goto(SITE);
     await page.addScriptTag({ content: BRIDGE });
     await page.addScriptTag({ content: script });
+    // Time moves only when a test moves it.
+    await page.clock.pauseAt(Date.now() + 60_000);
     times = await page.evaluate(() => (globalThis as never as Win).TIMES);
   }, 120_000);
 
@@ -107,6 +136,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
 
   const win = <K extends keyof Win>(key: K) => page.evaluate((k) => (globalThis as never as Win)[k], key) as Promise<Win[K]>;
   const tip = () => page.locator('.tip');
+  const activeId = async () => (await page.evaluate(() => (globalThis as never as Win).active())).id;
   const tipText = async () => ((await tip().count()) ? await tip().innerText() : null);
   const wait = (ms: number) => page.clock.runFor(ms);
   const centre = async (id: string) => {
@@ -130,8 +160,8 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       w.clicks = [];
       w.escapes = 0;
       w.unmount();
+      w.setAskAi('Mod+J');
       w.mount();
-      (document.activeElement as HTMLElement | null)?.blur();
     });
     await rest();
   });
@@ -186,7 +216,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
   it('shows on keyboard focus at once, and never on a click or a tap', async () => {
     await page.locator('#plain').focus();
     await page.keyboard.press('Shift+Tab');
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('more');
+    expect(await activeId()).toBe('more');
     expect(await tipText()).toBe('More');
     await page.keyboard.press('Shift+Tab');
     // Publish is unavailable and still reached, with its reason.
@@ -197,7 +227,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await rest();
     await page.locator('#beta').click();
     await wait(times.delay * 3);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('beta');
+    expect(await activeId()).toBe('beta');
     expect(await tip().count()).toBe(0);
     // A tap neither.
     await rest();
@@ -243,7 +273,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await tipText()).toBe('Alpha');
     await page.keyboard.press('Escape');
     expect(await tip().count()).toBe(0);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('alpha');
+    expect(await activeId()).toBe('alpha');
     expect(await win('escapes')).toBe(0);
     await page.keyboard.press('Escape');
     expect(await win('escapes')).toBe(2);
@@ -254,8 +284,17 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.keyboard.press('Escape');
     expect(await tip().count()).toBe(0);
     expect(await win('escapes')).toBe(2);
+    // Dismissed by Escape, a tooltip closes as any other does: past the handoff, the next waits the full delay.
+    await rest();
+    await hover('alpha');
+    await wait(times.delay - 50);
+    expect(await tip().count()).toBe(0);
+    await wait(100);
+    expect(await tipText()).toBe('Alpha');
+    await page.keyboard.press('Escape');
+    expect(await win('escapes')).toBe(2);
     // Dismissed, it stays so while the pointer rests on the control.
-    await page.mouse.move((await centre('beta')).x + 2, (await centre('beta')).y, { steps: 2 });
+    await page.mouse.move((await centre('alpha')).x + 2, (await centre('alpha')).y, { steps: 2 });
     await wait(times.delay * 3);
     expect(await tip().count()).toBe(0);
   });
@@ -264,8 +303,10 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('alpha');
     await wait(times.delay + 50);
     expect(await tipText()).toBe('Alpha');
-    await page.evaluate(() => document.getElementById('scroller')!.scrollBy(0, 40));
-    await expect.poll(() => tip().count()).toBe(0);
+    const scrolled = page.evaluate((id) => (globalThis as never as Win).scrollPane(id), 'scroller');
+    await wait(20);
+    await scrolled;
+    expect(await tip().count()).toBe(0);
   });
 
   it('closes when the control opens its menu, and stays closed when the menu hands focus back', async () => {
@@ -279,7 +320,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.keyboard.press('Escape');
     await wait(50);
     expect(await page.getByRole('menu').count()).toBe(0);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('more');
+    expect(await activeId()).toBe('more');
     await wait(times.delay * 3);
     expect(await tip().count()).toBe(0);
     // The person moving on and back reads it again.
@@ -316,6 +357,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await publish.focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
+    // Neither does any other press of its own.
     expect(await win('clicks')).toEqual([]);
   });
 
@@ -332,6 +374,13 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await page.getByRole('button', { name: 'Show or hide the sidebar', exact: true }).count()).toBe(1);
     expect(await page.getByRole('tooltip').count()).toBe(0);
     expect(await page.locator('#alpha').getAttribute('aria-description')).toBeNull();
+    // A control's own description is kept, and nothing of the tooltip's is added to it, open or not.
+    expect(await page.locator('#alpha').getAttribute('aria-describedby')).toBe('note');
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tipText()).toBe('Alpha');
+    expect(await page.locator('#alpha').getAttribute('aria-describedby')).toBe('note');
     expect(await page.locator('[title]').count()).toBe(0);
   });
 
@@ -351,7 +400,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await page.locator('.tip .tip-key').allInnerTexts()).toEqual([cap]);
     expect(await page.locator('#sidebar').getAttribute('aria-keyshortcuts')).toBe(aria);
     // The cap reads as a key: bordered, on the bubble's own face.
-    const look = await page.locator('.tip .tip-key').evaluate((el) => ({ border: getComputedStyle(el).borderTopStyle, font: getComputedStyle(el).fontSize }));
+    const look = await page.evaluate(() => (globalThis as never as Win).keyLook());
     expect(look).toEqual({ border: 'solid', font: '11px' });
   });
 
@@ -372,5 +421,90 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     } finally {
       await page.setViewportSize({ width: 1000, height: 600 });
     }
+  });
+  it('shows nothing when focus comes another way than the keyboard', async () => {
+    await page.locator('#plain').click();
+    await page.evaluate(() => (globalThis as never as { document: { getElementById: (id: string) => { focus: () => void } } }).document.getElementById('beta').focus());
+    expect(await page.evaluate(() => (globalThis as never as Win).active())).toEqual({ id: 'beta', visible: false });
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('shows nothing for a press held past the delay, until the pointer leaves and comes back', async () => {
+    await hover('alpha');
+    await wait(100);
+    await page.mouse.down();
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+    await page.mouse.up();
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await hover('alpha');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Alpha');
+  });
+
+  it('hands over even when the single move lands by the next control’s edge', async () => {
+    await hover('alpha');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Alpha');
+    const b = (await page.locator('#beta').boundingBox())!;
+    await page.mouse.move(b.x + b.width - 4, b.y + 3, { steps: 1 });
+    await wait(50);
+    expect(await tipText()).toBe('Beta');
+  });
+
+  it('stays while the keyboard’s focus is on the control, whatever the pointer does, until Escape', async () => {
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tipText()).toBe('Alpha');
+    await hover('alpha');
+    await wait(100);
+    await page.mouse.move(600, 500, { steps: 6 });
+    await wait(times.delay * 3);
+    expect(await tipText()).toBe('Alpha');
+    await page.keyboard.press('Escape');
+    expect(await tip().count()).toBe(0);
+    expect(await win('escapes')).toBe(0);
+  });
+
+  it('closes when a pane beside the control scrolls, but not for the scroll that brought the control into view', async () => {
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tipText()).toBe('Alpha');
+    const scrolled = page.evaluate((id) => (globalThis as never as Win).scrollPane(id), 'side');
+    await wait(20);
+    await scrolled;
+    expect(await tipText()).toBe('Alpha');
+    await wait(300);
+    const again = page.evaluate((id) => (globalThis as never as Win).scrollPane(id), 'side');
+    await wait(20);
+    await again;
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('closes when the control opens a list and keeps focus, and shows nothing while it is open', async () => {
+    await page.locator('#plain').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('combo');
+    expect(await tipText()).toBe('Font');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => tip().count()).toBe(0);
+    expect(await page.locator('#combo').getAttribute('aria-expanded')).toBe('true');
+    await hover('combo');
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('names Edit with AI’s key as it is set now', async () => {
+    await hover('ai');
+    await wait(times.delay + 50);
+    expect(await page.locator('.tip .tip-key').allInnerTexts()).toEqual(['⌘J']);
+    await page.evaluate(() => (globalThis as never as Win).setAskAi('Mod+Shift+L'));
+    expect(await page.locator('.tip .tip-key').allInnerTexts()).toEqual(['⇧⌘L']);
+    expect(await page.locator('#ai').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+L');
   });
 });

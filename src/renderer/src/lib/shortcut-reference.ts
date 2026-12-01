@@ -128,7 +128,7 @@ const ARIA_MODIFIERS: ReadonlyArray<[glyph: string, mac: string, other: string]>
   ['⌥', 'Alt', 'Alt'],
   ['⇧', 'Shift', 'Shift']
 ];
-const ARIA_KEYS: Record<string, string> = { '⌫': 'Backspace', '⌦': 'Delete', '↩': 'Enter', '↵': 'Enter', '⎋': 'Escape', Esc: 'Escape', '⇥': 'Tab', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight' };
+const ARIA_KEYS: Record<string, string> = { '⌫': 'Backspace', '⌦': 'Delete', '↩': 'Enter', '↵': 'Enter', '⎋': 'Escape', Esc: 'Escape', '⇥': 'Tab', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '+': 'Plus', ' ': 'Space' };
 const ARIA_ORDER = ['Meta', 'Control', 'Alt', 'Shift'];
 
 /** One Mac-written hint (`⇧⌘J`) for `aria-keyshortcuts` (`Meta+Shift+J` on a Mac, `Control+Shift+J` elsewhere). */

@@ -2,8 +2,19 @@
  * A control's shortcut for its tooltip (#2961) comes from the row Settings' Keyboard shortcuts lists, so the two can
  * never disagree: the same keys, written the platform's way, and the same keys again for `aria-keyshortcuts`.
  */
-import { describe, expect, it } from 'vitest';
-import { ariaKeys, controlShortcut, shortcutReference, type ShortcutId } from '../../src/renderer/src/lib/shortcut-reference';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+// The renderer's modules sit outside the node tsconfig's file list, so this one is loaded by a path built at run time.
+const REFERENCE = '../../src/renderer/src/lib/shortcut-reference';
+type Row = { action: string; keys: string[]; join: 'or' | 'then' };
+type ShortcutId = string;
+let shortcutReference: (platform: string, askAi: string) => { title: string; rows: Row[] }[];
+let controlShortcut: (id: ShortcutId, platform: string, askAi: string) => { keys: string[]; join: 'or' | 'then'; aria?: string } | undefined;
+let ariaKeys: (hint: string, mac: boolean) => string;
+
+beforeAll(async () => {
+  ({ shortcutReference, controlShortcut, ariaKeys } = await import(/* @vite-ignore */ REFERENCE));
+});
 
 const IDS: ShortcutId[] = ['commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject'];
 const ACTIONS: Record<string, string> = {
@@ -59,5 +70,9 @@ describe('a control’s shortcut', () => {
     expect(ariaKeys('⌥←', false)).toBe('Alt+ArrowLeft');
     expect(ariaKeys('Esc', true)).toBe('Escape');
     expect(ariaKeys('⇧F10', false)).toBe('Shift+F10');
+    // ARIA's own separators, named.
+    expect(ariaKeys('⌘+', true)).toBe('Meta+Plus');
+    expect(ariaKeys('⇧ ', false)).toBe('Shift+Space');
+    for (const [glyph, name] of [['⌃⇥', 'Control+Tab'], ['⌦', 'Delete'], ['↩', 'Enter'], ['⎋', 'Escape'], ['⇥', 'Tab'], ['↓', 'ArrowDown'], ['→', 'ArrowRight']]) expect(ariaKeys(glyph, true)).toBe(name);
   });
 });
