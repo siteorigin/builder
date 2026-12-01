@@ -44,6 +44,11 @@ const finish = (text: string): ModelEvent[] => [
   { type: 'text', delta: text },
   { type: 'done', stopReason: 'end', text, toolCalls: [] }
 ];
+/** What the editor told the model with the request's latest message. */
+const editorContext = (req: CanonicalModelRequest) => {
+  const said = req.items.filter((i) => i.kind === 'user').map((i) => (i as { text: string }).text).filter((t) => t.includes('<editor_context>')).at(-1)!;
+  return JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(said)![1]) as { attachedImages?: unknown };
+};
 const toolResult = (req: CanonicalModelRequest, id: string) => {
   const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string } | undefined;
   return item ? (JSON.parse(item.content) as Record<string, unknown>) : undefined;
@@ -126,30 +131,41 @@ async function setup() {
     orch.reset();
     const key = `${to.dir}#${++n}`;
     openings.set(key, to);
-    edit({ key, drafts: cleanDrafts(to.workspace.chatDrafts), images: cleanImages(to.workspace.chatImages), conversationId: null });
+    const loaded = { key, drafts: cleanDrafts(to.workspace.chatDrafts), images: cleanImages(to.workspace.chatImages), conversationId: null };
+    // Loading a project's own composer writes nothing, into it or into the project that was open.
+    expect(chatStatePatch(composer, loaded)).toBeNull();
+    edit(loaded);
     const { active } = await orch.loadConversations();
     edit({ ...composer, conversationId: active.id });
     return active;
   };
+  /** The run has ended and its transcript is written (a save lands just after the assistant is idle, through a temporary file). */
   const settle = async () => {
-    for (const end = Date.now() + 20_000; orch.busy && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; orch.busy && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
     expect(orch.busy).toBe(false);
+    await orch.loadConversations();
+  };
+  /** A project's saved transcripts, once no write is under way. */
+  const transcripts = async (dir: string) => {
+    const now = () => (existsSync(dir) ? readdirSync(dir) : []);
+    for (const end = Date.now() + 10_000; now().some((f) => !f.endsWith('.json')) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    return now();
   };
   /** The question the run is waiting on. */
   const waiting = async () => {
     const q = () => [...events].reverse().find((e) => e.message?.questions?.length && e.message.questions.at(-1)!.answered === undefined);
-    for (const end = Date.now() + 20_000; !q() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; !q() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
     const e = q()!;
     expect(e).toBeDefined();
     return { runId: e.runId!, question: e.message!.questions!.at(-1)! };
   };
   const stored = (dir: string, id: string) => JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')) as Conversation;
-  return { kloof, lighthouse, adapter, events, orch, open, edit, composer: () => composer, settle, waiting, stored };
+  return { kloof, lighthouse, adapter, events, orch, open, edit, composer: () => composer, settle, transcripts, waiting, stored };
 }
 
 describe('one client’s chat never reaches another’s (#41)', () => {
   it('keeps the drafts, attached photos, conversations and asset IDs of two clients apart, and brings the first back whole', async () => {
-    const { kloof, lighthouse, adapter, orch, open, edit, composer, settle, waiting, stored } = await setup();
+    const { kloof, lighthouse, adapter, orch, open, edit, composer, settle, transcripts, waiting, stored } = await setup();
 
     // Kloof: the blue photo is attached; the model asks which one to use, and the author picks the warm one.
     const kloofThread = await open(kloof);
@@ -173,7 +189,7 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     await settle();
     expect(heroOf(kloof.session.state).image).toEqual({ assetId: KLOOF_WARM.id, alt: KLOOF_ALT });
     const kloofRequests = adapter.requests.length;
-    expect(JSON.stringify(adapter.requests[0])).toContain(KLOOF_BLUE.id);
+    expect(editorContext(adapter.requests[0]).attachedImages).toEqual([{ assetId: KLOOF_BLUE.id, name: 'hero' }]);
 
     // A new Kloof thread, left with an unsent draft and the other photo attached.
     const draftThread = await orch.newConversation();
@@ -184,6 +200,7 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     // Lighthouse opens. Its composer, its conversations and its workspace hold nothing of Kloof's.
     const lighthouseThread = await open(lighthouse);
     expect(lighthouseThread.messages).toEqual([]);
+    expect([kloofThread.id, draftThread.id]).not.toContain(lighthouseThread.id);
     expect(composer().drafts).toEqual({});
     expect(composer().images).toEqual({});
     for (const id of [kloofThread.id, draftThread.id, lighthouseThread.id]) {
@@ -212,12 +229,12 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     expect(lighthouseRequests.length).toBe(2);
     const heard = JSON.stringify(lighthouseRequests);
     for (const word of KLOOF_ONLY) expect(heard).not.toContain(word);
-    expect(heard).toContain(LIGHTHOUSE.id);
+    expect(editorContext(lighthouseRequests[0]).attachedImages).toEqual([{ assetId: LIGHTHOUSE.id, name: 'hero' }]);
     expect(JSON.stringify(toolResult(lighthouseRequests[1], 's1'))).toContain(LIGHTHOUSE.id);
     expect(heroOf(lighthouse.session.state).image.assetId).toBeNull();
     // Each project's transcripts are in its own folder, and Lighthouse's say nothing of Kloof.
-    expect(readdirSync(lighthouse.chatDir)).toEqual([`${lighthouseThread.id}.json`]);
-    expect(readdirSync(kloof.chatDir)).toEqual([`${kloofThread.id}.json`]);
+    expect(await transcripts(lighthouse.chatDir)).toEqual([`${lighthouseThread.id}.json`]);
+    expect(await transcripts(kloof.chatDir)).toEqual([`${kloofThread.id}.json`]);
     const lighthouseSaved = JSON.stringify(stored(lighthouse.chatDir, lighthouseThread.id));
     for (const word of KLOOF_ONLY) expect(lighthouseSaved).not.toContain(word);
     expect(JSON.stringify(lighthouse.workspace)).not.toMatch(/Kloof|a_kloof/);
@@ -227,7 +244,7 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     expect(draftFor(composer().drafts, draftThread.id)).toBe(KLOOF_DRAFT);
     expect(imagesFor(composer().images, draftThread.id)).toEqual([KLOOF_BLUE.id]);
     expect(JSON.stringify(kloof.workspace)).not.toMatch(/Lighthouse|a_lighthse/);
-    expect((await orch.loadConversations()).list.map((c) => c.id)).toContain(kloofThread.id);
+    expect((await orch.loadConversations()).list.map((c) => c.id)).toEqual([kloofThread.id]);
     const reopened = await orch.openConversation(kloofThread.id);
     const [request, reply] = reopened.messages;
     expect([request.role, request.text, request.images?.map((i) => i.assetId)]).toEqual(['user', KLOOF_REQUEST, [KLOOF_BLUE.id]]);
@@ -267,6 +284,7 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     expect(kept.messages[0].text).toBe(KLOOF_REQUEST);
     expect(kept.messages[1].questions?.[0]).toMatchObject({ text: KLOOF_QUESTION });
     expect(kept.messages[1].questions?.[0].answered).toBeUndefined();
+    expect(kept.messages[1].result?.status).toBe('cancelled');
     expect(heroOf(kloof.session.state).image.assetId).toBeNull();
   });
 });

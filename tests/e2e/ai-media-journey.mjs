@@ -72,7 +72,6 @@ try {
     return m ? JSON.parse(typeof m.content === 'string' ? m.content : strings(m.content).join('')) : undefined;
   };
   const offered = (post) => (post.body.tools ?? []).map((t) => t.function?.name ?? t.name);
-  const loaded = (locator) => locator.evaluate((img) => img.complete && img.naturalWidth > 0);
   const openAiTab = async () => {
     if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
     await message().waitFor();
@@ -90,15 +89,18 @@ try {
     assert.ok(id, 'Home starts with the split hero');
     return { pageId: home.id, nodeId: id, props: home.nodes[id].props };
   };
-  /** The hero's photo in the preview, once loaded: the file it shows and its alt text. */
-  const previewHero = async (nodeId) =>
-    eventually(async () => {
-      const img = frame().locator(`[data-so-node="${nodeId}"] img.so-part--media`).first();
-      assert.equal(await loaded(img), true, 'the hero photo shows in the preview');
-      return img.evaluate((e) => ({ src: new URL(e.currentSrc || e.src).pathname, alt: e.alt }));
-    }, 60000);
   /** The files the preview serves for an asset: its own and its smaller copies. */
   const servedFiles = (record) => [record.file, ...(record.variants ?? []).map((v) => v.file)].map((f) => `/${f.replace(/^static\//, '')}`);
+  /** The file a loaded picture shows, or null while it is still loading. */
+  const showing = (locator) => locator.evaluate((img) => (img.complete && img.naturalWidth > 0 ? new URL(img.currentSrc || img.src).pathname : null), undefined, { timeout: 5000 });
+  /** Wait until the hero's photo in the preview is `record` (or a smaller copy of it), loaded, with `alt`. */
+  const previewHeroIs = (nodeId, record, alt) =>
+    eventually(async () => {
+      const img = frame().locator(`[data-so-node="${nodeId}"] img.so-part--media`).first();
+      const src = await showing(img);
+      assert.ok(src && servedFiles(record).includes(src), `the preview shows ${record.id} or a smaller copy of it (${src})`);
+      assert.equal(await img.getAttribute('alt', { timeout: 5000 }), alt, 'with its description');
+    }, 60000);
 
   step('Kloof: a business site with two different photos, both imported as hero.jpg');
   await createProject(win, { name: 'Kloof Light Studio', parentDir: sites, starter: 'business', sampleImages: true });
@@ -134,7 +136,7 @@ try {
 
   step('the assistant looks up both photos and asks which one to use');
   const sentAt = posts().length;
-  server.script(toolCallReply('search_assets', { query: 'hero' }, { id: 'find-photos' }), toolCallReply('request_clarification', { question: QUESTION, assetIds: [warm, blue], choices: ['Keep the current photo'] }, { id: 'ask-photo' }));
+  server.script(toolCallReply('search_assets', { query: 'hero' }, { id: 'find-photos' }), toolCallReply('request_clarification', { question: QUESTION, assetIds: [blue, warm], choices: ['Keep the current photo'] }, { id: 'ask-photo' }));
   await message().fill(REQUEST);
   await message().press('Enter');
   await card().waitFor({ timeout: 30000 });
@@ -144,8 +146,14 @@ try {
   assert.ok(offered(asked).includes('apply_operations'), `the whole-site run may apply operations (${offered(asked).join(', ')})`);
   const found = JSON.stringify(toolResult(looked, 'search_assets'));
   assert.ok(found.includes(warm) && found.includes(blue), 'the search lists both photos by ID');
-  assert.deepEqual(await card().locator('.image-choice').evaluateAll((els) => els.map((e) => e.dataset.assetId)), [warm, blue], 'both photos are offered');
-  for (const id of [warm, blue]) await eventually(async () => assert.equal(await loaded(card().locator(`[data-asset-id="${id}"] img`)), true, `${id} shows`), 30000);
+  // The attached photo is offered first, so choosing the warm one is never the same as taking the first offered.
+  assert.deepEqual(await card().locator('.image-choice').evaluateAll((els) => els.map((e) => e.dataset.assetId)), [blue, warm], 'both photos are offered');
+  for (const id of [blue, warm]) {
+    await eventually(async () => {
+      const src = await showing(card().locator(`[data-asset-id="${id}"] img`));
+      assert.ok(src && servedFiles(assets[id]).includes(src), `${id} shows its own photo (${src})`);
+    }, 30000);
+  }
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-media-journey-question.png') });
 
   step('the author compares them and chooses the warm photo; the edit uses exactly that one');
@@ -172,19 +180,22 @@ try {
   await card().getByRole('button', { name: `Preview ${name} (${blue})` }).click();
   const dialog = win.getByRole('dialog');
   await dialog.getByRole('heading', { name: `${name} (${blue})` }).waitFor();
+  await eventually(async () => assert.equal(await showing(dialog.locator('img')), servedFiles(assets[blue])[0], 'the preview shows the blue photo'));
   await dialog.locator('.btn', { hasText: 'Close' }).click();
   await dialog.waitFor({ state: 'detached' });
   await win.waitForTimeout(300);
   assert.equal(posts().length, comparing, 'comparing answers nothing');
+  assert.equal(await card().count(), 1, 'the question still waits');
   await card().getByRole('button', { name: `Preview ${name} (${warm})` }).click();
   await dialog.getByRole('heading', { name: `${name} (${warm})` }).waitFor();
+  await eventually(async () => assert.equal(await showing(dialog.locator('img')), servedFiles(assets[warm])[0], 'the preview shows the warm photo'));
   await dialog.getByRole('button', { name: 'Choose this picture' }).click();
   await log().getByText('The Home hero now uses the warm photo, with its description.').waitFor({ timeout: 90000 });
   assert.match(toolResult(posts()[comparing], 'request_clarification').answer, new RegExp(`assetId: ${warm}\\)`), 'the model heard the chosen photo');
   assert.equal(editArgs.operations[0].value.assetId, warm);
   const edited = toolResult(posts().at(-1), 'apply_operations');
   assert.equal(edited.ok, true, `the edit lands: ${JSON.stringify(edited)}`);
-  await win.locator('.result-card .result-title').last().waitFor();
+  await log().locator('.result-card .result-title').last().waitFor();
 
   step('the saved site and the preview show the warm photo with its description');
   const after = await hero();
@@ -193,9 +204,7 @@ try {
   const library = (await snapshot()).state.assets.assets;
   assert.equal(library[warm].description, NOTE, 'the library note is on the chosen photo');
   assert.equal(library[blue].description ?? '', '', 'and not on the other');
-  const shown = await previewHero(after.nodeId);
-  assert.ok(servedFiles(library[warm]).includes(shown.src), `the preview shows the warm photo or a smaller copy of it (${shown.src})`);
-  assert.equal(shown.alt, ALT, 'with its description');
+  await previewHeroIs(after.nodeId, library[warm], ALT);
   await frame().getByRole('heading', { name: HEADING }).waitFor();
 
   step('the exported hero is the warm photo with its description, and the library note stays out');
@@ -204,20 +213,29 @@ try {
   assert.equal(exported.ok, true, `the export succeeds: ${exported.message}`);
   const html = readFileSync(join(exported.path, 'index.html'), 'utf8');
   const stem = (record) => basename(record.file).replace(/\.\w+$/, '');
-  const heroImg = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).find((tag) => tag.includes(stem(library[warm])));
-  assert.ok(heroImg, 'the exported Home page shows the warm photo');
+  // The hero section, found by its new heading: every picture address in it is the warm photo or one of its copies.
+  const heroSection = [...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map((m) => m[0]).find((sec) => sec.includes(HEADING));
+  assert.ok(heroSection, 'the exported Home page has the hero with its new heading');
+  const heroImg = heroSection.match(/<img\b[^>]*>/)?.[0];
+  assert.ok(heroImg, 'the exported hero has a photo');
   assert.ok(heroImg.includes(`alt="${ALT}"`), `with its description (${heroImg})`);
-  assert.ok(!html.includes(stem(library[blue])), 'and never the blue one');
-  assert.ok(html.includes(HEADING), 'the new heading is exported');
+  const urls = [...heroSection.matchAll(/\s(?:src|srcset)="([^"]+)"/g)].flatMap((m) => m[1].split(',').map((c) => c.trim().split(/\s+/)[0])).filter(Boolean);
+  assert.ok(urls.length > 0, 'the hero names its picture files');
+  for (const url of urls) {
+    const path = decodeURIComponent(new URL(url, 'http://site.invalid/').pathname);
+    assert.ok(basename(path).startsWith(stem(library[warm])), `the hero shows only the warm photo (${url})`);
+    assert.ok(existsSync(join(exported.path, path.replace(/^\//, ''))), `the exported photo is a file of the website (${url})`);
+  }
+  assert.ok(!html.includes(stem(library[blue])), 'the blue photo is nowhere on the page');
   assert.ok(!html.includes(NOTE), 'the private library note is not on the website');
-  const src = /\ssrc="([^"]+)"/.exec(heroImg)[1];
-  assert.ok(existsSync(join(exported.path, decodeURI(src.replace(/^\//, '')))), `the exported photo is a file of the website (${src})`);
 
   step('a new Kloof thread is left with an unsent draft and the blue photo');
   await win.getByRole('button', { name: 'New conversation', exact: true }).click();
   await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
   const draftThread = await log().getAttribute('data-conversation-id');
-  assert.notEqual(draftThread, firstThread);
+  assert.ok(draftThread && draftThread !== firstThread, 'a conversation of its own');
+  await composerIs('');
+  assert.equal(await composerImages().count(), 0, 'the sent photo stayed with the first request');
   await message().fill(DRAFT);
   // Assets is still open on the photo the first request attached: back to the library, and that photo again.
   await win.getByRole('button', { name: 'All images' }).click();
@@ -225,7 +243,11 @@ try {
   await win.getByRole('button', { name: 'Use in AI chat' }).click();
   await eventually(async () => assert.deepEqual(await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)), [blue]));
   await composerIs(DRAFT);
-  await eventually(() => assert.match(workspace(kloofDir), new RegExp(blue)), 10000);
+  await eventually(() => {
+    const saved = JSON.parse(workspace(kloofDir) || '{}');
+    assert.equal(saved.chatDrafts?.[draftThread], DRAFT, 'Kloof saved the draft');
+    assert.deepEqual(saved.chatImages?.[draftThread], [blue], 'and its photo');
+  }, 10000);
 
   step('Lighthouse: the second client starts with an empty chat that knows nothing of Kloof');
   const kloofPosts = posts().length;
@@ -240,10 +262,10 @@ try {
   assert.doesNotMatch(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /Whole site/, 'Kloof’s choice to change the whole site stays with Kloof');
   assert.equal(await log().locator('.msg-user, .question-card, .answered, .result-card').count(), 0, 'no Kloof turn in the chat');
   assert.ok(![firstThread, draftThread].includes(await log().getAttribute('data-conversation-id')), 'a conversation of its own');
+  // Kloof's saved thread and its unsent draft would both be listed: Lighthouse has none.
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
-  await win.waitForTimeout(300);
-  assert.equal(await win.locator('.menu [role^="menuitem"]', { hasText: /Compare the two hero photos|Kloof only/ }).count(), 0, 'no Kloof conversation or draft is listed');
-  await win.keyboard.press('Escape');
+  await win.locator('.toast', { hasText: 'No earlier conversations yet.' }).waitFor();
+  assert.equal(await win.locator('.menu [role^="menuitem"]').count(), 0, 'no Kloof conversation or draft is listed');
 
   step('Lighthouse imports its own hero.jpg and asks about it: the model hears nothing of Kloof');
   const own = await win.evaluate((paths) => window.builder.project.importAssets(paths, 'image'), [lighthousePhoto]);
@@ -258,12 +280,14 @@ try {
   const lighthousePosts = posts().slice(kloofPosts);
   assert.equal(lighthousePosts.length, 2, 'two requests for Lighthouse');
   const heard = JSON.stringify(lighthousePosts.map((p) => p.body));
-  for (const word of [warm, blue, 'Kloof', REQUEST, QUESTION, ALT, NOTE, DRAFT, HEADING]) assert.ok(!heard.includes(word), `the Lighthouse model never hears "${word}"`);
+  for (const word of [warm, blue, stem(library[warm]), stem(library[blue]), firstThread, draftThread, 'Kloof', REQUEST, QUESTION, ALT, NOTE, DRAFT, HEADING]) assert.ok(!heard.includes(word), `the Lighthouse model never hears "${word}"`);
   assert.ok(JSON.stringify(toolResult(lighthousePosts[1], 'search_assets')).includes(lighthouseHero), 'its search finds its own photo');
   assert.equal(editorContext(lighthousePosts[0]).attachedImages, undefined, 'no photo is attached');
   assert.notEqual((await hero()).props.image?.assetId, warm, 'Lighthouse’s hero is its own');
+  /** Nothing of Kloof's, as a key or a value, anywhere in Lighthouse's workspace. */
+  const noKloofIn = (text) => assert.doesNotMatch(text, new RegExp(`${warm}|${blue}|${firstThread}|${draftThread}|Kloof`), 'no Kloof draft, photo or conversation in Lighthouse’s workspace');
   await eventually(() => assert.ok(workspace(lighthouseDir).length > 0, 'Lighthouse has saved its workspace'));
-  assert.doesNotMatch(workspace(lighthouseDir), new RegExp(`${warm}|${blue}|Kloof`), 'no Kloof draft or photo in Lighthouse’s workspace');
+  noKloofIn(workspace(lighthouseDir));
   assert.doesNotMatch(workspace(kloofDir), new RegExp(`${lighthouseHero}|Lighthouse`), 'and nothing of Lighthouse’s in Kloof’s');
 
   step('Kloof again: its draft and photo are back, and the first conversation shows the question, the answer and the edit');
@@ -277,9 +301,13 @@ try {
   assert.notEqual(await log().getAttribute('data-conversation-id'), firstThread);
   await composerIs(DRAFT);
   await eventually(async () => assert.deepEqual(await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)), [blue]));
+  // Lighthouse's workspace, written as it closed, still holds nothing of Kloof's.
+  noKloofIn(workspace(lighthouseDir));
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
+  const kloofRow = win.locator('.menu [role^="menuitem"]', { hasText: 'Compare the two hero photos' });
+  await kloofRow.first().waitFor();
   assert.equal(await win.locator('.menu [role^="menuitem"]', { hasText: LIGHTHOUSE_REQUEST }).count(), 0, 'no Lighthouse conversation is listed');
-  await win.locator('.menu [role^="menuitem"]', { hasText: 'Compare the two hero photos' }).first().click();
+  await kloofRow.first().click();
   await eventually(async () => assert.equal(await log().getAttribute('data-conversation-id'), firstThread), 15000);
   await log().getByText(REQUEST).waitFor();
   assert.deepEqual(await log().locator('.msg-user .image-chip').evaluateAll((els) => els.map((e) => e.dataset.assetId)), [blue], 'the request shows the photo it was sent with');
@@ -288,12 +316,12 @@ try {
   assert.match(await answered.innerText(), /You chose:/);
   assert.deepEqual(await answered.locator('.image-chip').evaluateAll((els) => els.map((e) => e.dataset.assetId)), [warm], 'the answer is the warm photo');
   await log().getByText('The Home hero now uses the warm photo, with its description.').waitFor();
-  assert.equal((await win.locator('.result-card .result-title').last().innerText()).trim(), 'Completed');
-  assert.ok((await win.locator('.result-card').last().getByRole('button', { name: 'Undo turn' }).count()) > 0, 'the applied change can still be undone from its turn');
+  const turn = log().locator('.result-card').last();
+  assert.equal((await turn.locator('.result-title').innerText()).trim(), 'Completed');
+  assert.equal(await turn.getByRole('button', { name: 'Undo turn' }).count(), 1, 'the applied change can still be undone from its turn');
   assert.equal(await card().count(), 0, 'nothing is waiting for an answer');
   assert.deepEqual((await hero()).props.image, { assetId: warm, alt: ALT }, 'the change is still applied');
-  const again = await previewHero(after.nodeId);
-  assert.equal(again.alt, ALT);
+  await previewHeroIs(after.nodeId, library[warm], ALT);
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-media-journey-reopened.png') });
 
   assert.deepEqual(errors, [], 'no page errors');
