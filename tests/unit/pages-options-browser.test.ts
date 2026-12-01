@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -41,7 +42,8 @@ const ENTRY = [
   'window.store = useStore;',
   'window.selectPage = selectPage;',
   `import { editHeaderMenu } from ${renderer('lib/edit-header-menu')};`,
-  'window.editHeaderMenu = editHeaderMenu;'
+  'window.editHeaderMenu = editHeaderMenu;',
+  "window.opened = []; window.addEventListener('inspector-open-section', (e) => window.opened.push(e.detail.id));"
 ].join('\n');
 
 /**
@@ -82,7 +84,14 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const state = createStarterState('business', 'Harbour Lane Studio', false);
 const headerMenuId = shellMenus(state, 'header')[0].node.id;
-const noHeaderMenu = { ...state, site: { ...state.site, shell: { ...state.site.shell, header: { ...state.site.shell.header, rootIds: [] } } } };
+/** A Spanish home page, with a header of its own in Spanish. */
+const added = applyOperations(state, [{ type: 'page.create', title: 'Inicio', route: '/es/', starter: 'empty' }]);
+const spanishPage = added.results[0].pageId as string;
+const bilingual = applyOperations(added.state, [{ type: 'page.update', pageId: spanishPage, language: 'es', linkTranslationTo: state.site.homePageId }, { type: 'shell.localize', part: 'header', language: 'es' }]).state;
+const [englishMenu, spanishMenu] = shellMenus(bilingual, 'header').map((m) => m.node.id);
+/** A header with something in it, but no menu. */
+const BOX = { id: 'n_box', kind: 'element' as const, tag: 'div', children: [] };
+const noHeaderMenu = { ...state, site: { ...state.site, shell: { ...state.site.shell, header: { rootIds: [BOX.id], nodes: { [BOX.id]: BOX } } } } } as ProjectState;
 /** Stands in for the Inspector's links list, which Edit header menu… focuses. */
 const LINKS = '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
 
@@ -92,6 +101,7 @@ const headerItem = (p: Page) => p.getByRole('menuitem', { name: /^Edit header me
 const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.closest('[data-list="links"]')`);
 const editing = (p: Page) => p.evaluate('(({ selection, rightTab, dockOpen, modal }) => ({ selection, rightTab, dockOpen, modal }))(window.store.getState())');
 const EDITING = { selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenuId }, rightTab: 'inspect', dockOpen: true, modal: null };
+const shown = (p: Page) => p.evaluate<[string, string | undefined]>('[window.store.getState().pageId, window.store.getState().selection?.nodeId]');
 const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'chat', dockOpen: false, selection: null })");
 const openCommands = (p: Page) => p.evaluate("window.store.setState({ modal: { kind: 'cmdk' } })");
 const search = (p: Page) => p.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
@@ -238,6 +248,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await headerItem(page).click();
       await expect.poll(() => onLinks(page)).toBe(true);
       expect(await editing(page)).toEqual(EDITING);
+      expect(await page.evaluate('window.opened')).toEqual(['content']);
       // The menu's own return of focus does not take it back.
       await page.waitForTimeout(100);
       expect(await onLinks(page)).toBe(true);
@@ -275,6 +286,17 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await expect.poll(() => onLinks(page)).toBe(true);
       expect(await editing(page)).toEqual(EDITING);
     }));
+
+  it('edits the menu of the language on screen, or the one asked for, on a page that shows it', () =>
+    withPanel(async (page) => {
+      await page.evaluate(`window.selectPage(${json(spanishPage)})`);
+      await page.evaluate('window.editHeaderMenu()');
+      await expect.poll(() => shown(page)).toEqual([spanishPage, spanishMenu]);
+      await page.evaluate(`window.editHeaderMenu({ node: { id: ${json(englishMenu)} } })`);
+      const [pageId, nodeId] = await shown(page);
+      expect(nodeId).toBe(englishMenu);
+      expect(pageId).not.toBe(spanishPage);
+    }, bilingual));
 
   it('offers it in neither place when no shared header has a menu', () =>
     withPanel(async (page) => {

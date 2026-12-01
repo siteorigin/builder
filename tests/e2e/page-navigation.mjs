@@ -226,6 +226,7 @@ await win.getByRole('option', { name: /Edit header menu/ }).click();
 const headerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const order = headerList.getByRole('combobox', { name: 'Order' });
 await order.waitFor({ timeout: 10000 });
+await eventually(async () => assert.ok(await headerList.evaluate((list) => !!document.activeElement?.matches('.list-editor-head .title') && list.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
 assert.equal(await order.inputValue(), 'follow');
 assert.equal(await headerList.getByRole('button', { name: /^Move .+ (up|down)$/ }).count(), 0, 'links have no manual move controls while the menu follows Pages');
 assert.match(await headerList.innerText(), /To move a link here, choose Own order/);

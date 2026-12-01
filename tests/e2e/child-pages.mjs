@@ -96,6 +96,7 @@ try {
   await win.getByRole('menuitem', { name: /^Edit header menu…/ }).click();
   const list = inspector().locator('[data-list="links"]');
   const nested = list.locator('.list-editor-item.nested');
+  await eventually(async () => assert.ok(await list.evaluate((el) => !!document.activeElement?.matches('.list-editor-head .title') && el.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
   await eventually(async () => assert.equal(await nested.count(), 1, 'one link is under another'));
   assert.match(await nested.locator('.title').innerText(), /Kitchens/);
   assert.match(await nested.locator('.list-editor-meta').first().innerText(), /Under Lookbook/);

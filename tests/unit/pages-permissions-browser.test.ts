@@ -258,6 +258,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
   it.each(BROWSERS)('lets %s browse, open, find and fold, and offers no edit', (_, who) =>
     withPanel(who, async (page) => {
       expect(await addButton(page).count()).toBe(0);
+      expect(await headerMenuOffered(page)).toBe(false);
       expect(offered(await menuItems(page, second))).toEqual([]);
       expect(await menuItems(page, second)).toContain('Page settings');
       expect(await row(page, second).getAttribute('draggable')).toBe('false');
