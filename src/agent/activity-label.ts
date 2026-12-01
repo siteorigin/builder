@@ -82,7 +82,7 @@ const theDesign = (ctx: LabelContext) => {
 const propLabel = (ctx: LabelContext, prop: unknown) => text((own(designOf(ctx)?.properties, prop) as { label?: unknown } | undefined)?.label, 60) || undefined;
 
 /** What a set_preview call is switching to, in the toolbar's words. */
-function previewLabel(args: Args): string {
+function previewLabel(args: Args, state: ProjectState): string {
   const parts: string[] = [];
   const preset = own({ desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }, args.viewport);
   if (preset) parts.push(preset);
@@ -96,7 +96,8 @@ function previewLabel(args: Args): string {
   if (sample) parts.push(sample);
   if (Array.isArray(studio?.variants) && studio.variants.length) parts.push(studio.variants.length === 1 ? 'another variant' : 'other variants');
   if (Array.isArray(studio?.states) && studio.states.length) parts.push(studio.states.length === 1 ? 'another UI state' : 'other UI states');
-  const page = text(args.page, 60);
+  // The page by its title, as open_page names it (#2747): never the ID or address the call gives.
+  const page = args.page === undefined ? undefined : (openedPageTitle(state, args.page) ?? 'a page');
   if (page && !parts.length) return `Opening ${page}`;
   if (page) parts.push(page);
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
@@ -306,7 +307,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
   read_attached_file: () => 'Reading an attached file',
   create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
-  set_preview: (a) => previewLabel(a),
+  set_preview: (a, { state }) => previewLabel(a, state),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;
     const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;

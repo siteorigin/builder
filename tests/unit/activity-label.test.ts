@@ -134,6 +134,10 @@ describe('activity labels', () => {
       expect(label('inspect_layout', { pageId: ref, viewport: 'phone' }, { state }), ref).toBe('Checking About at phone width');
     }
     expect(label('open_page', { page: 'pg_missing' }, { state })).toBe('Opening a page');
+    // set_preview opens a page the same way (#2747), and names it with the settings asked with it.
+    expect(label('set_preview', { page: '/about/' }, { state })).toBe('Opening About');
+    expect(label('set_preview', { page: about.id, viewport: 'phone' }, { state })).toBe('Switching the preview to Phone, About');
+    expect(label('set_preview', { page: 'pg_missing' }, { state })).toBe('Opening a page');
     for (const route of [about.id, '/about/']) expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of About');
     // A post's address by its title, the collection's index by its name, read whole and never a title taken for an address.
     const post = state.collections.posts.entries.en_spring;
