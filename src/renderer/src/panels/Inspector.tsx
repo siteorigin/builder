@@ -1736,8 +1736,10 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // A project component's placement follows the component's default until it sets its own (#2831). Reset is
               // offered only where it would be taken: not read-only, and not where Content mode refuses it.
               const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
-              const canReset = !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
-              const shown = inheritsDefault(def, key, node.props) ? (
+              const inherits = inheritsDefault(def, key, node.props);
+              // Content mode's check is the costly one, so it runs last, for a value the placement set.
+              const canReset = inherits && !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
+              const shown = inherits ? (
                 <PropDefaultState
                   key={key}
                   own={Object.hasOwn(node.props, key)}

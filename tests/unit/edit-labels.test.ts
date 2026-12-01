@@ -287,14 +287,19 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     expect(actions.showsInlineText(now(), ref, '© {year} Studio. All rights reserved.')).toBe(false);
     // The page shows the year: typing after it changes the words and keeps the year current.
     await actions.commitText(ref, `© ${year} Studio. Photos by Ana Lee.`);
-    expect(copyright()).toBe('© {year} Studio. Photos by Ana Lee.');
+    // The edit is the footer placement's own line; the design's default stays as it was.
+    const own = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright;
+    const designDefault = () => session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright?.default;
+    expect(own()).toBe('© {year} Studio. Photos by Ana Lee.');
+    expect(designDefault()).toBe('© {year} Studio. All rights reserved.');
     // Nothing changed but the shown year read back: no edit is made.
     const entries = session.historyInfo().entries.length;
     expect(await actions.commitText(ref, `© ${year} Studio. Photos by Ana Lee.`)).toBe('restore');
     expect(session.historyInfo().entries.length).toBe(entries);
     // Another year typed in its place is the author's fixed year.
     await actions.commitText(ref, `© ${year - 1} Studio.`);
-    expect(copyright()).toBe(`© ${year - 1} Studio.`);
+    expect(own()).toBe(`© ${year - 1} Studio.`);
+    expect(designDefault()).toBe('© {year} Studio. All rights reserved.');
   });
 
   // Release gap: showsCodeText and commitCodeText (src/renderer/src/lib/actions.ts) skip the footer's copyright year, so typing over it saves a fixed year.

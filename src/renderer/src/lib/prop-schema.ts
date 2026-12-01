@@ -417,8 +417,12 @@ export function sourceDefaults(rows: SchemaRow[], saved: Record<string, unknown>
 /** Whether a property takes a literal the code writes as its default: as Declare from code would, or one of its choices. */
 function takesLiteral(schema: Record<string, unknown>, value: string | number | boolean): boolean {
   if (schema.type === 'enum') return Array.isArray(schema.options) && (schema.options as Array<{ value?: unknown }>).some((o) => o?.value === value);
+  // A date takes a calendar date (YYYY-MM-DD) or nothing; other text would be refused, and the save with it.
+  if (schema.format === 'date' && typeof value === 'string' && value !== '' && !isCalendarDate(value)) return false;
   return takesDefault(schema, value);
 }
+
+const isCalendarDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
 /**
  * Declare from the code what `sync` found: the defaults it writes, then the properties it adds after those there

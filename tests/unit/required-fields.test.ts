@@ -178,6 +178,8 @@ describe('an edit that would empty a required value', () => {
     expect(store.getState().toasts).toEqual([]);
     expect(session!.revision).toBe(before);
     expect(shownOf(session!.state, node(session!.state), 'monthly')).toBe('Monthly');
+    // Nothing was stored for it: the refused edit left it following the default.
+    expect(Object.hasOwn(node(session!.state).props, 'monthly')).toBe(false);
   });
 
   it('is still a toast without a field to claim it, or when the refusal is about something else', async () => {
@@ -200,6 +202,8 @@ describe('an edit that would empty a required value', () => {
     const emptied = await session!.apply({ operations: [{ type: 'instance.setProp', owner: home(session!.state), nodeId, prop: 'monthly', value: '' }] }, { label: 'Clear', source: 'user' });
     expect(emptied.ok).toBe(false);
     expect(shownOf(session!.state, node(session!.state), 'monthly')).toBe('Monthly');
+    // Nothing was stored for it: the refused edit left it following the default.
+    expect(Object.hasOwn(node(session!.state).props, 'monthly')).toBe(false);
   });
 
   it('refuses emptying one plan’s filled name, while a plan already missing its name can have its price set', async () => {

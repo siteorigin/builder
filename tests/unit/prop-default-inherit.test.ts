@@ -166,6 +166,12 @@ describe('component property defaults on placements (#2831)', () => {
       expect(sourceDefaults(rowsFromProperties(tone), tone, taken('light'), taken('dark'))[0].schema.default).toBe('dark');
       const unknown = rowsFromProperties(tone);
       expect(sourceDefaults(unknown, tone, taken('light'), taken('neon'))).toBe(unknown);
+      // A date property takes a calendar date from the code, never other text.
+      const when = { label: { type: 'string', label: 'When', format: 'date', default: '2026-01-01' } };
+      const dated = rowsFromProperties(when);
+      expect(sourceDefaults(dated, when, taken('2026-01-01'), taken('TBD'))).toBe(dated);
+      expect(sourceDefaults(dated, when, taken('2026-01-01'), taken('2026-02-30'))).toBe(dated);
+      expect(sourceDefaults(dated, when, taken('2026-01-01'), taken('2026-03-01'))[0].schema.default).toBe('2026-03-01');
     });
 
     it('leaves the rows alone when the code’s default did not change, or Properties already disagreed', () => {
