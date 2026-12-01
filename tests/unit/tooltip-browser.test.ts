@@ -30,6 +30,12 @@ const ENTRY = [
   '  const [expanded, setExpanded] = useState(false);',
   '  return h(Tooltip, { label: "Font" }, button("combo", "Font", { "aria-haspopup": "listbox", "aria-expanded": expanded, onKeyDown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); setExpanded(true); } } }));',
   '}',
+  // A name that is cut short only for now (the Inspector's headings).
+  'function Flip() {',
+  '  const [silent, setSilent] = useState(false);',
+  '  window.setSilent = (on) => flushSync(() => setSilent(on));',
+  '  return h(Tooltip, { label: "Flip", silent }, button("flip", "Flip"));',
+  '}',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
@@ -43,6 +49,8 @@ const ENTRY = [
   '      h(Combo),',
   '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
   '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
+  '      h(Tooltip, { label: "Silent", silent: true }, button("silent", "Silent")),',
+  '      h(Flip),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
@@ -98,6 +106,7 @@ type Win = {
   mount: () => void;
   unmount: () => void;
   setAskAi: (binding: string) => void;
+  setSilent: (on: boolean) => void;
   active: () => { id: string; visible: boolean };
   scrollPane: (id: string) => Promise<void>;
   keyLook: () => { border: string; font: string };
@@ -446,6 +455,42 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       await page.setViewportSize({ width: 1000, height: 600 });
     }
   });
+  it('shows nothing while it is silent, on hover or on keyboard focus', async () => {
+    await hover('silent');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    // It never started the handoff: after a pause the next control waits its full delay.
+    await rest();
+    await hover('alpha');
+    await wait(times.delay - 50);
+    expect(await tip().count()).toBe(0);
+    await wait(100);
+    expect(await tipText()).toBe('Alpha');
+    await rest();
+    await page.locator('#quiet').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('silent');
+    await wait(times.delay);
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('closes when it goes silent while shown, and leaves Escape to the editor', async () => {
+    await page.locator('#silent').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('flip');
+    expect(await tipText()).toBe('Flip');
+    await page.evaluate(() => (globalThis as never as Win).setSilent(true));
+    expect(await tip().count()).toBe(0);
+    await page.keyboard.press('Escape');
+    expect(await win('escapes')).toBe(2);
+    // The next hover or focus shows nothing while it stays silent; it speaks again when it is not.
+    await page.evaluate(() => (globalThis as never as Win).setSilent(false));
+    await rest();
+    await hover('flip');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Flip');
+  });
+
   it('shows nothing when focus comes another way than the keyboard', async () => {
     await page.locator('#plain').click();
     await page.evaluate(() => (globalThis as never as { document: { getElementById: (id: string) => { focus: () => void } } }).document.getElementById('beta').focus());

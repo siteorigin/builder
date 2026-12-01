@@ -112,6 +112,7 @@ export function Tooltip({
   state,
   side = 'bottom',
   offset = 6,
+  silent,
   children
 }: {
   label?: string;
@@ -120,18 +121,20 @@ export function Tooltip({
   side?: Side;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
+  /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
+  silent?: boolean;
   children: ReactElement<ControlProps>;
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} state={state} side={side} offset={offset}>
+      <Shown label={label} shortcut={shortcut} state={state} side={side} offset={offset} silent={silent}>
         {children}
       </Shown>
     </TooltipProvider>
   );
 }
 
-function Shown({ label, shortcut, state, side, offset, children }: { label?: string; shortcut?: ShortcutId; state?: string; side: Side; offset: number; children: ReactElement<ControlProps> }) {
+function Shown({ label, shortcut, state, side, offset, silent, children }: { label?: string; shortcut?: ShortcutId; state?: string; side: Side; offset: number; silent?: boolean; children: ReactElement<ControlProps> }) {
   const [shownNow, setShown] = useState(false);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
@@ -177,6 +180,11 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
       watch?.disconnect();
     };
   }, [shownNow, empty, me]);
+
+  // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close.
+  useEffect(() => {
+    if (silent && shownRef.current) me.close();
+  }, [silent, me]);
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;
@@ -249,7 +257,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
           requestAnimationFrame(nudge);
         }}
       >
-        <Control control={control} closer={radixClose} />
+        <Control control={control} closer={radixClose} silent={silent} />
       </Tip.Trigger>
       <Tip.Portal>
         <Tip.Content className="tip" side={side} sideOffset={offset} collisionPadding={8} aria-hidden>
@@ -285,17 +293,19 @@ type Handler = (...args: unknown[]) => void;
 function Control({
   control,
   closer,
+  silent,
   ref,
   'aria-describedby': _radix,
   'data-state': _state,
   ...radix
-}: { control: ReactElement<ControlProps>; closer: RefObject<(() => void) | null>; ref?: Ref<HTMLElement>; 'aria-describedby'?: string; 'data-state'?: string } & Record<string, unknown>) {
+}: { control: ReactElement<ControlProps>; closer: RefObject<(() => void) | null>; silent?: boolean; ref?: Ref<HTMLElement>; 'aria-describedby'?: string; 'data-state'?: string } & Record<string, unknown>) {
   const radixClick = radix.onClick as Handler | undefined;
   closer.current = radixClick ? () => radixClick({ defaultPrevented: false }) : null;
   const own = control.props as Record<string, unknown>;
-  const props: Record<string, unknown> = { ...radix };
+  // Silent: the control is not Radix's to open, so it never starts a delay, an open or a handoff of its own.
+  const props: Record<string, unknown> = silent ? Object.fromEntries(Object.entries(radix).filter(([name]) => !/^on[A-Z]/.test(name))) : { ...radix };
   for (const [name, value] of Object.entries(own)) {
-    const theirs = radix[name];
+    const theirs = silent ? undefined : radix[name];
     // A prop the control leaves unset (an unavailable button's press handlers) leaves Radix's in place.
     if (value === undefined && theirs !== undefined) continue;
     // The control's own handler first, then Radix's, as Radix's Slot composes them; anything else is the control's.
