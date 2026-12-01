@@ -194,8 +194,17 @@ export function Canvas() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
-  // How far the canvas is scrolled sideways, so the selection chip can stay in view (#2741).
-  const [scrollX, setScrollX] = useState(0);
+  // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
+  const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
+  const measureScrollView = () => {
+    const el = scrollRef.current;
+    const wrap = wrapRef.current;
+    const left = el && wrap ? el.scrollLeft - wrap.offsetLeft + nudge.x : 0;
+    const next = el && wrap ? { left, right: left + el.clientWidth } : null;
+    setScrollView((prev) => (prev === next || (prev && next && prev.left === next.left && prev.right === next.right) ? prev : next));
+  };
+  // After every render, so a change of the frame's width or the pane's size is met by the chip in the same paint.
+  useLayoutEffect(measureScrollView);
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
   /** Whether the picture kept of the first page stands in for it now (#1766), for the frame's messages to read. */
@@ -3638,15 +3647,7 @@ export function Canvas() {
   // then not at all, whichever fits beside the chip. While the frame is being resized it always shows in full.
   // The same goes for what the strip says on its left (a page opening, a section moving), which never takes more
   // room than leaves the width itself.
-  // The part of the frame in view sideways, from the frame's left, for a frame wider than the canvas (#2741).
-  const chipView = (() => {
-    const el = scrollRef.current;
-    const wrap = wrapRef.current;
-    if (!el || !wrap) return null;
-    const left = el.scrollLeft - wrap.offsetLeft;
-    return { left, right: left + el.clientWidth };
-  })();
-  void scrollX;
+  const chipView = scrollView;
   const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
   const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
   const labelMode = resizing || leftEnd + labelW.full <= frameW ? 'full' : scalePct !== 100 && leftEnd + labelW.mid <= frameW ? 'mid' : leftEnd + labelW.short <= frameW ? 'short' : 'gone';
@@ -3939,7 +3940,7 @@ export function Canvas() {
         className="canvas-scroll"
         style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
         ref={scrollRef}
-        onScroll={(e) => setScrollX(e.currentTarget.scrollLeft)}
+        onScroll={measureScrollView}
         // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
         onMouseDown={(e) => e.target === e.currentTarget && !keptShownRef.current && setState({ selection: null })}
       >
@@ -4545,7 +4546,7 @@ function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, rep
   if (editing) {
     const what = /^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
     return (
-      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: frameWidth }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
@@ -4564,7 +4565,7 @@ function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, rep
     <div
       ref={ref}
       className="ov-chip strip"
-      style={{ left, top, maxWidth: frameWidth }}
+      style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
       role="toolbar"
       // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
       aria-label={`${name}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}

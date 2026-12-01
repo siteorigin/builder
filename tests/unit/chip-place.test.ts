@@ -44,7 +44,14 @@ describe("the selection chip", () => {
     expect(
       canvas.match(/chipLeft\(box\.left, w, frameWidth, view\)/g),
     ).toHaveLength(1);
-    expect(canvas.match(/maxWidth: frameWidth \}/g)).toHaveLength(2);
+    expect(
+      canvas.match(
+        /maxWidth: view \? Math\.min\(frameWidth, view\.right - view\.left\) : frameWidth \}/g,
+      ),
+    ).toHaveLength(2);
+    // The canvas hands it the part of the frame in view, measured from its scroll position (#2741).
+    expect(canvas).toMatch(/view=\{chipView\}/);
+    expect(canvas).toMatch(/onScroll=\{measureScrollView\}/);
     // The height the canvas parks it by is the height the stylesheet draws it at.
     expect(readFileSync("src/renderer/src/panels/Canvas.css", "utf8")).toMatch(
       new RegExp(`\\.ov-chip \\{[^}]*height: ${CHIP_H}px;`),
