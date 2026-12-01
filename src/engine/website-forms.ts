@@ -5,7 +5,8 @@
  */
 import type { ExportNote } from '@shared/api';
 import { siteEntries } from '@shared/collections';
-import { formConnectionProblem, formNoun, netlifyFormName, readsFormServices } from '@shared/form-contract';
+import { archivePages } from '@shared/archives';
+import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
 import { pagesShowing } from '@shared/page-shell';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { walkRendered } from '@generator/checks';
@@ -41,8 +42,8 @@ export function serviceOf(f: Pick<WebsiteForm, 'def' | 'props'>): unknown {
  */
 export function websiteForms(live: ProjectState): WebsiteForm[] {
   const out: WebsiteForm[] = [];
-  // The settings of each form found at a place so far.
-  const prints = new Map<string, string[]>();
+  // How many forms were found at each place so far.
+  const found = new Map<string, number>();
   const entries = siteEntries(live);
   for (const { owner, tree, label } of websiteTrees(live)) {
     walkRendered(live, tree, {
@@ -53,13 +54,11 @@ export function websiteForms(live: ProjectState): WebsiteForm[] {
         // the same design's form, or two rows of a list, are forms of their own, each with its own settings.
         const within = reportId === n.id ? '' : `/${[...(scope.instances ?? []), n.id].join('>')}${scope.path?.length ? `@${scope.path.join('>')}` : ''}`;
         const at = `${owner.kind}:${owner.id}:${reportId}${within}`;
-        // One shown again the same (a slot repeated in a list) is the same form. One reached at the same place with
-        // other settings (a list's rows that a design hands on to a form inside it) is another, in the order shown.
-        const print = formPrint({ def, props });
-        const twins = prints.get(at) ?? [];
-        if (twins.includes(print)) return;
-        prints.set(at, [...twins, print]);
-        const key = twins.length ? `${at}#${twins.length}` : at;
+        // Another form reached at the same place (the rows of a list a design hands on to a form inside it, where the
+        // walk keeps no row) is the next one there, in the order the page shows them.
+        const before = found.get(at) ?? 0;
+        found.set(at, before + 1);
+        const key = before ? `${at}#${before}` : at;
         out.push({ owner, nodeId: reportId, direct: reportId === n.id, key, label, page: testPage(live, owner, label, entries, reportId), def, props: { ...props } });
       }
     });
@@ -77,11 +76,21 @@ function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: R
     // A page in the language whose version of the header or footer holds it.
     const p = pagesShowing(live, owner.id as 'header' | 'footer', nodeId)[0];
     const part = owner.id === 'footer' ? 'footer' : 'header';
-    return p ? `the ${part} on ${p.title} (${p.route})` : `the ${part}`;
+    // Else an entry's page, which always shows them.
+    const shown = p ?? entries[0]?.entry;
+    const route = p ? p.route : entries[0]?.route;
+    return shown && route ? `the ${part} on ${shown.title} (${route})` : `the ${part}`;
   }
   if (owner.kind === 'template') {
     const e = entries.find((x) => x.collection.settings.id === owner.id);
     if (e) return `${e.entry.title} (${e.route})`;
+  }
+  if (owner.kind === 'archive') {
+    // The collection's index, else the first of its archive pages.
+    const pages = archivePages(live).filter((a) => a.collectionId === owner.id);
+    const a = pages.find((x) => !x.term && x.page === 1) ?? pages[0];
+    const name = live.collections[owner.id]?.settings?.name;
+    if (a) return `${name ? `the ${name} archive` : 'the archive'} (${a.route})`;
   }
   return label;
 }
@@ -111,7 +120,10 @@ export function hostFormNotes(state: ProjectState, provider: string | null | und
       const message = `${f.label}: ${what} sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${host}. Choose another form service in its settings.`;
       // A form inside a component's design is changed in the component: the note names it, with nothing to open here,
       // and once however many of its rows or copies the page shows.
-      if (!f.direct) return said.has(message) ? [] : (said.add(message), [{ message }]);
+      const at = f.direct ? `${message}\u0000${f.owner.kind}:${f.owner.id}:${f.nodeId}` : message;
+      if (said.has(at)) return [];
+      said.add(at);
+      if (!f.direct) return [{ message }];
       return [{ message, destination: { kind: 'form', owner: f.owner, nodeId: f.nodeId, setting: 'service' } }];
     });
 }
@@ -156,11 +168,8 @@ export function formTestPages(now: Array<{ form: WebsiteForm; print: string }>, 
   return [...new Set(pages)];
 }
 
-/** Whether a form can't send at all yet (not connected to a service): no test would reach anyone. */
-function unsendable(f: WebsiteForm, site: ProjectState['site']): boolean {
-  try {
-    return !!formConnectionProblem(f.def, f.props, site);
-  } catch {
-    return true;
-  }
-}
+/**
+ * Whether a form can't send yet (not connected to a service, two fields sent under one name, a question with no
+ * choices), as its own `ready` reads it: no test would reach anyone.
+ */
+const unsendable = (f: WebsiteForm, site: ProjectState['site']): boolean => !!formUnsendable(f.def, f.props, site);

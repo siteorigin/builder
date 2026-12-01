@@ -136,6 +136,14 @@ describe('the receipt’s test inquiry', () => {
     expect(formTestPages(prints(unsent), null, 'netlify', unsent.site)).toEqual([]);
   });
 
+  it('leaves out a connected form that still refuses to send: two fields sent under one name', () => {
+    const { s, node } = lookbook(ENDPOINT);
+    const fields = s.components[node.definitionId].properties.fields.default as Array<Record<string, unknown>>;
+    expect(fields.length).toBeGreaterThan(0);
+    node.props.fields = [...fields, { ...fields[0], id: 'twin' }];
+    expect(formTestPages(prints(s), null, 'netlify', s.site)).toEqual([]);
+  });
+
   it('keeps a fingerprint the same whatever order the settings are in', () => {
     const { s } = lookbook(ENDPOINT);
     const [form] = websiteForms(publishedState(s));
