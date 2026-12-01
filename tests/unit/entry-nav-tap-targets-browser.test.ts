@@ -105,10 +105,30 @@ describe.runIf(browserInstalled)(
       await browser?.close();
     });
 
-    it.each(["foundation", "foundation-alt"])(
-      "makes each link a 44px tap target with its label centred in it (%s)",
-      async (theme) => {
-        const body = await entryPage(blog(theme), `entry-nav-taps-${theme}-`);
+    it.each([
+      { theme: "foundation", own: false, labels: ["Previous: B", "Next: A"] },
+      {
+        theme: "foundation-alt",
+        own: false,
+        labels: ["Previous: B", "Next: A"],
+      },
+      // An author's link text can be the title alone, a letter wide.
+      { theme: "foundation", own: true, labels: ["B", "A"] },
+    ])(
+      "makes each link a 44px tap target with its label centred in it ($theme, own link text: $own)",
+      async ({ theme, own, labels }) => {
+        let s = blog(theme);
+        if (own)
+          s = applyOperations(s, [
+            {
+              type: "site.update",
+              visitorText: {
+                language: "en",
+                text: { entryPrevious: "{title}", entryNext: "{title}" },
+              },
+            },
+          ]).state;
+        const body = await entryPage(s, `entry-nav-taps-${theme}-${own}-`);
         const page = await browser.newPage({
           viewport: { width: 390, height: 844 },
           hasTouch: true,
@@ -132,10 +152,10 @@ describe.runIf(browserInstalled)(
           const range = document.createRange();
           range.selectNodeContents(a);
           const text = range.getBoundingClientRect();
-          return { text: a.textContent.trim(), width: box.width, height: box.height, centred: Math.abs((text.top + text.bottom) / 2 - (box.top + box.bottom) / 2) <= 1 };
+          return { text: a.textContent.trim(), width: box.width, height: box.height, centred: Math.abs((text.top + text.bottom) / 2 - (box.top + box.bottom) / 2) <= 1 && Math.abs((text.left + text.right) / 2 - (box.left + box.right) / 2) <= 1 };
         });
       })()`);
-          expect(boxes.map((b) => b.text)).toEqual(["Previous: B", "Next: A"]);
+          expect(boxes.map((b) => b.text)).toEqual(labels);
           for (const b of boxes) {
             expect(b.width, b.text).toBeGreaterThanOrEqual(TAP);
             expect(b.height, b.text).toBeGreaterThanOrEqual(TAP);
