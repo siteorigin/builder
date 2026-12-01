@@ -51,7 +51,7 @@ const ENTRY = [
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  if (making) window.release = null;',
   '  const s = useStore.getState().snapshot;',
-  '  if (s?.workspaceKey !== reqKey) return { ok: true, revision: s?.revision ?? 1, results: [], entryId: "h-stale" };',
+  '  if (s?.workspaceKey !== reqKey) return { ok: true, revision: s?.revision ?? 1, results: [{ addedToNavigation: false, addedToFooter: false }], entryId: "h-stale" };',
   "  if (batch.operations.some((o) => o.type === window.refuse)) return { ok: false, revision: s.revision, error: { code: 'INVALID_OPERATION', message: 'That change could not be applied.' } };",
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   '  const r = applyOperations(s.state, batch.operations);',
@@ -71,6 +71,7 @@ const ENTRY = [
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // The control with focus, by its name: its own label, or the label it is under.
   '  focused: () => { const a = document.activeElement; return a === document.body ? "body" : a?.getAttribute("aria-label") ?? a?.labels?.[0]?.textContent ?? a?.className ?? null; },',
+  '  focusedButton: () => { const a = document.activeElement; return a && a.tagName === "BUTTON" ? a.textContent?.trim() ?? "" : null; },',
   '  waiting: () => typeof window.release === "function",',
   '  drafting: () => useStore.getState().drafting,',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
@@ -380,28 +381,40 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
   it('offers first-collection starters once in the centre for the host, without repeating the instruction in the sidebar', async () => {
     const empty = createStarterState('business', 'Riverside Studio', false);
     await mount(empty, null, null);
-    // Starters and the collection explanation live in the centre alone.
-    expect(await page.locator('#writer [data-starter="posts"]').count()).toBe(1);
+    // Full starter set and collection explanation live in the centre alone.
+    for (const id of ['posts', 'team', 'projects', 'testimonials']) expect(await page.locator(`#writer [data-starter="${id}"]`).count(), id).toBe(1);
+    expect(await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).count()).toBe(1);
     expect(await page.locator('#panel [data-starter]').count()).toBe(0);
+    expect(await page.locator('#panel').getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
     expect(await page.locator('[role="group"][aria-label="Add a collection"]').count()).toBe(1);
-    expect(await page.getByText(/Keep collections of things the site shows/).count()).toBe(1);
+    expect(await page.locator('#writer').getByText(/Keep collections of things the site shows/).count()).toBe(1);
+    expect(await page.locator('#panel').getByText(/Keep collections of things the site shows/).count()).toBe(0);
     expect(await page.getByText(/Add a collection in the Content list/).count()).toBe(0);
     // The sidebar keeps its header, neutral empty status and host-only Import action.
     expect(await page.locator('#panel [data-testid="posts-import"]').count()).toBe(1);
     expect(await page.locator('#panel').textContent()).toContain('No collections yet.');
-    // Returning from Custom collection restores focus to the Custom collection button.
+    // Returning from Custom collection restores focus to the Custom collection button itself.
     await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).click();
     await page.locator('#writer form[aria-label="New collection"]').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#writer [data-starter="posts"]').waitFor();
-    expect(await page.evaluate(() => document.activeElement?.textContent ?? '')).toContain('Custom collection…');
-    // Choosing a starter creates the collection and selects it.
-    await page.locator('#writer [data-starter="posts"]').click();
+    expect(await so<string | null>('focusedButton')).toContain('Custom collection…');
+    // Activating a starter via keyboard creates the collection, selects it, and hands focus to the sidebar's first-entry action.
+    await page.locator('#writer [data-starter="posts"]').focus();
+    await page.keyboard.press('Enter');
     await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['posts']);
-    expect(await page.locator('#panel').getByRole('button', { name: 'New post' }).count()).toBe(1);
+    expect(await so<string | null>('contentCollection')).toBe('posts');
+    await expect.poll(() => so<string | null>('focusedButton')).toBe('Write the first post');
+    // Custom collection creation from an empty project saves and selects the new collection.
+    await mount(empty, null, null);
+    await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).click();
+    await page.locator('#writer').getByLabel('Name').fill('Workshops');
+    await page.locator('#writer').getByRole('button', { name: 'Create collection' }).click();
+    await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['workshops']);
+    expect(await so<string | null>('contentCollection')).toBe('workshops');
   });
 
-  it('shows one host-only message in the centre for live-session guests with no collections', async () => {
+  it('shows one host-only message in the centre for live-session guests and read-only projects with no collections', async () => {
     const empty = createStarterState('business', 'Riverside Studio', false);
     for (const role of ['collaborator', 'copy-editor'] as const) {
       await mount(empty, null, null);
@@ -413,8 +426,19 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
       expect(await page.locator('#writer').textContent()).toContain('The host’s project has no collections yet. Only the host can add one.');
       expect(await page.getByText('The host’s project has no collections yet. Only the host can add one.').count()).toBe(1);
       expect(await page.locator('[data-starter]').count()).toBe(0);
+      expect(await page.getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
       expect(await page.locator('[data-testid="posts-import"]').count()).toBe(0);
     }
+    // A local project open read-only offers no collection starters or Import.
+    await mount(empty, null, null);
+    const snap = await so<Record<string, unknown>>('snapshot');
+    await so('set', {
+      snapshot: { ...snap, readOnly: { reason: 'This folder is read-only.', canUnlock: false } }
+    });
+    expect(await page.locator('#writer').textContent()).toContain('This folder is read-only.');
+    expect(await page.locator('[data-starter]').count()).toBe(0);
+    expect(await page.getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
+    expect(await page.locator('[data-testid="posts-import"]').count()).toBe(0);
   });
 
   it('ignores a first-collection commit that lands after switching to another project', async () => {
@@ -432,8 +456,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     });
     await release();
     await page.waitForTimeout(50);
-    expect(await page.evaluate(() => (globalThis as unknown as { so: { snapshot(): { workspaceKey: string } } }).so.snapshot().workspaceKey)).toBe('other');
-    expect(await page.evaluate(() => document.querySelector('#writer [data-starter="posts"]') !== null)).toBe(true);
-    expect(await page.evaluate(() => (globalThis as unknown as { so: { contentCollection(): string | null } }).so.contentCollection())).toBeNull();
+    expect((await so<{ workspaceKey: string }>('snapshot')).workspaceKey).toBe('other');
+    expect(await page.locator('#writer [data-starter="posts"]').count()).toBe(1);
+    expect(await so<string | null>('contentCollection')).toBeNull();
+    expect(await toasts()).toEqual([]);
   });
 });

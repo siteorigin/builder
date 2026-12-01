@@ -55,10 +55,15 @@ assert.equal(await placeShown.innerText(), home.title, 'the toolbar names Home')
 step('the Content tab starts the blog in one click, and a new post opens the writer');
 await win.locator('.rail [aria-label="Content"]').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer [data-starter="posts"]').isVisible(), true, 'the centre offers the starters'));
+for (const id of ['posts', 'team', 'projects', 'testimonials']) assert.equal(await win.locator(`.post-writer [data-starter="${id}"]`).isVisible(), true, `centre offers starter ${id}`);
+assert.equal(await win.locator('.post-writer').getByRole('button', { name: /Custom collection/ }).isVisible(), true, 'centre offers Custom collection');
 assert.equal(await win.locator('.posts-panel [data-starter]').count(), 0, 'the sidebar does not repeat the starters');
 assert.equal(await win.locator('[role="group"][aria-label="Add a collection"]').count(), 1, 'one starter chooser across the workspace');
-assert.equal(await win.getByText(/Keep collections of things the site shows/).count(), 1, 'what a collection is is said once');
+assert.equal(await win.locator('.post-writer').getByText(/Keep collections of things the site shows/).count(), 1, 'what a collection is is said once in the centre');
+assert.equal(await win.locator('.posts-panel').getByText(/Keep collections of things the site shows/).count(), 0, 'the sidebar does not repeat the explanation');
+assert.match(await win.locator('.posts-panel').innerText(), /No collections yet\./, 'the sidebar shows a neutral empty status');
 assert.equal(await win.locator('.posts-panel [data-testid="posts-import"]').count(), 1, 'Import remains available in the sidebar');
+await eventually(async () => assert.match(await inspector.innerText(), /No collections yet[\s\S]*Nothing to inspect\./, 'the Inspector shows a neutral empty state without repeating the instruction'));
 assert.doesNotMatch(await inspector.innerText(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
 await win.locator('.post-writer [data-starter="posts"]').click();
 await win.locator('.posts-panel').getByRole('button', { name: 'New post' }).click();

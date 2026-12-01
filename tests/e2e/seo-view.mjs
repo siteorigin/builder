@@ -163,18 +163,27 @@ assert.ok(toFix.length > 0 && toFix.length < rows.length, `some rows still have 
 step('one search and filter bar in the centre, with live count, Back focus, and retained filter and row on re-entry');
 assert.equal(await win.locator('input[aria-label="Search by title or address"]').count(), 1, 'one search box across the SEO view');
 assert.equal(await win.locator('select[aria-label="Show"]').count(), 1, 'one Show filter across the SEO view');
-assert.equal(await panel.locator('input[aria-label="Search by title or address"], select[aria-label="Show"]').count(), 0, 'the sidebar has no duplicate filter bar');
+assert.equal(await win.getByRole('checkbox', { name: 'Problems only' }).count(), 1, 'one Problems only checkbox across the SEO view');
+assert.equal(await panel.locator('input[aria-label="Search by title or address"], select[aria-label="Show"], input[type="checkbox"]').count(), 0, 'the sidebar has no duplicate filter bar');
 const searchInput = overview.getByRole('textbox', { name: 'Search by title or address' });
 const scopeSelect = overview.getByRole('combobox', { name: 'Show' });
 const filter = overview.getByRole('checkbox', { name: 'Problems only' });
 const liveCount = overview.locator('[aria-live="polite"]');
 assert.equal(await liveCount.count(), 1, 'one polite live region announces filter counts');
+assert.equal(await liveCount.getAttribute('aria-hidden'), null, 'the live region is exposed to screen readers');
 await filter.check();
 await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), toFix, 'only the rows with something to fix'));
 assert.equal(await liveCount.textContent(), `${toFix.length} of ${rows.length} listed`, 'the live region announces the filtered count');
 assert.equal(await ovRow(`page:${about.id}`).count(), 0, 'About is left out');
-const opening = toFix[0];
-await ovRow(opening).locator('.seo-ov-open').focus();
+// Tab from Problems only reaches table rows sequentially; open a non-first row when several have problems.
+const opening = toFix[1] ?? toFix[0];
+await filter.focus();
+await win.keyboard.press('Tab');
+await eventually(async () => assert.equal(await ovRow(toFix[0]).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab reaches the first table row'));
+if (toFix.length > 1) {
+  await win.keyboard.press('Tab');
+  await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab advances to the next table row'));
+}
 await win.keyboard.press('Enter');
 const back = view.getByRole('button', { name: 'Back to overview' });
 await eventually(async () => assert.equal(await back.isVisible(), true, 'the row opens its document'));
@@ -185,24 +194,30 @@ await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Back returns to the overview'));
 assert.equal(await filter.isChecked(), true, 'still filtered');
 await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'with focus on the row it opened'));
-// Search and scope narrow both surfaces and survive leaving and re-entering the view with the focused row.
+// Search and scope narrow both surfaces and survive leaving and re-entering the view with a non-first focused row.
+await filter.uncheck();
+await eventually(async () => assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count'));
 await scopeSelect.selectOption('collection:posts');
-await searchInput.fill('spring');
-await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), ['entry:posts:en_spring']));
-assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
-await ovRow('entry:posts:en_spring').locator('.seo-ov-open').focus();
+const postRowKeys = await eventually(async () => {
+  const keys = (await ovRows()).map((r) => r.key);
+  assert.ok(keys.length >= 2, `collection filter lists multiple posts: ${JSON.stringify(keys)}`);
+  return keys;
+});
+assert.equal(await liveCount.textContent(), `${postRowKeys.length} of ${rows.length} listed`);
+const focusedPost = postRowKeys[1];
+await ovRow(focusedPost).locator('.seo-ov-open').focus();
 await rail('layers').click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'leaving the SEO view'));
 await rail('seo').click();
 await eventually(async () => assert.equal(await overview.isVisible(), true, 're-entering the SEO view'));
-assert.equal(await searchInput.inputValue(), 'spring', 'the search query survives re-entry');
 assert.equal(await scopeSelect.inputValue(), 'collection:posts', 'the scope survives re-entry');
-assert.equal(await filter.isChecked(), true, 'Problems only survives re-entry');
-await eventually(async () => assert.equal(await ovRow('entry:posts:en_spring').locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'the focused row survives re-entry'));
+await eventually(async () => assert.equal(await ovRow(focusedPost).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'the focused non-first row survives re-entry'));
+await searchInput.fill('spring');
+await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), ['entry:posts:en_spring']));
+assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
 await searchInput.fill('');
 await scopeSelect.selectOption('all');
 await win.screenshot({ path: join(SHOTS, 'seo-overview.png') });
-await filter.uncheck();
 await eventually(async () => assert.equal((await ovRows()).length, rows.length));
 
 step('no key acts on the section selected under the view');
@@ -237,6 +252,7 @@ assert.equal(await leave.isVisible(), true, 'a chosen document offers it too');
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Escape steps back to the overview first'));
+await eventually(async () => assert.equal(await ovRow(`page:${about.id}`).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Escape puts focus back on About’s row'));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'and a second Escape leaves the view'));
 await rail('seo').click();

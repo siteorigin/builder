@@ -3,13 +3,28 @@ import { POSTS_COLLECTION_ID } from '@shared/collections';
 import type { EditOperation } from '@shared/ops';
 import type { CollectionKind, ProjectState } from '@shared/types';
 import { commitOps, getState, toast } from '../store';
+import { contentChoiceCount } from '../lib/actions';
+import { shellRole } from '../lib/remote-session';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Segmented } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '../lib/content';
 
+export interface CollectionMadeContext {
+  workspaceKey: string | undefined;
+  staleChoice: boolean;
+}
+
 /** Starters and a collection of the author's own, offered with no collection yet (centre) and from Add a collection (sidebar). */
-export function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMade: (collectionId: string) => void; onCancel?: () => void }) {
+export function AddCollection({
+  state,
+  onMade,
+  onCancel
+}: {
+  state: ProjectState;
+  onMade: (collectionId: string, ctx: CollectionMadeContext) => void;
+  onCancel?: () => void;
+}) {
   const uid = useId();
   const [custom, setCustom] = useState(false);
   const [name, setName] = useState('');
@@ -19,26 +34,44 @@ export function AddCollection({ state, onMade, onCancel }: { state: ProjectState
   const [busy, setBusy] = useState(false);
   // A blog is offered a link in the header menu, as a new page is: ticked, while the header has a menu to take it.
   const [toMenu, setToMenu] = useState(true);
+  const groupRef = useRef<HTMLDivElement>(null);
   const customBtn = useRef<HTMLButtonElement>(null);
   const wasCustom = useRef(false);
+  const restoreFocus = useRef<{ kind: 'custom' } | { kind: 'starter'; id: string } | null>(null);
   useEffect(() => {
-    if (wasCustom.current && !custom) customBtn.current?.focus();
+    if (wasCustom.current && !custom) restoreFocus.current = { kind: 'custom' };
     wasCustom.current = custom;
-  }, [custom]);
-  const make = async (plan: { ops: EditOperation[]; collectionId: string } | null, label: string) => {
+    if (custom || busy || !restoreFocus.current) return;
+    const target = restoreFocus.current;
+    restoreFocus.current = null;
+    if (target.kind === 'custom') customBtn.current?.focus();
+    else groupRef.current?.querySelector<HTMLElement>(`[data-starter="${CSS.escape(target.id)}"]`)?.focus();
+  }, [custom, busy]);
+  const make = async (plan: { ops: EditOperation[]; collectionId: string } | null, label: string, starterId?: string) => {
     if (!plan || busy) return;
-    const opening = getState().snapshot?.workspaceKey;
-    const offered = blogMenuOffer(getState().snapshot?.state ?? state);
+    const cur = getState();
+    const snapNow = cur.snapshot;
+    if (!snapNow || snapNow.readOnly || shellRole(cur) !== null) return;
+    const opening = snapNow.workspaceKey;
+    const choice = contentChoiceCount();
+    const initialPost = cur.post;
+    const offered = blogMenuOffer(snapNow.state);
     setBusy(true);
     const r = await commitOps(plan.ops, label);
+    if (!r?.ok) {
+      if (starterId) restoreFocus.current = { kind: 'starter', id: starterId };
+      setBusy(false);
+      return;
+    }
     setBusy(false);
-    if (!r?.ok) return;
-    if (getState().snapshot?.workspaceKey !== opening) return;
+    const after = getState();
+    if (after.snapshot?.workspaceKey !== opening) return;
     const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
     // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
     if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
-    onMade(plan.collectionId);
+    const postChanged = after.post?.collectionId !== initialPost?.collectionId || after.post?.entryId !== initialPost?.entryId;
+    onMade(plan.collectionId, { workspaceKey: opening, staleChoice: contentChoiceCount() !== choice || postChanged });
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
   // The header menu and the footer's links take the blog's link while they can (#1882).
@@ -97,11 +130,11 @@ export function AddCollection({ state, onMade, onCancel }: { state: ProjectState
       </form>
     );
   return (
-    <div className="content-add" role="group" aria-label="Add a collection">
+    <div ref={groupRef} className="content-add" role="group" aria-label="Add a collection">
       <ul className="content-starters">
         {starters.map((c) => (
           <li key={c.id}>
-            <button className="content-starter" disabled={busy} data-starter={c.id} onClick={() => void make(starterPlan(c.id), `Add the ${c.name} collection`)}>
+            <button className="content-starter" disabled={busy} data-starter={c.id} onClick={() => void make(starterPlan(c.id), `Add the ${c.name} collection`, c.id)}>
               <strong>{c.label}</strong>
               <span>{c.description}</span>
             </button>

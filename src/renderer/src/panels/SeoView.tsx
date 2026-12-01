@@ -363,6 +363,14 @@ function SeoOverview({
   const excluded = all.filter((r) => !r.listed).length;
   const fixes = all.filter((r) => r.level === 'warning').length;
   const notes = all.filter((r) => r.level === 'note').length;
+  const [restored, setRestored] = useState(false);
+  const wasNarrowed = useRef(narrowed);
+  useEffect(() => {
+    setRestored(wasNarrowed.current && !narrowed);
+    wasNarrowed.current = narrowed;
+  }, [narrowed]);
+  // Said for that moment only: a site count change is not a filter clearing.
+  useEffect(() => setRestored(false), [all.length]);
   const countText = narrowed
     ? rows.length
       ? `${rows.length} of ${all.length} listed`
@@ -371,11 +379,13 @@ function SeoOverview({
         : matching
           ? 'Nothing to fix among the pages and posts that match'
           : 'No pages or posts need a fix'
-    : '';
+    : restored
+      ? `All ${all.length} listed`
+      : '';
   const ref = useRef<HTMLDivElement>(null);
   // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
-  // the kind or collection chosen, else Problems only. Re-entering the view restores the last focused row if it still
-  // renders, without falling back to a filter control. Once only on mount.
+  // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
+  // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
   useEffect(() => {
     const backKey = returnTo.current;
     const reenterKey = reenterTo.current;
@@ -384,7 +394,13 @@ function SeoOverview({
     if (!ref.current) return;
     if (backKey) {
       const left = groups.flatMap((g) => g.documents).find((d) => d.key === backKey);
-      const by = !matching || matching.has(backKey) ? '.seo-ov-filter input' : left && seoMatches(left, { query: filter.query, scope: 'all' }) ? '.seo-scope' : '.seo-search input';
+      const by = !left
+        ? '.seo-ov-open, .seo-search input'
+        : !matching || matching.has(backKey)
+          ? '.seo-ov-filter input'
+          : seoMatches(left, { query: filter.query, scope: 'all' })
+            ? '.seo-scope'
+            : '.seo-search input';
       const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(backKey)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
       at?.focus();
       at?.scrollIntoView({ block: 'nearest' });
@@ -474,7 +490,15 @@ function SeoOverview({
           ) : matching ? (
             <>
               {matching.size ? 'Nothing to fix among the pages and posts that match.' : 'No page or post matches.'}{' '}
-              <button type="button" className="link-btn" onClick={() => change({ query: '', scope: 'all' })}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  change({ query: '', scope: 'all' });
+                  onProblemsOnly(false);
+                  ref.current?.querySelector<HTMLElement>('.seo-search input')?.focus();
+                }}
+              >
                 Show them all
               </button>
             </>
@@ -1038,11 +1062,12 @@ export function SeoView({ shown }: { shown: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   const shownKey = useRef<string | null>(null);
+  const viewFocused = useRef(false);
   const wasHidden = useRef(hidden);
   const seenWorkspace = useRef(workspaceKey);
   // Before the overview's own effect, which reads where to put focus:
-  // - Leaving a document for the overview (Back, Escape, or the document deleted) returns focus to its row or what
-  //   left it out, unless focus moved to another panel (e.g. clicking Overview in the sidebar).
+  // - Leaving a document for the overview (Back, Escape, or the document deleted while focus was in the view) returns
+  //   focus to its row or what left it out, unless focus moved to another panel (e.g. clicking Overview in the sidebar).
   // - Re-entering the view on the overview restores the last focused row if it still renders.
   useLayoutEffect(() => {
     const projectChanged = seenWorkspace.current !== workspaceKey;
@@ -1060,12 +1085,14 @@ export function SeoView({ shown }: { shown: boolean }) {
     if (hidden) {
       returnTo.current = null;
       reenterTo.current = null;
+      viewFocused.current = false;
       return;
     }
     if (!doc && was && !returnTo.current) {
       const active = document.activeElement;
       const inOtherChrome = active instanceof HTMLElement && active !== document.body && !root.current?.contains(active);
-      if (!inOtherChrome) returnTo.current = was;
+      const stillInProject = !!state && seoDocuments(state).some((g) => g.documents.some((d) => d.key === was));
+      if (!inOtherChrome && (stillInProject || viewFocused.current)) returnTo.current = was;
     } else if (!doc && prevHidden && !returnTo.current && lastOverviewRow.current?.workspaceKey === workspaceKey) {
       reenterTo.current = lastOverviewRow.current.key;
     }
@@ -1099,7 +1126,17 @@ export function SeoView({ shown }: { shown: boolean }) {
     if (hidden && at instanceof HTMLElement && root.current?.contains(at)) at.blur();
   }, [hidden]);
   return (
-    <section className="seo-view" aria-label="SEO view" ref={root}>
+    <section
+      className="seo-view"
+      aria-label="SEO view"
+      ref={root}
+      onFocusCapture={() => {
+        viewFocused.current = true;
+      }}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) viewFocused.current = false;
+      }}
+    >
       <div className="seo-bar">
         {doc ? (
           <>

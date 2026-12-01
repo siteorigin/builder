@@ -158,19 +158,30 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   const toggle = (page: Page) => page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
   const left = (page: Page) => page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab !== 'seo');
 
-  it('narrows the list and the overview alike from one centre filter bar, with one live count', async () => {
+  it('narrows the list and the overview alike from one centre filter bar, with one live count and Tab row navigation', async () => {
     const page = await open(null);
     const all = await listed(page);
     const pages = all.filter((k) => k?.startsWith('page:'));
-    // One set of search and filter controls across the whole SEO view, in the centre overview.
+    // One set of search, scope, and Problems only controls across the whole SEO view, in the centre overview.
     expect(await page.locator('input[aria-label="Search by title or address"]').count()).toBe(1);
     expect(await page.locator('select[aria-label="Show"]').count()).toBe(1);
-    expect(await page.locator('aside input[aria-label="Search by title or address"]').count()).toBe(0);
-    expect(await page.locator('aside select[aria-label="Show"]').count()).toBe(0);
+    expect(await page.getByRole('checkbox', { name: 'Problems only' }).count()).toBe(1);
+    expect(await page.locator('aside input[aria-label="Search by title or address"], aside select[aria-label="Show"], aside input[type="checkbox"]').count()).toBe(0);
+    const live = page.locator('.seo-ov [aria-live="polite"]');
     expect(await page.locator('[aria-live="polite"]').count()).toBe(1);
+    expect(await live.getAttribute('aria-hidden')).toBeNull();
     const search = page.locator('.seo-ov input[aria-label="Search by title or address"]');
     const scope = page.locator('.seo-ov select[aria-label="Show"]');
-    const live = page.locator('.seo-ov [aria-live="polite"]');
+    const problemsOnly = page.locator('.seo-ov').getByRole('checkbox', { name: 'Problems only' });
+    // Tab from the overview's last filter control reaches consecutive table row buttons (native Tab stops).
+    await problemsOnly.focus();
+    await page.keyboard.press('Tab');
+    const firstRowKey = await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } } }).document.activeElement.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null);
+    await page.keyboard.press('Tab');
+    const secondRowKey = await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } } }).document.activeElement.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null);
+    expect(firstRowKey).toBeTruthy();
+    expect(secondRowKey).toBeTruthy();
+    expect(secondRowKey).not.toBe(firstRowKey);
     await search.fill('SPRING pottery');
     expect(await listed(page)).toEqual(['entry:posts:en_spring']);
     expect(await rows(page)).toEqual(['entry:posts:en_spring']);
@@ -178,11 +189,13 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await page.locator('.seo-ov .seo-filter-count').textContent()).toBe(`1 of ${all.length} listed`);
     // The overview's counts stay the whole site's.
     expect(await page.locator('.seo-ov-summary').textContent()).toContain(`${all.length} pages and posts`);
-    // An address, as a browser copies it.
+    // An address, as a browser copies it (percent-encoded and decoded).
     await search.fill('/blog/summer%2Dglazing/');
+    expect(await listed(page)).toEqual(['entry:posts:en_summer']);
     await search.fill('/blog/summer-glazing');
     expect(await listed(page)).toEqual(['entry:posts:en_summer']);
     await search.fill('');
+    expect(await live.textContent()).toBe(`All ${all.length} listed`);
     await scope.selectOption('pages');
     expect(await listed(page)).toEqual(pages);
     expect((await rows(page)).sort()).toEqual([...pages].sort());
@@ -199,19 +212,24 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await search.fill('spring');
     expect(await listed(page)).toEqual([]);
     expect(await live.textContent()).toBe('No page or post matches');
+    // Show them all clears search, scope, and Problems only together, returns focus to Search, and announces all listed.
+    await problemsOnly.check();
     await scope.selectOption('collection:posts');
     await search.fill('nothing like it');
     expect(await listed(page)).toEqual([]);
     expect(await page.locator('.seo-ov-empty').textContent()).toContain('No page or post matches.');
     await page.locator('.seo-ov-empty button').click();
     expect(await listed(page)).toEqual(all);
-    expect(await live.textContent()).toBe('');
+    expect(await problemsOnly.isChecked()).toBe(false);
+    await focusIn(page, '.seo-ov .seo-search');
+    expect(await live.textContent()).toBe(`All ${all.length} listed`);
   });
 
   it('keeps the chosen document open when a filter leaves it out, restores focus on Back and re-entry, and respects Escape', async () => {
     const page = await open(null);
     const search = page.locator('.seo-ov input[aria-label="Search by title or address"]');
     const scope = page.locator('.seo-ov select[aria-label="Show"]');
+    const problemsOnly = page.locator('.seo-ov').getByRole('checkbox', { name: 'Problems only' });
     // Filter by address, open the matching post, then change its slug so the old query no longer matches.
     await search.fill('/blog/spring-pottery-classes');
     expect(await rows(page)).toEqual(['entry:posts:en_spring']);
@@ -229,23 +247,33 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await focusIn(page, '.seo-ov .seo-search');
     expect(await search.inputValue()).toBe('/blog/spring-pottery-classes');
     expect(await page.locator('.seo-ov [aria-live="polite"]').textContent()).toBe('No page or post matches');
-    // Leaving and re-entering while the remembered row is excluded keeps the filter without focusing a missing row.
+    // Leaving and re-entering while the remembered row is excluded keeps the filter without focusing a missing row or stealing focus to Search.
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'pages' }));
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'seo' }));
     expect(await search.inputValue()).toBe('/blog/spring-pottery-classes');
     expect(await rows(page)).toEqual([]);
+    expect(await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest('.seo-ov'))).toBeNull();
     // Escape in the search box empties the search first.
     await search.focus();
     await search.press('Escape');
     expect(await search.inputValue()).toBe('');
-    // Focus a row, leave the SEO view and re-enter: the filter and focused row come back.
+    // Focus a non-first row among multiple matches, leave the SEO view and re-enter: the filter and that exact row come back.
     await scope.selectOption('pages');
-    const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"] .seo-ov-open');
-    await servicesRow.focus();
+    const pageRows = await rows(page);
+    expect(pageRows.length).toBeGreaterThan(1);
+    const secondPageKey = pageRows[1]!;
+    await page.locator(`.seo-ov-row[data-seo-row="${secondPageKey}"] .seo-ov-open`).focus();
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'pages' }));
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'seo' }));
     expect(await scope.inputValue()).toBe('pages');
-    await focusIn(page, '.seo-ov-row[data-seo-row="page:pg_services"]');
+    await focusIn(page, `.seo-ov-row[data-seo-row="${secondPageKey}"]`);
+    // Opening a healthy document excluded by Problems only and clicking Back focuses Problems only.
+    await scope.selectOption('all');
+    await problemsOnly.check();
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
+    await page.locator('.seo-back').click();
+    await focusIn(page, '.seo-ov .seo-ov-filter');
+    await problemsOnly.uncheck();
     // Opening a document excluded by kind (e.g. from another panel) and returning focuses the kind selector.
     await scope.selectOption('entries');
     await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);

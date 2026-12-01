@@ -488,6 +488,10 @@ export function PostsPanel() {
     reveal.current = null;
     row.scrollIntoView({ block: 'nearest' });
   });
+  // Clear the inline add-collection chooser if the last collection disappears so it does not reopen on creation.
+  useEffect(() => {
+    if (!collection && addingCollection) setAddingCollection(false);
+  }, [collection, addingCollection]);
   // A form opened from the head or its menu comes into view at the top of the list, wherever the list was scrolled;
   // Add a collection takes focus to its first choice.
   useEffect(() => {
@@ -576,7 +580,8 @@ export function PostsPanel() {
     const overtaken = choosing();
     if (id === collection?.settings.id) return;
     const workspaceKey = getState().snapshot?.workspaceKey;
-    if (post && post.collectionId !== id) {
+    const currentPost = getState().post;
+    if (currentPost && currentPost.collectionId !== id) {
       if (!(await openSaved())) return;
       // Something else chosen meanwhile, or another project opened: that choice stands.
       if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
@@ -589,8 +594,9 @@ export function PostsPanel() {
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
     if (!title.trim()) setAdding(false);
   };
-  const made = (id: string) => {
+  const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
     setAddingCollection(false);
+    if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
     void choose(id);
   };
 
@@ -1125,7 +1131,7 @@ export function PostsPanel() {
       [
         { heading: 'Collections' },
         ...collections.map((c) => ({ label: c.name, hint: String(c.count), ariaLabel: `${c.name}, ${c.count} ${c.count === 1 ? 'entry' : 'entries'}`, checked: c.id === collection?.settings.id, onSelect: () => void choose(c.id) })),
-        ...(guest ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
+        ...(guest || snap.readOnly ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
       ],
       'Collections'
     );
@@ -1169,7 +1175,7 @@ export function PostsPanel() {
       },
       { separator: true },
       ...sourceItems(id),
-      ...(collections.length === 1 ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
+      ...(collections.length === 1 && !snap.readOnly ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
     );
     menu.openAt(el, items, `${heading} options`);
   };
@@ -1277,7 +1283,7 @@ export function PostsPanel() {
     };
   };
 
-  const importButton = canImport && !guest && (
+  const importButton = canImport && !guest && !snap.readOnly && (
     <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" title="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
       <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
     </button>
