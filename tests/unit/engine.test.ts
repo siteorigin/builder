@@ -250,7 +250,9 @@ describe('components', () => {
     const def = r.state.components[r.results[0].definitionId as string];
     expect(Object.keys(def.properties).sort()).toEqual(['buttonLabel', 'buttonLink', 'heading']);
     const inst = home(r.state).nodes[r.results[0].nodeId as string] as InstanceNode;
-    expect(inst.props.heading).toBe('Card title');
+    // The placement shows the default the content became, and follows it (#2831).
+    expect(Object.hasOwn(inst.props, 'heading')).toBe(false);
+    expect(def.properties.heading.default).toBe('Card title');
     expect(generateProject(r.state).get('src/routes/+page.svelte')).toContain('"Card title"');
   });
 
@@ -277,12 +279,12 @@ describe('components', () => {
       const rootId = def.tree!.rootIds[0];
       const root = def.tree!.nodes[rootId] as unknown as Record<string, unknown>;
       // Its content still becomes properties: the design reads them, they default to what it held, and the placement
-      // fills them in with the same.
+      // shows those defaults, following them (#2831).
       expect(Object.keys(def.properties).sort()).toEqual(Object.keys(props).sort());
       for (const [prop, field] of Object.entries(props)) {
         expect(root[field]).toEqual({ $prop: prop });
         expect(def.properties[prop].default).toEqual(source[field]);
-        expect((home(r.state).nodes[placed] as InstanceNode).props[prop]).toEqual(source[field]);
+        expect(Object.hasOwn((home(r.state).nodes[placed] as InstanceNode).props, prop)).toBe(false);
       }
       // The element is the component itself: its root part, and no second part on the same element.
       expect(Object.keys(def.parts)).toEqual(['root']);
@@ -312,7 +314,8 @@ describe('components', () => {
       expect(root.link).toEqual({ $prop: 'buttonLink' });
       expect(def.properties.buttonLink).toEqual({ type: 'link', label: 'Button link', default: link });
       const inst = r.state.components[f.id].tree!.nodes[r.results[0].nodeId as string] as InstanceNode;
-      expect(inst.props).toEqual({ linkLabel: { $item: 'linkLabel' }, buttonLink: link });
+      // What passes through from the list item is the placement's own; the link written in is the new default (#2831).
+      expect(inst.props).toEqual({ linkLabel: { $item: 'linkLabel' } });
       expect(errors(r.state)).toEqual([]);
     });
   });
@@ -909,7 +912,7 @@ describe('create component from a selection (§2.3)', () => {
     const def = r.state.components[r.results[0].definitionId as string];
     const inst = home(r.state).nodes[r.results[0].nodeId as string] as InstanceNode;
     expect(def.properties.icon).toEqual({ type: 'icon', label: 'Icon', default: 'sparkles' });
-    expect(inst.props.icon).toBe('sparkles');
+    expect(Object.hasOwn(inst.props, 'icon')).toBe(false);
     expect(inst.anchor).toBe('offer');
     expect(Object.values(def.tree!.nodes).some((n) => n.anchor)).toBe(false);
     expect(def.dependencies).toEqual([defOf(r.state, 'stats.row').id]);

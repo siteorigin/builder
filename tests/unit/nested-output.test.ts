@@ -248,7 +248,9 @@ describe('converting a component with a property named class to code', () => {
     const code = t.components[r.results[0].definitionId as string];
     expect(Object.keys(code.properties)).toEqual(['classValue', 'note']);
     expect(code.properties.classValue).toEqual(def.properties.class);
-    expect((home(t).nodes[node.id] as InstanceNode).props).toEqual({ classValue: 'Premium', note: 'Note' });
+    // The note was never set here: the placement follows the code's default for it (#2831).
+    expect((home(t).nodes[node.id] as InstanceNode).props).toEqual({ classValue: 'Premium' });
+    expect(code.properties.note.default).toBe('Note');
     // The original keeps its own property for its other placements.
     expect(Object.keys(t.components[def.id].properties)).toEqual(['class', 'note']);
     expect(compileErrors(t)).toEqual([]);

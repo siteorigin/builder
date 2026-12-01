@@ -123,7 +123,10 @@ const select = (ref: ElementRef) => setState({ selection: ref, layerSet: null })
 /** A text node of a placement's design that shows a text property the placement fills in, as the canvas edits it in place. */
 function shownText(st: ProjectState, inst: GraphNode | undefined): GraphNode | undefined {
   if (inst?.kind !== 'instance') return undefined;
-  return Object.values(st.components[inst.definitionId]?.tree?.nodes ?? {}).find((n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$prop' in n.text && typeof inst.props[(n.text as { $prop: string }).$prop] === 'string');
+  const def = st.components[inst.definitionId];
+  // What the placement shows: its own value, or the default it follows (#2831).
+  const shows = (prop: string) => (Object.hasOwn(inst.props, prop) ? inst.props[prop] : def?.properties[prop]?.default);
+  return Object.values(def?.tree?.nodes ?? {}).find((n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$prop' in n.text && typeof shows((n.text as { $prop: string }).$prop) === 'string');
 }
 /** The first placement on `owner` with such a text, and that text. */
 function boundText(st: ProjectState, owner: OwnerRef): ElementRef {
@@ -271,7 +274,11 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     const footer = { kind: 'shell', id: 'footer' } as const;
     const instanceId = session.state.site.shell.footer.rootIds[0];
     const ref: ElementRef = { owner: footer, instancePath: [instanceId], nodeId: 'copyright' };
-    const copyright = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright;
+    // What the footer shows: its own line, or its design's default, which it follows (#2831).
+    const copyright = () => {
+      const n = session.state.site.shell.footer.nodes[instanceId] as InstanceNode;
+      return Object.hasOwn(n.props, 'copyright') ? n.props.copyright : session.state.components[n.definitionId].properties.copyright?.default;
+    };
     const year = new Date().getFullYear();
     expect(copyright()).toBe('© {year} Studio. All rights reserved.');
     // The page shows the line with the year, which is the text the edit began from, not something else.
