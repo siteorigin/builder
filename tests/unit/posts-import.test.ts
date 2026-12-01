@@ -2780,11 +2780,22 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     ]);
     expect([plan.pages[0].draft, plan.pages[0].notes]).toEqual([false, []]);
     expect(pageHeadings(after, at(after, '/parts/')!.id, { shell: false }).review.skips).toEqual([]);
-    const max = catalogueComponent(after.site.themeId, 'content.text')!.properties.heading.maxLength ?? 2000;
+    const max = (catalogueComponent(after.site.themeId, 'content.text')!.properties.heading as { maxLength?: number }).maxLength ?? 2000;
     const [, headed] = sectionsOf(after, '/long/');
     expect([(headed[1] as string).length <= max, (headed[1] as string).endsWith('…'), headed[2]]).toEqual([true, true, ['Under it.']]);
     expect(plan.pages[1].notes).toEqual([`A heading in its text was shortened to the ${max} characters a section’s heading takes.`]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps a section heading as a heading of the next level where the site’s text section has no heading of its own (#2773)', async () => {
+    const s = site();
+    const def = catalogueComponent(s.site.themeId, 'content.text')!;
+    const { heading: _heading, ...properties } = (s.components[def.id] ?? def).properties;
+    s.components[def.id] = { ...(s.components[def.id] ?? def), properties };
+    const { plan, after } = commit(s, await read(wxr([page(34, live('Plain', 'plain', 'https://old.example/plain/'), '<p>Intro.</p><h2>Details</h2><p>Words.</p>')]), s));
+    expect(plan.pageText).not.toHaveProperty('heading');
+    expect(sectionsOf(after, '/plain/').slice(1)).toEqual([['content.text', null, ['Intro.', 'Details', 'Words.']]]);
+    expect((at(after, '/plain/')!.nodes[at(after, '/plain/')!.rootIds[1]] as unknown as { props: { body: RichText } }).props.body.map((b) => b.type)).toEqual(['p', 'h3', 'p']);
   });
 
   it('updating a page puts the source’s section headings over its text sections’ headings, and takes away one the source no longer has (#2773)', async () => {

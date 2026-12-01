@@ -167,7 +167,7 @@ export interface PlannedPage {
    * order, and `textIndex` where on the page more go, named `newTextNodes`; `introNodeId`: the introduction that shows
    * its title, while it still shows the page's own. `unread`: its text could not be read this time, and `kept`: it is
    * the Home page, which the source has as a draft; either way it is never put over the page. `galleries`: the runs of
-   * galleries the import made that it still has (#2230), each its nodes in order; `textGaps`: how many of them come
+   * galleries (#2230) and Page Builder sections (#2154) the import made that it still has, each its nodes in order; `textGaps`: how many of them come
    * before each of `textNodes`; `rootIds`: the page's sections as they are, which new text is placed among.
    */
   existing?: {
@@ -1528,19 +1528,20 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
   // into another kind of section is the author's now.
   const textNodes = here.rootIds.filter((id) => /^n_wptext\d+$/.test(id) && !!sectionOf(id, PAGE_TEXT_SECTION));
   const last = textNodes.length ? here.rootIds.indexOf(textNodes[textNodes.length - 1]) + 1 : here.rootIds.length;
-  // The galleries the import made (#2230), those one after another a run, and how many runs come before each text section.
+  // The galleries (#2230) and Page Builder sections (#2154) the import made, those one after another a run, and how many
+  // runs come before each text section: the text sections between two runs take the source's text between them (#2773).
   const galleries: string[][] = [];
   const textGaps: number[] = [];
-  let previous: 'text' | 'gallery' | null = null;
+  let previous: 'text' | 'run' | null = null;
   for (const id of here.rootIds) {
     if (textNodes.includes(id)) {
       textGaps.push(galleries.length);
       previous = 'text';
-    } else if (/^n_wpgallery\d+$/.test(id) && sectionOf(id, PAGE_GALLERY_SECTION)) {
-      if (previous === 'gallery') galleries[galleries.length - 1].push(id);
+    } else if ((/^n_wpgallery\d+$/.test(id) && sectionOf(id, PAGE_GALLERY_SECTION)) || /^n_wpso\d+$/.test(id)) {
+      if (previous === 'run') galleries[galleries.length - 1].push(id);
       else galleries.push([id]);
-      previous = 'gallery';
-    } else if (/^n_wpso\d+$/.test(id)) previous = null; // A Page Builder section (#2154) parts the galleries either side.
+      previous = 'run';
+    }
   }
   // Names for more of them, none any node of the page has: as many as the source's text has more of between two runs.
   const wanted = (sections: number[], gap: number) => sections.filter((g) => Math.min(g, galleries.length) === gap).length;
@@ -2267,21 +2268,32 @@ function planPageText(
     else laid.push({ text: [...r.text] });
   }
   const sections: RichText[] = [];
-  /** For each text section, how many runs of pictures come before it. */
+  /**
+   * For each text section, how many runs of galleries and Page Builder sections come before it: what text sections a
+   * page already here has between the same runs take its text (#2773), however many there are of them now.
+   */
   const gaps: number[] = [];
   const filled: PlannedWidget[] = [];
   let unfilled = 0;
   let gap = 0;
+  /** Whether a gallery or a widget's sections came after the last text section: one run of them, however many. */
+  let between = false;
+  const pass = () => {
+    if (!between) gap++;
+    between = true;
+  };
   let texts = 0;
   let kept = 0;
   let cut = false;
   const pushText = (section: RichText) => {
     sections.push(section);
     gaps.push(gap);
+    between = false;
     texts++;
   };
   run: for (const r of laid) {
     if ('widgets' in r) {
+      pass();
       // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes.
       if (filled.length + r.widgets.length <= MAX_PAGE_WIDGETS) filled.push(...r.widgets.map((w) => ({ at: sections.length, ...w })));
       else unfilled += r.widgets.length;
@@ -2289,7 +2301,7 @@ function planPageText(
     }
     if ('galleries' in r) {
       sections.push(...r.galleries);
-      gap++;
+      pass();
       continue;
     }
     let current: RichText = [];
@@ -2353,6 +2365,7 @@ function headedSections(sections: RichText[], gaps: number[], widgets: PlannedWi
   const moved: number[] = [];
   let spare = MAX_PAGE_SECTIONS - texts;
   let shortened = 0;
+  let unlinked = 0;
   let t = 0;
   sections.forEach((section, i) => {
     moved[i] = out.length;
@@ -2378,12 +2391,14 @@ function headedSections(sections: RichText[], gaps: number[], widgets: PlannedWi
       }
       const words = clip(b.spans.map((x) => x.text).join('').replace(/\s+/g, ' '), max);
       if (words.cut) shortened++;
+      if (b.spans.some((x) => x.link)) unlinked++;
       current = [{ type: 'h2', spans: [{ text: words.text }] }];
     }
     out.push(current);
     outGaps.push(gap);
   });
   moved[sections.length] = out.length;
+  if (unlinked) notes.push(`${unlinked === 1 ? 'A heading in its text lost its link' : `${unlinked} headings in its text lost their links`}: a section’s heading holds words alone.`);
   if (shortened) notes.push(`${shortened === 1 ? 'A heading in its text was' : `${shortened} headings in its text were`} shortened to the ${max} characters a section’s heading takes.`);
   return { sections: out, gaps: outGaps, widgets: widgets.map((w) => ({ ...w, at: moved[w.at] })) };
 }
