@@ -166,6 +166,23 @@ export function archivePages(state: ProjectState): ArchivePage[] {
   return out;
 }
 
+/**
+ * The term of collection `collectionId` whose archive's first page is at `path` (lowercase, without a query or section)
+ * while no published entry is filed under it, so the archive is not there yet: it will be once one is (#2784). None
+ * when the collection, its term archives, the grouping or the term is gone, or the address is any other.
+ */
+export function awaitedTermArchive(state: ProjectState, collectionId: string, path: string): ArchiveTerm | undefined {
+  const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  const prefix: unknown = collection?.settings?.route;
+  if (!collection?.entries || collection.settings?.id !== collectionId || !hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return undefined;
+  if (typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) return undefined;
+  for (const taxonomy of archiveGroupings(collection)) {
+    const term = archiveTerms(collection, taxonomy).find(({ id }) => archiveRoute(prefix, { taxonomy, id }, 1).toLowerCase() === path);
+    if (term) return publishedEntries(state, collection).some((e) => hasTerm(e, taxonomy, term.id)) ? undefined : { taxonomy, id: term.id };
+  }
+  return undefined;
+}
+
 /** The key a term's archive is known by in termArchiveRoutes: its collection, grouping and ID. */
 export const termArchiveKey = (collectionId: string, term: ArchiveTerm): string => `${collectionId}\n${term.taxonomy}\n${term.id}`;
 

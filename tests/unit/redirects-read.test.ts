@@ -204,6 +204,25 @@ describe('read_project redirects with collection entries and drafts', () => {
     expect(at(soon).inactive).toMatch(/^a draft entry has this address/);
   });
 
+  it('says an old address to a term archive only a draft is filed under waits for it, rather than leading nowhere (#2784)', async () => {
+    const session = await sessionFor();
+    await session.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'posts' },
+          { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
+          { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }
+        ],
+        expectedRevision: session.revision
+      },
+      { label: 'Add posts' }
+    );
+    const row = redirectsRead(session.state).redirects.find((r) => r.from === '/category/internal/')!;
+    expect(row).toMatchObject({ to: '/blog/category/internal/', archiveOf: 'posts', inactive: expect.stringMatching(/^it leads to \/blog\/category\/internal\/, the archive of a term no published entry is filed under yet/) });
+    expect(row.problem).toBeUndefined();
+  });
+
   it('never calls live a redirect the exported website leaves out', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }], expectedRevision: session.revision }, { label: 'Add posts' });

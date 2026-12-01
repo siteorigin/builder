@@ -1392,6 +1392,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     expect(generateHostRedirects(publishedState(after))).toContain('/tag/nitrogen/ /blog/tag/nitrogen/ 301');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    // The draft's tag address waits for its archive, as the draft's own does: no warning, and not on the website (#2784).
+    expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
+    expect(generateHostRedirects(publishedState(after))).not.toContain('/tag/legumes/');
     // Published, the draft's tag has its archive, and its old address leads there.
     const later = Object.values(after.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(after, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
@@ -1439,6 +1442,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
     // Moved before its draft is published, the old address goes with the collection, and works once it is.
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    expect(validateState(moved).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     const later = Object.values(moved.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(moved, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
     expect(resolveRedirects(published, 'website').live.find((r) => r.from === '/tag/legumes/')?.to).toBe('/journal/tag/legumes/');

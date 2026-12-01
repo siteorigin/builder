@@ -174,6 +174,50 @@ describe('following redirects', () => {
     expect(archivePages(publishedState(taken)).map((p) => p.route)).toEqual(archivePages(taken).map((p) => p.route));
   });
 
+  it('keeps an old address to a term archive only drafts are filed under waiting, without a warning, until a post there is published (#2784)', () => {
+    let s = run(
+      site(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Plans' }
+    );
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', terms: { categories: ['internal'], tags: ['plans'] } });
+    s = run(s, { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }, { type: 'redirect.add', from: '/tag/plans/', to: '/blog/tag/plans/', archiveOf: 'posts' });
+    // Waiting, as the draft post's own old address waits: left out of the website, and no warning.
+    const { live, problems } = resolveRedirects(s, 'website');
+    expect(live.map((r) => r.from)).toEqual([]);
+    expect(problems).toEqual([
+      { kind: 'pending', from: '/category/internal/', to: '/blog/category/internal/' },
+      { kind: 'pending', from: '/tag/plans/', to: '/blog/tag/plans/' }
+    ]);
+    expect(codes(s)).toEqual([]);
+    // One leading there through another waits with it; one the author wrote without the collection, or one to a later
+    // page the archive may never have, still leads nowhere.
+    const more = withRedirects(s, [...s.site.redirects!, { from: '/internal/', to: '/category/internal/' }, { from: '/hand/', to: '/blog/category/internal/' }, { from: '/later/', to: '/blog/category/internal/page/2/', archiveOf: 'posts' }]);
+    expect(resolveRedirects(more, 'website').problems.filter((p) => !p.from.includes('/plans/'))).toEqual([
+      { kind: 'pending', from: '/category/internal/', to: '/blog/category/internal/' },
+      { kind: 'pending', from: '/internal/', to: '/blog/category/internal/' },
+      { kind: 'missing', from: '/hand/', to: '/blog/category/internal/' },
+      { kind: 'missing', from: '/later/', to: '/blog/category/internal/page/2/' }
+    ]);
+    expect(publishedState(s).site.redirects ?? []).toEqual([]);
+    // Published, the post's category and tag archives are there, and the old addresses lead to them.
+    const published = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false });
+    expect(liveRedirects(published).map((r) => [r.from, r.to])).toEqual([
+      ['/category/internal/', '/blog/category/internal/'],
+      ['/tag/plans/', '/blog/tag/plans/']
+    ]);
+    expect(publishedState(published).site.redirects).toEqual(expect.arrayContaining([expect.objectContaining({ from: '/category/internal/', to: '/blog/category/internal/' })]));
+    expect(codes(published)).toEqual([]);
+    // A term that is gone, or a collection that is, leaves the old address leading nowhere.
+    const removed = run(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'internal' });
+    expect(codes(removed)).toEqual([['REDIRECT_PATH_MISSING', 'redirect:/category/internal/']]);
+    const gone = { ...s, collections: {} };
+    expect(codes(gone).filter(([c]) => c === 'REDIRECT_PATH_MISSING')).toEqual([
+      ['REDIRECT_PATH_MISSING', 'redirect:/category/internal/'],
+      ['REDIRECT_PATH_MISSING', 'redirect:/tag/plans/']
+    ]);
+  });
+
   it('leaves out of the published website every redirect that ends at a draft, directly or through others', () => {
     const s = site();
     const state = withRedirects(s, [
