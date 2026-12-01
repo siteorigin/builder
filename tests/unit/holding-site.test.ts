@@ -5,7 +5,7 @@
  * back as it was, each page's own Hide from search engines setting included.
  */
 import { describe, expect, it } from 'vitest';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { generateProject, liveRedirects, NOT_FOUND_COMPONENT, publishedState, siteEntries } from '@generator/index';
 import { generateHoldingPage, holdingLogo, holdingState, isHoldingWebsite, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { HOLDING_DEFAULTS, holdingStatus, holdingText, siteVisibility } from '@shared/site-visibility';
@@ -165,11 +165,12 @@ describe('Site visibility’s holding modes', () => {
     expect(drawn).toContain("import { asset as so_asset } from '$app/paths';");
     // Without the publisher's, the shared header's logo, found before the projection empties the header.
     const header = withLogo.site.shell.header;
-    const placed = Object.values(header.nodes).find((n) => n.kind === 'instance' && withLogo.components[n.definitionId]?.properties.logo?.type === 'image');
+    const placed = Object.values(header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && withLogo.components[n.definitionId]?.properties.logo?.type === 'image');
     expect(placed).toBeDefined();
+    const logoed: InstanceNode = { ...placed!, props: { ...placed!.props, logo: { assetId: 'img_logo', alt: 'Harbour mark' } } };
     const headerOnly: ProjectState = {
       ...withLogo,
-      site: { ...withLogo.site, identity: { ...withLogo.site.identity, logo: undefined }, shell: { ...withLogo.site.shell, header: { ...header, nodes: { ...header.nodes, [placed!.id]: { ...placed!, props: { ...(placed as { props: Record<string, unknown> }).props, logo: { assetId: 'img_logo', alt: 'Harbour mark' } } } as typeof placed } } } }
+      site: { ...withLogo.site, identity: { ...withLogo.site.identity, logo: undefined }, shell: { ...withLogo.site.shell, header: { ...header, nodes: { ...header.nodes, [logoed.id]: logoed } } } }
     };
     const projected = holdingState(publishedState(headerOnly));
     expect(projected.site.shell.header.rootIds).toEqual([]);
