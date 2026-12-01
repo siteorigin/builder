@@ -1917,9 +1917,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__binding = { ...window.__binding, id: 'hb_999999999999999999999999', siteId: 'other-site', siteName: 'Other', receipt: null }`);
     await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Other');
-    const anyway = page.getByTestId('publish-outcome').getByRole('button', { name: 'Publish anyway' });
-    expect(await anyway.getAttribute('aria-disabled')).toBe('true');
-    await anyway.click({ force: true });
+    // What was said of the target before is not said of this one, and offers nothing to publish anyway.
+    expect(await page.getByTestId('publish-anyway').count()).toBe(0);
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
 

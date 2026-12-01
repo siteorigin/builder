@@ -1500,7 +1500,7 @@ describe('publishing a full site (#2522, #2524)', () => {
   it('drops the other way’s receipt when both ways publish to the same site, which no longer serves it (#2530)', async () => {
     const node = await bound({ node: true, mode: 'static' });
     const owner = { projectId: node.c.snapshot()!.state.manifest.projectId, dir: node.dir };
-    const staticReceipt = { url: 'https://bookshop.netlify.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_static', kind: 'site' as const, mode: 'static' as const, forms: {} };
+    const staticReceipt = { url: 'https://bookshop.netlify.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_static', digest: 'a'.repeat(64), kind: 'site' as const, mode: 'static' as const, forms: {} };
     await writeDeployBinding(node.dir, owner, { ...node.binding, receipt: staticReceipt });
     const fullBound = await node.c.hostingSetBinding(netlifySite(node.binding.siteId, 'bookshop', 'full'));
     if (!fullBound.ok || !fullBound.binding) throw new Error('not bound');

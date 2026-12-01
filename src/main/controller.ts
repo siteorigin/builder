@@ -9044,7 +9044,7 @@ export class Controller {
           unchanged: {
             kind: bound.kind,
             last: async () => {
-              const now = await readDeployBinding(s.dir, owner).catch(() => null);
+              const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
               const receipt = now && sameTarget(now) ? now.receipt : null;
               compared.receipt = receipt && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? receipt : null;
               if (!compared.receipt) return null;
