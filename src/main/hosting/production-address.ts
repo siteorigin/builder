@@ -35,24 +35,31 @@ export function httpsProbe(get: typeof fetch = (input, init) => fetch(input, ini
   };
 }
 
+/** How many names are asked at once: a project with many domains does not run into the host's request limits. */
+const AT_ONCE = 4;
+
 /**
- * The first of `names`, in their order, that `serves`, or null when none does. All are asked at once, so a slow one
- * costs the others no time, and one further down is never waited for once an earlier one serves. With none serving, one
- * that could not be checked leaves the answer unknown, and its failure is thrown.
+ * The first of `names`, in their order, that `serves`, or null when none does. A few are asked at once, so a slow one
+ * costs those beside it no time, and one further down is never waited for once an earlier one serves. With none serving,
+ * one that could not be checked leaves the answer unknown, and its failure is thrown.
  */
 export async function firstServing(names: readonly string[], serves: HttpsProbe, signal?: AbortSignal): Promise<string | null> {
-  // Each failure is held from the start, so one nobody waits for is never left unhandled.
-  const answers = names.map((name) =>
-    (async () => serves(name, signal))().then(
-      (served) => ({ served, failed: false as const }),
-      (error: unknown) => ({ served: false, failed: true as const, error })
-    )
-  );
   let unknown: { error: unknown } | null = null;
-  for (const [i, answer] of answers.entries()) {
-    const a = await answer;
-    if (a.served) return names[i];
-    if (a.failed) unknown ??= a;
+  for (let from = 0; from < names.length; from += AT_ONCE) {
+    signal?.throwIfAborted();
+    const batch = names.slice(from, from + AT_ONCE);
+    // Each failure is held from the start, so one nobody waits for is never left unhandled.
+    const answers = batch.map((name) =>
+      (async () => serves(name, signal))().then(
+        (served) => ({ served, failed: false as const }),
+        (error: unknown) => ({ served: false, failed: true as const, error })
+      )
+    );
+    for (const [i, answer] of answers.entries()) {
+      const a = await answer;
+      if (a.served) return batch[i];
+      if (a.failed) unknown ??= a;
+    }
   }
   signal?.throwIfAborted();
   if (unknown) throw unknown.error;

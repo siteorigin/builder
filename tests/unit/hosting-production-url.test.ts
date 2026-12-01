@@ -255,6 +255,23 @@ describe('the HTTPS check', () => {
     expect(await firstServing(['pending.example'], probe)).toBeNull();
   });
 
+  it('asks a few names at a time, and goes on to the rest only when none of those serves', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `d${i}.example`);
+    let open = 0;
+    let most = 0;
+    const asked: string[] = [];
+    const probe = async (name: string) => {
+      asked.push(name);
+      most = Math.max(most, ++open);
+      await Promise.resolve();
+      open--;
+      return name === 'd5.example';
+    };
+    expect(await firstServing(names, probe)).toBe('d5.example');
+    expect(most).toBe(4);
+    expect(asked).toEqual(names.slice(0, 8));
+  });
+
   it('waits for no name further down once an earlier one serves', async () => {
     const probe = (name: string) => (name === 'first.example' ? Promise.resolve(true) : new Promise<boolean>(() => {}));
     expect(await firstServing(['first.example', 'stalled.example'], probe)).toBe('first.example');
