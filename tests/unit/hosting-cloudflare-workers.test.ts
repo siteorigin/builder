@@ -46,7 +46,7 @@ function setup() {
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop-static', subdomain: 'bookshop-static.pages.dev' }]);
   cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep });
+  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep, probe: cf.probe });
   return { cf, adapter, time };
 }
 
@@ -290,6 +290,8 @@ describe('publishing a full site to a Worker', () => {
       'POST /workers/assets/upload?base64=true',
       'PUT /workers/scripts/bookshop',
       'GET /workers/scripts/bookshop/deployments',
+      // The Worker has no domain of its own, so it is served at workers.dev.
+      'GET /workers/domains?service=bookshop',
       // workers.dev is turned on only once the new version is live, as its setting is then.
       'GET /workers/scripts/bookshop/subdomain',
       'POST /workers/scripts/bookshop/subdomain'
@@ -489,6 +491,122 @@ describe('a Worker’s workers.dev address', () => {
     expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address') });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
+  });
+});
+
+/** A custom domain on a Worker, as Cloudflare lists one once it is attached. */
+function attach(cf: ReturnType<typeof setup>['cf'], hostname: string, o: { service?: string; enabled?: boolean } = {}) {
+  const list = cf.workerDomains.get(ACCOUNT) ?? [];
+  cf.workerDomains.set(ACCOUNT, list);
+  list.push({ id: `dom-${list.length + 1}`, hostname, service: o.service ?? 'bookshop', environment: 'production', zone_id: 'z1', zone_name: 'example.com', cert_id: 'c1', enabled: o.enabled ?? true, previews_enabled: false });
+}
+
+const routePosts = (cf: ReturnType<typeof setup>['cf']) => cf.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/subdomain'));
+
+describe('a Worker served at its own domain (#2647)', () => {
+  it('is published to that address, with workers.dev left off as the author left it', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    attach(cf, 'example.com');
+    attach(cf, 'shop.example.com', { enabled: false });
+    attach(cf, 'other.example.com', { service: 'agency' });
+    cf.serving.add('www.example.com').add('example.com').add('shop.example.com').add('other.example.com');
+    const outcome = await deploy(adapter).run;
+    // The shortest of the Worker's own live domains; one turned off, and another Worker's, are never its address.
+    expect(outcome).toEqual({ deployId: w.deployments[0].id, url: 'https://example.com/' });
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+    expect(cf.probed.sort()).toEqual(['example.com', 'www.example.com']);
+    // Nothing of the domain's zone is read while publishing: the token needs no zone permission to publish.
+    expect(cf.requests.some((r) => r.path.startsWith('/zones'))).toBe(false);
+  });
+
+  it('is published to that address with workers.dev left on when the author has it on', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    w.route = { enabled: true, previews_enabled: true };
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route).toEqual({ enabled: true, previews_enabled: true });
+    expect(routePosts(cf)).toHaveLength(0);
+  });
+
+  it('prefers the shortest domain that serves, and never one that does not', async () => {
+    const { cf, adapter } = await withWorker();
+    attach(cf, 'aa.example.com');
+    attach(cf, 'b.example.com');
+    attach(cf, 'shop.example.com');
+    cf.serving.add('aa.example.com').add('shop.example.com');
+    // The shortest, b.example.com, does not answer yet; of those that do, the shortest.
+    expect((await deploy(adapter).run).url).toBe('https://aa.example.com/');
+    cf.serving.add('b.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://b.example.com/');
+  });
+
+  it('keeps workers.dev off while the domain’s certificate is issued, and is published to that domain', async () => {
+    for (const pending of ['not serving yet', 'no answer in time'] as const) {
+      const { cf, adapter } = await withWorker();
+      const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+      // Attached just before the first publish: the new Worker's workers.dev route is off.
+      attach(cf, 'www.example.com');
+      if (pending === 'no answer in time') cf.unanswered.add('www.example.com');
+      expect((await deploy(adapter).run).url, pending).toBe('https://www.example.com/');
+      expect(w.route.enabled, pending).toBe(false);
+      expect(routePosts(cf), pending).toHaveLength(0);
+    }
+  });
+
+  it('is published to workers.dev while the domain does not serve yet, when the author has workers.dev on as the publish ends', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    w.route = { enabled: true, previews_enabled: false };
+    expect((await deploy(adapter).run).url).toBe('https://bookshop.bookshop-team.workers.dev/');
+
+    // Turned off at Cloudflare while the publish uploads: workers.dev is not its address, and stays off.
+    cf.hook = (r) => {
+      if (r.path.endsWith('/assets-upload-session')) w.route = { enabled: false, previews_enabled: false };
+      return undefined;
+    };
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+  });
+
+  it('leaves workers.dev off when the domains cannot be listed, saying the new version is live', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    cf.hook = (r) => (r.path.includes('/workers/domains') ? refusal(400, 10000, 'Cannot list domains') : undefined);
+    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare') });
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+    expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
+
+    // With workers.dev on, that is its address.
+    w.route = { enabled: true, previews_enabled: false };
+    expect((await deploy(adapter).run).url).toBe('https://bookshop.bookshop-team.workers.dev/');
+  });
+
+  it('counts a domain whose row Cloudflare sends without a readable ID as the Worker’s own', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    cf.workerDomains.get(ACCOUNT)![0].id = 'not an id!';
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route.enabled).toBe(false);
+  });
+
+  it('still goes live at the domain when the token cannot read zones', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.zones.set(ACCOUNT, [{ id: 'z1', name: 'example.com', status: 'active' }]);
+    cf.zonesDenied.add(ACCOUNT);
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
   });
 });
 

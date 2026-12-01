@@ -9,6 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import { CLOUDFLARE_API } from '../../src/main/hosting/cloudflare';
+import type { HttpsProbe } from '../../src/main/hosting/production-address';
 
 export interface FakeRequest {
   method: string;
@@ -29,6 +30,19 @@ export interface FakeWorker {
   route: { enabled: boolean; previews_enabled: boolean };
   secrets: Map<string, string>;
 }
+
+/** A Worker's custom domain, as Cloudflare lists one: it says nothing of its certificate. */
+export type FakeWorkerDomain = {
+  id: string;
+  hostname: string;
+  service: string;
+  environment: string;
+  zone_id: string;
+  zone_name: string;
+  cert_id: string;
+  enabled: boolean;
+  previews_enabled: boolean;
+};
 
 export interface FakeProject {
   name: string;
@@ -84,6 +98,16 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     bucketSize: 2,
     /** Modules the Workers runtime does not have: a version importing one is refused as Cloudflare refuses it. */
     missingModules: new Set<string>(),
+    /** The zones (domains whose DNS Cloudflare manages) on each account, by account: `pending` until the nameservers move. */
+    zones: new Map<string, { id: string; name: string; status: 'active' | 'pending' | 'initializing' | 'moved' }[]>(),
+    /** Accounts whose zones the token may not read (no Zone › Zone › Read). */
+    zonesDenied: new Set<string>(),
+    /** The host names that answer over HTTPS, and those that give no answer in time: the probe the adapter is given asks these. */
+    serving: new Set<string>(),
+    unanswered: new Set<string>(),
+    /** Every host name the probe was asked about. */
+    probed: [] as string[],
+    probe: null as unknown as HttpsProbe,
     /** The completion tokens given, with the manifest each names. */
     completions: new Map<string, Record<string, { hash: string; size: number }>>(),
     requests: [] as FakeRequest[],
@@ -119,6 +143,14 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
         .finally(() => signal.removeEventListener('abort', stop));
     });
   }) as typeof fetch;
+
+  cf.probe = async (hostname, signal) => {
+    if (signal?.aborted) throw aborted();
+    cf.probed.push(hostname);
+    if (cf.serving.has(hostname)) return true;
+    if (cf.unanswered.has(hostname)) throw new Error(`${hostname} did not answer in time`);
+    return false;
+  };
 
   /** A page of `items`, said as accounts say it (by count) or as projects do (with the number of pages). */
   const page = <T>(items: T[], query: URLSearchParams, withPages: boolean) => {
@@ -166,9 +198,35 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       const sub = cf.workerSubdomains.get(account);
       return sub ? envelope({ subdomain: sub }) : refusal(404, 10007, 'workers.api.error.subdomain_not_found');
     }
-    if (rest === '/domains' && req.method === 'GET') {
-      const service = new URLSearchParams(req.path.split('?')[1] ?? '').get('service');
-      return envelope((cf.workerDomains.get(account) ?? []).filter((d) => !service || d.service === service));
+    const domains = cf.workerDomains.get(account) ?? [];
+    cf.workerDomains.set(account, domains);
+    if (rest.split('?')[0] === '/domains') {
+      const query = new URLSearchParams(rest.split('?')[1] ?? '');
+      if (req.method === 'GET') {
+        const keep = (d: Record<string, unknown>) => ['service', 'hostname', 'zone_id', 'zone_name', 'environment'].every((k) => !query.has(k) || String(d[k]) === query.get(k));
+        return envelope(domains.filter(keep));
+      }
+      if (req.method === 'PUT') {
+        const b = (req.json ?? {}) as { hostname?: string; service?: string; zone_id?: string; environment?: string };
+        if (typeof b.hostname !== 'string' || typeof b.service !== 'string') return refusal(400, 10000, 'hostname and service are required.');
+        if (!scripts.has(b.service)) return noScript();
+        const zone = (cf.zones.get(account) ?? []).filter((z) => b.hostname === z.name || b.hostname!.endsWith(`.${z.name}`)).sort((x, y) => y.name.length - x.name.length)[0];
+        if (!zone || (b.zone_id !== undefined && b.zone_id !== zone.id)) return refusal(400, 100116, 'Hostname does not belong to a zone on this account.');
+        if (zone.status !== 'active') return refusal(400, 100117, 'The zone is not active.');
+        // Cloudflare's PUT is keyed by host name: one on another Worker is moved to this one.
+        const was = domains.findIndex((d) => d.hostname === b.hostname);
+        const d: FakeWorkerDomain = { id: was >= 0 ? String(domains[was].id) : `dom-${hex().slice(0, 12)}`, hostname: b.hostname, service: b.service, environment: b.environment ?? 'production', zone_id: zone.id, zone_name: zone.name, cert_id: `cert-${hex().slice(0, 12)}`, enabled: true, previews_enabled: false };
+        if (was >= 0) domains[was] = d;
+        else domains.push(d);
+        return envelope(d);
+      }
+    }
+    const dm = rest.match(/^\/domains\/([^/?]+)$/);
+    if (dm && req.method === 'DELETE') {
+      const i = domains.findIndex((d) => d.id === dm[1]);
+      if (i < 0) return refusal(404, 100114, 'Domain not found.');
+      domains.splice(i, 1);
+      return envelope(null);
     }
     if (rest === '/scripts' && req.method === 'GET') return envelope([...scripts.keys()].map((id) => ({ id, created_on: '2026-11-01T00:00:00Z', modified_on: '2026-11-02T00:00:00Z', etag: `etag-${id}` })));
     const m = rest.match(/^\/scripts\/([^/]+)(\/.*)?$/);
@@ -273,7 +331,21 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (path === '/accounts' && req.method === 'GET') return page(cf.accounts, query, false);
     if ((m = path.match(/^\/accounts\/([^/]+)\/workers(\/.*)$/))) {
       if (!cf.accounts.some((a) => a.id === m![1])) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
-      return workersAnswer(req, m[1], m[2]);
+      return workersAnswer(req, m[1], `${m[2]}${q ? `?${q}` : ''}`);
+    }
+    if (path === '/zones' && req.method === 'GET') {
+      // As Cloudflare filters: by the account, and by the exact name.
+      const account = query.get('account.id');
+      if (account ? cf.zonesDenied.has(account) : cf.zonesDenied.size) return denied();
+      const all = [...cf.zones.entries()].filter(([a]) => !account || a === account);
+      const zones = all.flatMap(([a, list]) => list.map((z) => ({ id: z.id, name: z.name, status: z.status, account: { id: a, name: cf.accounts.find((x) => x.id === a)?.name ?? a } })));
+      return page(zones.filter((z) => !query.has('name') || z.name === query.get('name')), query, true);
+    }
+    if ((m = path.match(/^\/zones\/([^/]+)$/)) && req.method === 'GET') {
+      const found = [...cf.zones.entries()].flatMap(([a, list]) => list.map((z) => ({ a, z }))).find((x) => x.z.id === m![1]);
+      if (!found) return refusal(404, 7003, 'Could not route to /zones, perhaps your object identifier is invalid?');
+      if (cf.zonesDenied.has(found.a)) return denied();
+      return envelope({ id: found.z.id, name: found.z.name, status: found.z.status, account: { id: found.a } });
     }
     if ((m = path.match(/^\/accounts\/([^/]+)\/pages\/projects$/))) {
       const account = cf.accounts.find((a) => a.id === m![1]);

@@ -500,7 +500,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+    // A Worker's own domains are Workers custom domains (#2647); a Pages project's are attached at Cloudflare (#2646).
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: true } } },
     verifyToken,
     listSites,
     createSite,
@@ -509,6 +510,10 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv,
-    checkTarget
+    checkTarget,
+    addDomain: workers.addDomain,
+    listDomains: workers.listDomains,
+    getDomain: workers.getDomain,
+    removeDomain: workers.removeDomain
   };
 }
