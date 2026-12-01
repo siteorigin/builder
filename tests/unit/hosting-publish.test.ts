@@ -12,7 +12,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOSTING_CANCELLED, HOSTING_OUTCOME_UNKNOWN } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN } from '@shared/hosting';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -571,6 +571,21 @@ describe('publishing straight to a host', () => {
     c.hostingProviders = {};
     expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'unavailable' });
     expect(env.builds).toBe(0);
+  });
+
+  it('builds nothing from a project changed since the revision Publish changes checked, and publishes the one it checked (#2650)', async () => {
+    const { c, host, binding } = await bound();
+    const checked = c.snapshot()!.revision;
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    expect(c.snapshot()!.revision).not.toBe(checked);
+    const stale = await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'p-stale', checked });
+    expect(stale).toMatchObject({ ok: false, code: 'busy', message: HOSTING_CHANGED_SINCE_CHECKS });
+    expect(host.deploys).toEqual([]);
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'p-bad', checked: -1 })).toMatchObject({ ok: false, code: 'invalid' });
+    const r = await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'p-now', checked: c.snapshot()!.revision });
+    expect(r).toMatchObject({ ok: true });
+    expect(host.deploys).toHaveLength(1);
   });
 
   it('refuses a website holding the token in one of its files, uploading nothing', async () => {
@@ -2293,13 +2308,13 @@ describe('whether the live site is up to date (#2649)', () => {
 
   it('goes from never published to live, to changes not published after an edit, and lists a version for every delivery', async () => {
     const { c, dir } = await bound();
-    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop' });
+    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: 'bookshop' } });
     expect(published(c)).toEqual([]);
 
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.warnings.join(' ')).not.toContain('Saved versions');
-    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, publishedAt: first.receipt.publishedAt });
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String) }, publishedAt: first.receipt.publishedAt });
     expect(published(c)).toEqual([ROW]);
     const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
 

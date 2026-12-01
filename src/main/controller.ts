@@ -93,6 +93,7 @@ import {
   type HostingSetEnvResult,
   type HostingTargetKind,
   HOSTING_CANCELLED,
+  HOSTING_CHANGED_SINCE_CHECKS,
   HOSTING_CONNECTION_ID_RE,
   HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
@@ -559,6 +560,8 @@ interface DeployRun {
   /** What builds a full site for the host (Controller.hostingServerBuilder), as it was when the publish began. */
   server: HostingServerBuilder | null;
   handoff: DeployHandoff;
+  /** The revision a publish's checks ran on (HostingPublishRequest.checked): a snapshot of another is not built. */
+  checked?: number;
 }
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
@@ -9150,6 +9153,8 @@ export class Controller {
     const mode = r.mode;
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
+    if (r.checked !== undefined && !(typeof r.checked === 'number' && Number.isSafeInteger(r.checked) && r.checked >= 0)) return fail('invalid', 'That is not a revision of the project.');
+    const checked = r.checked as number | undefined;
     if (r.replaceLive !== undefined && !opaqueOk(r.replaceLive)) return fail('invalid', 'That is not a deployment at the host.');
     const published = r.published as string[] | undefined;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
@@ -9393,10 +9398,11 @@ export class Controller {
       if (signal.aborted || this.session !== s) return stopped();
       // The version of what is sent, captured as it is staged and listed once the host has it.
       const held: Array<() => void> = [];
-      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy } })).finally(() => held.forEach((release) => release()));
+      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy, ...(checked !== undefined ? { checked } : {}) } })).finally(() => held.forEach((release) => release()));
       if (outcome.result) return outcome.result;
       if (signal.aborted) return stopped();
       if (built.message === HOSTING_WANTS_FULL || built.message === HOSTING_WANTS_STATIC) return fail('unsupported-target', built.message);
+      if (built.message === HOSTING_CHANGED_SINCE_CHECKS) return fail('busy', built.message);
       return fail('build-failed', redact(built.message), { warnings: built.warnings.map(redact), ...(built.details ? { details: redact(built.details) } : {}) });
     } catch (e) {
       return fail('failed', redact(`The website could not be published: ${e instanceof Error ? e.message : String(e)}`));
@@ -9941,6 +9947,8 @@ export class Controller {
     // anything the build would say about the site without it.
     if (opts.review && (snap.review ? snap.review.shown.pages.size + snap.review.shown.entries.size : 0) < draftCount(opts.reviewDrafts)) return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
     const { revision } = snap;
+    // Publish changes ran its checks on one revision (#2650): a project changed since then goes nowhere unchecked.
+    if (opts.deploy?.checked !== undefined && revision !== opts.deploy.checked) return { ok: false, message: HOSTING_CHANGED_SINCE_CHECKS, warnings: [] };
     const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });

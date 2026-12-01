@@ -127,6 +127,8 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         { type: 'separator' },
         // Publish opens the Publish dialog as the toolbar's Publish does, on its shortcut; Export opens it on Export files (#2497).
         { id: 'publish', label: 'Publish…', accelerator: 'CmdOrCtrl+E', enabled: projectOpen, click: send('publish') },
+        // Publish Changes publishes to the project's host in one click, as the toolbar's Publish changes does (#2650).
+        { id: 'publish-changes', label: 'Publish Changes', accelerator: 'CmdOrCtrl+Shift+E', enabled: projectOpen, click: send('publish-changes') },
         { id: 'export', label: 'Export…', enabled: projectOpen, click: send('export') },
         // A copy is of this computer's own project, never of the host's in another's live session.
         { id: 'duplicate-project', label: 'Duplicate Project…', enabled: projectOpen && !remoteActive, click: send('duplicate-project') },

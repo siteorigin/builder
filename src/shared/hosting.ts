@@ -525,6 +525,11 @@ export interface HostingPublishRequest {
   id?: string;
   published?: string[];
   /**
+   * The project's revision its checks ran on (Publish changes, #2650): one changed since, before the build copies it,
+   * is not published, so nothing goes out that those checks didn't see.
+   */
+  checked?: number;
+  /**
    * The deployment live at the target that the author confirmed replacing (HostingLiveFailure.live.deployId, #2656):
    * the publish goes over that one deployment, and still stops for any other.
    */
@@ -535,6 +540,9 @@ export interface HostingPublishRequest {
 export interface HostingSetBindingOptions {
   replaceLive?: string;
 }
+
+/** What a publish says when the project changed between its checks and the build copying it (HostingPublishRequest.checked). */
+export const HOSTING_CHANGED_SINCE_CHECKS = 'The project changed after its checks ran, so nothing was published. Publish again to check and publish the latest changes.';
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */
 export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';

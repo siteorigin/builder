@@ -1,0 +1,437 @@
+/**
+ * Publish changes (#2650): the toolbar's one-click publish to the project's host runs the Publish dialog's own checks,
+ * opens the dialog at anything in its way instead of publishing, and otherwise publishes to the bound site through the
+ * one publish run the dialog shares, which it can call off.
+ */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import type { HostingBinding, HostingPublishRequest, HostingPublishResult } from '@shared/hosting';
+import type { ProjectState } from '@shared/types';
+
+type Listener = (payload: unknown) => void;
+const listeners = new Map<string, Set<Listener>>();
+const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((cb) => cb(payload));
+const BINDING: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null } as unknown as HostingBinding;
+const CONNECTION = { provider: 'netlify', available: true, connected: true, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } };
+
+/** What the main process answers, set by each test; publishes are held until the test settles them. */
+const host = {
+  binding: BINDING as HostingBinding | null,
+  routes: [] as string[],
+  holdEndpoints: false,
+  holdBinding: false,
+  releaseBinding: null as null | (() => void),
+  /** A full site's variables on the host (#2526). */
+  env: { ok: true, variables: [] } as unknown,
+  releaseEndpoints: null as null | (() => void),
+  publishes: [] as HostingPublishRequest[],
+  settle: null as null | ((r: HostingPublishResult) => void),
+  cancels: [] as string[]
+};
+
+vi.stubGlobal('window', {
+  builder: {
+    platform: 'darwin',
+    on: (channel: string, cb: Listener) => {
+      if (!listeners.has(channel)) listeners.set(channel, new Set());
+      listeners.get(channel)!.add(cb);
+      return () => listeners.get(channel)!.delete(cb);
+    },
+    project: {
+      saveLocalState: async () => undefined,
+      hostingStatus: async () => ({ ok: true, connections: [CONNECTION] }),
+      hostingBinding: () =>
+        new Promise((resolve) => {
+          const answer = () => resolve({ ok: true, binding: host.binding });
+          if (host.holdBinding) host.releaseBinding = answer;
+          else answer();
+        }),
+      hostingEnv: async () => host.env,
+      staticExportEndpoints: () =>
+        new Promise((resolve) => {
+          const answer = () => resolve({ ok: true, routes: host.routes, complete: true });
+          if (host.holdEndpoints) host.releaseEndpoints = answer;
+          else answer();
+        }),
+      hostingPublish: (request: HostingPublishRequest) =>
+        new Promise((resolve) => {
+          host.publishes.push(request);
+          host.settle = resolve;
+        }),
+      hostingCancel: async (id: string) => {
+        host.cancels.push(id);
+        return 'cancelled';
+      }
+    }
+  },
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
+// Nothing is being typed, unless a test says a change couldn't be saved: the edits are settled at once.
+const unsaved = { problems: [] as string[] };
+vi.mock('../../src/renderer/src/lib/leave', async (original) => ({ ...(await original<object>()), settleEdits: async () => ({ problems: unsaved.problems, finish: () => undefined }) }));
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the renderer is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
+type Outcome = { kind: string; code?: string; message?: string; details?: string; [k: string]: unknown };
+type RunView = { id: string; opening: string; source: string; busy: boolean; host: string; provider: string | null; stopping: boolean; progress: { stage: string; done?: number } | null; outcome: Outcome | null };
+type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingRun: RunView | null; snapshot: any; keptSamples: string[] };
+type Stop = { at: string; kind: 'blocker' | 'review' };
+const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
+let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
+let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown };
+let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void };
+let readiness: {
+  publishStops: (f: Record<string, unknown>) => Stop[];
+  publishStopsNow: (s: unknown, host?: string) => Stop[];
+  websiteReadiness: (s: ProjectState, today: string) => { held: string | null; samples: Array<{ value: string }>; [k: string]: unknown };
+  contentFacts: (r: unknown, kept: string[]) => { samples: number; [k: string]: unknown };
+  heldBackOf: (s: unknown) => boolean;
+};
+let clean: ProjectState;
+
+beforeAll(async () => {
+  store = await load('../../src/renderer/src/store');
+  run = await load('../../src/renderer/src/lib/hosting-run');
+  changes = await load('../../src/renderer/src/lib/publish-changes');
+  readiness = await load('../../src/renderer/src/lib/publish-readiness');
+  clean = createStarterState('blank', 'Bookshop', false);
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i++) await tick();
+  expect(check()).toBe(true);
+};
+
+/** The editor with `state` open, its host bound as the toolbar says (#2649). */
+const open = (state: ProjectState = clean, extra: Record<string, unknown> = {}) =>
+  store.setState({
+    modal: null,
+    publishOpen: false,
+    hostingRun: null,
+    keptSamples: [],
+    runStatus: null,
+    runtime: { state: 'ready' },
+    snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' } }, ...extra }
+  } as never);
+
+beforeEach(async () => {
+  // A run a test left under way ends before the next.
+  host.holdEndpoints = host.holdBinding = false;
+  host.releaseEndpoints?.();
+  host.releaseBinding?.();
+  host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
+  await until(() => !run.hostingRunBusy());
+  unsaved.problems = [];
+  Object.assign(host, { binding: BINDING, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [] });
+});
+
+describe('the checks Publish changes and the dialog share', () => {
+  it('lists what stops a publish before what to review, in the dialog’s order', () => {
+    const none = { readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, draftsStopWebsite: false, forms: 0, search: false, samples: 0, notices: 0 };
+    expect(readiness.publishStops(none)).toEqual([]);
+    expect(readiness.publishStops({ ...none, samples: 2, draftsStopWebsite: true, aiBusy: true }).map((s) => [s.at, s.kind])).toEqual([
+      ['ai', 'blocker'],
+      ['draft-links', 'blocker'],
+      ['samples', 'review']
+    ]);
+    // Read-only says it for itself: the AI's note is not added to it.
+    expect(readiness.publishStops({ ...none, readOnly: true, aiBusy: true }).map((s) => s.at)).toEqual(['read-only']);
+    expect(readiness.publishStops({ ...none, forms: 1, search: true, notices: 1 }).map((s) => s.at)).toEqual(['forms', 'search', 'notices']);
+  });
+
+  it('leaves sample details kept on purpose out, and counts a file changed outside the app or a missing code file', () => {
+    const business = createStarterState('business', 'Studio', false);
+    const r = readiness.websiteReadiness(business, '2026-12-01');
+    expect(r.samples.length).toBeGreaterThan(0);
+    expect(readiness.contentFacts(r, []).samples).toBe(r.samples.length);
+    expect(readiness.contentFacts(r, r.samples.map((g) => g.value)).samples).toBe(0);
+    expect(readiness.heldBackOf({ conflicts: [], diagnostics: [] })).toBe(false);
+    expect(readiness.heldBackOf({ conflicts: [{ path: 'x' }], diagnostics: [] } as never)).toBe(true);
+    expect(readiness.heldBackOf({ conflicts: [], diagnostics: [{ code: 'CODE_SOURCE_MISSING' }] } as never)).toBe(true);
+  });
+
+  it('counts a form whose service can’t work on the host it publishes to, as Publish to web names it (#2657)', async () => {
+    const { installComponent, makeInstance } = await load('../../src/engine/install');
+    const { applyOperations } = await load('../../src/engine/apply');
+    const s: ProjectState = applyOperations(clean, [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+    const node = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'netlify', formName: 'enquiries' });
+    s.pages.pg_lookbook.nodes[node.id] = node;
+    s.pages.pg_lookbook.rootIds.push(node.id);
+    open(s);
+    const on = (host?: string) => readiness.publishStopsNow(store.getState(), host).map((x: Stop) => x.at);
+    expect(on('netlify')).toEqual([]);
+    expect(on('cloudflare')).toEqual(['forms']);
+    // Not known yet (the toolbar's first check, before the target is read): nothing of the host is said.
+    expect(on()).toEqual([]);
+  });
+
+  it('finds nothing in the way of a blank site', () => {
+    open();
+    expect(readiness.publishStopsNow(store.getState())).toEqual([]);
+  });
+});
+
+describe('Publish changes', () => {
+  it('publishes to the bound site in one click, says its stages, and shows the live address', async () => {
+    open();
+    changes.publishChanges();
+    expect(store.getState().publishOpen).toBe('focus');
+    expect(store.getState().hostingRun).toMatchObject({ source: 'toolbar', busy: true, host: 'Netlify' });
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0]).toMatchObject({ bindingId: BINDING.id, mode: 'static', published: expect.arrayContaining([clean.site.homePageId]) });
+    // A second click, or the shortcut again, shows the same publish and starts none.
+    changes.publishChanges();
+    await tick();
+    expect(host.publishes).toHaveLength(1);
+    emit('hosting:progress', { id: host.publishes[0].id, stage: 'upload', done: 2, total: 5 });
+    expect(store.getState().hostingRun?.progress).toMatchObject({ stage: 'upload', done: 2 });
+    // Another publish's stages say nothing here.
+    emit('hosting:progress', { id: 'someone-else', stage: 'build' });
+    expect(store.getState().hostingRun?.progress?.stage).toBe('upload');
+    const receipt = { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' };
+    host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    await until(() => !store.getState().hostingRun?.busy);
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Netlify', siteName: 'bookshop' });
+    expect(store.getState().modal).toBeNull();
+  });
+
+  it('opens the dialog, as before, without a host to publish to', async () => {
+    open(clean, { publishStatus: null });
+    expect(changes.publishesInOneClick(store.getState())).toBe(false);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    // A Git repository is published from the dialog.
+    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main' } });
+    expect(changes.publishesInOneClick(store.getState())).toBe(false);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('opens the dialog at the first thing in its way instead of publishing', async () => {
+    const business = createStarterState('business', 'Studio', false);
+    open(business);
+    const first = readiness.publishStopsNow(store.getState())[0];
+    expect(first?.kind).toBe('review');
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: first.at });
+    expect(store.getState().hostingRun).toBeNull();
+    // A blocker comes first: the AI at work.
+    open(business, { aiBusy: true });
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'ai' });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('stops at an endpoint a static site’s build would stop at, found once the edits are saved', async () => {
+    open();
+    host.routes = ['/api/contact'];
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'endpoints' });
+    expect(store.getState().hostingRun).toBeNull();
+    expect(store.getState().publishOpen).toBe(false);
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('reviews a full site’s variables in the dialog first when the host lacks one, or can’t say (#2526)', async () => {
+    const full = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
+    host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
+    host.env = { ok: true, variables: [{ name: 'SET_KEY', host: true, local: false }, { name: 'API_KEY', host: false, local: true }] };
+    open(full);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    host.env = { ok: false, code: 'failed', message: 'Netlify did not answer.' };
+    open(full);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    expect(host.publishes).toHaveLength(0);
+    // Every variable set there: it publishes.
+    host.env = { ok: true, variables: [{ name: 'API_KEY', host: true, local: false }] };
+    open(full);
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0]).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+  });
+
+  it('checks the site in the dialog when the binding is not the one the toolbar names, or can’t be published to', async () => {
+    open();
+    host.binding = { ...BINDING, id: 'hb_ffffffffffffffffffffffff' } as HostingBinding;
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    open();
+    host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('is called off before the main process is asked, and then never asks it', async () => {
+    open();
+    host.holdEndpoints = true;
+    changes.publishChanges();
+    await until(() => host.releaseEndpoints !== null);
+    run.cancelHostingRun();
+    expect(store.getState().hostingRun?.stopping).toBe(true);
+    host.releaseEndpoints!();
+    await until(() => !run.hostingRunBusy());
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'cancelled' });
+    expect(host.publishes).toHaveLength(0);
+    expect(host.cancels).toHaveLength(0);
+  });
+
+  it('is called off by its ID once asked, and says a failure with its message', async () => {
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    // The dialog going lets go of its own publish only: this one keeps going.
+    run.releaseDialogRun();
+    expect(run.hostingRunBusy()).toBe(true);
+    run.cancelHostingRun();
+    await until(() => host.cancels.length === 1);
+    expect(host.cancels).toEqual([host.publishes[0].id]);
+    host.settle!({ ok: false, code: 'cancelled', message: 'Publishing was canceled.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'cancelled', message: 'Publishing was canceled.' });
+
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 2);
+    host.settle!({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500' });
+    await until(() => !run.hostingRunBusy());
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'failed', code: 'failed', message: 'Netlify refused the upload.', details: 'HTTP 500' });
+    // Open details: the dialog opens at that failure, kept for it.
+    const outcome = store.getState().hostingRun!.outcome!;
+    run.keepOutcome('w1', outcome);
+    changes.openPublishDialog('outcome');
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'outcome' });
+    expect(run.keptOutcome('w1')).toBe(outcome);
+    expect(run.keptOutcome('w2')).toBeNull();
+    // A refused token is kept with the host and the way it was refused for, for the dialog to show it so.
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 3);
+    host.settle!({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    const refused = store.getState().hostingRun!.outcome!;
+    expect(refused).toMatchObject({ kind: 'failed', code: 'auth-rejected', mode: 'static' });
+    run.keepOutcome('w1', refused, 'netlify');
+    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static' });
+    run.keepOutcome('w1', outcome, 'netlify');
+    expect(run.keptRefusal('w1')).toBeNull();
+  });
+
+  it('publishes to the host the project is bound to though a Git repository was published to last', async () => {
+    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' } } });
+    expect(changes.publishesInOneClick(store.getState())).toBe(true);
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0].bindingId).toBe(BINDING.id);
+  });
+
+  it('builds only the revision its checks ran on, checked last once every read has landed', async () => {
+    open();
+    host.holdEndpoints = true;
+    changes.publishChanges();
+    await until(() => host.releaseEndpoints !== null);
+    // A change saved while the endpoints were read: the checks run on it, and it is the revision asked for.
+    const business = createStarterState('business', 'Studio', false);
+    store.setState({ snapshot: { ...store.getState().snapshot!, state: business, revision: 2 } });
+    host.releaseEndpoints!();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toMatchObject({ kind: 'export', focus: readiness.publishStopsNow(store.getState())[0].at });
+    expect(host.publishes).toHaveLength(0);
+    host.holdEndpoints = false;
+    open();
+    store.setState({ snapshot: { ...store.getState().snapshot!, revision: 7 } });
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0].checked).toBe(7);
+  });
+
+  it('says it was called off when Cancel publish came while the target was read, whatever the read found', async () => {
+    open();
+    host.holdBinding = true;
+    host.binding = null;
+    changes.publishChanges();
+    await until(() => host.releaseBinding !== null);
+    run.cancelHostingRun();
+    host.releaseBinding!();
+    await until(() => !run.hostingRunBusy());
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'cancelled' });
+    expect(store.getState().modal).toBeNull();
+  });
+
+  it('shows a change that couldn’t be saved, even when the popover was put away', async () => {
+    open();
+    unsaved.problems = ['The page title is too long.'];
+    changes.publishChanges();
+    store.setState({ publishOpen: false });
+    await until(() => !run.hostingRunBusy());
+    await until(() => store.getState().publishOpen === 'quiet');
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'failed', code: 'not-started' });
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('opens a read-only project’s dialog at why, and does nothing over another dialog', () => {
+    // As main sends a read-only project: no publishing status.
+    open(clean, { readOnly: { reason: 'Another window has this project open.', canUnlock: false }, publishStatus: undefined });
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'read-only' });
+    for (const modal of [{ kind: 'settings' }, { kind: 'health' }, { kind: 'export', tab: 'files' }]) {
+      open();
+      store.setState({ modal });
+      changes.publishChanges();
+      expect(store.getState().modal).toEqual(modal);
+    }
+    expect(store.getState().hostingRun).toBeNull();
+  });
+
+  it('lets go of a publish still being checked for a project closed since, so the next project’s publishes', async () => {
+    open();
+    host.holdBinding = true;
+    changes.publishChanges();
+    await until(() => host.releaseBinding !== null);
+    const stale = host.releaseBinding!;
+    host.holdBinding = false;
+    open(clean, { workspaceKey: 'w2' });
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    stale();
+    await tick();
+    expect(host.publishes).toHaveLength(1);
+    expect(store.getState().hostingRun?.opening).toBe('w2');
+  });
+
+  it('reviews nothing of the whole site’s pages while Coming soon is on, but still its contact details', () => {
+    const business = createStarterState('business', 'Studio', false);
+    for (const visibility of ['coming-soon', 'maintenance']) {
+      const r = readiness.websiteReadiness({ ...business, site: { ...business.site, visibility } } as ProjectState, '2026-12-01');
+      expect(r.held).toBe(visibility);
+      const facts = readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], searchNote: { message: 'y' }, noticeNotes: [{ message: 'z' }] }, []);
+      expect(facts).toMatchObject({ forms: 0, search: false, notices: 0, draftsStopWebsite: false });
+      expect(facts.samples).toBe(r.samples.length);
+    }
+    // Public: every item counts.
+    const r = readiness.websiteReadiness(business, '2026-12-01');
+    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }] }, []).forms).toBe(1);
+  });
+
+  it('says nothing of a publish for a project closed while it ran', async () => {
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    store.setState({ snapshot: { ...store.getState().snapshot!, workspaceKey: 'w2' } });
+    host.settle!({ ok: false, code: 'closed', message: 'The project was closed before it was published.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    expect(store.getState().hostingRun).toBeNull();
+    expect(store.getState().publishOpen).toBe('focus');
+  });
+});

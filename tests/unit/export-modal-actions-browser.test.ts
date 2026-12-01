@@ -55,6 +55,11 @@ const ENTRY = [
   `import { registerFlush } from ${renderer('lib/pending')};`,
   'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
   // The project changed meanwhile (by a collaborator, say), for a test to send.
+  // Publish changes from the toolbar (#2650), the dialog opened at what it found, and Open details' kept outcome.
+  `import { publishChanges } from ${renderer('lib/publish-changes')};`,
+  `import { keepOutcome } from ${renderer('lib/hosting-run')};`,
+  'window.__publishChanges = publishChanges; window.__keepOutcome = keepOutcome; window.__store = useStore;',
+  'window.__reopenAt = (focus) => { draw(false); flushSync(() => useStore.setState({ modal: { kind: "export", focus } })); draw(true); };',
   "window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));",
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
   'window.__getProject = () => useStore.getState().snapshot.state;',
@@ -2122,6 +2127,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const place = (name: string) => row(name).getAttribute('data-place');
     const envCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'setEnv')");
 
+    it('opens from Publish changes at the first variable the host lacks, once they are read (#2650)', async () => {
+      await open({ state: full(), setup: ENV, ask: { kind: 'export', focus: 'env' } });
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name`)).toBe('LOCAL_KEY');
+    });
+
     it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
       await open({ state: full(), setup: ENV });
       await expect.poll(() => place('MISSING_B')).toBe('none');
@@ -3075,5 +3085,93 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     await netlify().getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  describe('Publish changes (#2650)', () => {
+    /** The toolbar's state of the bound host, as the main process says it (#2649), naming the binding the bridge has. */
+    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' } } } }))`;
+    const focused = () => page.evaluate(`(() => { const a = document.activeElement; return a?.closest('[data-testid]')?.dataset.testid ?? a?.tagName; })()`);
+
+    it('opens at the sample details to review, open, with focus on the first choice', async () => {
+      await open({ state: createStarterState('business', 'Test Studio', false), ask: { kind: 'export', focus: 'samples' } });
+      await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('[data-testid="export-sample-contacts"] .export-samples-list')`)).toBe(true);
+      expect(await page.locator('.export-samples-list').isHidden()).toBe(false);
+    });
+
+    it('opens at the links to drafts that stop the website', async () => {
+      const start = createStarterState('blank', 'Test Studio', false);
+      const home = { kind: 'page' as const, id: start.site.homePageId };
+      const { state } = applyOperations(start, [
+        { type: 'page.create', pageId: 'pg_plan', title: 'Plan', route: '/plan/' },
+        { type: 'page.update', pageId: 'pg_plan', draft: true },
+        { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+        { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+      ] as EditOperation[]);
+      await open({ state, ask: { kind: 'export', focus: 'draft-links' } });
+      await expect.poll(focused).toBe('export-draft-links');
+    });
+
+    it('opens at the site it publishes to once it is read, when that site can’t be published to now', async () => {
+      // Its host disconnected since the toolbar said so.
+      await open({ ask: { kind: 'export', focus: 'target' }, setup: 'window.__connected = [];' });
+      await expect.poll(focused).toBe('publish-target');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Publish');
+    });
+
+    it('shows a publish from the toolbar under way, locked as its own, and what it came to', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      // Started from the toolbar before the dialog opened over it (⌘E): never from over the dialog.
+      await page.evaluate("window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const asked = await lastPublish();
+      expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
+      await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 1, total: 3 })`);
+      await expect.poll(banner).toContain('Uploading to Netlify…');
+      expect(await tab('Export files').getAttribute('aria-disabled')).toBe('true');
+      // The dialog's own Publish starts no second one.
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate(`window.__settlePublish({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500 from the host' })`);
+      const outcome = page.getByTestId('publish-outcome');
+      await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('failed');
+      expect(await outcome.innerText()).toContain('Netlify refused the upload.');
+      expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    });
+
+    it('publishes from the dialog of a project opened while another’s Publish changes was still being checked', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      await page.evaluate("window.__scanHeld = true; window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('(window.__scansHeld ?? []).length')).toBeGreaterThan(0);
+      // Another project opens in this window: the dialog is for it now, and the first one's check holds nothing.
+      await page.evaluate("window.__setOpening('w2'); window.__releaseScans()");
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await page.evaluate('window.__store.getState().hostingRun?.opening')).toBe('w2');
+    });
+
+    it('goes to Publish to web for a variable the host lacks, opened on Export files', async () => {
+      await open({ ask: { kind: 'export', tab: 'files' } });
+      expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+      await page.evaluate("window.__store.setState({ modal: { kind: 'export', tab: 'files', focus: 'target' } })");
+      await expect.poll(() => tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid]')?.dataset.testid`)).toBe('publish-target');
+    });
+
+    it('opens its failure from Open details, focused, with its details', async () => {
+      await open();
+      await page.evaluate(BOUND);
+      // Started from the toolbar before the dialog opened over it (⌘E): never from over the dialog.
+      await page.evaluate("window.__store.setState({ modal: null }); window.__publishChanges(); window.__store.setState({ modal: { kind: 'export' } })");
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate(`window.__settlePublish({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500 from the host' })`);
+      await expect.poll(() => page.evaluate('window.__store.getState().hostingRun?.outcome?.kind')).toBe('failed');
+      // As the popover's Open details does: the outcome kept for the dialog, opened at it.
+      await page.evaluate("window.__keepOutcome('w1', window.__store.getState().hostingRun.outcome); window.__store.setState({ hostingRun: null }); window.__reopenAt('outcome')");
+      await expect.poll(focused).toBe('publish-outcome');
+      expect(await page.getByTestId('publish-outcome').innerText()).toContain('Netlify refused the upload.');
+      expect(await page.getByTestId('export-build-details-text').textContent()).toContain('HTTP 500 from the host');
+    });
   });
 });
