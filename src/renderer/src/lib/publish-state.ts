@@ -37,3 +37,14 @@ export function publishButtonLabel(status: Pick<PublishStatus, 'state' | 'hostTa
   if (!status?.hostTarget) return 'Publish';
   return status.state === 'live' ? 'Published' : 'Publish changes';
 }
+
+/** The popover's count of what is worth checking (#2898): one per kind the dialog lists, as its sections are. */
+export const worthCheckingText = (n: number): string => (n === 1 ? '1 thing worth checking' : `${n} things worth checking`);
+
+/** When it was published, as the toolbar's popover says it: a moment ago, the time today, else the date and time. */
+export function publishedAgo(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const ago = now.getTime() - d.getTime();
+  if (ago >= -60_000 && ago < 60_000) return 'a moment ago';
+  return d.toDateString() === now.toDateString() ? `today at ${time(d)}` : `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time(d)}`;
+}

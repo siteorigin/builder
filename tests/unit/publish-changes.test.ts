@@ -661,8 +661,22 @@ describe('Publish changes', () => {
 describe('the toolbar’s main button (#2898)', () => {
   const hostTarget = { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' };
   let label: (status: unknown, running: boolean) => string;
+  let worthText: (n: number) => string;
+  let ago: (iso: string, now: Date) => string;
   beforeAll(async () => {
-    label = (await load('../../src/renderer/src/lib/publish-state')).publishButtonLabel;
+    ({ publishButtonLabel: label, worthCheckingText: worthText, publishedAgo: ago } = await load('../../src/renderer/src/lib/publish-state'));
+  });
+
+  it('says a publish just made was a moment ago, then the time today, then the day', () => {
+    const now = new Date(2026, 11, 1, 15, 30);
+    expect(ago(new Date(2026, 11, 1, 15, 29, 30).toISOString(), now)).toBe('a moment ago');
+    expect(ago(new Date(2026, 11, 1, 9, 5).toISOString(), now)).toMatch(/^today at /);
+    expect(ago(new Date(2026, 10, 28, 9, 5).toISOString(), now)).toMatch(/^on Nov 28 at /);
+  });
+
+  it('counts what is worth checking by kind, in the singular for one', () => {
+    expect(worthText(1)).toBe('1 thing worth checking');
+    expect(worthText(3)).toBe('3 things worth checking');
   });
 
   it('says what it does next, and Published once nothing is left to send', () => {

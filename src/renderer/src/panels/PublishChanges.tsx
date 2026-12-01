@@ -13,7 +13,7 @@ import { getState, setState, useStore, type State } from '../store';
 import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
-import { PUBLISH_STATE_LABELS, publishButtonLabel, publishedWhen, publishStateDetail } from '../lib/publish-state';
+import { PUBLISH_STATE_LABELS, publishButtonLabel, publishedAgo, publishedWhen, publishStateDetail, worthCheckingText } from '../lib/publish-state';
 import { hostingStageText, LiveReceipt, liveTitle } from './PublishPanel';
 import { listedPages } from '../lib/form-tests';
 
@@ -31,17 +31,15 @@ const popoverView = (s: Pick<State, 'hostingRun' | 'snapshot' | 'publishOpen' | 
   return s.publishOpen === 'inspect' && s.snapshot?.publishStatus?.hostTarget ? 'site' : null;
 };
 
-/** When it was published, for the popover's line: a moment ago, the time today, else the date and time. */
-export function liveWhen(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  const ago = now.getTime() - d.getTime();
-  if (ago >= -60_000 && ago < 60_000) return 'a moment ago';
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === now.toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
-}
+/** An address as the toolbar says it: its host alone. */
+const addressOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+};
 
-/** The count line's words (#2898): one per kind the dialog lists, as its sections are. */
-export const worthCheckingText = (n: number): string => (n === 1 ? '1 thing worth checking' : `${n} things worth checking`);
 
 /**
  * The state beside the main button, and the main button: Publish, Publish changes, Publishing… or Published. With a
@@ -207,11 +205,12 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
   // The site as it stands, nothing under way or come to: as the state beside the button says it, of the host's own
   // target only (a Git repository published to since speaks of another).
   const site = !run && target ? { address: target.site, ofHost: status?.by === 'host', state: status?.by === 'host' ? status.state : null, publishedAt: status?.by === 'host' ? status.publishedAt : undefined } : null;
-  const where = run?.site ?? target?.site ?? run?.host ?? '';
+  // The site's address, as the toolbar says it; once live, where the receipt says it went.
+  const where = target?.site ?? run?.site ?? run?.host ?? '';
   const title = run?.busy
     ? `Publishing to ${where}`
     : live
-      ? where || live.siteName
+      ? addressOf(live.receipt.url) || where
       : outcome?.kind === 'cancelled'
         ? 'Publish canceled'
         : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site'
@@ -275,7 +274,7 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
             <LiveReceipt
               receipt={live.receipt}
               title={live.unverified ? liveTitle(live) : live.upToDate ? 'Already up to date' : 'Your changes are live.'}
-              line={`Published ${liveWhen(live.receipt.publishedAt)} · ${live.host}`}
+              line={`Published ${publishedAgo(live.receipt.publishedAt)} · ${live.host}`}
               openLabel="View website"
             />
             {/* Nothing sent (#2651): Publish anyway is in the dialog, behind View details. */}
@@ -376,7 +375,7 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
               {site.state === 'live' ? <CircleCheck aria-hidden className="is-live" /> : site.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
               <span>
                 <strong>{site.state === 'live' ? 'Your changes are live.' : site.state === 'changes' ? 'Changes not published yet.' : site.ofHost ? 'Not published here yet.' : `Publishes to ${target!.host}.`}</strong>
-                {site.publishedAt && <span className="share-quiet publish-popover-when">Published {liveWhen(site.publishedAt)} · {target!.host}</span>}
+                {site.publishedAt && <span className="share-quiet publish-popover-when">Published {publishedAgo(site.publishedAt)} · {target!.host}</span>}
               </span>
             </p>
             <div className="publish-popover-actions">
