@@ -362,6 +362,8 @@ export interface CellRow {
   /** Added in the dialog, not saved yet: its name is taken from its label when it is saved (see settleDraft). */
   added?: boolean;
   key?: string;
+  /** Its label as saved: a repeated label is only said of a cell the author has just labelled so. */
+  savedLabel?: string;
 }
 
 /** One grouping as the schema dialog edits it. Its terms are kept as they are: the terms manager edits those. */
@@ -575,25 +577,31 @@ export function taxonomyIdFor(label: string, taken: Iterable<string>): string {
 }
 
 /** A list field's cells as dialog rows, in their order, each saved under its name. */
-export const cellRowsOf = (schema: Pick<ListFieldSchema, 'fields'>): CellRow[] => Object.entries(schema.fields ?? {}).map(([name, cell]) => ({ name, schema: structuredClone(cell) }));
+export const cellRowsOf = (schema: Pick<ListFieldSchema, 'fields'>): CellRow[] => Object.entries(schema.fields ?? {}).map(([name, cell]) => ({ name, schema: structuredClone(cell), savedLabel: cell.label }));
 
 const cellKeyOf = (c: CellRow) => c.key ?? c.name;
 
 /** The cells a field row holds as the dialog edits them: none unless it is a list. */
 export const rowCells = (row: FieldRow): CellRow[] => (row.schema.type === 'list' ? (row.cells ?? cellRowsOf(row.schema)) : []);
 
-/** The row key the cells' title is chosen by: the cell's name, or its key while it is new. */
+/** The kinds of cell that can title a row: the ones a layout can show as its heading (words and numbers). */
+export const TITLE_CELL_TYPES: readonly ListCellType[] = ['string', 'number', 'enum'];
+
+/** The cells that can title a row, in their order. */
+export const titleCells = (row: FieldRow): CellRow[] => rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type));
+
+/** The row key the cells' title is chosen by: the cell's name, or its key while it is new; none when its cell has gone or can no longer title a row. */
 export const rowTitleKey = (row: FieldRow): string => {
   const t = row.schema.type === 'list' ? row.schema.titleField : undefined;
-  return t && rowCells(row).some((c) => cellKeyOf(c) === t) ? t : '';
+  return t && titleCells(row).some((c) => cellKeyOf(c) === t) ? t : '';
 };
 
-/** The row with its cells as edited. A title whose cell has gone is dropped, so a new cell never inherits it. */
+/** The row with its cells as edited. A title whose cell has gone, or can no longer be one, is dropped, so a new cell never inherits it. */
 export function rowWithCells(row: FieldRow, cells: CellRow[]): FieldRow {
   if (row.schema.type !== 'list') return row;
-  const keys = new Set(cells.map(cellKeyOf));
-  const { titleField, ...rest } = row.schema;
-  return { ...row, cells, schema: { ...rest, ...(titleField && keys.has(titleField) ? { titleField } : {}) } };
+  const next: FieldRow = { ...row, cells, schema: { ...row.schema } };
+  if (!rowTitleKey(next)) delete (next.schema as ListFieldSchema).titleField;
+  return next;
 }
 
 /** A new cell of a kind, as the dialog first shows it. */
@@ -621,16 +629,18 @@ export function cellProblems(row: FieldRow): Map<string, string> {
   const cells = rowCells(row);
   if (!cells.length) out.set('', 'A list needs at least one field for its rows to fill in.');
   else if (cells.length > MAX_LIST_FIELD_CELLS) out.set('', `A row can have at most ${MAX_LIST_FIELD_CELLS} fields.`);
-  const seen = new Map<string, string>();
+  const groups = new Map<string, CellRow[]>();
   for (const c of cells) {
     const label = c.schema.label.trim();
-    if (!label) {
-      out.set(cellKeyOf(c), 'Give it a label.');
-      continue;
-    }
-    const lower = label.toLowerCase();
-    if (seen.has(lower)) out.set(cellKeyOf(c), `Another field is already called “${label}”.`);
-    else seen.set(lower, cellKeyOf(c));
+    if (!label) out.set(cellKeyOf(c), 'Give it a label.');
+    else groups.set(label.toLowerCase(), [...(groups.get(label.toLowerCase()) ?? []), c]);
+  }
+  // A pair the project already has stays as it is (the engine takes it): it is said only of a cell just given the label,
+  // and of all but the first when every one of them is.
+  for (const same of groups.values()) {
+    if (same.length < 2) continue;
+    const changed = same.filter((c) => c.added || c.savedLabel === undefined || c.savedLabel.trim() !== c.schema.label.trim());
+    for (const c of changed.length === same.length ? changed.slice(1) : changed) out.set(cellKeyOf(c), `Another field is already called “${c.schema.label.trim()}”.`);
   }
   return out;
 }

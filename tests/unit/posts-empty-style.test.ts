@@ -21,13 +21,13 @@ describe('the collection settings dialog’s lists (#895)', () => {
 
   it('uses classes of its own, which the component settings’ bordered item-field box does not style', () => {
     expect(dialog).toContain("import './CollectionSchemaDialog.css';");
-    expect(new Set(listClasses)).toEqual(new Set(['cs-fields', 'cs-field', 'cs-groups', 'cs-group']));
+    expect(new Set(listClasses)).toEqual(new Set(['cs-fields', 'cs-field', 'cs-groups', 'cs-group', 'cs-cells', 'cs-cell']));
     for (const c of listClasses) {
       expect(propSchema, c).not.toMatch(new RegExp(`\\.${c}\\b`));
       expect(rulesFor(c), c).not.toHaveLength(0);
     }
     // The lists themselves draw no box, so an empty or short list never shows one: a field's row is its own card.
-    for (const c of ['cs-fields', 'cs-groups']) for (const body of rulesFor(c)) expect(body, c).not.toMatch(/border/);
+    for (const c of ['cs-fields', 'cs-groups', 'cs-cells']) for (const body of rulesFor(c)) expect(body, c).not.toMatch(/border/);
   });
 
   it('shows a list only when it has rows, and a grouping by its name alone', () => {

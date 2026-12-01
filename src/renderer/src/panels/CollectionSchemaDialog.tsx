@@ -14,7 +14,7 @@ import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
+import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleCells, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
@@ -560,7 +560,7 @@ function FieldSettings({
 }
 
 /** A choice's options: one row each, the option, whether it is the default, and its remove button. */
-function EnumOptions({ schema: s, onChange: put }: { schema: EnumProp; onChange: (schema: EnumProp) => void }) {
+function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; onChange: (schema: EnumProp) => void; /** Which field the options are of, said to assistive technology when several fields have them. */ owner?: string }) {
   const uid = useId();
   return (
     <div className="cs-options" role="group" aria-labelledby={`${uid}-opts`}>
@@ -573,7 +573,7 @@ function EnumOptions({ schema: s, onChange: put }: { schema: EnumProp; onChange:
         <div key={o.value} className="cs-option">
           <input
             className="input"
-            aria-label={`Option ${i + 1}`}
+            aria-label={`Option ${i + 1}${owner ? ` of ${owner}` : ''}`}
             maxLength={80}
             value={o.label}
             onChange={(e) =>
@@ -584,11 +584,11 @@ function EnumOptions({ schema: s, onChange: put }: { schema: EnumProp; onChange:
             }
           />
           <span className="cs-option-default">
-            <input type="radio" name={`${uid}-default`} aria-label={o.label || `Option ${i + 1}`} aria-describedby={`${uid}-default`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
+            <input type="radio" name={`${uid}-default`} aria-label={`${o.label || `Option ${i + 1}`}${owner ? ` is the default of ${owner}` : ''}`} aria-describedby={`${uid}-default`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
           </span>
           <button
             className="icon-btn sm"
-            aria-label={`Remove option ${o.label}`}
+            aria-label={`Remove option ${o.label}${owner ? ` from ${owner}` : ''}`}
             title="Remove option"
             disabled={s.options.length <= 1}
             onClick={() => {
@@ -607,12 +607,13 @@ function EnumOptions({ schema: s, onChange: put }: { schema: EnumProp; onChange:
       <button
         className="btn btn-sm btn-ghost cs-add-inline"
         onClick={() => {
+          // A value of its own for now, which no saved option has: the one it is saved under is made from its label.
           const taken = new Set(s.options.map((o) => o.value));
           let n = s.options.length + 1;
-          while (taken.has(`option-${n}`)) n++;
+          while (taken.has(`~${n}`)) n++;
           put({
             ...s,
-            options: [...s.options, { value: `option-${n}`, label: `Option ${n}` }]
+            options: [...s.options, { value: `~${n}`, label: `Option ${n}` }]
           });
         }}
       >
@@ -647,6 +648,13 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
     const dir = (j === 0 && step === -1) || (j === next.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell-move="${CSS.escape(`${uid}:${key}:${dir}`)}"]`)?.focus());
   };
+  /** Remove cell `i`; focus goes to its neighbour's label, so the keyboard keeps its place in the list. */
+  const remove = (i: number) => {
+    const rest = cells.filter((_, j) => j !== i);
+    const near = rest[i] ?? rest[i - 1];
+    if (near) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${uid}:${keyOf(near)}`)}"] input`)?.focus());
+    onChange(rowWithCells(row, rest));
+  };
   const add = () => {
     const next = addCell(row);
     const key = keyOf(rowCells(next).at(-1)!);
@@ -672,7 +680,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
             }}
           >
             <option value="">Its position (“{s.itemLabel.trim() || 'Item'} 1”)</option>
-            {cells.map((c) => (
+            {titleCells(row).map((c) => (
               <option key={keyOf(c)} value={keyOf(c)}>
                 {c.schema.label.trim() || 'Untitled field'}
               </option>
@@ -703,7 +711,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                 </Field>
                 {c.added ? (
                   <Field label="Kind" controlId={`${id}-kind`}>
-                    <select id={`${id}-kind`} className="select" value={cell.type} onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}>
+                    <select id={`${id}-kind`} className="select" aria-label={`Kind of ${name}`} value={cell.type} onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}>
                       {ADDABLE_CELL_TYPES.map((t) => (
                         <option key={t} value={t}>
                           {FIELD_TYPE_LABELS[t]}
@@ -723,17 +731,17 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                   <button type="button" className="icon-btn sm" aria-label={`Move ${name} down in ${listName}`} title="Move down" disabled={i === cells.length - 1} data-cell-move={`${uid}:${key}:down`} onClick={() => move(i, 1)}>
                     <ArrowDown />
                   </button>
-                  <button type="button" className="icon-btn sm" aria-label={`Remove ${name} from ${listName}`} title="Remove field" disabled={cells.length <= 1} onClick={() => onChange(rowWithCells(row, cells.filter((_, j) => j !== i)))}>
+                  <button type="button" className="icon-btn sm" aria-label={`Remove ${name} from ${listName}`} title="Remove field" disabled={cells.length <= 1} onClick={() => remove(i)}>
                     <Trash2 />
                   </button>
                 </span>
               </div>
               {cell.type === 'string' && (
                 <label className="cs-check">
-                  <input type="checkbox" checked={!!cell.multiline} onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })} /> Several lines
+                  <input type="checkbox" aria-label={`Several lines: ${name}`} checked={!!cell.multiline} onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })} /> Several lines
                 </label>
               )}
-              {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} />}
+              {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} owner={name} />}
             </li>
           );
         })}

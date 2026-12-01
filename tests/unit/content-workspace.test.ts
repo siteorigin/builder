@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ListFieldCellSchema, ListFieldSchema, ProjectState } from '@shared/types';
-import { COLLECTION_FIELD_TYPES } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, MAX_LIST_FIELD_CELLS } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
@@ -42,7 +42,9 @@ import {
   retypeCell,
   retypeRow,
   rowCells,
+  rowTitleKey,
   rowWithCells,
+  titleCells,
   type FieldRow,
   type ListCellType,
   schemaDraftOf,
@@ -900,6 +902,7 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(rowCells(text)).toEqual([]);
     const list = retypeRow(text, 'list', 'team');
     expect(rowCells(list)).toHaveLength(1);
+    expect(rowCells(list)[0]).toMatchObject({ name: '', added: true, key: 'cell-1' });
     expect(list).toMatchObject({ added: true, key: 'new-2', schema: { type: 'list', label: 'Notes' } });
     expect(retypeRow(list, 'number', 'team').cells).toBeUndefined();
   });
@@ -943,6 +946,68 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(draftCardFields({ ...draft, cardFields: ['role', 'steps'] })).toEqual(['role']);
     expect(draftCardFields({ ...draft, ...draftChooseCards(draft, true) })).not.toContain('steps');
     expect(draftFactFields(draft, 'jobTitle').map((f) => f.key)).not.toContain('steps');
+  });
+
+  it('leaves a repeated label the project already has alone, and says one the author just gave', () => {
+    const s = run(base(), [
+      { type: 'collection.update', collectionId: 'team', fields: { dates: { type: 'list', label: 'Dates', fields: { start: { type: 'string', label: 'Date' }, finish: { type: 'string', label: 'Date' }, note: { type: 'string', label: 'Note' } } } } } as EditOperation
+    ]);
+    const draft = schemaDraftOf(s.collections.team);
+    const i = draft.fields.findIndex((f) => f.name === 'dates');
+    const row = draft.fields[i];
+    expect(cellProblems(row).size).toBe(0);
+    expect(saved(s, { ...draft, name: 'Crew' })).toEqual({ type: 'collection.update', collectionId: 'team', name: 'Crew' });
+    // Either of the others given a label that is already there is said, wherever it stands.
+    expect([...cellProblems(relabelCell(row, 'note', 'date')).keys()]).toEqual(['note']);
+    expect([...cellProblems(relabelCell(row, 'start', 'Note')).keys()]).toEqual(['start']);
+  });
+
+  it('only lets a field that shows as words or a number title a row', () => {
+    const row = newList('Steps', [
+      ['Heading', 'string'],
+      ['Done', 'boolean']
+    ]);
+    const [heading, done] = rowCells(row);
+    expect(titleCells(row).map((c) => c.key)).toEqual([heading.key]);
+    const titled = { ...row, schema: { ...row.schema, titleField: heading.key } as FieldRow['schema'] };
+    expect(rowTitleKey(titled)).toBe(heading.key);
+    // Made a yes or no, the field stops titling the row, and stays clear when it is made words again.
+    const yesNo = rowWithCells(titled, [{ ...heading, schema: newCellSchema('boolean', 'Heading') }, done]);
+    expect((yesNo.schema as ListFieldSchema).titleField).toBeUndefined();
+    expect(rowTitleKey(rowWithCells(yesNo, [heading, done]))).toBe('');
+  });
+
+  it('does not count a field moved and moved back as a change, and refuses more fields than a row holds', () => {
+    const s = withList(
+      base(),
+      newList('Steps', [
+        ['Heading', 'string'],
+        ['Detail', 'string']
+      ])
+    );
+    const withTitle = run(s, [{ type: 'collection.update', collectionId: 'team', fields: { ...s.collections.team.settings.fields, steps: { ...s.collections.team.settings.fields.steps, titleField: 'detail' } } } as EditOperation]);
+    const draft = schemaDraftOf(withTitle.collections.team);
+    const i = draft.fields.findIndex((f) => f.name === 'steps');
+    const [heading, detail] = rowCells(draft.fields[i]);
+    const there = rowWithCells(draft.fields[i], [detail, heading]);
+    const back = rowWithCells(there, [heading, detail]);
+    expect(saved(withTitle, { ...draft, fields: draft.fields.map((f, j) => (j === i ? back : f)) })).toBeNull();
+    expect(saved(withTitle, { ...draft, fields: draft.fields.map((f, j) => (j === i ? there : f)) })).not.toBeNull();
+    const many = Array.from({ length: MAX_LIST_FIELD_CELLS + 1 }, (_, n) => ({ name: '', added: true, key: `cell-${n}`, schema: newCellSchema('string', `Field ${n}`) }));
+    expect(cellProblems(rowWithCells(newFieldRow('list', 'Big', 'team', 'new-1'), many)).get('')).toBe(`A row can have at most ${MAX_LIST_FIELD_CELLS} fields.`);
+  });
+
+  it('saves a choice’s new option under a value of its own, never one a removed option had', () => {
+    const s = run(base(), [
+      { type: 'collection.update', collectionId: 'team', fields: { steps: { type: 'list', label: 'Steps', fields: { level: { type: 'enum', label: 'Level', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], default: 'a' } } } } } as EditOperation
+    ]);
+    const draft = schemaDraftOf(s.collections.team);
+    const i = draft.fields.findIndex((f) => f.name === 'steps');
+    const [level] = rowCells(draft.fields[i]);
+    const swapped = rowWithCells(draft.fields[i], [{ ...level, schema: { ...level.schema, options: [{ value: 'a', label: 'A' }, { value: '~2', label: 'B' }] } as ListFieldCellSchema }]);
+    const op = saved(s, { ...draft, fields: draft.fields.map((f, j) => (j === i ? swapped : f)) })!;
+    const options = ((op.fields as unknown as Record<string, ListFieldSchema>).steps.fields.level as { options: unknown }).options;
+    expect(options).toEqual([{ value: 'a', label: 'A' }, { value: 'b-2', label: 'B' }]);
   });
 
   it('adds a list in one collection.update', () => {
