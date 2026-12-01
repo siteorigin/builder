@@ -44,7 +44,7 @@ const NODE_ID = z.string().min(1).max(64);
 const NAME = z.string().min(1).max(40);
 const SCALAR = z.union([z.string(), z.number(), z.boolean()]);
 const IMAGE = z.object({ assetId: z.string().nullable().describe('An ID from search_assets, or null.'), alt: z.string().max(300) }).strict();
-const LINK = z.string().max(500).describe('A route such as /contact/, an https:// URL, mailto:, tel:, #anchor or entry:<entry ID> (one collection entry\'s page); "" for none.');
+const LINK = z.string().max(500).describe('A route such as /contact/, an https:// URL, mailto:, tel: or #anchor; "" for none.');
 const BINDING = [
   z.object({ $prop: z.string(), field: z.string().optional() }).strict(),
   z.object({ $item: z.string() }).strict()

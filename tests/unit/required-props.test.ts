@@ -448,6 +448,17 @@ describe('required properties in a component package', () => {
     const plan = planComponentPackage(optional.state, optional.definitionId);
     expect(plan.notes).toContain("A link to this site's pages or documents was left out, as another site doesn't have them.");
     expect(JSON.stringify(plan)).not.toContain('en_one');
+    expect(JSON.stringify(plan)).toContain('"to":{"type":"link","label":"To","default":{"type":"none","target":""}}');
+    expect(optional.state.components[optional.definitionId].properties.to.default).toEqual(entry);
+  });
+
+  it('reports an object default’s link to an entry once the entry is gone (#2764)', () => {
+    const s = applyOperations(project(), [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One' }]).state;
+    const { state, definitionId } = placed(s, { action: { type: 'object', label: 'Action', fields: { label: { type: 'string', label: 'Label' }, to: { type: 'link', label: 'To' } }, default: { label: 'Read', to: { type: 'entry', target: 'en_one' } } } });
+    expect(validateState(state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+    const gone = structuredClone(state);
+    delete gone.collections.posts.entries.en_one;
+    expect(validateState(gone).filter((d) => d.code === 'LINK_BROKEN' && d.owner?.kind === 'component').map((d) => [d.owner, d.message])).toEqual([[{ kind: 'component', id: definitionId }, 'Card: the default “Action” links to a collection entry that no longer exists. Choose another destination for it.']]);
   });
 
   it('blames only what the export empties: a problem the component already had, or an optional link, lets it go', () => {

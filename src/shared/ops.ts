@@ -144,9 +144,9 @@ export const DIVIDER_SHAPE_TEXT =
   'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
   type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry']),
-  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), or an entry ID (list_collection_entries) for a link to that entry\'s page (one blog post).'),
+  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), or an entry ID.'),
   anchor: z.string().optional(),
-  query: z.string().optional().describe('entry only: a query starting with "?" added to the entry\'s address.'),
+  query: z.string().optional(),
   newTab: z.boolean().optional(),
   rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).')
 });

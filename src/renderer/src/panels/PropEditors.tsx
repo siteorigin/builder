@@ -551,6 +551,12 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
   );
 }
 
+/** Whether a record has any key, without listing them. */
+const hasAny = (o: object | undefined): boolean => {
+  for (const k in o) if (Object.hasOwn(o, k)) return true;
+  return false;
+};
+
 /**
  * A link's kind and destination. `everywhere` is for a link in a component's design, which shows on every page that
  * places it: it offers no section "on this page", since one page's section is not on the others. Any link can go to a
@@ -611,7 +617,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   // The entries a link can go to (each with a page of its own), listed only while an entry is being chosen, and the
   // one it last went to. Whether there is any decides whether Entry is offered.
   const linkable = useMemo(() => (type === 'entry' || v.type === 'entry' ? linkableEntries(state) : []), [state, type, v.type]);
-  const anyLinkable = useMemo(() => Object.values(state.collections ?? {}).some((c) => hasDetailPages(c.settings) && Object.keys(c.entries ?? {}).length > 0), [state.collections]);
+  const anyLinkable = useMemo(() => Object.values(state.collections ?? {}).some((c) => hasDetailPages(c.settings) && hasAny(c.entries)), [state.collections]);
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
@@ -722,7 +728,9 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   ))}
                 </select>
               ) : type === 'entry' ? (
+                // Its own element (keyed), so choosing Entry while another destination list shows still focuses it.
                 <select
+                  key="entry"
                   id={destId}
                   className="select sm"
                   value={!pending && linkable.some((e) => e.id === v.target) ? v.target : ''}
@@ -737,6 +745,8 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                     e.preventDefault();
                     e.stopPropagation();
                     setPending(null);
+                    // The list goes with the wait (unless the saved link is an entry's): focus goes back to the kind.
+                    if (v.type !== 'entry') requestAnimationFrame(() => document.getElementById(kindId)?.focus());
                   }}
                   // Another entry is another address: what followed the old one's "?" goes with it. The same entry keeps it.
                   onChange={(e) => e.target.value && e.target.value !== (pending ? '' : v.target) && onChange({ type: 'entry', target: e.target.value, ...(v.newTab ? { newTab: true } : {}) })}

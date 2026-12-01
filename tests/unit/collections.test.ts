@@ -478,7 +478,10 @@ describe('collections', () => {
     const owner = { kind: 'page' as const, id: about.id };
     s = run(s, { type: 'node.insert', owner, parentId: null, primitive: 'button', newNodeId: 'n_read' }, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } });
     const clip = captureClipboard(s, about.id, 'n_read');
-    expect(applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] }).state.pages[about.id].rootIds).toHaveLength(about.rootIds.length + 2);
+    s = run(s, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
+    const copied = captureClipboard(s, about.id, 'n_read');
+    const pasted = applyOperations(s, [{ type: 'node.paste', clipboardId: copied.id, toOwner: owner }], { clipboards: [copied] }).state.pages[about.id];
+    expect(pasted.nodes[pasted.rootIds.at(-1)!]).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
     const gone = run(s, { type: 'node.remove', owner, nodeId: 'n_read' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
     expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
   });

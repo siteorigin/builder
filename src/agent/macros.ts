@@ -1520,7 +1520,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         maxItems: MAX_SECTIONS,
         items: section,
         description:
-          `The page, top to bottom.${Object.keys(blockDefs).length ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, entry:<entry ID> for one post or other collection entry, or "". Rich text is a string with blank lines between paragraphs.`
+          `The page, top to bottom.${Object.keys(blockDefs).length ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
