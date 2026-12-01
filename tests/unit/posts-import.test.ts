@@ -229,6 +229,81 @@ describe('reading a folder of Markdown posts', () => {
     expect(text(plain.body)).toEqual(['Café.']);
   });
 
+  it('names the frontmatter settings a post has no place for, and none it reads (#2790)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a-hugo.md': '+++\ntitle = "Hugo gallery sample"\ndate = "2024-04-04"\ndraft = false\ncustom_owner = "ARCHIVE_OWNER_KEEP"\n+++\n{{< gallery >}}\n\nText',
+        'b-jekyll.md': '---\nlayout: post\ntitle: Jekyll\ndate: 2024-04-05\ncustom_owner: ARCHIVE_OWNER_KEEP\nreviewers: [ann, bo]\nmeta:\n  owner: ann\n---\nText',
+        // Every name the import reads a setting from, as one generator or another writes it.
+        'c-mapped.md': [
+          '---',
+          'title: Mapped',
+          'slug: mapped',
+          'pubDate: 2024-04-06',
+          'publishDate: 2024-04-06',
+          'lastmod: 2024-04-07',
+          'draft: false',
+          'summary: A summary.',
+          'heroImage: pic.jpg',
+          'heroImage_alt: A picture',
+          'author: Sam',
+          'canonicalUrl: https://example.com/mapped/',
+          'noindex: false',
+          'category: News',
+          'keywords: [a, b]',
+          'redirect_from: [/old/]',
+          'cover:',
+          '  image: other.jpg',
+          '---',
+          'Text'
+        ].join('\n'),
+        'd-mdx.mdx': '---\ntitle: MDX\ndate: 2024-04-08\nseries: Spring\n---\nText',
+        'e-json.md': '{"title": "JSON", "date": "2024-04-09", "params": {"x": 1}, "weight": 2}\nText'
+      }),
+      {}
+    );
+    const notes = Object.fromEntries(source.posts.map((p) => [p.title, p.notes.filter((n) => n.includes('frontmatter'))]));
+    expect(notes).toEqual({
+      'Hugo gallery sample': ['Left out its frontmatter setting “custom_owner”: a post has no place to keep it.'],
+      Jekyll: ['Left out its frontmatter settings “layout”, “custom_owner”, “reviewers”, “meta”: a post has no place to keep them.'],
+      Mapped: [],
+      MDX: ['Left out its frontmatter setting “series”: a post has no place to keep it.'],
+      JSON: ['Left out its frontmatter settings “weight”, “params”: a post has no place to keep them.']
+    });
+    // The shortcode's own note still stands beside it.
+    expect(source.posts[0].notes.some((n) => n.includes('gallery'))).toBe(true);
+    expect(source.posts.find((p) => p.title === 'Mapped')!.notes).toEqual([]);
+  });
+
+  it('passes over a TOML table and the settings in it, naming the table once (#2790)', async () => {
+    const [post] = (
+      await readMarkdownFolder(
+        mdFolder({
+          'a.md': '+++\ntitle = "Root"\ndate = "2024-04-04"\n[params]\ndraft = true\ntitle = "Not this"\nnote = """\n[fake]\n"""\n[params.social]\nx = 1\n[[credits]]\nname = "A"\n[[credits]]\nname = "B"\n+++\nText'
+        }),
+        {}
+      )
+    ).posts;
+    expect([post.title, post.draft, post.notes]).toEqual(['Root', false, ['Left out its frontmatter settings “params”, “credits”: a post has no place to keep them.']]);
+    // A value never closed inside a table is the table's: the post's own settings still stand.
+    const [open] = (await readMarkdownFolder(mdFolder({ 'b.md': '+++\ntitle = "Open"\ndate = "2024-04-04"\n[params]\nx = [1,\n+++\nText' }), {})).posts;
+    expect([open.title, open.draft, open.notes]).toEqual(['Open', false, ['Left out its frontmatter setting “params”: a post has no place to keep it.']]);
+  });
+
+  it('counts the settings past the first ten, and says no more of one it could not read (#2790)', async () => {
+    const long = 'x'.repeat(70);
+    const custom = [long, ...Array.from({ length: 11 }, (_, n) => `k${n + 2}`)].map((k) => `${k}: v`).join('\n');
+    const [post] = (await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: A\ndate: 2024-04-04\ntwice: 1\nTwice: 2\nparams:\n  x: 1\nParams: other\n${custom}\n---\nText` }), {})).posts;
+    const named = [`“${'x'.repeat(60)}…”`, ...Array.from({ length: 9 }, (_, n) => `“k${n + 2}”`)];
+    expect(post.notes).toEqual([
+      'Some of its settings could not be read (line 5: twice is given twice; line 8: params is given twice).',
+      `Left out its frontmatter settings ${named.join(', ')}, and 2 more: a post has no place to keep them.`
+    ]);
+    // The same in JSON: a nested setting given twice is said once.
+    const [json] = (await readMarkdownFolder(mdFolder({ 'a.md': '{"title": "J", "date": "2024-04-04", "params": {"x": 1}, "Params": "other"}\nText' }), {})).posts;
+    expect(json.notes).toEqual(['Some of its settings could not be read (params is given twice).']);
+  });
+
   it('never reads outside the chosen folder', async () => {
     const dir = markdownFolder();
     const outside = mkdtempSync(join(scratch, 'outside-'));
@@ -270,7 +345,7 @@ describe('reading a folder of Markdown posts', () => {
     expect(twice.problems).toEqual(['line 3: title is given twice']);
     expect([twice.data.title, twice.unreadable]).toEqual(['a', ['title']]);
     expect(readFrontmatter('---\nnote: |\n  one\n  two\n---\n').data.note).toBe('one\ntwo');
-    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({ data: { title: 'T', draft: true }, problems: [], unreadable: [], body: 'B' });
+    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({ data: { title: 'T', draft: true }, problems: [], unreadable: [], skipped: ['params'], body: 'B' });
     expect(readFrontmatter('No settings').body).toBe('No settings');
   });
 
