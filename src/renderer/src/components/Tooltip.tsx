@@ -135,7 +135,8 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
   const [shownNow, setShown] = useState(false);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
-  const trigger = useRef<HTMLElement | null>(null);
+  // Radix types its trigger as a button; the control can be any element that takes focus.
+  const trigger = useRef<HTMLButtonElement | null>(null);
   /** Pressed since the pointer came: nothing shows for the pointer until it leaves. */
   const pressed = useRef(false);
   /** Set while the keyboard's focus is opening it: a press earlier keeps away only the pointer's tooltip. */
