@@ -351,6 +351,17 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('publish');
     await wait(times.delay + 50);
     expect(await tipText()).toBe('Publish\nNothing has changed since the last publish.');
+    // A press held from before the delay shows nothing, as on any control.
+    await rest();
+    await hover('publish');
+    await wait(100);
+    await page.mouse.down();
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+    await page.mouse.up();
+    await rest();
+    await hover('publish');
+    await wait(times.delay + 50);
     // Playwright waits for an aria-disabled control to be enabled before clicking it: the pointer presses it here.
     await page.mouse.down();
     await page.mouse.up();
@@ -506,5 +517,20 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.evaluate(() => (globalThis as never as Win).setAskAi('Mod+Shift+L'));
     expect(await page.locator('.tip .tip-key').allInnerTexts()).toEqual(['⇧⌘L']);
     expect(await page.locator('#ai').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+L');
+  });
+  it('keeps a later keyboard-held tooltip after the control was pressed from the keyboard', async () => {
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    expect(await tipText()).toBe('Beta');
+    await page.keyboard.press('Enter');
+    expect(await tip().count()).toBe(0);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tipText()).toBe('Beta');
+    await hover('beta');
+    await wait(100);
+    await page.mouse.move(600, 500, { steps: 6 });
+    await wait(times.delay * 3);
+    expect(await tipText()).toBe('Beta');
   });
 });

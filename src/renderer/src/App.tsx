@@ -233,8 +233,9 @@ export function App() {
       // While the preview frame has focus, the editor's own keydown handler cannot see keys; the main
       // process forwards the real key presses instead. In Preview the page is the visitor's.
       api.on('input:key', (k) => {
-        // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip).
-        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && dismissTooltip()) return;
+        // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip). Only
+        // while the preview frame has focus: otherwise the editor sees this Escape too, and its tooltip takes it there.
+        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement && dismissTooltip()) return;
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');
         // Keys come from the preview frame, which only the editor shows: its code is loaded by then.

@@ -221,8 +221,12 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
         onBlur={() => (focusing.current = false)}
         onPointerDown={() => (pressed.current = true)}
         onPointerLeave={() => (pressed.current = false)}
-        // A press from the keyboard (Enter, Space) closes it on purpose, keyboard focus or not.
-        onClick={() => (closing.current = true)}
+        // A press (Enter, Space, or the pointer) closes it on purpose, keyboard focus or not: for the close Radix makes in
+        // this same handler, and no later one.
+        onClick={() => {
+          closing.current = true;
+          queueMicrotask(() => (closing.current = false));
+        }}
         onPointerEnter={(e) => {
           if (e.pointerType === 'touch') return;
           // The pointer is on another control now: the last one's tooltip gives way at once, whatever Radix makes of
@@ -289,6 +293,8 @@ function Control({
   const props: Record<string, unknown> = { ...radix };
   for (const [name, value] of Object.entries(own)) {
     const theirs = radix[name];
+    // A prop the control leaves unset (an unavailable button's press handlers) leaves Radix's in place.
+    if (value === undefined && theirs !== undefined) continue;
     // The control's own handler first, then Radix's, as Radix's Slot composes them; anything else is the control's.
     props[name] = /^on[A-Z]/.test(name) && typeof value === 'function' && typeof theirs === 'function' ? (...args: unknown[]) => ((value as Handler)(...args), (theirs as Handler)(...args)) : value;
   }
