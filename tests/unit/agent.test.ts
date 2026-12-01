@@ -9537,7 +9537,9 @@ describe('deleting a library file the site uses (#2838)', () => {
     expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
     const { result } = await pending;
     expect(result?.status).toBe('no-changes');
-    expect(result?.summary).toContain('Kept “p01-archive” and every place it is used');
+    expect(result?.summary).toBe('Did not delete “p01-archive”, as you chose. The project was restored to how it was before this request.');
+    // Its uses already gone, the author keeps them all or lets them all go: no replacement is offered.
+    expect(q.choices).toEqual([KEEP, REMOVE]);
     // The run ended there, rolled back: the hero shows the photo again and the photo is still in the library.
     expect(env.adapter.requests).toHaveLength(2);
     expect(hero(env.session.state).image?.assetId).toBe(archive.id);
@@ -9564,6 +9566,8 @@ describe('deleting a library file the site uses (#2838)', () => {
       () => remove('d1', env),
       // Removing the use instead of replacing it is not what they chose.
       () => remove('d2', env, [unplace(env)]),
+      // Nor taking the use away in the batch that replaces it, which would leave nothing to replace.
+      () => remove('d2b', env, [unplace(env), { type: 'asset.replace', assetId: archive.id, withAssetId: other.id }]),
       () => remove('d3', env, [{ type: 'asset.replace', assetId: archive.id, withAssetId: other.id }]),
       () => finish('Replaced and deleted it.')
     ]);
@@ -9574,7 +9578,8 @@ describe('deleting a library file the site uses (#2838)', () => {
     await pending;
     expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: true, message: expect.stringContaining('asset.replace') } });
     expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Never remove its uses another way') } });
-    expect(toolResult(env.adapter.requests[3], 'd3')).toMatchObject({ ok: true });
+    expect(toolResult(env.adapter.requests[3], 'd2b')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Never remove its uses another way') } });
+    expect(toolResult(env.adapter.requests[4], 'd3')).toMatchObject({ ok: true });
     expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
     expect(hero(env.session.state).image?.assetId).toBe(other.id);
   });
@@ -9589,11 +9594,36 @@ describe('deleting a library file the site uses (#2838)', () => {
     expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
   });
 
-  it('tells the model to ask through asset.remove rather than removing the uses', async () => {
-    const env = await setup([() => finish('Done.')]);
-    await env.run('What can you do?');
-    const { system, tools } = env.adapter.requests[0];
-    expect(system).toContain('never remove those uses (a gallery photo, a featured image) to get it deleted');
-    expect(tools.find((t) => t.name === 'search_assets')?.description).toContain('Deleting a file in use (asset.remove) asks the author first');
+  it('refuses any later change that takes away a use of a file the author kept', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Only the use, in a batch of its own: no deletion for the gate to see, refused as it is saved.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'u1')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('the author chose to keep “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('asks nothing for a deletion the app would refuse anyway', async () => {
+    const env = await setup([
+      // Planned against an older revision, then limited to one page, which a deletion always reaches beyond.
+      () => [call('d1', 'apply_operations', { expectedRevision: env.session.revision - 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'asset.remove', assetId: archive.id }] })],
+      () => [call('d2', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'page', targetIds: [env.session.state.site.homePageId] }, operations: [{ type: 'asset.remove', assetId: archive.id }] })],
+      () => finish('Could not.')
+    ]);
+    await withPlacedPhoto(env);
+    await env.run('Delete p01-archive.png from the whole project.', from(env));
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(env.events.some((e) => e.status === 'awaiting-input')).toBe(false);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
   });
 });

@@ -7275,6 +7275,11 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /** The project the active run's checkpoint holds (#2838): where it started, with what the author saved during it. */
+  runStartState(): ProjectState | null {
+    return this.activeRun?.beforeState ?? null;
+  }
+
   /** Did the active run change anything? */
   runChanged(): boolean {
     if (!this.activeRun) return false;
