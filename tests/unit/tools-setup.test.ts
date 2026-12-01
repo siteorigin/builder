@@ -197,6 +197,8 @@ describe('a development build, with no tools shipped', () => {
   });
 
   it('passes proxy and CA environment variables to the npm subprocess while stripping secrets (#2918)', async () => {
+    fill(userCache());
+    npm.results.push({ code: 1, stderr: 'npm error code ENOTCACHED\nnpm error the cached copy could not be used\n' });
     vi.stubEnv('HTTP_PROXY', 'http://proxy.example:8080');
     vi.stubEnv('HTTPS_PROXY', 'http://secure-proxy.example:8443');
     vi.stubEnv('NO_PROXY', 'localhost,127.0.0.1');
@@ -205,16 +207,19 @@ describe('a development build, with no tools shipped', () => {
     vi.stubEnv('VERCEL_TOKEN', 'vercel-test-token');
     try {
       await install();
-      expect(npm.envs[0]).toMatchObject({
-        ELECTRON_RUN_AS_NODE: '1',
-        npm_config_update_notifier: 'false',
-        HTTP_PROXY: 'http://proxy.example:8080',
-        HTTPS_PROXY: 'http://secure-proxy.example:8443',
-        NO_PROXY: 'localhost,127.0.0.1',
-        NODE_EXTRA_CA_CERTS: '/certs/corp-root.pem'
-      });
-      expect(npm.envs[0]).not.toHaveProperty('OPENAI_API_KEY');
-      expect(npm.envs[0]).not.toHaveProperty('VERCEL_TOKEN');
+      expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
+      for (const spawned of npm.envs) {
+        expect(spawned).toMatchObject({
+          ELECTRON_RUN_AS_NODE: '1',
+          npm_config_update_notifier: 'false',
+          HTTP_PROXY: 'http://proxy.example:8080',
+          HTTPS_PROXY: 'http://secure-proxy.example:8443',
+          NO_PROXY: 'localhost,127.0.0.1',
+          NODE_EXTRA_CA_CERTS: '/certs/corp-root.pem'
+        });
+        expect(spawned).not.toHaveProperty('OPENAI_API_KEY');
+        expect(spawned).not.toHaveProperty('VERCEL_TOKEN');
+      }
     } finally {
       vi.unstubAllEnvs();
     }

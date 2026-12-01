@@ -572,11 +572,13 @@ describe('projectEnv', () => {
       vi.stubEnv('NO_PROXY', '');
       vi.stubEnv('SSL_CERT_DIR', '');
       vi.stubEnv('HTTPS_PROXY', 'http://inherited.example:8443');
+      if (process.platform !== 'win32') vi.stubEnv('no_proxy', '');
 
       const inherited = projectEnv();
       expect(inherited.NO_PROXY).toBe('');
       expect(inherited.SSL_CERT_DIR).toBe('');
       expect(inherited.HTTPS_PROXY).toBe('http://inherited.example:8443');
+      if (process.platform !== 'win32') expect(inherited.no_proxy).toBe('');
       expect(inherited).not.toHaveProperty('HTTP_PROXY');
 
       const overridden = projectEnv({ HTTPS_PROXY: '' });
@@ -586,17 +588,28 @@ describe('projectEnv', () => {
     }
   });
 
-  it('emits only canonical uppercase network keys on win32 so spawn does not receive duplicate-case keys', () => {
+  it('emits only canonical uppercase network keys and Windows system keys on win32', () => {
     const platform = process.platform;
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
     try {
+      vi.stubEnv('SystemRoot', 'C:\\Windows');
+      vi.stubEnv('ComSpec', 'C:\\Windows\\System32\\cmd.exe');
+      if (platform !== 'win32') {
+        const posix = projectEnv();
+        expect(posix).not.toHaveProperty('SystemRoot');
+        expect(posix).not.toHaveProperty('ComSpec');
+      }
+
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       vi.stubEnv('HTTP_PROXY', 'http://proxy.example:8080');
       if (platform !== 'win32') vi.stubEnv('http_proxy', 'http://lower.example:8080');
       const env = projectEnv();
       expect(env.HTTP_PROXY).toBe('http://proxy.example:8080');
       expect(env).not.toHaveProperty('http_proxy');
+      expect(env.SystemRoot).toBe('C:\\Windows');
+      expect(env.ComSpec).toBe('C:\\Windows\\System32\\cmd.exe');
     } finally {
-      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+      if (descriptor) Object.defineProperty(process, 'platform', descriptor);
       vi.unstubAllEnvs();
     }
   });
