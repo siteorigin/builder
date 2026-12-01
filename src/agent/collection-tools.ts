@@ -635,6 +635,8 @@ function termsValue(collection: Collection, categories: string[] | undefined, te
  * (an enum's options, a reference's entries, an image in the library). Null goes back to the field's default.
  */
 function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | AudioArg | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
+  // Until the assistant can write a list's rows (#2941), they are the author's to edit in Content: clearing them too.
+  if (schema.type === 'list') return (issues.push({ field: at, message: `“${field}” is a list field: its rows are the author's to edit in Content, so leave it out of values` }), undefined);
   if (v === null) return null;
   const library = state?.assets.assets;
   // Only a link field takes a link's options, and only an audio field a recording's { assetId } or { url }.
@@ -645,9 +647,6 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
   }
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
-    case 'list':
-      // Until the assistant can write a list's rows (#2941), they are the author's to edit in Content.
-      return wrong("its rows are the author's to edit in Content: leave it out of values");
     case 'number':
       return typeof v === 'number' && Number.isFinite(v) ? v : wrong('send a number');
     case 'boolean':

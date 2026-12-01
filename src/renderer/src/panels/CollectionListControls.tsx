@@ -59,7 +59,8 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const fields = collection ? rowFieldSchemas(collection) : {};
   // A reference's linked form is what a rich text shows: the reference itself filters and sorts.
-  const readable = Object.entries(fields).filter(([f]) => f !== 'entryLink' && !isLinkedForm(f));
+  // A list field's rows are no value to filter or sort by.
+  const readable = Object.entries(fields).filter(([f]) => f !== 'entryLink' && !isLinkedForm(f) && !(f.startsWith('field.') && !!collection && Object.hasOwn(collection.settings.fields ?? {}, f.slice(6)) && collection.settings.fields[f.slice(6)]?.type === 'list'));
   const set = (patch: Partial<CollectionQuery>) => onChange(normalizeCollectionQuery({ ...query, ...patch }) ?? query);
   /** The first term of the grouping a field reads, for a filter by it to start with. */
   const firstTerm = (field: string): string | undefined => {

@@ -179,7 +179,11 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
     // Own keys whatever they are named, so a record's "__proto__" reaches the engine, which refuses it, rather than nothing.
     const terms = Object.fromEntries([...Object.keys(c.settings.taxonomies ?? {}).map((tax): [string, string[]] => [tax, []]), ...Object.entries(r.terms ?? {}).map(([tax, ids]): [string, string[]] => [tax, [...ids]])]);
     const values = Object.fromEntries([
-      ...Object.keys(c.settings.fields ?? {}).map((name): [string, unknown] => [name, null]),
+      // A list's rows are kept unless the record names them: a mapping cannot read them yet (#2942), so a record
+      // leaving them out says nothing about them.
+      ...Object.entries(c.settings.fields ?? {})
+        .filter(([, f]) => f?.type !== 'list')
+        .map(([name]): [string, unknown] => [name, null]),
       ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => [name, isImageRef(v) ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' } : text(v)])
     ]);
     return {

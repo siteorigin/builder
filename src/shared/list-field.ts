@@ -10,6 +10,18 @@ import { isAudioValue } from './audio';
 /** What a row's ID may be: the IDs list items are given (`i_k3j9x2ab`), or any short word of that alphabet. */
 export const LIST_ROW_ID = GALLERY_ITEM_ID;
 
+/** Each kind of cell's value when it holds nothing: what a cell whose own default is damaged reads as. */
+const EMPTY_CELLS: Record<ListFieldCellSchema['type'], unknown> = {
+  string: '',
+  number: 0,
+  boolean: false,
+  enum: '',
+  image: { assetId: null, alt: '' },
+  link: { type: 'none', target: '' },
+  richtext: [],
+  audio: { url: '' }
+};
+
 /** The list property a layout reads a list field as: its rows, each with its ID and one value for each cell. */
 export function listFieldProp(f: ListFieldSchema): ListProp {
   return {
@@ -72,7 +84,7 @@ export function listFieldRows(f: Pick<ListFieldSchema, 'fields'>, value: unknown
     for (const [k, cell] of Object.entries(fields)) {
       if (!cell || typeof cell !== 'object') continue;
       const v = Object.hasOwn(r, k) ? r[k] : undefined;
-      item[k] = isCellValue(cell, v) ? structuredClone(v) : structuredClone(cell.default);
+      item[k] = structuredClone(isCellValue(cell, v) ? v : isCellValue(cell, cell.default) ? cell.default : EMPTY_CELLS[cell.type]);
     }
     out.push(item);
   }

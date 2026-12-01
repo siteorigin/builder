@@ -46,7 +46,8 @@ export function EntryValueFields({
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
   refuse: () => boolean;
 }) {
-  const fields = Object.entries(collection.settings.fields ?? {});
+  // A list's rows get their own editor with #2940; until then the entry keeps them as they are.
+  const fields = Object.entries(collection.settings.fields ?? {}).filter(([, f]) => f?.type !== 'list');
   if (!fields.length) return null;
   // A field's value as the project holds it now (an edit that waited for the one before builds on it); undefined once
   // the entry is gone.
@@ -101,7 +102,6 @@ function EntryValueField({
   if (schema.type === 'date') return <DateValue schema={schema} value={value} onSet={(v) => set(name, v, label)} refuse={refuse} />;
   if (schema.type === 'reference') return <ReferenceValue key={schema.collection} state={state} schema={schema} value={value} self={self} disabled={readOnly} onSet={(v) => set(name, v, label)} />;
   if (schema.type === 'gallery') return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
-  // A list's rows get their own editor with #2940; until then the entry keeps them as they are.
   if (schema.type === 'list') return null;
   // A link to a section can come with the change that gives the section its anchor (`edit`): sent together.
   // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,

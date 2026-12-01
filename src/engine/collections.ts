@@ -651,7 +651,8 @@ function settleEntries(state: ProjectState, collection: Collection, taxonomies: 
 
 /**
  * The rows `v` of a list field, as the field's schema changes from `before` to `after`: the same rows in the same
- * order, each with its ID, without the cells `after` no longer has and with each cell it adds at its default. Every
+ * order, each with its ID, without the cells `after` no longer has and with each cell it adds at its default (a
+ * required cell it adds is refused while rows hold none, as it must be filled in each). Every
  * cell both have keeps its value exactly, so a change that would read one differently (a narrower number, a choice
  * removed while a row has it, text run onto one line) is refused, as are rows `after` no longer counts as enough or as
  * too many.
@@ -660,15 +661,21 @@ function settleListRows(state: ProjectState, before: ListFieldSchema, after: Lis
   const retry = `Change that entry's rows first, or remove the field and add it again.`;
   if (!Array.isArray(v)) fail(`${label} is not a list of rows that the changed field can keep. ${retry}`);
   const gone = Object.keys(before.fields ?? {}).filter((k) => !Object.hasOwn(after.fields, k));
-  const added = Object.keys(after.fields).filter((k) => !Object.hasOwn(before.fields ?? {}, k));
   const rows = (v as unknown[]).map((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
     const r = { ...(row as Record<string, unknown>) };
     for (const k of gone) delete r[k];
     return r;
   });
-  // A cell it adds starts empty in every row, as a field added to the collection does in every entry.
-  const stored = rows.map((row) => (row && typeof row === 'object' && !Array.isArray(row) ? { ...row, ...Object.fromEntries(added.map((k) => [k, structuredClone(after.fields[k].default)])) } : row));
+  // A kept cell keeps a value saved under older rules while it is the same kind of cell; one that changes kind is read
+  // again, and a required cell it adds must be filled in each row first.
+  const retyped = Object.keys(after.fields).filter((k) => Object.hasOwn(before.fields ?? {}, k) && before.fields[k]?.type !== after.fields[k].type);
+  const stored = rows.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const r = { ...(row as Record<string, unknown>) };
+    for (const k of retyped) delete r[k];
+    return r;
+  });
   let out: ListItem[];
   try {
     out = listFieldValue(state, after, rows, label, stored);
@@ -1217,7 +1224,7 @@ function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, 
   });
 }
 
-/** A list field's rows as settleEntries leaves them when its cells go from `from`'s to `to`'s: the cells gone left out, those added at their defaults. */
+/** A list field's rows as settleEntries leaves them when its cells go from `from`'s to `to`'s: the cells gone left out, those a row lacks at their defaults. */
 function rowsUnder(v: unknown, from: ListFieldSchema, to: ListFieldSchema): unknown {
   if (!Array.isArray(v)) return v;
   const cells = to.fields ?? {};
@@ -1225,7 +1232,8 @@ function rowsUnder(v: unknown, from: ListFieldSchema, to: ListFieldSchema): unkn
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(row)) if (k === 'id' || !Object.hasOwn(from.fields ?? {}, k) || Object.hasOwn(cells, k)) out[k] = x;
-    for (const [k, f] of Object.entries(cells)) if (!Object.hasOwn(from.fields ?? {}, k) && !Object.hasOwn(out, k)) out[k] = structuredClone(f.default);
+    // A cell a row leaves out takes its default, as settleEntries gives it.
+    for (const [k, f] of Object.entries(cells)) if (!Object.hasOwn(out, k)) out[k] = structuredClone(f.default);
     return out;
   });
 }
@@ -2006,7 +2014,7 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
       !f.fields ||
       typeof f.fields !== 'object' ||
       !Object.keys(f.fields).length ||
-      !Object.values(f.fields).every((c) => c && typeof c === 'object' && (LIST_FIELD_CELL_TYPES as readonly unknown[]).includes(c.type) && (c.type !== 'enum' || (Array.isArray(c.options) && c.options.length > 0)))
+      !Object.values(f.fields).every((c) => c && typeof c === 'object' && (LIST_FIELD_CELL_TYPES as readonly unknown[]).includes(c.type) && isCellValue(c, c.default))
     );
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
   // A recording field plays nothing by default (see normalizeField).

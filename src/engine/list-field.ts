@@ -70,6 +70,9 @@ export function normalizeListField(name: string, raw: Record<string, unknown>, s
   };
 }
 
+/** Whether `v` is a plain object with its own `key`. */
+const has = <K extends string>(v: unknown, key: K): v is Record<K, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, key);
+
 /** Whether `v` is the kind of value a cell takes as it is sent, before its own rules are checked. */
 function cellShapeProblem(f: ListFieldCellSchema, v: unknown): string | null {
   if (v === undefined || v === null) return 'needs a value; leave the cell out of the row to give it its default.';
@@ -84,9 +87,15 @@ function cellShapeProblem(f: ListFieldCellSchema, v: unknown): string | null {
       return typeof v === 'string' ? null : `expected one of ${f.options.map((o) => o.value).join(', ')}.`;
     case 'richtext':
       return typeof v === 'string' || Array.isArray(v) ? null : 'expected rich text.';
-    default:
-      // A picture by its asset ID or { assetId, alt }, a link by its address or { type, target }, a recording by its address or { url } / { assetId }.
-      return typeof v === 'string' || (typeof v === 'object' && !Array.isArray(v)) ? null : `expected ${f.type === 'image' ? 'a picture' : f.type === 'link' ? 'a link' : 'a recording'}.`;
+    case 'image':
+      // A picture by its asset ID, or { assetId, alt?, decorative? }.
+      return typeof v === 'string' || (has(v, 'assetId') && (v.assetId === null || typeof v.assetId === 'string')) ? null : 'expected a picture: its asset ID, or { assetId, alt }.';
+    case 'link':
+      // A link by its address, or { type, target }.
+      return typeof v === 'string' || (has(v, 'type') && typeof v.type === 'string' && typeof (v as { target?: unknown }).target === 'string') ? null : 'expected a link: its address, or { type, target }.';
+    case 'audio':
+      // A recording by { url } or { assetId }.
+      return has(v, 'url') || has(v, 'assetId') ? null : 'expected a recording: { url } or { assetId }.';
   }
 }
 
