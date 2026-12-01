@@ -1291,6 +1291,8 @@ interface DraftInputProps {
   /** The input or textarea itself. */
   inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   onLive?: (v: string) => void;
+  /** The field put the saved value back over what was typed (a held or refused edit): whatever showed the typed text as it came should stop. */
+  onRevert?: () => void;
   multiline?: boolean;
   /** A single line of text that wraps (a post's title, a table cell): all of it shows, Enter saves it as in any
    *  single-line field, and line breaks, however they arrive, become spaces. Without `multiline`, which keeps lines. */
@@ -1371,6 +1373,7 @@ function DraftField({
   value,
   onCommit,
   onLive,
+  onRevert,
   multiline,
   wrap,
   onPaste,
@@ -1482,15 +1485,14 @@ function DraftField({
   draftRef.current = draft;
   const sameTextRef = useRef(sameText);
   sameTextRef.current = sameText;
-  const onLiveRef = useRef(onLive);
-  onLiveRef.current = onLive;
+  const onRevertRef = useRef(onRevert);
+  onRevertRef.current = onRevert;
   /** Show the saved value, unless what is shown already says the same. */
   const showSaved = (saved: string) => {
     if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) {
       setDraft(saved);
-      // What was typed was reported as it came (a live preview shows it); the saved value is reported back so that
-      // preview does not keep text the field no longer holds.
-      onLiveRef.current?.(saved);
+      // What was typed was shown as it came (a live preview); the preview is told the text is gone.
+      onRevertRef.current?.();
     }
   };
   // A field follows the project until the author types in it, focused or not, so typing always starts
