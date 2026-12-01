@@ -60,7 +60,7 @@ export function writeAdapterNodeBuild(out: string, base: string, opts: { bypass?
 	},
 	async respond(request) {
 		(globalThis.__siteServerAnswered ??= []).push(request.method + ' ' + new URL(request.url).pathname);
-		if (new URL(request.url).pathname === ${JSON.stringify(`${base}/api/echo`)}) return new Response(JSON.stringify({ method: request.method, body: await request.text() }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=600' } });
+		if (new URL(request.url).pathname === ${JSON.stringify(`${base}/api/echo`)}) return new Response(JSON.stringify({ method: request.method, body: await request.text() }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=600', 'cdn-cache-control': 'public, max-age=600', 'surrogate-control': 'max-age=600' } });
 		return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
 	}
 };

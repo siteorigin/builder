@@ -393,6 +393,15 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
       return copy;
     };
     expect(await projectPublication(await staged(), state)).toMatchObject({ ok: true });
+    // Public, the password's hash kept for the next time the site is protected (#2618) never goes into the repository.
+    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    const keeping = await staged();
+    const siteFile = join(keeping, 'siteorigin/site.json');
+    writeFileSync(siteFile, JSON.stringify({ ...JSON.parse(readFileSync(siteFile, 'utf8')), password }, null, 2));
+    const projected = await projectPublication(keeping, { ...state, site: { ...state.site, password } });
+    expect(projected).toMatchObject({ ok: true });
+    if (projected.ok) expect(projected.state.site.password).toBeUndefined();
+    expect(readFileSync(siteFile, 'utf8')).not.toContain(password.hash);
     // A page's document changed outside the app, on disk, while the state the app holds is as it was.
     const stale = await staged();
     const home = join(stale, 'siteorigin/pages', `${state.site.homePageId}.json`);
@@ -411,7 +420,8 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(await projectPublication(copy, held)).toEqual({ ok: false, message: 'Maintenance is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.', warnings: [] });
     expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'coming-soon' as const } })).toMatchObject({ ok: false, message: expect.stringMatching(/^Coming soon is on, and a publication carries the whole website/) });
     // Password protected (#2618): a host building the source would put the whole site live with no password.
-    expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'password' as const } })).toMatchObject({ ok: false, message: expect.stringContaining('a host that builds the site from its repository can’t check a password') });
+    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'password' as const, password } })).toMatchObject({ ok: false, message: expect.stringContaining('a host that builds the site from its repository can’t check a password') });
   });
 
   it('carries none of the developer’s own setup files or tests, which a snapshot holds (#1484)', async () => {
@@ -439,7 +449,7 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     for (const rel of developers) expect(unpruned, rel).not.toContain(rel);
     const copy = await staged();
     const projected = await projectPublication(copy, state);
-    expect(projected.ok).toBe(true);
+    expect((projected as { message?: string }).message).toBeUndefined();
     const paths = projected.ok ? projected.files.map((f) => f.path) : [];
     expect(paths).toContain('package.json');
     expect(paths).toContain('vite.config.js');

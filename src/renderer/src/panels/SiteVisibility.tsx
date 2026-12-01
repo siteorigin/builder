@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { SiteDoc } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
 import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, hashSitePassword, maintenanceSignalNote, ownHoldingText, PASSWORD_MAX, PASSWORD_MIN, passwordHostNote, shownPageMode, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, sitePassword, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
@@ -30,20 +30,32 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
  * Where the author sets the site's password (#2618). It is hashed here (shared/site-visibility.ts hashSitePassword) and
  * only the hash goes into the project; the field is emptied once it is set, and nothing keeps what was typed.
  */
-function SitePasswordField({ isSet, onChange }: { isSet: boolean; onChange: Props['onChange'] }) {
+function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: boolean; onChange: Props['onChange']; opening?: string; readOnly?: boolean }) {
   const id = useId();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The project open now: a password typed in one is never set on the next, however long hashing takes.
+  const openNow = useRef(opening);
+  useEffect(() => {
+    openNow.current = opening;
+    setValue('');
+    setError(null);
+  }, [opening]);
   const short = value.length > 0 && value.length < PASSWORD_MIN;
   const save = async () => {
-    if (busy || value.length < PASSWORD_MIN || value.length > PASSWORD_MAX) return;
+    if (busy || readOnly || value.length < PASSWORD_MIN || value.length > PASSWORD_MAX) return;
+    const started = openNow.current;
     setBusy(true);
     setError(null);
     try {
       const record = await hashSitePassword(value);
-      await onChange({ password: record }, isSet ? 'Change the site password' : 'Set the site password');
-      setValue('');
+      if (openNow.current !== started) return;
+      // Emptied only once the project has it; a refused change keeps what was typed, saying so.
+      const done = await onChange({ password: record }, isSet ? 'Change the site password' : 'Set the site password');
+      if (openNow.current !== started) return;
+      if (done === null) setError('The password couldn’t be set. Try again.');
+      else setValue('');
     } catch {
       setError('The password couldn’t be set. Try again.');
     } finally {
@@ -61,11 +73,12 @@ function SitePasswordField({ isSet, onChange }: { isSet: boolean; onChange: Prop
           spellCheck={false}
           maxLength={PASSWORD_MAX}
           value={value}
+          disabled={readOnly}
           placeholder={isSet ? '••••••••' : ''}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void save())}
         />
-        <button type="button" className="btn btn-sm" disabled={busy || value.length < PASSWORD_MIN} onClick={() => void save()}>
+        <button type="button" className="btn btn-sm" disabled={busy || readOnly || value.length < PASSWORD_MIN} onClick={() => void save()}>
           {isSet ? 'Change' : 'Set password'}
         </button>
       </div>
@@ -73,7 +86,8 @@ function SitePasswordField({ isSet, onChange }: { isSet: boolean; onChange: Prop
   );
 }
 
-type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown };
+/** `onChange` answers null when the change was refused. `opening`: the project open now; `readOnly`: it can't be changed. */
+type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown; opening?: string; readOnly?: boolean };
 
 /**
  * Site styles' Site visibility section: who can see the site (shared/site-visibility.ts) and the holding page Coming
@@ -81,7 +95,7 @@ type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: 
  * site or an intranet (Public's), or the holding modes' own while held (visibilityNoindex). Hiding from search engines asks; it never restricts who can open the site, and the section says
  * so. While the site is held, the switch is the holding modes' own, on by default; Public's is kept for its return.
  */
-export function SiteVisibilityFields({ site, onChange }: Props) {
+export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Props) {
   const mode = siteVisibility(site);
   // The mode whose page the title and message write: the holding page, or the lock page while Password protected.
   const held = shownPageMode(site);
@@ -112,7 +126,7 @@ export function SiteVisibilityFields({ site, onChange }: Props) {
           <div className="ss-group-label" id="site-holding-page">
             {locked ? 'Lock page' : 'Holding page'}
           </div>
-          {locked && <SitePasswordField isSet={sitePassword(site) !== null} onChange={onChange} />}
+          {locked && <SitePasswordField isSet={sitePassword(site) !== null} onChange={onChange} opening={opening} readOnly={readOnly} />}
           <Field label="Title" controlId="site-holding-title">
             <DraftInput id="site-holding-title" limit={HOLDING_TITLE_MAX} quietCount keep="site:holdingTitle" value={own.title} placeholder={defaults.title} onCommit={(v) => onChange({ holdingTitle: v }, locked ? 'Change the lock page title' : 'Change the holding page title')} />
           </Field>

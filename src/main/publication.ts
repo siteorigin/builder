@@ -168,8 +168,11 @@ export function publicationState(state: ProjectState): ProjectState {
   const same = (a: object, b: object) => JSON.stringify({ ...a, custom: undefined }) === JSON.stringify({ ...b, custom: undefined });
   // The addresses earlier exports delivered that the site keeps working only by its record (see shared/published) are
   // the publication's redirects, since it carries no record; which ones the author dropped is the project's.
-  const { droppedAddresses: _dropped, ...shownSite } = live.site;
+  // Nor the password's hash (#2618), kept for the next time the site is protected: a public repository would let anyone
+  // guess at it.
+  const { droppedAddresses: _dropped, password: _password, ...shownSite } = live.site;
   void _dropped;
+  void _password;
   const redirects = [...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)), ...keptPublishedAddresses(live)];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
   // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.

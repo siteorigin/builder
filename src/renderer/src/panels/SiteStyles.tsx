@@ -2449,7 +2449,7 @@ export function SiteStyles() {
       </Section>
 
       <Section title="Site visibility" id="site-visibility" defaultOpen={false} scope={siteVisibilityScope(site)}>
-        <SiteVisibilityFields site={site} onChange={(patch, label) => void applyOps([{ type: 'site.update', ...patch }], label)} />
+        <SiteVisibilityFields site={site} opening={snap?.workspaceKey} readOnly={!!snap?.readOnly} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
       </Section>
 
       <Section title="Site search" id="site-search" defaultOpen={false} keepMounted scope={siteSearchScope(site)}>

@@ -23,7 +23,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
-import { holdingText, LOCK_PAGE_CLASS, type SitePassword } from '@shared/site-visibility';
+import { holdingText, LOCK_PAGE_CLASS, PASSWORD_ITERATIONS, type SitePassword } from '@shared/site-visibility';
 import { HOLDING_RULES, holdingLogo } from '@generator/holding';
 import { holdingPageFiles, loadedAddresses, NODE_SITE_MODULE } from './maintenance';
 
@@ -44,7 +44,7 @@ export const LOCK_HEADERS: Readonly<Record<string, string>> = {
 
 const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
 /** What the lock page holds where the gate writes the address the visitor asked for, and where it shows a wrong password. */
-const NEXT_MARK = '__SITEORIGIN_NEXT__';
+const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
 const ERROR_MARK = 'data-so-lock-error hidden';
 
 /** Why Password protected could not be set up in a build: said as the export's stop. */
@@ -61,18 +61,34 @@ const attributesOf = (tag: string): Map<string, string> => {
   return attrs;
 };
 
-/** The link tags of the built not-found page the lock page keeps: the site's stylesheets, its fonts and its icons. */
-function keptLinks(head: string): string[] {
+const HOST = 'http://site.invalid';
+const decodeEntities = (v: string) => v.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
+
+/**
+ * The link tags of the built not-found page the lock page keeps: the site's stylesheets, its fonts and its icons, each
+ * written again with one relation and its address from the root (`base`'s not-found page is served at any address).
+ * Scripts, templates and comments are left out first, so nothing written inside them is taken for a tag.
+ */
+function keptLinks(head: string, base: string): string[] {
   const out: string[] = [];
-  for (const [tag] of head.matchAll(/<link(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+  const live = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|template|noscript|style)(?=[\s>])[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  for (const [tag] of live.matchAll(/<link(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
     const a = attributesOf(tag);
     const rels = (a.get('rel') ?? '').toLowerCase().split(/\s+/);
-    const href = a.get('href');
+    const href = decodeEntities(a.get('href') ?? '').trim();
     if (!href) continue;
-    const kept = rels.includes('stylesheet') ? ['rel', 'href', 'media'] : rels.includes('preload') && a.get('as')?.toLowerCase() === 'font' ? ['rel', 'href', 'as', 'type', 'crossorigin'] : rels.some((r) => r === 'icon' || r === 'apple-touch-icon') ? ['rel', 'href', 'type', 'sizes'] : null;
-    if (!kept) continue;
-    // Written again from its own attributes, so nothing but what it loads comes with it.
-    out.push(`<link${kept.flatMap((n) => (a.has(n) ? [a.get(n) === '' && n === 'crossorigin' ? ` ${n}` : ` ${n}="${a.get(n)!.replace(/"/g, '&quot;')}"`] : [])).join('')}>`);
+    let url: URL;
+    try {
+      url = new URL(href, `${HOST}${base}/404.html`);
+    } catch {
+      continue;
+    }
+    if (url.origin !== HOST) continue;
+    const rel = rels.includes('stylesheet') ? 'stylesheet' : rels.includes('preload') && a.get('as')?.toLowerCase() === 'font' ? 'preload' : rels.includes('icon') ? 'icon' : rels.includes('apple-touch-icon') ? 'apple-touch-icon' : null;
+    if (!rel) continue;
+    const kept = rel === 'stylesheet' ? ['media'] : rel === 'preload' ? ['as', 'type', 'crossorigin'] : ['type', 'sizes'];
+    const attr = (n: string) => (a.has(n) ? (a.get(n) === '' && n === 'crossorigin' ? ` ${n}` : ` ${n}="${escapeHtml(decodeEntities(a.get(n)!))}"`) : '');
+    out.push(`<link rel="${rel}" href="${escapeHtml(url.pathname + url.search)}"${kept.map(attr).join('')}>`);
   }
   return out;
 }
@@ -82,7 +98,8 @@ const LOCK_RULES = `
 		margin: 0;
 	}
 	.so-lock__form {
-		display: flex;
+		display: flex !important;
+		visibility: visible !important;
 		flex-direction: column;
 		align-items: stretch;
 		gap: var(--so-space-sm, 0.5rem);
@@ -92,6 +109,13 @@ const LOCK_RULES = `
 	}
 	.so-lock__label {
 		font-weight: 600;
+	}
+	.so-lock__label,
+	.so-lock__input,
+	.so-lock__button {
+		display: block !important;
+		visibility: visible !important;
+		opacity: 1 !important;
 	}
 	.so-lock__input {
 		box-sizing: border-box;
@@ -160,7 +184,7 @@ export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: st
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<title>${escapeHtml(name && name !== title ? `${title} · ${name}` : title)}</title>
 		<meta name="robots" content="noindex">
-		${keptLinks(head).join('\n\t\t')}
+		${keptLinks(head, base).join('\n\t\t')}
 		<style>${HOLDING_RULES}${LOCK_RULES}</style>
 	</head>
 	<body>
@@ -168,7 +192,7 @@ export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: st
 		<div class="so-container so-holding__inner">${img}
 			<h1 class="so-holding__title">${escapeHtml(title)}</h1>${paragraphs}
 			<form class="so-lock__form" method="post" action="${escapeHtml(`${base}${UNLOCK_PATH}`)}">
-				<input type="hidden" name="next" value="${NEXT_MARK}">
+				<input type="hidden" ${NEXT_MARK}>
 				<label class="so-lock__label" for="so-lock-password">Password</label>
 				<input class="so-lock__input" id="so-lock-password" name="password" type="password" autocomplete="current-password" required autofocus>
 				<p class="so-lock__error" role="alert" ${ERROR_MARK}>That password isn’t right. Try again.</p>
@@ -183,7 +207,7 @@ export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: st
 
 /** The lock page as the gate sends it: leading back to `next`, saying whether a password was wrong. */
 export function lockPageFor(html: string, next: string, wrong: boolean): string {
-  const page = html.replace(NEXT_MARK, escapeHtml(next));
+  const page = html.replace(NEXT_MARK, () => `name="next" value="${escapeHtml(next)}"`);
   return wrong ? page.replace(ERROR_MARK, 'data-so-lock-error') : page;
 }
 
@@ -229,8 +253,12 @@ export async function protectNodeServer(out: string, base: string, state: Projec
   const notFound = await fs.readFile(join(out, 'prerendered', ...mount, '404.html'), 'utf8').catch(() => null);
   if (notFound === null) throw unexpected();
   const lock = lockPageHtml(state, base, notFound);
-  // The lock page's own files, looked for where adapter-node serves them; robots.txt is not one, and stays behind the check.
-  const files = (await holdingPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock)).filter((f) => f !== 'robots.txt');
+  // The lock page's own files, looked for where adapter-node serves them: what it names itself (its stylesheets, fonts,
+  // icons and logo, and favicon.ico), and the stylesheets and fonts those stylesheets load. Nothing else a stylesheet
+  // names (a section's background picture, say) is let out, and robots.txt stays behind the check.
+  const roots = [join(out, 'client', ...mount), join(out, 'prerendered', ...mount)];
+  const direct = new Set(await holdingPageFiles(roots, base, lock.replace(/<link rel="stylesheet"[^>]*>/g, '')));
+  const files = (await holdingPageFiles(roots, base, lock)).filter((f) => f !== 'robots.txt' && (direct.has(f) || /\.(css|woff2?|ttf|otf|eot)$/i.test(f)));
   // A lock page that loads a script would be a way past it: it has none, and no script of the site is let through.
   if (files.some((f) => /\.m?js$/i.test(f)) || loadedAddresses(lock).some((a) => /\.m?js(?:[?#]|$)/i.test(a))) throw unexpected();
   const key = randomBytes(32);
@@ -265,18 +293,24 @@ const OPEN = new Set(${JSON.stringify(files)}.map((file) => \`\${site.base}/\${f
 const PRIVATE = 'private, no-cache';
 const PRIVATE_PAGE = 'private, no-store';
 // The longest form the unlock address reads, and how many passwords are checked at once.
-const FORM_MAX = 4096;
+const FORM_MAX = 8192;
 const CHECKS_MAX = 4;
+const WAITING_MAX = 32;
 
 // The password's hash and the session key (${PASSWORD_CONFIG_FILE}): with none that can be read, no one gets in.
 const config = (() => {
 	try {
 		const raw = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), ${JSON.stringify(PASSWORD_CONFIG_FILE)}), 'utf8'));
-		const salt = Buffer.from(String(raw.salt), 'base64url');
-		const hash = Buffer.from(String(raw.hash), 'base64url');
-		const key = Buffer.from(String(raw.key), 'base64url');
-		if (raw.version !== 1 || raw.algorithm !== 'PBKDF2-SHA256' || !Number.isInteger(raw.iterations) || raw.iterations < 10000 || raw.iterations > 1000000 || salt.length < 16 || hash.length !== 32 || key.length !== 32) throw new Error('not as written');
-		return { iterations: raw.iterations, salt, hash, key };
+		// Exactly as written: base64url of the right length, which decodes back to itself, and nothing else.
+		const bytes = (value, length) => {
+			if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('not as written');
+			const decoded = Buffer.from(value, 'base64url');
+			if (decoded.length !== length || decoded.toString('base64url') !== value) throw new Error('not as written');
+			return decoded;
+		};
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).sort().join() !== 'algorithm,hash,iterations,key,salt,version') throw new Error('not as written');
+		if (raw.version !== 1 || raw.algorithm !== 'PBKDF2-SHA256' || !Number.isInteger(raw.iterations) || raw.iterations < 10000 || raw.iterations > ${PASSWORD_ITERATIONS}) throw new Error('not as written');
+		return { iterations: raw.iterations, salt: bytes(raw.salt, 16), hash: bytes(raw.hash, 32), key: bytes(raw.key, 32) };
 	} catch (e) {
 		console.error(\`The site's password settings (${PASSWORD_CONFIG_FILE}) could not be read, so every visitor sees the lock page: \${e instanceof Error ? e.message : e}\`);
 		return null;
@@ -313,23 +347,23 @@ for (const key of prerendered.keys()) {
 }
 
 const sign = (payload) => createHmac('sha256', config.key).update(\`\${payload}|\${site.base || '/'}\`).digest();
-const cookies = (request) => {
-	const out = new Map();
+// Every session cookie sent: a browser sends one for each path it was set for (another site under the root, say).
+const sessions = (request) => {
+	const out = [];
 	for (const part of (request.headers.get('cookie') ?? '').split(';')) {
 		const at = part.indexOf('=');
-		if (at > 0) out.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+		if (at > 0 && part.slice(0, at).trim() === COOKIE) out.push(part.slice(at + 1).trim());
 	}
-	return out;
+	return out.slice(0, 8);
 };
-const hasSession = (request) => {
-	if (!config) return false;
-	const value = cookies(request).get(COOKIE);
-	const m = value && /^v1\\.(\\d{1,12})\\.([A-Za-z0-9_-]{43})$/.exec(value);
+const validSession = (value) => {
+	const m = /^v1\\.(\\d{1,12})\\.([A-Za-z0-9_-]{43})$/.exec(value);
 	if (!m || Number(m[1]) * 1000 <= Date.now()) return false;
 	const given = Buffer.from(m[2], 'base64url');
 	const wanted = sign(\`v1.\${m[1]}\`);
 	return given.length === wanted.length && timingSafeEqual(given, wanted);
 };
+const hasSession = (request) => !!config && sessions(request).some(validSession);
 const sessionCookie = (request) => {
 	const expires = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
 	const payload = \`v1.\${expires}\`;
@@ -337,17 +371,32 @@ const sessionCookie = (request) => {
 	return \`\${COOKIE}=\${payload}.\${sign(payload).toString('base64url')}; Path=\${site.base || '/'}; Max-Age=\${SESSION_SECONDS}; HttpOnly; SameSite=Lax\${secure}\`;
 };
 
+// A few passwords are checked at once; the rest wait their turn, and past WAITING_MAX are asked to try again.
 let checking = 0;
+const waiting = [];
+const turn = () => {
+	if (checking < CHECKS_MAX) {
+		checking++;
+		return Promise.resolve(true);
+	}
+	if (waiting.length >= WAITING_MAX) return Promise.resolve(false);
+	return new Promise((go) => waiting.push(go));
+};
+const done = () => {
+	const next = waiting.shift();
+	if (next) next(true);
+	else checking--;
+};
 const rightPassword = async (password) => {
-	if (!config || checking >= CHECKS_MAX) return false;
-	checking++;
+	if (!config) return false;
+	if (!(await turn())) return null;
 	try {
 		const derived = await new Promise((done, fail) => pbkdf2(password, config.salt, config.iterations, 32, 'sha256', (e, key) => (e ? fail(e) : done(key))));
 		return timingSafeEqual(derived, config.hash);
 	} catch {
 		return false;
 	} finally {
-		checking--;
+		done();
 	}
 };
 
@@ -358,19 +407,23 @@ const within = (next) => {
 		const url = new URL(next, 'http://site.invalid');
 		if (url.origin !== 'http://site.invalid') return \`\${site.base}/\`;
 		if (site.base && url.pathname !== site.base && !url.pathname.startsWith(\`\${site.base}/\`)) return \`\${site.base}/\`;
-		if (url.pathname === UNLOCK) return \`\${site.base}/\`;
-		return url.pathname + url.search;
+		if (url.pathname === UNLOCK || url.pathname.startsWith('//')) return \`\${site.base}/\`;
+		const to = url.pathname + url.search;
+		// Short enough to come back in the form, which is read only so far.
+		if (to.length <= 2048) return to;
+		return url.pathname.length <= 2048 ? url.pathname : \`\${site.base}/\`;
 	} catch {
 		return \`\${site.base}/\`;
 	}
 };
 const lockPage = (request, next, wrong, status = 401) => {
-	const page = LOCK.replace(NEXT_MARK, next.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-	return new Response(request.method === 'HEAD' ? null : wrong ? page.replace(ERROR_MARK, 'data-so-lock-error') : page, { status, headers: LOCK_HEADERS });
+	const page = LOCK.replace(NEXT_MARK, () => \`name="next" value="\${next.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"\`);
+	return new Response(request.method === 'HEAD' ? null : wrong ? page.replace(ERROR_MARK, () => 'data-so-lock-error') : page, { status, headers: status === 503 ? { ...LOCK_HEADERS, 'retry-after': '5' } : LOCK_HEADERS });
 };
 // At most FORM_MAX bytes of a form, or null when it is longer or not one.
+// A longer one is read to its end (adapter-node's BODY_SIZE_LIMIT bounds it) and set aside, so the answer reaches the visitor.
 const readForm = async (request) => {
-	if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/x-www-form-urlencoded') || !request.body) return null;
+	if ((request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded' || !request.body) return null;
 	const reader = request.body.getReader();
 	const chunks = [];
 	let size = 0;
@@ -379,22 +432,22 @@ const readForm = async (request) => {
 			const { done, value } = await reader.read();
 			if (done) break;
 			size += value.byteLength;
-			if (size > FORM_MAX) return null;
-			chunks.push(value);
+			if (size <= FORM_MAX) chunks.push(value);
 		}
 	} catch {
 		return null;
-	} finally {
-		reader.cancel().catch(() => {});
 	}
-	return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+	return size > FORM_MAX ? null : new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 };
 const unlock = async (request) => {
 	if (request.method !== 'POST') return lockPage(request, \`\${site.base}/\`, false, request.method === 'GET' || request.method === 'HEAD' ? 401 : 405);
 	const form = await readForm(request);
 	const next = within(form?.get('next'));
 	const password = form?.get('password');
-	if (typeof password !== 'string' || !password || password.length > 1024 || !(await rightPassword(password))) return lockPage(request, next, true);
+	const right = typeof password === 'string' && password && password.length <= 1024 ? await rightPassword(password) : false;
+	// Too many at once: asked to try again, never told the password was wrong.
+	if (right === null) return lockPage(request, next, false, 503);
+	if (!right) return lockPage(request, next, true);
 	return new Response(null, { status: 303, headers: { location: next, 'set-cookie': sessionCookie(request), 'cache-control': 'no-store' } });
 };
 
@@ -430,7 +483,8 @@ const sendFile = (request, asset, search) => {
 		file += \`.\${variant}\`;
 		etag = \`"\${asset.etag}.\${variant}"\`;
 	}
-	const headers = { etag, 'cache-control': PRIVATE };
+	// A page is never kept; another file is kept only to be asked for again, past the password, before each use.
+	const headers = { etag, 'cache-control': /\\.html?$/i.test(asset.file) ? PRIVATE_PAGE : PRIVATE };
 	if (asset.br || asset.gz) headers.vary = 'Accept-Encoding';
 	if (matches(request.headers.get('if-none-match'), etag)) return new Response(null, { status: 304, headers });
 	headers['content-length'] = String(size);
@@ -465,6 +519,8 @@ const sendFile = (request, asset, search) => {
 const privately = (response) => {
 	const headers = new Headers(response.headers);
 	headers.set('cache-control', PRIVATE_PAGE);
+	// Nor may a CDN keep it by a header of its own.
+	for (const name of ['cdn-cache-control', 'cloudflare-cdn-cache-control', 'vercel-cdn-cache-control', 'netlify-cdn-cache-control', 'surrogate-control', 'expires']) headers.delete(name);
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 

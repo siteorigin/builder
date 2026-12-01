@@ -7533,6 +7533,9 @@ export class Controller {
       const leftover = await heldDraftAssetFiles(folder);
       if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
       if (snap.unsaved) warn(snap.unsaved);
+      // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
+      // as a Node.js server does.
+      if (passwordProtected(snap.state.site)) warn('Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export the website as a Node.js server from SiteOrigin Builder to keep visitors out.');
       // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -10424,6 +10427,9 @@ export class Controller {
     const delivered = format === 'folder' && !opts.review ? await hashSiteFiles(out, () => !!job?.signal.aborted) : null;
     if ((off = calledOff())) return off;
     // Only regular files can be told apart from the author's own once delivered: a build with links in it goes to a new folder.
+    // A folder that held a static website may still be sent as it is by a web server: a Password protected Node.js
+    // server's pages and files would be sent from it with no password asked. It goes to a folder of its own.
+    if (locked && opts.update && !existsSync(join(dest, 'handler.js'))) return { ok: false, message: 'Password protected is on, and this folder holds a static website, which a web server may send as it is, password or not. Choose a new folder for the Node.js server.', warnings: warnings() };
     if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
     const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
@@ -10513,6 +10519,13 @@ export class Controller {
         if (locked) return { stop: { message: `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
         // Long enough for every check below, and no longer.
         cookie = { name: SESSION_COOKIE, value: sessionValue(sessionKey, basePath(live), Math.floor(Date.now() / 1000) + Math.min(SESSION_SECONDS, 60 * 60)), path: basePath(live) || '/' };
+        // A visitor who gave the password gets the home page: a session the server refuses would keep everyone out.
+        const home = await fetch(`${new URL(served.url).origin}${basePath(live)}/`, { redirect: 'manual', headers: { cookie: `${cookie.name}=${cookie.value}` }, signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)]) }).then(
+          async (res) => (await res.body?.cancel().catch(() => undefined), res.status),
+          () => null
+        );
+        if (gone()) return {};
+        if (home !== 200) return { stop: { message: `Password protected is on, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
       }
       // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
       const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal, cookie && `${cookie.name}=${cookie.value}`) : null;

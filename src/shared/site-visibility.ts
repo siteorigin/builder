@@ -188,7 +188,7 @@ const toB64Url = (bytes: Uint8Array) => {
  */
 export async function hashSitePassword(password: string, salt: Uint8Array = crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES))): Promise<SitePassword> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations: PASSWORD_ITERATIONS }, key, PASSWORD_HASH_BYTES * 8);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt), iterations: PASSWORD_ITERATIONS }, key, PASSWORD_HASH_BYTES * 8);
   return { iterations: PASSWORD_ITERATIONS, salt: toB64Url(salt), hash: toB64Url(new Uint8Array(bits)) };
 }
 
