@@ -367,6 +367,9 @@ describe('connections and sign-ins (#2629)', () => {
     const OLD_REFRESH = 'cfrt_old_9f8e7d6c5b4a39281706';
     const ROTATED = 'cfrt_rotated_1q2w3e4r5t6y7u8i';
     const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    // The check before the build (#2652) is made with the token as it is, good for 25 minutes more: the fake host knows
+    // only the token the renewal brings, so its check lets the old one through.
+    cf.adapter.checkTarget = async () => undefined;
     const renewals: string[] = [];
     cf.adapter.renew = async (refreshToken) => {
       renewals.push(refreshToken);
@@ -571,7 +574,9 @@ describe('publishing straight to a host', () => {
       expect(await c.hostingBinding()).toEqual({ ok: true, binding });
       // A token revoked since it was saved: the fake host refuses it for real.
       host.duringCheck = null;
-      await c.hostingCredentials.set('netlify', `${TOKEN}revoked`);
+      const [saved] = await c.hostingCredentials.list();
+      // The same account's token replaced, as the connection the project is bound to.
+      expect(await c.hostingCredentials.connect('netlify', saved!.accountName, { kind: 'token', token: `${TOKEN}revoked` })).toMatchObject({ id: binding.connectionId });
       expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'auth-rejected' });
       expect(env.builds).toBe(0);
     });
