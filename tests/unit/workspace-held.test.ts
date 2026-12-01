@@ -11,6 +11,7 @@ const STORE = '../../src/renderer/src/store';
 const ACTIONS = '../../src/renderer/src/lib/actions';
 const WORKSPACE = '../../src/renderer/src/lib/workspace';
 const SESSION = '../../src/renderer/src/lib/remote-session';
+const POSTS = '../../src/renderer/src/lib/posts';
 
 interface Shown {
   leftTab: string | null;
@@ -22,6 +23,7 @@ interface Shown {
   post: { collectionId: string; entryId: string } | null;
   seoSubject: unknown;
   chatContextEnabled: { scope: string };
+  chatTargetSite: string | null;
 }
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let getState: () => Shown;
@@ -29,6 +31,7 @@ let setState: (patch: Record<string, unknown>) => void;
 let leaveSeoView: () => void;
 let chooseMode: (choice: 'edit' | 'preview' | 'seo') => void;
 let activeWorkspace: (s: Shown) => string | null;
+let waitingPreview: (s: Shown & { workspaceKey: string }, askedIn: string) => string;
 let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: string | null) => boolean;
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
 
@@ -40,6 +43,7 @@ beforeAll(async () => {
   ({ chooseMode } = await import(/* @vite-ignore */ ACTIONS));
   ({ activeWorkspace } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused } = await import(/* @vite-ignore */ SESSION));
+  ({ waitingPreview } = await import(/* @vite-ignore */ POSTS));
 });
 
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
@@ -73,6 +77,7 @@ describe('the SEO view through the sidebar’s changes', () => {
     setState({ leftTab: 'assets' });
     setState({ leftTab: 'seo', seoSubject: about });
     sidebarKey();
+    expect(getState()).toMatchObject({ leftTab: null, workspace: 'seo' });
     handleShortcut('Escape', false, false);
     expect(getState()).toMatchObject({ workspace: 'seo', seoSubject: null });
     handleShortcut('Escape', false, false);
@@ -84,6 +89,7 @@ describe('the SEO view through the sidebar’s changes', () => {
       setState({ mode: 'edit', leftTab: 'layers' });
       setState({ leftTab: 'seo' });
       sidebarKey();
+      expect(getState()).toMatchObject({ leftTab: null, workspace: 'seo' });
       chooseMode(choice);
       expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null, mode: choice });
     }
@@ -106,8 +112,9 @@ describe('the SEO view through the sidebar’s changes', () => {
     setState({ leftTab: 'seo', seoSubject: about });
     setState({ chatContextEnabled: { ...getState().chatContextEnabled, scope: 'page' } });
     sidebarKey();
+    expect(getState()).toMatchObject({ leftTab: null, chatContextEnabled: { scope: 'page' } });
     sidebarKey();
-    expect(getState().chatContextEnabled.scope).toBe('page');
+    expect(getState()).toMatchObject({ leftTab: 'seo', chatContextEnabled: { scope: 'page' } });
     // Leaving the view is another view: the scope starts from the selection again.
     leaveSeoView();
     expect(getState().chatContextEnabled.scope).toBe('selection');
@@ -128,11 +135,46 @@ describe('the post writer through the sidebar’s changes', () => {
   it('comes back when the SEO view opened over it with its list hidden is left', () => {
     setState({ leftTab: 'posts', post: spring, postView: 'write' });
     sidebarKey();
+    expect(getState()).toMatchObject({ leftTab: null, workspace: 'posts' });
     setState({ leftTab: 'seo' });
     expect(centre()).toBe('seo');
     leaveSeoView();
     expect(getState()).toMatchObject({ leftTab: 'posts', workspace: 'posts', post: spring });
     expect(centre()).toBe('write');
+  });
+});
+
+describe('what else holds through the sidebar’s changes', () => {
+  it('keeps a Preview waiting on the writer’s save while the Posts list is hidden, and undoes it once the writer is left', () => {
+    setState({ leftTab: 'posts', post: spring, postView: 'write', mode: 'preview' });
+    sidebarKey();
+    const fate = () => waitingPreview({ ...getState(), workspaceKey: 'w#1' }, 'w#1');
+    expect(fate()).toBe('waits');
+    setState({ leftTab: 'layers' });
+    expect(fate()).toBe('undone');
+  });
+
+  it('keeps Whole site chosen while a workspace’s list is hidden and shown, and lets it go on another panel', () => {
+    setState({ leftTab: 'posts', post: spring, postView: 'write' });
+    setState({ chatTargetSite: 'posts/en_spring' });
+    sidebarKey();
+    sidebarKey();
+    expect(getState()).toMatchObject({ leftTab: 'posts', chatTargetSite: 'posts/en_spring' });
+    setState({ leftTab: 'layers' });
+    expect(getState().chatTargetSite).toBeNull();
+    // Outside a workspace, hiding the sidebar is another panel, as before.
+    setState({ chatTargetSite: 'posts/en_spring' });
+    sidebarKey();
+    expect(getState().chatTargetSite).toBeNull();
+  });
+
+  it('goes back to Pages from an SEO view a project opens with, not the panel another project left', () => {
+    setState({ leftTab: 'posts' });
+    // A recent project's card draws its saved layout first, then its snapshot arrives.
+    setState({ leftTab: 'seo' });
+    setState({ screen: 'editor', leftTab: 'seo' });
+    leaveSeoView();
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null });
   });
 });
 
@@ -160,6 +202,7 @@ describe('the right panel brought forward in a one-panel window', () => {
       win.innerWidth = 800;
       setState({ dockOpen: false });
       setState(enter);
+      expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false });
       dockKey();
       expect(getState()).toMatchObject({ leftTab: null, dockOpen: true });
       expect(centre()).toBe(shown);
@@ -170,6 +213,7 @@ describe('the right panel brought forward in a one-panel window', () => {
     win.innerWidth = 800;
     setState({ dockOpen: false });
     setState({ leftTab: 'seo' });
+    expect(centre()).toBe('seo');
     // Asked for Layers beside the Inspector: the window has room for one, but the SEO view is still left.
     setState({ leftTab: 'layers', dockOpen: true });
     expect(getState()).toMatchObject({ leftTab: null, dockOpen: true, workspace: null });
@@ -193,6 +237,8 @@ describe('a live-session guest’s workspaces', () => {
     }
     expect(guestViewRefused({ leftTab: null, workspace: null }, 'viewer')).toBe(false);
     expect(guestViewRefused({ leftTab: 'layers', workspace: null }, 'viewer')).toBe(false);
+    // A list of the host's alone is refused whatever the centre holds.
+    expect(guestViewRefused({ leftTab: 'assets', workspace: null }, 'viewer')).toBe(true);
     // Put back on Pages, the workspace goes with the list.
     setState({ leftTab: 'seo' });
     setState({ leftTab: null });

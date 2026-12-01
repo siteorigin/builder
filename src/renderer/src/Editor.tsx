@@ -524,7 +524,7 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; rightTab: RightTab; kept: PanelSide } | null>(null);
+  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; kept: PanelSide } | null>(null);
   // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
   // Widening brings the other panel back if the author still has the same view open.
   useLayoutEffect(() => {
@@ -534,14 +534,13 @@ export function Editor() {
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
       if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen) setState({ dockOpen: true });
-      // The list a workspace entered since is its own; one it left is not opened again.
-      const back = s.workspace ?? (workspaceFor(from.leftTab) ? null : from.leftTab);
-      if (from.kept === 'right' && s.dockOpen && !s.leftTab && back) setState({ leftTab: back });
+      // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
+      if (from.kept === 'right' && s.dockOpen && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       return;
     }
     if (!s.leftTab || !s.dockOpen) return;
     const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .seam.right');
-    beforeZoom.current = { opening, leftTab: s.leftTab, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
+    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
     setState(keepRight ? { leftTab: null } : { dockOpen: false });
   }, [onePanel, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window

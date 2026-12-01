@@ -880,8 +880,10 @@ await splitter.focus();
 await win.keyboard.press('Enter');
 await seoHeld('Enter on the splitter again', true);
 
-step('a page chosen in the toolbar puts the view away and opens that page');
+step('a page chosen in the toolbar puts the view away and opens that page, its list hidden or not');
 await eventually(async () => assert.equal(await holder.isVisible(), true));
+await win.keyboard.press(`${MOD}+\\`);
+await seoHeld('hidden before choosing a page', false);
 await win.locator('.toolbar .project-title').click();
 const menu = win.getByRole('menu');
 await menu.waitFor();
@@ -889,6 +891,7 @@ assert.equal(await menu.getByRole('menuitemradio', { checked: true }).count(), 0
 await menu.getByRole('menuitemradio').filter({ hasText: 'About' }).first().click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'the view goes'));
 await eventually(async () => assert.equal(await placeShown.innerText(), 'About', 'About is open'));
+await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'the sidebar shows again'));
 assert.equal(await rail('pages').getAttribute('aria-pressed'), 'true', 'with the Pages list beside it');
 
 step('Preview chosen while a post is written, then the SEO view opened before it saves: the mode goes back to Edit');
@@ -1139,8 +1142,11 @@ await win.keyboard.press(`${MOD}+\\`);
 await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'and shows it again'));
 assert.equal(await holder.isVisible(), true, 'the view stays');
 assert.equal(await description.inputValue(), 'Wheel and hand-building classes by the river.', 'with what was typed');
-// Left for the canvas, the focused description is saved once, as a click away would save it.
-await modeButton('Edit').click();
+assert.equal(await description.evaluate((el) => el === document.activeElement), true, 'still focused');
+assert.notEqual((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'and not saved by hiding the list');
+// Left for the canvas with the description still focused (Edit pressed without taking focus), it is saved once, as a
+// click away would save it.
+await modeButton('Edit').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'Edit leaves the view'));
 await eventually(async () => assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved'));
 assert.equal(await latest(), 'Change page description (About)');
@@ -1174,7 +1180,7 @@ await canonical.press('Enter');
 await eventually(async () => assert.equal((await aboutPage()).seo.canonical, original, 'the canonical URL saves'));
 assert.equal(await latest(), 'Change canonical URL (About)');
 await canonical.fill('journal.example/about');
-await modeButton('Edit').click();
+await modeButton('Edit').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false));
 await eventually(async () => assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address'));
 assert.match(await fieldAlert(inspField('canonical')).innerText(), /Not saved/, 'with why it is not saved');

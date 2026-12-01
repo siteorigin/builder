@@ -27,6 +27,7 @@ interface EditorState {
   selection: ElementRef | null;
   pagePlaces: Record<string, ElementRef>;
   leftTab: string | null;
+  workspace: string | null;
   mode: 'edit' | 'preview';
   post: { collectionId: string; entryId: string } | null;
   postView: 'write' | 'preview';

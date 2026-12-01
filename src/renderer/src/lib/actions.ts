@@ -2134,7 +2134,8 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
   noteContentChoice();
   const choice = contentChoiceCount();
   const start = getState();
-  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
   const from = view(start);
   // Another page chosen, not one that stands in for a page removed meanwhile.
   const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');

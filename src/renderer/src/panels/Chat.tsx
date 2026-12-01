@@ -3370,15 +3370,14 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     const previewing = postWorkspace(getState()) === 'preview';
     // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962): an archive the
     // view no longer lists (its entries unpublished since) is said to have gone, and the view opens on its Overview. A
-    // window too narrow for the view beside Chat keeps Chat, where the request goes back, and stays where it is.
+    // window with room for one panel keeps Chat, where the request goes back, with the view's list hidden (#2886).
     const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
     const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
-    const backToSeo = view?.seo ? (compactSidePanels(window.innerWidth) ? {} : { leftTab: 'seo' as const, seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) }) : null;
-    const leavePosts = backToSeo
-      ? backToSeo
-      : ctx?.post === undefined && covering
-        ? { ...(getState().workspace ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
-        : {};
+    const onePanel = compactSidePanels(window.innerWidth) && !getState().leftTab;
+    const backToSeo = view?.seo ? { ...(onePanel ? { workspace: 'seo' as const } : { leftTab: 'seo' as const }), seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) } : null;
+    // Leaving a workspace whose list is hidden in such a window keeps Chat too: the sidebar stays hidden.
+    const leaveWorkspace = !getState().workspace ? {} : onePanel ? { workspace: null } : { leftTab: 'pages' as const };
+    const leavePosts = backToSeo ? backToSeo : ctx?.post === undefined && covering ? { ...leaveWorkspace, ...(previewing ? { mode: 'edit' as const } : {}) } : {};
     const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
     // Images still being added to the draft this replaces were for that draft, not this one.
     retargetDrops(conv.id, null);

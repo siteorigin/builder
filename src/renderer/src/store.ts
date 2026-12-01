@@ -949,7 +949,7 @@ export const setState = (p: Partial<State>) => {
 
   // The panel showing as the SEO view opens is where leaving the view goes back to: the writer's list for a writer whose
   // list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
-  if (p.workspace === 'seo' && before.workspace !== 'seo') rememberPanelBeforeSeo('screen' in p ? 'pages' : (before.leftTab ?? (before.workspace === 'posts' ? 'posts' : 'pages')));
+  if (p.workspace === 'seo' && (before.workspace !== 'seo' || 'screen' in p)) rememberPanelBeforeSeo('screen' in p ? 'pages' : (before.leftTab ?? (before.workspace === 'posts' ? 'posts' : 'pages')));
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
@@ -1005,8 +1005,8 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     // A preview that goes on from the post to another address, or the SEO view choosing another document.
     ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
     ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
-    // Another list, or another workspace. Hiding or showing the sidebar shows nothing else.
-    ('leftTab' in p && p.leftTab !== null && s.leftTab !== null && p.leftTab !== s.leftTab) ||
+    // Another panel, or another workspace. Hiding or showing a held workspace's list shows nothing else.
+    ('leftTab' in p && p.leftTab !== s.leftTab && !(s.workspace && ('workspace' in p ? p.workspace : s.workspace) === s.workspace && (p.leftTab === null || s.leftTab === null))) ||
     ('workspace' in p && p.workspace !== s.workspace) ||
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
