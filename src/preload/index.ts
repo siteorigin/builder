@@ -150,6 +150,8 @@ const api: BuilderApi = {
     gitRemoteCheck: invoke('project:gitRemoteCheck'),
     gitRemotePublish: invoke('project:gitRemotePublish'),
     gitRemoteCancel: invoke('project:gitRemoteCancel'),
+    gitPublicationAuthor: invoke('project:gitPublicationAuthor'),
+    gitSetPublicationAuthor: invoke('project:gitSetPublicationAuthor'),
     reviewEditions: invoke('project:reviewEditions'),
     captureReviewEdition: invoke('project:captureReviewEdition'),
     stopReviewCapture: invoke('project:stopReviewCapture'),

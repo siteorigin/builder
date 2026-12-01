@@ -2,7 +2,8 @@
  * Cloudflare through its API (#2494, #2529): the hosting adapter (provider.ts) that checks an API token, lists the
  * accounts it reaches with their Pages projects and Workers, and makes either. A static site goes to a Pages project
  * (below); a full site goes to a Worker with static assets, and its endpoints' variables become the Worker's secrets
- * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts).
+ * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts). A Pages project also takes the
+ * author's own domains (cloudflare-domains.ts).
  *
  * A static site is published by Direct Upload, the way `wrangler pages deploy` does it:
  *
@@ -55,6 +56,7 @@ import {
   type CallOptions,
   type CloudflareOptions
 } from './cloudflare-api';
+import { cloudflareDomains } from './cloudflare-domains';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
@@ -145,6 +147,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!PAGES_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
     return `${accountPath(accountId)}/pages/projects/${name}`;
   };
+  const domains = cloudflareDomains(api, projectPath, opts);
 
   /**
    * Each account's Pages projects, or null where the token may not use them. When `probe`, only the first project is
@@ -535,7 +538,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+    // Custom domains on Pages projects (cloudflare-domains.ts); a Worker's are added in the Cloudflare dashboard.
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: false } } },
     verifyToken,
     listSites,
     createSite,
@@ -545,6 +549,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv,
-    checkTarget
+    checkTarget,
+    ...domains
   };
 }

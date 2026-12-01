@@ -59,6 +59,7 @@ try {
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
+  await dialog.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
   const card = dialog.getByTestId('vercel-host');
   await card.waitFor();
   assert.equal(await card.locator('svg[data-host-mark="vercel"]').count(), 1, 'with its mark');

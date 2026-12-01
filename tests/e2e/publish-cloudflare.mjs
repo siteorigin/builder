@@ -83,6 +83,7 @@ try {
   assert.equal(await mark.getAttribute('viewBox'), '0 0 24 24');
   assert.equal(await mark.evaluate((el) => getComputedStyle(el).fill === getComputedStyle(el).color), true, 'the mark is drawn in the text colour');
   assert.match(await panel.innerText(), /Account › Cloudflare Pages › Edit/);
+  assert.match(await panel.innerText(), /Zone › Zone › Read and Zone › DNS › Edit/);
   const mark0 = await desktopCursor(app);
   await panel.getByRole('button', { name: 'Create an API token' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark0)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://dash.cloudflare.com/profile/api-tokens']));

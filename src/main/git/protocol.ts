@@ -25,7 +25,10 @@ export const BRANCH_RE = /^refs\/heads\/siteorigin-[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * push sends from (#1157), to the branch the project is connected to at its host (#2289; this name by default).
  */
 export const PUBLISH_BRANCH = 'refs/heads/siteorigin-publish';
-/** Who every commit of the publication's history is by (publicationIdentity), and no saved version is: a push checks it. */
+/**
+ * Who commits every publication (publicationIdentity), and no saved version: a push checks it. A publication's author is
+ * the person publishing (#2662), or the app for one made before.
+ */
 export const PUBLISH_EMAIL = 'publish@siteorigin.invalid';
 
 /**
@@ -219,7 +222,8 @@ export type GitOp =
   | { op: 'advanceRef'; root: string; ref: string; next: Oid; expected: Oid | null }
   | { op: 'push'; root: string; target: RemoteTarget; commit: Oid; secrets: string[] }
   | { op: 'remoteTip'; target: RemoteTarget }
-  | { op: 'compareRemote'; root: string; target: RemoteTarget };
+  | { op: 'compareRemote'; root: string; target: RemoteTarget }
+  | { op: 'remoteHead'; target: RemoteRepository };
 
 export type GitRequest = ({ id: number } & GitOp) | { id: number; op: 'cancel'; target: number };
 export type GitReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: GitErrorCode; message: string; actual?: Oid | null };
@@ -250,6 +254,19 @@ export interface RemoteTarget {
   url: string;
   ref: `refs/heads/${string}`;
   auth: RemoteAuth | null;
+}
+
+/** A repository at a host, as a look at its branches needs it: RemoteTarget without a branch. */
+export type RemoteRepository = Omit<RemoteTarget, 'ref'>;
+
+/**
+ * What a repository at a host holds, as connecting needs it to choose a branch (#2662): `empty` when it has no branch
+ * or tag at all, and `head`, for an empty one, the branch its HEAD names (`main`, say, by its short name), or null when
+ * the host does not say.
+ */
+export interface RemoteHead {
+  empty: boolean;
+  head: string | null;
 }
 
 /**
