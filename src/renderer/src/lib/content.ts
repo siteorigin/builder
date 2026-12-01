@@ -29,8 +29,15 @@ export const FIELD_TYPE_LABELS: Record<CollectionFieldType, string> = {
   date: 'Date',
   reference: 'Entries of a collection',
   gallery: 'Gallery',
-  audio: 'Audio'
+  audio: 'Audio',
+  list: 'List'
 };
+
+/**
+ * The kinds of custom field Collection settings offers to add: every kind but a list of rows, whose cells it cannot
+ * build yet (#2939). A list a collection already has is kept as it is.
+ */
+export const ADDABLE_FIELD_TYPES: readonly CollectionFieldType[] = COLLECTION_FIELD_TYPES.filter((t) => t !== 'list');
 
 /** A collection the Content tab's empty state makes in one click. */
 export interface StarterCollection {
@@ -587,6 +594,8 @@ export function newFieldSchema(type: CollectionFieldType, label: string, collect
       return { type, label, default: [] };
     case 'audio':
       return { type, label, default: { url: '' } };
+    case 'list':
+      return { type, label, itemLabel: 'Item', fields: { text: { type: 'string', label: 'Text', default: '' } }, default: [] };
   }
 }
 

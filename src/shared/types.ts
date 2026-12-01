@@ -1756,13 +1756,38 @@ export interface GalleryFieldSchema extends PropBase {
 }
 /** The most photos one entry's gallery field holds: as many as a Gallery or a Carousel shows. */
 export const MAX_GALLERY_PHOTOS = 24;
+/** The kinds of value one cell of a collection's list field holds: single values only, never a list inside a list. */
+export type ListFieldCellSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | AudioProp;
+export const LIST_FIELD_CELL_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'audio'] as const;
+/**
+ * An ordered list of rows each entry writes its own of: a project's key facts, a service's FAQ, a course's steps. Each
+ * row is a `ListItem`: its own `id`, given once when the row is added and kept through every edit and move, and one
+ * value for each of `fields`. Empty until an entry adds a row. A layout reads it as a list property of the same shape.
+ */
+export interface ListFieldSchema extends PropBase {
+  type: 'list';
+  /** What one row is called ("Step", "Question"). */
+  itemLabel: string;
+  /** The cell used as a row's readable title. */
+  titleField?: string;
+  fields: Record<string, ListFieldCellSchema>;
+  default: ListItem[];
+  /** The fewest and the most rows an entry's list holds. */
+  min?: number;
+  max?: number;
+}
+/** The most rows one entry's list field holds. */
+export const MAX_LIST_FIELD_ROWS = 50;
+/** The most cells one row of a list field has. */
+export const MAX_LIST_FIELD_CELLS = 20;
 /**
  * The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date,
- * other entries, photos or a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207).
+ * other entries, photos, a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207), or a
+ * list of rows of such values.
  */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue;
+export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp | ListFieldSchema;
+export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio', 'list'] as const;
+export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue | ListItem[];
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';

@@ -254,6 +254,8 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
 function valueShown(schema: CollectionFieldSchema, v: CollectionFieldValue, pages: ProjectState['pages']): { value: unknown; clipped?: true; editorOnly?: true } {
   // A gallery's photos in order, each by its ID, so a call sending them back edits or moves the ones it names.
   // A long one is shown in part (its first photos whole), and read whole with field.
+  // A list field's rows are the author's to edit in Content until the assistant can write them (#2941).
+  if (schema.type === 'list') return { value: null, editorOnly: true };
   if (schema.type === 'gallery') {
     const photos = galleryRows(v).map((r) => ({ id: r.id, assetId: r.image.assetId, ...(r.image.alt ? { alt: r.image.alt } : {}), ...(r.image.decorative ? { decorative: true } : {}), ...(r.caption ? { caption: r.caption } : {}) }));
     let shown = photos;
@@ -643,6 +645,9 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
   }
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
+    case 'list':
+      // Until the assistant can write a list's rows (#2941), they are the author's to edit in Content.
+      return wrong("its rows are the author's to edit in Content: leave it out of values");
     case 'number':
       return typeof v === 'number' && Number.isFinite(v) ? v : wrong('send a number');
     case 'boolean':
@@ -941,10 +946,14 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
 // define_collection (#679): a collection's shape, made or changed in one call
 // ---------------------------------------------------------------------------
 
+/** The kinds of custom field define_collection makes: every kind but a list of rows, which its tools cannot write yet. */
+export const DEFINABLE_FIELD_TYPES = COLLECTION_FIELD_TYPES.filter((t): t is Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'> => t !== 'list') as [Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'>, ...Array<Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'>>];
+
 const FIELD_ROW = z
   .object({
     name: z.string().min(1).max(40).describe('Stable camelCase name ("role", "photo"): what values and bindings call it ("field.role").'),
-    type: z.enum(COLLECTION_FIELD_TYPES),
+    // A list field is not offered until the assistant can define and write its rows (#2941).
+    type: z.enum(DEFINABLE_FIELD_TYPES),
     label: z.string().min(1).max(80).optional().describe('What the author reads. Defaults to the name.'),
     options: z.array(z.string().min(1).max(60)).min(1).max(50).optional().describe('enum only: its choices, in order.'),
     collection: z.string().min(1).max(60).optional().describe('reference only: the ID of the collection whose entries it names (this one, or another).'),

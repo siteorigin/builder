@@ -10,7 +10,7 @@ import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, 
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
 import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryRowsBindingProblem, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
 import { requiredGap } from '@shared/required';
@@ -44,8 +44,10 @@ const propLabel = (state: ProjectState, n: InstanceNode, prop: string) => `“${
 const QUERY_ONLY = new Set(['id', 'slug']);
 /** A row's fields no query reads: a link to the entry's page is the row's, not a value to filter or sort by. */
 const UNQUERIED = new Set(['entryLink']);
+/** Whether `field` reads a list field's rows, which no query filters or sorts by. */
+const listRows = (collection: Collection, field: string) => field.startsWith('field.') && own(collection.settings.fields, field.slice(6))?.type === 'list';
 /** Whether a query can read `field` of `collection`'s entries. */
-const queryable = (collection: Collection, field: string) => QUERY_ONLY.has(field) || (!UNQUERIED.has(field) && !isLinkedForm(field) && !!rowFieldSchema(collection, field));
+const queryable = (collection: Collection, field: string) => QUERY_ONLY.has(field) || (!UNQUERIED.has(field) && !isLinkedForm(field) && !listRows(collection, field) && !!rowFieldSchema(collection, field));
 
 /** Which collection a query reads where it is placed: the one it names, or for `$current` the one whose layout it is in. */
 export function queryCollectionOf(state: ProjectState, owner: OwnerRef, query: Pick<CollectionQuery, 'collectionId'>): Collection | undefined {
@@ -66,6 +68,7 @@ export function queryProblem(state: ProjectState, owner: OwnerRef, raw: unknown)
   if (!collection) return `reads the collection “${query.collectionId}”, which the project does not have.`;
   const name = collection.settings.name;
   for (const c of query.where ?? []) {
+    if (listRows(collection, c.field)) return `filters by "${c.field.slice(0, 60)}", a list of rows, which a query does not filter by: test whether it has any rows with a condition instead.`;
     if (!queryable(collection, c.field)) return `filters by "${c.field.slice(0, 60)}", which entries of ${name} do not have.`;
     // A grouping's terms are named by ID or label: one it no longer has would leave the list empty.
     const taxonomy = filterTaxonomy(c.field);
@@ -74,6 +77,7 @@ export function queryProblem(state: ProjectState, owner: OwnerRef, raw: unknown)
     const named = values.filter((v) => typeof v === 'string' && termNamed(collection, taxonomy, v.trim()) !== undefined);
     if (c.op === 'in' ? !named.length : named.length !== values.length) return `filters by a term of “${rowFieldSchema(collection, c.field)?.label ?? taxonomy}” that it does not have (${values.map((v) => JSON.stringify(v)).join(', ').slice(0, 80)}).`;
   }
+  for (const s of query.sort ?? []) if (listRows(collection, s.field)) return `sorts by "${s.field.slice(0, 60)}", a list of rows, which a query does not sort by.`;
   for (const s of query.sort ?? []) if (s.field !== ENTRY_ORDER_FIELD && !queryable(collection, s.field)) return `sorts by "${s.field.slice(0, 60)}", which entries of ${name} do not have.`;
   return null;
 }
@@ -280,7 +284,7 @@ export function loopBindingProblems(state: ProjectState, collection: Collection,
       continue;
     }
     // A gallery's photos fill a list of pictures, as in a collection's layout (see shared/gallery-field.ts).
-    const fit = slot.field === 'prop' && schema.type === 'list' ? galleryFitProblem(schema, nested?.[slot.prop!]) : null;
+    const fit = slot.field === 'prop' && schema.type === 'list' ? (entryRowsBindingProblem(collection, field) ?? galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows “${schema.label}” in "${slot.prop}", but ${fit}`);
       continue;

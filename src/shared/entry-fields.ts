@@ -25,13 +25,14 @@
  *   while a condition, a placed section's number or choice, and a sort read the value stored; a reference field shows
  *   the titles of the entries it names, separated by commas, and a condition reads their IDs.
  *   A gallery field is its photos, a list of `{ id, image, caption }` (each picture as a picture field's is, and one the
- *   library no longer has left out), which a placed Gallery's images or Carousel's slides take.
+ *   library no longer has left out), which a placed Gallery's images or Carousel's slides take. A list field is its
+ *   rows, each `{ id, ...cells }` with a value for every cell; a condition tests whether it has any.
  * - `field.<name>.links`: a reference field's titles as rich text, each a link to the entry's page while it has one
  *   (a published entry of a collection with entry pages), the others as text: what the ready-made layout shows.
  *
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
-import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
+import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListFieldSchema, ListItem, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
 import { collectionHasBody, hasDetailPages } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatArticleDate, isArticleDate } from './articles';
@@ -39,6 +40,7 @@ import { collectionLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
 import { galleryListProp, galleryRows } from './gallery-field';
+import { listFieldProp, listFieldRows } from './list-field';
 import { EMPTY_AUDIO, audioAssetPath, audioUrlProblem, isAudioValue } from './audio';
 
 /** The fields every entry has, in the order they are offered. */
@@ -110,11 +112,12 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 
 /**
  * The property a custom field behaves as: a date or a reference as text (a date written out, the titles of the entries
- * named), a gallery as a list of photos, every other kind as the property of its kind.
+ * named), a gallery as a list of photos, a list field as a list of its rows, every other kind as the property of its kind.
  */
 function fieldAsProp(f: CollectionFieldSchema): PropSchema {
   if (f.type === 'date' || f.type === 'reference') return text(typeof f.label === 'string' ? f.label : '', f.description);
   if (f.type === 'gallery') return galleryListProp(f);
+  if (f.type === 'list') return listFieldProp(f);
   return f;
 }
 
@@ -219,8 +222,18 @@ export function isEntryDateField(collection: Pick<Collection, 'settings'>, field
 export function entryComparisonProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
   const f = customField(collection, field);
   if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
+  if (f?.type === 'list') return `"${f.label}" is a list of rows, so it equals no single value: test whether it has any instead.`;
   if (f?.type === 'audio') return `"${f.label}" is a recording, so it equals no single value: test whether it has one instead.`;
   return f?.type === 'reference' && f.multiple ? `"${f.label}" names several entries, so it equals no single value: test whether it names any instead.` : null;
+}
+
+/**
+ * Why a placed component's property cannot show `field`: a list field's rows, which no placed section shows yet
+ * (#2936). Null for every other field; a condition still tests whether the list has any rows.
+ */
+export function entryRowsBindingProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
+  const f = typeof field === 'string' ? customField(collection, field) : undefined;
+  return f?.type === 'list' ? `“${f.label}” is a list of rows, which no placed section shows yet.` : null;
 }
 
 /** How a binding is named to authors: the field's label ("Title", "Price"). */
@@ -416,6 +429,8 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     if (schema.type === 'image') return storedPicture(state, value);
     // Each photo as a picture field shows its picture; one whose picture is gone, or a damaged one, shows nothing.
     if (schema.type === 'gallery') return galleryPhotos(state, v);
+    // Each row as the entry wrote it, whatever a damaged default says; a damaged row is left out.
+    if (schema.type === 'list') return listRows(state, schema, v, form);
     if (schema.type === 'date') return date(value);
     // A recording that can't play (gone from the library, not a recording, an address no player takes) is none.
     if (schema.type === 'audio') return playableAudio(state, v);
@@ -455,6 +470,27 @@ function galleryPhotos(state: Pick<ProjectState, 'assets'>, value: unknown): Arr
   return galleryRows(value).flatMap((row) => {
     const image = storedPicture(state, row.image);
     return image.assetId ? [{ id: row.id, image, caption: row.caption.trim() }] : [];
+  });
+}
+
+/**
+ * A list field's rows as an entry's layout reads them, in its order, each with its ID and a value for each cell (see
+ * shared/list-field.ts). Numbers and choices stay the values stored, so the rows are a list property's items; shown,
+ * each picture is as a picture field's shows (the library's suggested description for one without words, none for one
+ * the library no longer has), each recording one that can play, and rich text without a heading or a picture.
+ */
+function listRows(state: Pick<ProjectState, 'assets'>, schema: ListFieldSchema, value: unknown, form: EntryValueForm): ListItem[] {
+  const rows = listFieldRows(schema, value);
+  if (form !== 'shown') return rows;
+  const cells = Object.entries(schema.fields ?? {});
+  return rows.map((row) => {
+    const out: ListItem = { ...row };
+    for (const [k, f] of cells) {
+      if (f?.type === 'image') out[k] = storedPicture(state, row[k]);
+      else if (f?.type === 'audio') out[k] = playableAudio(state, row[k]);
+      else if (f?.type === 'richtext') out[k] = (row[k] as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image');
+    }
+    return out;
   });
 }
 
