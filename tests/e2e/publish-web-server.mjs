@@ -15,7 +15,7 @@ import { createProject, eventually, launch, scratch, step, withTimeout } from '.
 
 const { WORK, cleanup } = scratch('publish-web-server');
 const PASSWORD = 'web-server-e2e-password';
-const ADDRESS = 'https://harbour-lane.example';
+const ADDRESS = 'https://harbour-lane.studio';
 const RECORD = '.siteorigin-publish.json';
 const BUILD = 300000;
 const sftp = await startSftpHost({ username: 'harbour', password: PASSWORD });
@@ -97,7 +97,7 @@ try {
   await panel.getByLabel('Public URL').fill(ADDRESS);
   await panel.getByRole('button', { name: 'Use this server' }).click();
   const target = dialog.getByTestId('publish-target');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.example on Web server/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.studio on Web server/));
   const bound = (await hosting('hostingBinding', 'static')).binding;
   assert.deepEqual([bound.provider, bound.kind, bound.siteId, bound.server.protocol, bound.server.port, bound.server.trustedFingerprint], ['web-server', 'folder', 'public_html', 'sftp', sftp.port, sftp.fingerprint]);
   assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, ADDRESS, 'Site details › Public URL follows the address');
@@ -107,7 +107,7 @@ try {
   await target.getByRole('button', { name: 'Publish' }).click();
   const outcome = dialog.getByTestId('publish-outcome');
   await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'existing-site'), BUILD, 500), BUILD + 10000, 'The first publish');
-  assert.match(await outcome.innerText(), /already holds a website \(index\.html\)/);
+  assert.match(await outcome.innerText(), /already holds a website \(index\.html, \.htaccess\)/);
   assert.equal(readFileSync(join(served, 'index.html'), 'utf8'), '<h1>The old site</h1>');
   assert.equal(existsSync(join(served, RECORD)), false);
   assert.deepEqual(sentFrom(0), [], 'no file was sent');
@@ -127,15 +127,14 @@ try {
 
   step('after one edit, publishing again sends only the files that changed');
   const mark = sftp.requests.length;
-  const home = await win.evaluate(() => window.builder.project.snapshot().then((s) => s.state.site.homePageId));
-  const edited = await apply([{ type: 'node.insert', newNodeId: 'n_ws_banner', owner: { kind: 'page', id: home }, parentId: null, componentId: 'cta.banner' }]);
-  assert.equal(edited.ok, true, 'the edit is made');
+  const edited = await apply([{ type: 'page.create', pageId: 'pg_news', title: 'News', route: '/news/' }]);
+  assert.equal(edited.ok, true, `the edit is made: ${JSON.stringify(edited)}`);
   await target.getByRole('button', { name: 'Publish' }).click();
   await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), BUILD, 500), BUILD + 10000, 'The second publish');
   const second = digests(served);
   const resent = sentFrom(mark);
   const changed = [...second.keys()].filter((p) => p !== RECORD && first.get(p) !== second.get(p));
-  assert.ok(resent.includes('index.html'), 'the edited home page was sent');
+  assert.ok(resent.includes('news/index.html'), 'the new page was sent');
   assert.deepEqual([...resent].sort(), changed.sort(), 'exactly the files whose bytes changed were sent');
   assert.ok(resent.length < firstSent.length, `fewer files than the whole website (${resent.length} of ${firstSent.length})`);
   assert.equal(sftp.requests.slice(mark).some((r) => r.startsWith('OPEN w /public_html/') && r.includes('.htaccess.')), false, 'the unchanged .htaccess was not sent again');
@@ -165,6 +164,10 @@ try {
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nYour own web server e2e passed');
+} catch (e) {
+  // What the dialog said when it failed, to see why.
+  console.log(await win.getByRole('dialog').innerText().catch(() => '(no dialog)'));
+  throw e;
 } finally {
   await app.close().catch(() => {});
   await sftp.close().catch(() => {});
