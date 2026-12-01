@@ -132,15 +132,13 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     }
   }
 
-  /** What each row reports of its place in the tree: level, position of siblings, branch state and selection. */
+  /** What each row reports of its place in the tree: level, position among siblings, branch state and selection. */
   const semantics = (p: Page) =>
-    p.locator('.pages-list [data-page]').evaluateAll((rows) =>
-      rows.map((r) => {
-        const at = (name: string) => r.getAttribute(name) ?? '-';
-        return `${r.querySelector('.page-title')!.textContent} ${at('role')} ${at('aria-level')} ${at('aria-posinset')}/${at('aria-setsize')} ${at('aria-expanded')}${at('aria-selected') === 'true' ? ' selected' : ''}`;
-      })
-    );
-  const descriptions = (p: Page) => p.locator('.pages-list [data-page]').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-description')));
+    p.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [data-page]')].map((r) => {
+      const at = (name) => r.getAttribute(name) ?? '-';
+      return [r.querySelector('.page-title').textContent, at('role'), at('aria-level'), at('aria-posinset') + '/' + at('aria-setsize'), at('aria-expanded'), ...(at('aria-selected') === 'true' ? ['selected'] : at('aria-selected') === 'false' ? [] : ['no-selection-state'])].join(' ');
+    })`);
+  const descriptions = (p: Page) => p.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [data-page]')].map((r) => r.getAttribute('aria-description'))`);
 
   it('is a tree whose pages report their level, place among their siblings, branch state and selection', () =>
     withPanel(async (page) => {
@@ -173,8 +171,10 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
 
   it('keeps one Tab stop, which Home, End and type-ahead move between rows', () =>
     withPanel(async (page) => {
-      const stops = () => page.locator('.pages-list [tabindex="0"] .page-title').allTextContents();
+      const stops = () => page.locator('.pages-list [data-page][tabindex="0"] .page-title').allTextContents();
+      const others = () => page.locator('.pages-list [data-page][tabindex="-1"]').count();
       expect(await stops()).toEqual(['Home']);
+      expect(await others()).toBe(6);
       await row(page, 'Home').focus();
       await page.keyboard.press('End');
       expect(await focused(page)).toBe('Journal');
@@ -185,8 +185,11 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await focused(page)).toBe('Marcus');
       expect(await stops()).toEqual(['Marcus']);
       expect(await currentPage(page)).toBe(idOf('Home'));
+      expect(await others()).toBe(6);
       await page.keyboard.press('Enter');
       expect(await currentPage(page)).toBe(idOf('Marcus'));
+      await expect.poll(() => row(page, 'Marcus').getAttribute('aria-selected')).toBe('true');
+      expect(await row(page, 'Home').getAttribute('aria-selected')).toBe('false');
     }));
 
   it('folds and unfolds by pointer, without opening or renaming the page, and counts what is folded', () =>
@@ -207,6 +210,16 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(ABOUT_FOLDED);
       await toggle.click();
       expect(await titles(page)).toEqual(listed);
+      expect(await row(page, 'About').getAttribute('aria-expanded')).toBe('true');
+    }));
+
+  it('never gives the fold button focus: a click on it leaves the row as the last thing focused', () =>
+    withPanel(async (page) => {
+      // What F6 comes back to is whatever focus last arrived on (lib/pane-cycle), which cannot be a hidden button.
+      await page.evaluate(`window.arrived = []; document.addEventListener('focusin', (e) => window.arrived.push(e.target.dataset.page ?? e.target.className))`);
+      await row(page, 'About').locator('.page-fold').click();
+      expect(await page.evaluate(`window.arrived`)).toEqual([idOf('About')]);
+      expect(await focused(page)).toBe('About');
     }));
 
   it('folds, unfolds and moves between parent and subpage with the arrow keys', () =>
@@ -258,6 +271,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(['Diary']);
       await find.fill('');
       expect(await titles(page)).toEqual([...ABOUT_FOLDED, 'Extra']);
+      expect(await row(page, 'Contact').getAttribute('aria-keyshortcuts')).toMatch(/^F2 Shift\+F10 Shift\+(Meta|Control)\+ArrowUp Shift\+(Meta|Control)\+ArrowDown$/);
     }));
 
   it('offers find at a small page count, focused by Ctrl+F from the list, and Escape clears it back to the list', () =>
@@ -299,6 +313,12 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await row(page, 'About').getAttribute('tabindex')).toBe('0');
       expect(await row(page, 'About').locator('.page-fold.holds-current').count()).toBe(1);
       expect(await row(page, 'About').getAttribute('aria-description')).toContain('the open page is among its subpages');
+      // Only while it is: with a page outside it open, the folded section says nothing of the kind.
+      await go(page, 'Contact');
+      await expect.poll(() => row(page, 'About').getAttribute('aria-description')).toBe('/about/, 3 subpages');
+      await go(page, 'Diary');
+      await row(page, 'Diary').waitFor();
+      await row(page, 'About').locator('.page-fold').click();
       // A change that moves the page open within what is folded leaves the fold as the author left it.
       await setRoute(page, 'Diary', '/about/diary/');
       expect(await titles(page)).toEqual(ABOUT_FOLDED);

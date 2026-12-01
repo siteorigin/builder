@@ -457,7 +457,7 @@ describe('Paste in a component edited everywhere', () => {
 describe('which controls let ⌘C and ⌘V through to the editor', () => {
   const body: Control = {};
   /** A control that sits inside the named containers, as the DOM's `closest` would answer. */
-  const inside = (...selectors: string[]): Control => ({ closest: (list: string) => (selectors.some((s) => list.includes(s)) ? {} : null) });
+  const inside = (...selectors: string[]): Control => ({ closest: (list: string) => (selectors.some((s) => list.split(', ').includes(s)) ? {} : null) });
   const switcher = inside('.toolbar');
   const pageSettings = inside('.insp-body', '.dock');
   const layers = inside('.layers-tree');
@@ -465,12 +465,12 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
   const pagesTree = inside('[role="tree"]', '.pages-list');
 
   it('lets ⌘V through from any control, so a page just picked in the switcher or the command menu takes the paste', () => {
-    for (const control of [body, switcher, pageSettings, layers, inside('.pages-list'), inside('.canvas'), inside('.assets')]) expect(clipKeys.clipKeyIsEditors('paste', control, body)).toBe(true);
+    for (const control of [body, switcher, pageSettings, layers, pagesTree, inside('.canvas'), inside('.assets')]) expect(clipKeys.clipKeyIsEditors('paste', control, body)).toBe(true);
     expect(clipKeys.clipKeyIsEditors('paste', null, body)).toBe(true);
   });
 
   it('keeps ⌘C to the page, Layers, the Pages list, the chip and the selection’s own heading', () => {
-    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip'), inside('.pages-list'), inside('.insp-head')]) expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(true);
+    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip'), pagesTree, inside('.insp-head')]) expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(true);
     for (const control of [switcher, pageSettings, inside('.assets'), null]) expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(false);
   });
 

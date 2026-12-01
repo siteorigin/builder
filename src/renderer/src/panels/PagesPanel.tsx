@@ -1275,8 +1275,9 @@ export function PagesPanel() {
                       aria-expanded={!closed}
                       aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
                       title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
-                      // As with the options button: focus handed to it goes on to the row, where the row's keys work.
-                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
+                      // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
+                      // (F6, a closing dialog) remembers a hidden button as the place to come back to.
+                      onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
                       // Never a click on the row: a click on it just before opens the page first, as before any other action.
                       onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
                     >
