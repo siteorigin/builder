@@ -1,0 +1,283 @@
+/**
+ * A disposable explicit FTPS server for the web server upload tests (#2658): just the commands the upload sends, over
+ * Node's own sockets, serving one folder on disk as `/`, with a certificate made for the run (self-signed, so the
+ * client must be told to accept it). It records each command it was sent, and can be told to offer only plain FTP
+ * (refusing AUTH TLS), to drop the connection once a number of files have been renamed into place, to refuse a rename
+ * over an existing file, or to serve a new certificate.
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
+import { promises as fs, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
+import { createSecureContext, TLSSocket, type SecureContext } from 'node:tls';
+
+/** Whether a certificate can be made here: openssl, which CI always has. */
+export const FTPS_HOST_AVAILABLE = spawnSync('openssl', ['version'], { encoding: 'utf8' }).status === 0;
+
+export interface FtpsHost {
+  port: number;
+  root: string;
+  username: string;
+  password: string;
+  /** The certificate's fingerprint, as the upload writes one (`SHA256:...`). */
+  fingerprint: string;
+  /** Each command as sent (PASS with its argument hidden). */
+  commands: string[];
+  /** Refuse AUTH TLS, as a plain FTP server does. */
+  plainOnly: boolean;
+  /** Refuse PROT P. */
+  refuseProtP: boolean;
+  /** Drop the connection as soon as this many more files have been renamed into place. */
+  dropAfterRenames: number | null;
+  renameOverwrites: boolean;
+  /** Serve a new certificate from the next connection on; returns its fingerprint. */
+  changeCertificate(): string;
+  close(): Promise<void>;
+}
+
+function certificate(dir: string): { key: string; cert: string } {
+  const key = join(dir, `key-${Date.now()}-${Math.random()}.pem`);
+  const cert = `${key}.crt`;
+  const r = spawnSync(
+    'openssl',
+    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'],
+    { encoding: 'utf8' }
+  );
+  if (r.status !== 0) throw new Error(`openssl could not make a certificate: ${r.stderr}`);
+  return { key: readFileSync(key, 'utf8'), cert: readFileSync(cert, 'utf8') };
+}
+
+const fingerprintOf = (pem: string) => `SHA256:${createHash('sha256').update(new X509Certificate(pem).raw).digest('base64').replace(/=+$/, '')}`;
+
+export async function startFtpsHost(opts: { username?: string; password?: string } = {}): Promise<FtpsHost> {
+  const dir = mkdtempSync(join(tmpdir(), 'so-ftps-host-'));
+  const root = join(dir, 'root');
+  await fs.mkdir(root);
+  let pair = certificate(dir);
+  let context: SecureContext = createSecureContext(pair);
+  const sockets = new Set<Socket>();
+  const servers = new Set<Server>();
+
+  const host: FtpsHost = {
+    port: 0,
+    root,
+    username: opts.username ?? 'author',
+    password: opts.password ?? 'correct horse',
+    fingerprint: fingerprintOf(pair.cert),
+    commands: [],
+    plainOnly: false,
+    refuseProtP: false,
+    dropAfterRenames: null,
+    renameOverwrites: true,
+    changeCertificate() {
+      pair = certificate(dir);
+      context = createSecureContext(pair);
+      host.fingerprint = fingerprintOf(pair.cert);
+      return host.fingerprint;
+    },
+    async close() {
+      for (const s of sockets) s.destroy();
+      await Promise.all([...servers].map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const track = (s: Socket) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+    s.on('error', () => {});
+  };
+  const onDisk = (cwd: string, path: string) => join(root, ...posix.normalize(posix.resolve(cwd, path)).split('/').filter(Boolean));
+
+  const control = createServer((raw) => {
+    track(raw);
+    let socket: Socket = raw;
+    let authed = false;
+    let user = '';
+    let tls = false;
+    let prot = false;
+    let renameFrom: string | null = null;
+    let dropped = false;
+    const cwd = '/';
+    let passive: { server: Server; data: Promise<Socket> } | null = null;
+    const reply = (line: string) => socket.write(`${line}\r\n`);
+
+    /** Open a passive data port; the data connection is wrapped in TLS when PROT P was asked for. */
+    const openPassive = async (): Promise<number> => {
+      passive?.server.close();
+      const server = createServer();
+      servers.add(server);
+      const data = new Promise<Socket>((resolve) => {
+        server.once('connection', (d) => {
+          track(d);
+          server.close();
+          servers.delete(server);
+          if (!prot) return resolve(d);
+          const secure = new TLSSocket(d, { isServer: true, secureContext: context });
+          secure.on('error', () => {});
+          secure.once('secure', () => resolve(secure));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      passive = { server, data };
+      return (server.address() as AddressInfo).port;
+    };
+    const takeData = async (): Promise<Socket | null> => {
+      if (!passive) {
+        reply('425 Use PASV or EPSV first');
+        return null;
+      }
+      const p = passive;
+      passive = null;
+      return p.data;
+    };
+
+    const handle = async (line: string) => {
+      if (dropped) return;
+      const sp = line.indexOf(' ');
+      const cmd = (sp < 0 ? line : line.slice(0, sp)).toUpperCase();
+      const arg = sp < 0 ? '' : line.slice(sp + 1);
+      host.commands.push(cmd === 'PASS' ? 'PASS ***' : line);
+      if (cmd === 'AUTH') {
+        if (host.plainOnly || tls) return reply('502 AUTH not supported');
+        reply('234 Proceed with negotiation');
+        tls = true;
+        raw.removeAllListeners('data');
+        const secure = new TLSSocket(raw, { isServer: true, secureContext: context });
+        secure.on('error', () => {});
+        socket = secure;
+        listen(secure);
+        return;
+      }
+      if (cmd === 'USER') {
+        user = arg;
+        return reply('331 Password please');
+      }
+      if (cmd === 'PASS') {
+        if (user === host.username && arg === host.password) {
+          authed = true;
+          return reply('230 Signed in');
+        }
+        return reply('530 Login incorrect');
+      }
+      if (cmd === 'QUIT') {
+        reply('221 Bye');
+        return void socket.end();
+      }
+      if (cmd === 'FEAT') return reply('211-Features:\r\n MLST type*;size*;\r\n UTF8\r\n211 End');
+      if (cmd === 'OPTS' || cmd === 'TYPE' || cmd === 'STRU') return reply('200 OK');
+      if (cmd === 'PBSZ') return reply(tls ? '200 PBSZ=0' : '503 AUTH first');
+      if (cmd === 'PROT') {
+        if (host.refuseProtP || arg.toUpperCase() !== 'P' || !tls) return reply('536 Not supported');
+        prot = true;
+        return reply('200 Protection level set');
+      }
+      if (!authed) return reply('530 Please sign in');
+      if (cmd === 'PWD') return reply(`257 "${cwd}"`);
+      if (cmd === 'EPSV') return reply(`229 Entering Extended Passive Mode (|||${await openPassive()}|)`);
+      if (cmd === 'PASV') {
+        const port = await openPassive();
+        return reply(`227 Entering Passive Mode (127,0,0,1,${port >> 8},${port & 255})`);
+      }
+      if (cmd === 'MLSD' || cmd === 'LIST') {
+        const path = onDisk(cwd, arg.replace(/^-a\s*/, '') || '.');
+        const st = await fs.stat(path).catch(() => null);
+        if (!st?.isDirectory()) return reply('550 No such folder');
+        const data = await takeData();
+        if (!data) return;
+        reply('150 Listing');
+        const lines: string[] = [];
+        for (const name of await fs.readdir(path)) {
+          const s = await fs.lstat(join(path, name));
+          lines.push(`type=${s.isDirectory() ? 'dir' : 'file'};size=${s.size}; ${name}`);
+        }
+        data.end(lines.map((l) => `${l}\r\n`).join(''));
+        return void data.once('close', () => reply('226 Done'));
+      }
+      if (cmd === 'RETR') {
+        const bytes = await fs.readFile(onDisk(cwd, arg)).catch(() => null);
+        if (!bytes) return reply('550 No such file');
+        const data = await takeData();
+        if (!data) return;
+        reply('150 Sending');
+        data.end(bytes);
+        return void data.once('close', () => reply('226 Done'));
+      }
+      if (cmd === 'STOR') {
+        const data = await takeData();
+        if (!data) return;
+        reply('150 Ready');
+        const chunks: Buffer[] = [];
+        data.on('data', (c: Buffer) => chunks.push(c));
+        data.once('end', () => {
+          void fs.writeFile(onDisk(cwd, arg), Buffer.concat(chunks)).then(
+            () => reply('226 Stored'),
+            () => reply('553 Could not store')
+          );
+        });
+        return;
+      }
+      if (cmd === 'MKD') {
+        return fs.mkdir(onDisk(cwd, arg)).then(
+          () => reply(`257 "${arg}" made`),
+          () => reply('550 Could not make it')
+        );
+      }
+      if (cmd === 'DELE') {
+        const st = await fs.lstat(onDisk(cwd, arg)).catch(() => null);
+        if (!st?.isFile()) return reply('550 No such file');
+        await fs.unlink(onDisk(cwd, arg));
+        return reply('250 Deleted');
+      }
+      if (cmd === 'RNFR') {
+        const st = await fs.lstat(onDisk(cwd, arg)).catch(() => null);
+        if (!st) return reply('550 No such file');
+        renameFrom = arg;
+        return reply('350 Ready for RNTO');
+      }
+      if (cmd === 'RNTO') {
+        const from = renameFrom;
+        renameFrom = null;
+        if (!from) return reply('503 RNFR first');
+        if (!host.renameOverwrites && (await fs.lstat(onDisk(cwd, arg)).catch(() => null))) return reply('553 File exists');
+        await fs.rename(onDisk(cwd, from), onDisk(cwd, arg));
+        reply('250 Renamed');
+        if (host.dropAfterRenames !== null && --host.dropAfterRenames <= 0) {
+          host.dropAfterRenames = null;
+          // The rename landed and its reply went out; nothing after it is answered.
+          dropped = true;
+          socket.end();
+        }
+        return;
+      }
+      if (cmd === 'SIZE') {
+        const st = await fs.stat(onDisk(cwd, arg)).catch(() => null);
+        return st ? reply(`213 ${st.size}`) : reply('550 No such file');
+      }
+      reply('502 Not implemented');
+    };
+
+    // One command at a time, in order, as a real server's control connection takes them.
+    let queue = Promise.resolve();
+    const listen = (s: Socket) => {
+      let buffered = '';
+      s.on('data', (chunk: Buffer) => {
+        buffered += chunk.toString('utf8');
+        let i: number;
+        while ((i = buffered.indexOf('\r\n')) >= 0) {
+          const line = buffered.slice(0, i);
+          buffered = buffered.slice(i + 2);
+          queue = queue.then(() => handle(line)).catch(() => reply('451 Failed'));
+        }
+      });
+    };
+    listen(raw);
+    reply('220 Test FTPS server');
+  });
+  servers.add(control);
+  await new Promise<void>((resolve) => control.listen(0, '127.0.0.1', resolve));
+  host.port = (control.address() as AddressInfo).port;
+  return host;
+}

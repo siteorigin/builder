@@ -1,0 +1,179 @@
+/**
+ * The SFTP connection of a web server upload (#2658), through ssh2. The server's host key is checked before the
+ * password or key is sent: on first use its fingerprint goes back to the author to accept, and once accepted any other
+ * key is refused. A file is put in place with OpenSSH's posix-rename where the server has it (an atomic replace), and
+ * otherwise with a plain rename, after deleting the file it replaces when the server won't rename over one.
+ */
+import { createHash } from 'node:crypto';
+import ssh2 from 'ssh2';
+import type { SFTPWrapper } from 'ssh2';
+import { ConnectionLost, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
+
+const { Client } = ssh2;
+/** SFTP's status for a path that isn't there. */
+const NO_SUCH_FILE = 2;
+const CONNECT_TIMEOUT_MS = 20_000;
+
+/** A key's fingerprint as OpenSSH prints it: `SHA256:` and the unpadded base64 digest of its wire form. */
+export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+
+export const connectSftp: WebServerConnector = (target, signal) =>
+  new Promise<RemoteFolder>((resolve, reject) => {
+    const conn = new Client();
+    const port = target.port ?? 22;
+    let identity: WebServerIdentity | null = null;
+    let verified = false;
+    let settled = false;
+    let gone = false;
+    const secrets = [target.password, target.passphrase];
+    const settle = (e: WebServerError | null, folder?: RemoteFolder) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      if (e) {
+        conn.end();
+        conn.destroy();
+        reject(e);
+      } else resolve(folder!);
+    };
+    const onAbort = () => settle(new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    conn.on('close', () => {
+      gone = true;
+      settle(new WebServerError('failed', `The server at ${target.host}:${port} closed the connection before signing in.`, verified ? 'authenticate' : 'connect'));
+    });
+    conn.on('error', (e: Error & { level?: string }) => {
+      if (identity) {
+        const { fingerprint, changed } = identity;
+        return settle(
+          new WebServerError(
+            'untrusted-server',
+            changed
+              ? `The server at ${target.host}:${port} shows a different host key (${fingerprint}) from the one accepted for it. It may have been reinstalled, or someone may be standing in between, so nothing was sent to it.`
+              : `The server at ${target.host}:${port} is new to Builder. Check that its host key fingerprint is ${fingerprint} before accepting it.`,
+            'connect',
+            identity
+          )
+        );
+      }
+      if (e.level === 'client-authentication') return settle(new WebServerError('auth-rejected', `The server at ${target.host}:${port} refused the username, password or key.`, 'authenticate'));
+      settle(new WebServerError('failed', `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`, verified ? 'authenticate' : 'connect'));
+    });
+    conn.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
+      // A password asked for as a single hidden prompt (as many servers ask it) gets the password; anything else, nothing.
+      finish(prompts.length === 1 && !prompts[0].echo && target.password ? [target.password] : []);
+    });
+    conn.on('ready', () => {
+      conn.sftp((e, sftp) => {
+        if (e) return settle(new WebServerError('failed', `The server at ${target.host}:${port} has no SFTP: ${reasonOf(e, secrets)}.`, 'connect'));
+        if (settled) return void conn.end();
+        settle(null, sftpFolder(conn, sftp, () => gone, secrets));
+      });
+    });
+
+    conn.connect({
+      host: target.host,
+      port,
+      username: target.username,
+      ...(target.password ? { password: target.password } : {}),
+      ...(target.privateKey ? { privateKey: target.privateKey, ...(target.passphrase ? { passphrase: target.passphrase } : {}) } : {}),
+      tryKeyboard: !!target.password,
+      readyTimeout: CONNECT_TIMEOUT_MS,
+      keepaliveInterval: 15_000,
+      hostVerifier: (key: Buffer) => {
+        const fingerprint = sshFingerprint(key);
+        if (target.trustedFingerprint === fingerprint) {
+          verified = true;
+          return true;
+        }
+        identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
+        return false;
+      }
+    });
+  });
+
+function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
+  let closed = false;
+  conn.on('close', () => (closed = true));
+  /** Run one SFTP request: a connection that is gone becomes ConnectionLost, and so does any request once it is. */
+  const call = <T>(run: (cb: (e: (Error & { code?: number }) | null | undefined, v?: T) => void) => void) =>
+    new Promise<T>((resolve, reject) => {
+      if (closed || gone()) return reject(new ConnectionLost('the connection was closed'));
+      try {
+        run((e, v) => {
+          if (e) reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
+          else resolve(v as T);
+        });
+      } catch (e) {
+        reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
+      }
+    });
+  const missing = (e: unknown) => (e as { code?: unknown })?.code === NO_SUCH_FILE;
+
+  const folder: RemoteFolder = {
+    async list(dir) {
+      try {
+        const entries = await call<{ filename: string; attrs: { isDirectory(): boolean; isFile(): boolean; size: number } }[]>((cb) => sftp.readdir(dir, cb as never));
+        const out = new Map<string, RemoteEntry>();
+        for (const e of entries) {
+          if (e.filename === '.' || e.filename === '..') continue;
+          out.set(e.filename, { type: e.attrs.isDirectory() ? 'dir' : e.attrs.isFile() ? 'file' : 'other', size: e.attrs.size });
+        }
+        return out;
+      } catch (e) {
+        if (missing(e)) return null;
+        throw e;
+      }
+    },
+    async read(path) {
+      try {
+        return await call<Buffer>((cb) => sftp.readFile(path, cb as never));
+      } catch (e) {
+        if (missing(e)) return null;
+        throw e;
+      }
+    },
+    async write(path, bytes) {
+      await call<void>((cb) => sftp.writeFile(path, bytes, cb as never));
+    },
+    async mkdir(path) {
+      await call<void>((cb) => sftp.mkdir(path, cb as never));
+    },
+    async rename(from, to) {
+      let atomic = true;
+      try {
+        await call<void>((cb) => sftp.ext_openssh_rename(from, to, cb as never));
+        return;
+      } catch (e) {
+        if (e instanceof ConnectionLost || !/does not support/i.test((e as Error).message)) throw e;
+        atomic = false;
+      }
+      if (!atomic) {
+        try {
+          await call<void>((cb) => sftp.rename(from, to, cb as never));
+        } catch (e) {
+          if (e instanceof ConnectionLost) throw e;
+          // Plain SFTP refuses to rename over a file: delete it first, and the new one follows straight after.
+          const there = await call<{ isFile(): boolean }>((cb) => sftp.lstat(to, cb as never)).catch((s) => {
+            if (missing(s)) return null;
+            throw s;
+          });
+          if (!there?.isFile()) throw e;
+          await call<void>((cb) => sftp.unlink(to, cb as never));
+          await call<void>((cb) => sftp.rename(from, to, cb as never));
+        }
+      }
+    },
+    async remove(path) {
+      await call<void>((cb) => sftp.unlink(path, cb as never));
+    },
+    close() {
+      closed = true;
+      conn.end();
+      conn.destroy();
+    }
+  };
+  return folder;
+}
