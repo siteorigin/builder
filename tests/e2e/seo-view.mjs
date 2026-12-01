@@ -852,6 +852,13 @@ await rail('posts').click();
 await win.locator('.post-row', { hasText: 'Spring open studio' }).click({ position: { x: 48, y: 12 } });
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows the post'));
 assert.equal(await modeGroup.count(), 0, 'no Mode switch over the writer');
+await win.keyboard.press(`${MOD}+K`);
+await cmdk.waitFor();
+await cmdk.getByRole('combobox').fill('Switch to');
+await eventually(async () => assert.ok((await cmdk.getByRole('option').count()) > 0, 'the menu lists what matches'));
+assert.equal(await cmdk.getByRole('option', { name: /^Switch to (editing|preview)/ }).count(), 0, 'nor a command to switch modes over the writer');
+await win.keyboard.press('Escape');
+await cmdk.waitFor({ state: 'detached' });
 // Left alone, the writer's Preview in site previews the post once the writer has saved it, with the canvas's controls.
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await win.locator('.posts-previewing').isVisible(), true, 'the post is previewed'));

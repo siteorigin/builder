@@ -276,9 +276,12 @@ await eventually(async () => assert.match(await inspector.locator('.insp-kind-la
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the post again'), 60000);
 
-step('back to writing, backdated and published');
-await win.locator('.posts-panel').getByRole('button', { name: 'Back to writing' }).click();
-await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true));
+step('back to writing from the canvas’s own Preview bar, backdated and published');
+await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).click();
+await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
+assert.equal(await win.locator('.post-writer-holder .post-title-input').inputValue(), 'Opening the kiln', 'on the post that was previewed');
+assert.equal(await win.locator('.posts-panel').isVisible(), true, 'with the Posts panel');
+await eventually(async () => assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(), 0, 'and the canvas’s controls gone with the canvas'));
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 

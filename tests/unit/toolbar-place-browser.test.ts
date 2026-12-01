@@ -200,6 +200,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     zoom: await page.locator('.toolbar .zoom-btn').count(),
     colors: await page.locator('.toolbar .scheme-btn').count()
   });
+  // Two palettes, so the toolbar offers Preview colors too.
+  const dualPalette = () => set({ snapshot: { state: { ...state, tokens: { ...state.tokens, colorSchemeMode: 'toggle' } }, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
   const guest = (role: 'collaborator' | 'copy-editor' | 'viewer') =>
     set({
       remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
@@ -235,7 +237,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
 
   it('takes the canvas’s controls away while the SEO view or the post writer covers it, and back for an entry previewed (#2887)', async () => {
-    const all = { mode: 1, presets: 1, width: 1, zoom: 1, colors: 0 };
+    await dualPalette();
+    const all = { mode: 1, presets: 1, width: 1, zoom: 1, colors: 1 };
     const none = { mode: 0, presets: 0, width: 0, zoom: 0, colors: 0 };
     expect(await canvasControls()).toEqual(all);
     await set({ leftTab: 'seo' });
@@ -257,20 +260,31 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
 
   it('keeps only Settings in the narrow window’s More menu while the canvas is covered (#2887)', async () => {
+    await dualPalette();
     await page.setViewportSize({ width: 1000, height: 800 });
     const more = page.getByRole('button', { name: 'More', exact: true });
     const rows = () => page.locator('[role="menu"]').innerText();
+    const items = () => page.locator('[role="menu"]').locator('[role^="menuitem"]').allInnerTexts();
     await more.click();
-    expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Settings/);
+    expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Preview colors[\s\S]*Dark colors[\s\S]*Settings/);
     await page.keyboard.press('Escape');
-    await set({ leftTab: 'seo' });
-    expect(await more.getAttribute('title')).toBe('More: settings');
+    const post = { collectionId: 'posts', entryId: 'en_one' };
+    for (const [cover, patch] of [
+      ['the SEO view', { leftTab: 'seo' }],
+      ['the post writer', { leftTab: 'posts', post, postView: 'write', mode: 'edit' }]
+    ] as const) {
+      await set(patch);
+      expect(await more.getAttribute('title'), cover).toBe('More: settings');
+      await more.click();
+      expect((await items()).map((t) => t.trim()), cover).toEqual(['Settings…']);
+      expect((await rows()).trim(), cover).toBe('Settings…');
+      await page.keyboard.press('Escape');
+      await set({ leftTab: 'layers' });
+    }
+    // An entry previewed in the site shows the canvas, and More has its zoom and colors again.
+    await set({ leftTab: 'posts', post, postView: 'preview', mode: 'preview', postPreviewAt: null });
     await more.click();
-    expect((await rows()).trim()).toBe('Settings…');
-    await page.keyboard.press('Escape');
-    await set({ leftTab: 'layers' });
-    await more.click();
-    expect(await rows()).toMatch(/Fit to window/);
+    expect(await rows()).toMatch(/Fit to window[\s\S]*Dark colors/);
   });
 
   it('closes an open Zoom menu and moves focus to Settings when the canvas is covered under it (#2887)', async () => {
@@ -283,7 +297,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     // A keyboard user in the width field lands on Settings when the field goes, not on the page's body.
     await page.getByLabel('Preview width in pixels').focus();
     await set({ leftTab: 'seo' });
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Settings');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Settings');
   });
 
   it('follows the collection being renamed, and goes back to the page when the collection is gone', async () => {

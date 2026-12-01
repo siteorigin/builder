@@ -145,6 +145,7 @@ await win.evaluate(() => document.activeElement?.blur());
 await win.locator('.rail [data-rail="seo"]').click();
 await win.locator('.seo-view').waitFor();
 await pause(600);
+if ((await win.locator('.toolbar [role="radiogroup"][aria-label="Mode"], .toolbar .zoom-btn, .toolbar .width-input').count()) !== 0) throw new Error('the canvas’s controls should leave the toolbar while the SEO view covers it');
 await shot('toolbar-covered', '.toolbar', { area: TB, pad: 8 });
 await escape();
 await pause(400);

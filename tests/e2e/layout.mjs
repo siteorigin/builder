@@ -198,10 +198,14 @@ await eventually(async () => {
 });
 // The toolbar says Fit, the width and the preset; the canvas's label adds only the scale Fit made (#2887).
 const widthLabel = win.locator('.frame-width-label:not(.measure)');
-await eventually(async () => assert.match(await widthLabel.innerText(), /\d+% to fit$/, 'the canvas says the scale Fit made'));
+// The preview is 1280px wide (125% drew it at 1600px), a preset the toolbar names, so the label is the scale alone.
+await eventually(async () => {
+  const x = await layout();
+  assert.equal((await widthLabel.innerText()).trim(), `${Math.round(Math.min(1, x.frame.width / 1280) * 100)}% to fit`, 'the canvas says the scale Fit made, and only that');
+});
 await more.click();
 await win.getByRole('menuitemradio', { name: '100%' }).click();
-await eventually(async () => assert.doesNotMatch(await widthLabel.innerText(), /px|zoom|fit/, 'at a fixed zoom it repeats neither the width nor the zoom the toolbar shows'));
+await eventually(async () => assert.equal((await widthLabel.innerText()).trim(), '', 'at a fixed zoom and a preset width it says nothing the toolbar does not'));
 await more.click();
 await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
 await eventually(async () => assert.match(await widthLabel.innerText(), /% to fit$/));
