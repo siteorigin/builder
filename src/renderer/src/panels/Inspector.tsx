@@ -2215,7 +2215,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} onRevert={field.type === 'string' ? reveal.reverted(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );

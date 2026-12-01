@@ -1291,6 +1291,8 @@ interface DraftInputProps {
   /** The input or textarea itself. */
   inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   onLive?: (v: string) => void;
+  /** The field put the saved value back over what was typed (a held or refused edit): whatever showed the typed text as it came should stop. */
+  onRevert?: () => void;
   multiline?: boolean;
   /** A single line of text that wraps (a post's title, a table cell): all of it shows, Enter saves it as in any
    *  single-line field, and line breaks, however they arrive, become spaces. Without `multiline`, which keeps lines. */
@@ -1371,6 +1373,7 @@ function DraftField({
   value,
   onCommit,
   onLive,
+  onRevert,
   multiline,
   wrap,
   onPaste,
@@ -1482,6 +1485,8 @@ function DraftField({
   draftRef.current = draft;
   const sameTextRef = useRef(sameText);
   sameTextRef.current = sameText;
+  const onRevertRef = useRef(onRevert);
+  onRevertRef.current = onRevert;
   /** Show the saved value, unless what is shown already says the same. */
   const showSaved = (saved: string) => {
     if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) setDraft(saved);
@@ -1842,6 +1847,9 @@ function DraftField({
         held.current = false;
         mark(false);
         forget();
+        // Text that was typed and not kept (held or refused) was shown as it came (a live preview): that preview is
+        // told it is gone, as the field puts the saved value back.
+        if (draftRef.current !== valueRef.current) onRevertRef.current?.();
         showSaved(valueRef.current);
       }, 400)
     );
