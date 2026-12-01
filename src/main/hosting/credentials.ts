@@ -79,10 +79,10 @@ export interface HostingCredentialStore {
    * Keep a connection to `provider` for the account named `accountName`, in place of one to the same provider with the
    * same token (or sign-in), or of the connection `replace` names, whose ID it keeps; it becomes the provider's latest
    * connection either way. Another token is another connection, even for an account of the same name (#2653): one
-   * person's tokens for their own account and a client's can carry the same name. `userId`: who a Netlify sign-in is
-   * for, as Netlify identifies them for good: a later sign-in as the same user replaces it (#2633).
+   * person's tokens for their own account and a client's can carry the same name. `grant`: what a Netlify sign-in
+   * grants, as a digest of its user's ID and the teams it reaches: a later sign-in to the same grant replaces it (#2633).
    */
-  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth, opts?: { replace?: string; userId?: string }): Promise<HostingConnectionInfo>;
+  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth, opts?: { replace?: string; grant?: string }): Promise<HostingConnectionInfo>;
   /**
    * A token for connection `id` (of `provider`, when given), good for at least `minValidMs` more: renewed first when it
    * would expire sooner. For the main process alone.
@@ -100,8 +100,8 @@ interface Stored {
   provider: HostingProviderId;
   accountName: string;
   auth: HostingAuth;
-  /** A Netlify sign-in's user, as Netlify identifies them for good (#2633): never a secret. */
-  userId?: string;
+  /** What a Netlify sign-in grants (#2633): a digest of its user's ID and the teams it reaches. Never a secret. */
+  grant?: string;
 }
 interface CredentialFile {
   connections: Stored[];
@@ -110,6 +110,8 @@ interface CredentialFile {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** Exactly these keys: a secret added by hand under another would be missed by values(). */
 const keysAre = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+/** A Netlify sign-in's grant, as kept: a SHA-256 digest in hex. */
+const GRANT_RE = /^[0-9a-f]{64}$/;
 const expiryOk = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
@@ -128,7 +130,7 @@ function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
 
 const storedOk = (v: unknown): v is Stored =>
   isRecord(v) &&
-  (keysAre(v, ['id', 'provider', 'accountName', 'auth']) || (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'userId']) && opaqueOk(v.userId) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth')) &&
+  (keysAre(v, ['id', 'provider', 'accountName', 'auth']) || (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'grant']) && typeof v.grant === 'string' && GRANT_RE.test(v.grant) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth')) &&
   typeof v.id === 'string' && HOSTING_CONNECTION_ID_RE.test(v.id) && isHostingProvider(v.provider) && opaqueOk(v.accountName) && authOk(v.provider, v.auth);
 
 /** Every secret `auth` holds. */
@@ -201,7 +203,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
   };
   const save = async (all: CredentialFile) => {
     // Created with 0600 before the rename, so the secrets are never briefly readable by other accounts.
-    await atomicWrite(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.userId !== undefined ? { userId: c.userId } : {}) })) }), { mode: 0o600 });
+    await atomicWrite(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.grant !== undefined ? { grant: c.grant } : {}) })) }), { mode: 0o600 });
     // Everything pending was applied to what was just written: nothing else can be made pending outside the queue.
     pending.clear();
   };
@@ -328,7 +330,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       if (!opaqueOk(accountName)) return Promise.reject(new HostingCredentialError('The host named no account for that connection.'));
       if (!authOk(provider, auth)) return Promise.reject(new HostingCredentialError('That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.'));
       const kept = plainAuth(auth);
-      const userId = kept.kind === 'netlify-oauth' && opaqueOk(o.userId) ? o.userId : undefined;
+      const grant = kept.kind === 'netlify-oauth' && typeof o.grant === 'string' && GRANT_RE.test(o.grant) ? o.grant : undefined;
       return change((all) => {
         // The same sign-in (its refresh token), or else the same token, is the same connection: two would rotate one grant.
         const ofProvider = all.connections.filter((c) => c.provider === provider);
@@ -343,11 +345,11 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
           (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
           ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??
           (o.replace !== undefined ? ofProvider.find((c) => c.id === o.replace) : undefined) ??
-          // A Netlify sign-in as the same Netlify user (#2633), by their ID and never their name, which two accounts can
-          // share: its token never expires and has nothing to rotate, and signing in again is how the author mends one
-          // Netlify refused, so the projects bound to it publish with the new token.
-          (userId !== undefined ? ofProvider.find((c) => c.auth.kind === 'netlify-oauth' && c.userId === userId) : undefined);
-        const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept, ...(userId !== undefined ? { userId } : {}) };
+          // A Netlify sign-in to the same grant (#2633): the same user, by their ID and never their name, which two
+          // accounts can share, reaching the same teams. Its token never expires and has nothing to rotate, and signing in
+          // again is how the author mends one Netlify refused, so the projects bound to it publish with the new token.
+          (grant !== undefined ? ofProvider.find((c) => c.auth.kind === 'netlify-oauth' && c.grant === grant) : undefined);
+        const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept, ...(grant !== undefined ? { grant } : {}) };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
         return { result: info(entry), changed: true };
       });

@@ -289,7 +289,7 @@ export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#pers
  */
 export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applications';
 /** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
-export const NETLIFY_SIGNIN_NOTICE = 'Netlify gives SiteOrigin Builder access to your whole Netlify account, every team and site in it, until you remove the app from your authorized applications in Netlify.';
+export const NETLIFY_SIGNIN_NOTICE = 'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the

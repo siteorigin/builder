@@ -464,18 +464,21 @@ describe('the hosting credential store', () => {
     expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
   });
 
-  it('keeps one Netlify sign-in per Netlify user: signing in again as the same user replaces it under the same ID, and never another user of the same name', async () => {
+  it('keeps one Netlify sign-in per grant: signing in again to the same grant replaces it under the same ID, and never another user of the same name', async () => {
     const { file, store, again: reopen } = storeWith();
+    // Digests of a user's ID and the teams the token reaches (controller.ts, hostingKeep).
+    const GREG = 'a'.repeat(64);
+    const NAMESAKE = 'b'.repeat(64);
     const pasted = await store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY });
-    const first = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH }, { userId: 'user_greg' });
+    const first = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH }, { grant: GREG });
     // Another Netlify user who goes by the same name (a second account of one person's, or a namesake).
-    const namesake = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-namesake` }, { userId: 'user_other' });
+    const namesake = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-namesake` }, { grant: NAMESAKE });
     // One whose user Netlify did not say is never matched by name either.
     const unknown = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-unknown` });
     expect(new Set([pasted.id, first.id, namesake.id, unknown.id]).size).toBe(4);
     // Signed in again as the first user, by another name since, after Netlify refused the first token (#2633): the
     // projects bound to it publish with the new one.
-    const back = await store.connect('netlify', 'Greg P', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-new` }, { userId: 'user_greg' });
+    const back = await store.connect('netlify', 'Greg P', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-new` }, { grant: GREG });
     expect(back.id).toBe(first.id);
     expect((await store.list()).map((c) => c.id)).toEqual([pasted.id, namesake.id, unknown.id, first.id]);
     expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY_OAUTH}-new`, method: 'oauth' });
@@ -484,12 +487,12 @@ describe('the hosting credential store', () => {
     expect(await store.values()).not.toContain(NETLIFY_OAUTH);
     // The user is kept on disk, and read back, through a write of another connection.
     await store.forget(unknown.id);
-    const kept = await reopen().connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-newer` }, { userId: 'user_greg' });
+    const kept = await reopen().connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-newer` }, { grant: GREG });
     expect(kept.id).toBe(first.id);
     // A pasted token never carries one, nor replaces the sign-in of the user named with it.
-    const another = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-2` }, { userId: 'user_greg' });
+    const another = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-2` }, { grant: GREG });
     expect([pasted.id, first.id, namesake.id]).not.toContain(another.id);
-    expect(JSON.parse(readFileSync(file, 'utf8')).connections.find((c: { id: string }) => c.id === another.id)).not.toHaveProperty('userId');
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections.find((c: { id: string }) => c.id === another.id)).not.toHaveProperty('grant');
   });
 
   it('keeps one connection for one sign-in: connecting the same refresh token again replaces it', async () => {

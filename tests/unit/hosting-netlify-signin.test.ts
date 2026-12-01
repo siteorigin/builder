@@ -102,6 +102,8 @@ function fakeServices() {
     acceptIssued: true,
     /** Netlify refuses listing sites with 403 (a permission, not the token). */
     forbidSites: false,
+    /** The teams a token reaches: one SSO team per token. */
+    teams: [{ id: 'acc_books', slug: 'bookshop-team', name: 'Bookshop team' }],
     /** Every request to Netlify's API: its path and token. */
     api: [] as Array<{ path: string; auth: string | null }>,
     browser: 'follow' as 'follow' | 'ignore' | 'wrong-state-first',
@@ -148,7 +150,7 @@ function fakeServices() {
     svc.api.push({ path, auth });
     if (!auth || !svc.accepted.has(auth.replace(/^Bearer /, ''))) return json(401, { code: 401, message: 'Access Denied' });
     if (path === '/user') return json(200, { id: 'user_1', full_name: 'Robin Reader', email: 'robin@example.test' });
-    if (path === '/accounts') return json(200, [{ id: 'acc_books', slug: 'bookshop-team', name: 'Bookshop team' }]);
+    if (path === '/accounts') return json(200, svc.teams);
     if (path.startsWith('/sites?') && svc.forbidSites) return json(403, { code: 403, message: 'Forbidden' });
     if (path.startsWith('/sites?')) return json(200, [{ id: 'site_1', name: 'bookshop', account_id: 'acc_books', account_slug: 'bookshop-team', ssl_url: 'https://bookshop.netlify.app' }]);
     return json(404, { message: 'Not found' });
@@ -251,7 +253,7 @@ describe('signing in to Netlify through the browser', () => {
 
     // Kept as a Netlify sign-in in the user's own file, and checked with Netlify as a pasted token is.
     const token = 'nfo_IssuedSignInToken_1_0123456789abcdef';
-    expect(JSON.parse(fileText()).connections).toEqual([{ id: expect.any(String), provider: 'netlify', accountName: 'Robin Reader', auth: { kind: 'netlify-oauth', accessToken: token }, userId: 'user_1' }]);
+    expect(JSON.parse(fileText()).connections).toEqual([{ id: expect.any(String), provider: 'netlify', accountName: 'Robin Reader', auth: { kind: 'netlify-oauth', accessToken: token }, grant: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
     expect(svc.api.some((r) => r.path === '/user' && r.auth === `Bearer ${token}`)).toBe(true);
     expect(JSON.stringify(result)).not.toContain(token);
     // Its sites are listed with it, as a pasted token's are.
@@ -444,6 +446,14 @@ describe('signing in to Netlify through the browser', () => {
     expect(await c.hostingCredentials.list()).toEqual([first]);
     expect(JSON.parse(fileText()).connections[0].auth).toEqual({ kind: 'netlify-oauth', accessToken: 'nfo_IssuedSignInToken_2_0123456789abcdef' });
     expect(await c.hostingListSites('netlify')).toMatchObject({ ok: true });
+
+    // The same user granting another SSO team (Netlify grants one per token) is another connection, beside the first.
+    svc.teams = [{ id: 'acc_sso', slug: 'sso-team', name: 'SSO team' }];
+    expect(await c.hostingSignIn('netlify')).toMatchObject({ ok: true });
+    const both = await c.hostingCredentials.list();
+    expect(both).toHaveLength(2);
+    expect(both[0]).toEqual(first);
+    expect(await c.hostingCredentials.access(first.id)).toMatchObject({ token: 'nfo_IssuedSignInToken_2_0123456789abcdef' });
   });
 
   it('keeps Netlify’s words for a permission it refuses a sign-in, which signing in again would not mend', async () => {

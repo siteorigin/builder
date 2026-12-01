@@ -8686,9 +8686,14 @@ export class Controller {
         if (old.method === 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} was connected by signing in through the browser. Disconnect it, then connect the token.` };
       }
       if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
-      // Who a Netlify sign-in is for, as Netlify identifies them for good: signing in again as them replaces it (#2633).
-      const userId = auth.kind === 'netlify-oauth' && opaqueOk(checked.userId) && !holdsSecretValue(checked.userId, secrets) ? { userId: checked.userId } : {};
-      const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(o.replace !== undefined ? { replace: o.replace } : {}), ...userId });
+      // What a Netlify sign-in grants (#2633): the user, as Netlify identifies them for good, and the teams the token
+      // reaches (one SSO team per token). Signing in again to the same grant replaces it; another grant of the same
+      // user's (another SSO team) is another connection. Kept as a digest, never the IDs themselves.
+      const grant =
+        auth.kind === 'netlify-oauth' && opaqueOk(checked.userId) && !holdsSecretValue(checked.userId, secrets)
+          ? { grant: createHash('sha256').update(JSON.stringify([checked.userId, accounts.map((a) => a.id).sort()])).digest('hex') }
+          : {};
+      const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(o.replace !== undefined ? { replace: o.replace } : {}), ...grant });
       return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), connectionId: kept.id, accounts, ...user };
     } catch (e) {
       if (o.signal?.aborted) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
