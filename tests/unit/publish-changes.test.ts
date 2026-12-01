@@ -82,7 +82,7 @@ let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseD
 let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
-  publishStopsNow: (s: unknown) => Stop[];
+  publishStopsNow: (s: unknown, host?: string) => Stop[];
   websiteReadiness: (s: ProjectState, today: string) => { held: string | null; samples: Array<{ value: string }>; [k: string]: unknown };
   contentFacts: (r: unknown, kept: string[]) => { samples: number; [k: string]: unknown };
   heldBackOf: (s: unknown) => boolean;
@@ -149,6 +149,21 @@ describe('the checks Publish changes and the dialog share', () => {
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [] })).toBe(false);
     expect(readiness.heldBackOf({ conflicts: [{ path: 'x' }], diagnostics: [] } as never)).toBe(true);
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [{ code: 'CODE_SOURCE_MISSING' }] } as never)).toBe(true);
+  });
+
+  it('counts a form whose service can’t work on the host it publishes to, as Publish to web names it (#2657)', async () => {
+    const { installComponent, makeInstance } = await load('../../src/engine/install');
+    const { applyOperations } = await load('../../src/engine/apply');
+    const s: ProjectState = applyOperations(clean, [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+    const node = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'netlify', formName: 'enquiries' });
+    s.pages.pg_lookbook.nodes[node.id] = node;
+    s.pages.pg_lookbook.rootIds.push(node.id);
+    open(s);
+    const on = (host?: string) => readiness.publishStopsNow(store.getState(), host).map((x: Stop) => x.at);
+    expect(on('netlify')).toEqual([]);
+    expect(on('cloudflare')).toEqual(['forms']);
+    // Not known yet (the toolbar's first check, before the target is read): nothing of the host is said.
+    expect(on()).toEqual([]);
   });
 
   it('finds nothing in the way of a blank site', () => {

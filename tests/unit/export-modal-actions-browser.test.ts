@@ -3015,8 +3015,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(focused).toBe('export-draft-links');
     });
 
-    it('opens at the site it publishes to once it is read, when that site can’t be published to the way the website goes out', async () => {
-      await open({ ask: { kind: 'export', focus: 'target' }, setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    it('opens at the site it publishes to once it is read, when that site can’t be published to now', async () => {
+      // Its host disconnected since the toolbar said so.
+      await open({ ask: { kind: 'export', focus: 'target' }, setup: 'window.__connected = [];' });
       await expect.poll(focused).toBe('publish-target');
       expect(await page.evaluate('document.activeElement?.textContent')).toBe('Publish');
     });
