@@ -4,7 +4,7 @@
  * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
  * title is left out, since the post's page shows its title and the site's name without one.
  */
-import { checkCanonicalUrl } from '@shared/seo';
+import { checkCanonicalUrl, seoText } from '@shared/seo';
 import { childElements, childText, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo, SourceTerm } from './source';
@@ -242,8 +242,8 @@ function sameAddress(a: URL, b: URL): boolean {
   return a.origin === b.origin && path(a) === path(b) && escapes(a.search) === escapes(b.search);
 }
 
-/** The note on two SEO plugins giving the post different values for `what`, of which `kept`'s was imported (#2785). */
-const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}’s was kept: check it in Search & sharing.`;
+/** The note on two SEO plugins giving the post different values for `what`, and what the import `kept` (#2785). */
+const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}: check it in Search & sharing.`;
 
 /** What the post's robots settings say: `true` asks search engines not to list it, `false` to list it, undefined leaves it to the site. */
 function robots(item: XmlElement): { noindex?: boolean; conflict?: true } {
@@ -280,8 +280,8 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
       const f = fill(raw, plugin, item, about, field === 'title');
       if (kept) {
         // A plugin the site left behind with words of its own that differ from the kept ones (#2785).
-        if ('text' in f && f.text && f.text !== seo[field]) {
-          notes.push(disagree(what, kept.name));
+        if ('text' in f && f.text && seoText(f.text) !== seoText(seo[field])) {
+          notes.push(disagree(what, `${kept.name}’s was kept`));
           break;
         }
         continue;
@@ -319,7 +319,7 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     if (canonicalKept) {
       // Another plugin naming another address (#2785), however it ends its path or escapes its letters.
       if (!sameAddress(url, canonicalKept.url)) {
-        notes.push(disagree('canonical address', canonicalKept.plugin.name));
+        notes.push(disagree('canonical address', seo.canonical === '' ? 'it keeps its own address' : `${canonicalKept.plugin.name}’s was kept`));
         break;
       }
       continue;

@@ -76,6 +76,11 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       { title: 'Rank Math title', description: 'Yoast says.' },
       { title: 'Yoast title', description: 'SEOPress says.' }
     ]);
+    // Each field the plugins give differently is flagged once, naming the plugin kept (#2785).
+    expect(source.posts.map((p) => p.notes)).toEqual([
+      ['Its SEO plugins disagree on its search description, so Yoast SEO’s was kept: check it in Search & sharing.'],
+      ['Its SEO plugins disagree on its search title, so Yoast SEO’s was kept: check it in Search & sharing.']
+    ]);
   });
 
   it('reads each value as the plain text the plugins save, never as HTML', async () => {
@@ -144,7 +149,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
   });
 
   it('keeps the first plugin’s search title, description and canonical address, and flags a later plugin that disagrees (#2785)', async () => {
-    const note = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}’s was kept: check it in Search & sharing.`;
+    const note = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept === 'own' ? 'it keeps its own address' : `${kept}’s was kept`}: check it in Search & sharing.`;
     const source = await read(
       post(
         1,
@@ -163,8 +168,8 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
         meta('_yoast_wpseo_title', 'Agree %%sep%% classes'),
         meta('rank_math_title', '  Agree %sep%   classes '),
         meta('_seopress_titles_title', '%%post_title%% %%sep%% %%sitename%%'),
-        meta('_yoast_wpseo_metadesc', 'Same &amp; said.'),
-        meta('rank_math_description', 'Same & said.'),
+        meta('_yoast_wpseo_metadesc', 'Caf\u00e9 &amp; said.'),
+        meta('rank_math_description', 'Cafe\u0301 & said.'),
         meta('_yoast_wpseo_canonical', 'https://journal.example/agree/'),
         meta('rank_math_canonical_url', 'https://journal.example/agree')
       ),
@@ -178,7 +183,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     );
     expect(source.posts.map((p) => p.seo)).toEqual([
       { title: 'Kiln Studio | Small pottery classes', description: 'Classes for six.', canonical: 'https://journal.example/kiln/' },
-      { title: 'Agree - classes', description: 'Same & said.', canonical: 'https://journal.example/agree/' },
+      { title: 'Agree - classes', description: 'Caf\u00e9 & said.', canonical: 'https://journal.example/agree/' },
       { title: 'Unknown title', canonical: 'https://journal.example/unknown/' },
       { canonical: '' },
       { canonical: '' },
@@ -189,7 +194,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       [],
       [],
       [],
-      [note('canonical address', 'Yoast SEO')],
+      [note('canonical address', 'own')],
       []
     ]);
   });
