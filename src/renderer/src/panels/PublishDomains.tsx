@@ -78,8 +78,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     timer.current = null;
   }, []);
 
+  /** `manual`: Check now, said while it runs. `fresh`: asked for anew (an add, Check now, focus), so the timer starts over. */
   const read = useCallback(
-    async (manual: boolean) => {
+    async (manual: boolean, fresh: boolean) => {
       const at = scope.current;
       stop();
       if (!at || busyNow.current) return;
@@ -91,7 +92,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         if (n !== reads.current || scope.current !== at) return;
         if (!r?.ok) {
           setProblem((r && typeof r.message === 'string' && r.message) || 'The domains at the host could not be read.');
-          step.current = Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
+          step.current = fresh ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
         } else {
           let list = r.domains;
           // A domain waiting for its TXT record is looked at again by asking after it, by the editor holding the project.
@@ -103,7 +104,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
             }
           const now = signature(list);
           // Something moved on: checked again soon. Nothing did: a little later each time.
-          step.current = now !== seen.current ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
+          step.current = fresh || now !== seen.current ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
           seen.current = now;
           shown.current = list;
           setDomains(list);
@@ -113,7 +114,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         if (n === reads.current) {
           setChecking(false);
           // The next check, once this one is done: only while one is on its way, or the list couldn't be read.
-          if (scope.current === at && !busyNow.current && (!shown.current || shown.current.some(pending))) timer.current = setTimeout(() => void read(false), DOMAIN_CHECK_DELAYS_MS[step.current]);
+          if (scope.current === at && !busyNow.current && (!shown.current || shown.current.some(pending))) timer.current = setTimeout(() => void read(false, false), DOMAIN_CHECK_DELAYS_MS[step.current]);
         }
       }
     },
@@ -129,7 +130,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     shown.current = null;
     seen.current = '';
     step.current = 0;
-    if (key) void read(false);
+    if (key) void read(false, true);
     return () => {
       reads.current++;
       stop();
@@ -143,10 +144,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       reads.current++;
       stop();
       setChecking(false);
-    } else if (wasBusy.current && scope.current) {
-      step.current = 0;
-      void read(false);
-    }
+    } else if (wasBusy.current && scope.current) void read(false, true);
     wasBusy.current = busy;
   }, [busy, read, stop]);
 
@@ -154,18 +152,14 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   useEffect(() => {
     if (!key) return;
     const again = () => {
-      if (addingNow.current) return;
-      step.current = 0;
-      void read(false);
+      if (!addingNow.current) void read(false, true);
     };
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [key, read]);
 
   const check = useCallback(() => {
-    if (addingNow.current) return;
-    step.current = 0;
-    void read(true);
+    if (!addingNow.current) void read(true, true);
   }, [read]);
 
   const add = useCallback(
@@ -196,10 +190,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         addingNow.current = false;
         setAdding(null);
         // Read again whatever came of it: what the host has now, and the timer started afresh.
-        if (scope.current === at) {
-          step.current = 0;
-          void read(false);
-        }
+        if (scope.current === at) void read(false, true);
       }
     },
     [read, stop]
