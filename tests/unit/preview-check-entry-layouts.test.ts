@@ -46,12 +46,19 @@ describe('an entry layout the preview check cannot reach', () => {
     expect(team.join(' ')).not.toMatch(/post/);
   });
 
-  it('says each collection once, in the order the run changed them', () => {
+  it('says each collection once, by name as the Pages panel lists them', () => {
     const s = site();
+    // Posts is named "Blog", before Team, though the run changed Team first.
+    expect(s.collections.posts.settings.name.localeCompare('Team')).toBeLessThan(0);
     expect(unchecked(s, [restyle(s, 'team')], [restyle(s, 'posts'), restyle(s, 'team')])).toEqual([
-      "Didn't check the Team entry pages that show the changed entry layout in the preview.",
-      "Didn't check the posts that show the changed post layout in the preview."
+      "Didn't check the posts that show the changed post layout in the preview.",
+      "Didn't check the Team entry pages that show the changed entry layout in the preview."
     ]);
+  });
+
+  it('says nothing for a collection whose entry pages the run turned off after changing its layout', () => {
+    const s = site();
+    expect(unchecked(s, [restyle(s, 'team')], [{ type: 'collection.update', collectionId: 'team', pages: { detail: false, archive: false } } as EditOperation])).toEqual([]);
   });
 
   it('says nothing for a collection the run removed after changing its layout', () => {

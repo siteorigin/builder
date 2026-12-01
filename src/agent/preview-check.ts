@@ -14,6 +14,7 @@ import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared
 import { named } from './completeness';
 import type { Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
+import { POSTS_COLLECTION_ID, hasDetailPages } from '@shared/collections';
 
 /**
  * The preview check a changed run passes before it may finish (#742). The application, not the model, measures the
@@ -701,14 +702,17 @@ export class PreviewCheck {
     const unchecked: ChatCheck[] = [];
     // A change every page shows is checked on a few of them; the rest are said to be unchecked.
     if (this.shared && state.site.pageOrder.some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
-    // Each collection whose entry layout changed, by its own name: only the blog's entries are posts (#2695).
-    for (const u of this.unreachable) {
-      if (!u.startsWith('entries:')) continue;
-      const id = u.slice('entries:'.length);
-      if (!Object.hasOwn(state.collections, id)) continue;
-      const text = id === 'posts' ? "Didn't check the posts that show the changed post layout in the preview." : `Didn't check the ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`;
-      unchecked.push({ status: 'unverified', text });
-    }
+    // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
+    // order: only the blog's entries are posts (#2695).
+    const layouts = [...this.unreachable]
+      .flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : []))
+      .filter((id) => Object.hasOwn(state.collections, id) && hasDetailPages(state.collections[id].settings))
+      .sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
+    for (const id of layouts)
+      unchecked.push({
+        status: 'unverified',
+        text: id === POSTS_COLLECTION_ID ? "Didn't check the posts that show the changed post layout in the preview." : `Didn't check the ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
+      });
     if (this.unreachable.has('index')) unchecked.push({ status: 'unverified', text: "Didn't check the collection index pages that show the changed index layout in the preview." });
     if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
