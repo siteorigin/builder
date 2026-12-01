@@ -1454,7 +1454,7 @@
 				"appearance": "link",
 				"styles": {
 					"base": {
-						"customCss": "display: inline-flex; align-items: center; min-height: 44px; min-width: 44px"
+						"customCss": "display: inline-flex; align-items: center; min-height: 44px"
 					}
 				},
 				"when": {
@@ -1474,7 +1474,7 @@
 				"appearance": "link",
 				"styles": {
 					"base": {
-						"customCss": "display: inline-flex; align-items: center; min-height: 44px; min-width: 44px"
+						"customCss": "display: inline-flex; align-items: center; min-height: 44px"
 					}
 				},
 				"when": {
