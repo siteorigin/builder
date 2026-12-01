@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
-import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, SourceDoc } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, RepeatNode, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -762,7 +762,7 @@ describe('connect_collection_list', () => {
     const query = { collectionId: '$current', sort: [{ field: 'title' }], limit: 3 };
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, query, browse: true })).ok).toBe(true);
     expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).ok).toBe(true);
-    expect(now().collections.team.settings.archiveTemplate!.nodes[loop].list).toEqual({ $query: query, browse: true, empty: 'Nothing here yet.' });
+    expect((now().collections.team.settings.archiveTemplate!.nodes[loop] as RepeatNode).list).toEqual({ $query: query, browse: true, empty: 'Nothing here yet.' });
   });
 
   it("changes which entries a collection loop repeats, and returns an index loop to the index page's own", async () => {

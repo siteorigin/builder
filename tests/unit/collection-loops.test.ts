@@ -6,7 +6,6 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
-import type { CollectionQuery } from '@shared/collection-query';
 import { describeOps } from '@agent/report';
 import { EditOperationSchema, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -583,8 +582,8 @@ describe('last review regressions', () => {
 
 describe('an empty-state message (#2870)', () => {
   /** Only Cara Diaz, a draft, is in Bristol: nothing published matches until she is. */
-  const BRISTOL: CollectionQuery = { collectionId: 'team', where: [{ field: 'field.location', op: 'eq', value: 'Bristol' }] };
-  const NO_CLIENT: CollectionQuery = { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq', value: 'Nobody' }] };
+  const BRISTOL = { collectionId: 'team', where: [{ field: 'field.location', op: 'eq' as const, value: 'Bristol' }] };
+  const NO_CLIENT = { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq' as const, value: 'Nobody' }] };
   const publishCara = (s: ProjectState) => run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_diaz', draft: false } as EditOperation);
 
   it("shows a connected Team grid's message after it, in the site's container, while its query finds no published entry, and drops it once one is", async () => {
