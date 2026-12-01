@@ -3071,6 +3071,49 @@ describe('page scope (#513)', () => {
     }
   });
 
+
+  it('offers no single page when the request creates pages, names a new address, or reaches the navigation (#2905)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    expect(contact.title).toBe('Contact');
+    const onHome: Authority = { kind: 'page', pageId: home, label: 'the Home page' };
+    // The two requests the issue reports.
+    expect(singlePageChoice(state, onHome, 'Create an Appeal page (route /appeal/) and update Home/navigation so visitors find it; include the contact email link.')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Create or update Committee (/committee/), Contact (/contact/), and Minutes (/minutes/) pages with their details.')).toBeNull();
+    // Each reason alone.
+    expect(singlePageChoice(state, onHome, 'Put the contact email on /appeal/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Create an Appeal page with the contact email')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add a new page for donations, with the contact email')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add the Contact page to the navigation')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Put the contact email in the footer')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the Committee and Contact pages')).toBeNull();
+    // The open page named before a slash is named.
+    expect(singlePageChoice(state, onHome, 'Update Home/Contact with the new phone number')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Home/hero and fix the Contact page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Contact/Home')).toBeNull();
+    // From the review of #2905: a second action, a shared part named plainly, an address however written.
+    expect(singlePageChoice(state, onHome, 'Add a map to Contact and create an Appeal page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add Contact to the menu')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the footer and fix Contact')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the Committee & Contact pages')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to route:/appeal/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to /appeal_final/')).toBeNull();
+    // A request for one other page still gets it.
+    expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add a map to the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add an FAQ to the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Create a booking form on /contact/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add a dinner menu to Contact')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Hide the header on the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Change the Contact heading to “Helpful pages”')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Make the Contact page easier to scan')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add an FAQ for the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Point the button to /contact/?from=/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate-about/')?.pageId).toBe(contact.id);
+  });
+
   it('refuses a request whose scope does not match what it carries', async () => {
     const env = await setup([], { managed: ['hero.split'] });
     const home = env.session.state.site.homePageId;
