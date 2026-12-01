@@ -422,7 +422,7 @@ function EndpointVariables({ opening, readOnly }: { opening: string; readOnly: b
       </div>
       <p className="ep-intro">
         Read in an endpoint with <code>import {'{ NAME }'} from '$app/env/private'</code>. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never exported or
-        saved in versions. Set them where the full site runs: in your host’s own settings once it’s published, or in the environment of a Node.js server you export.
+        saved in versions. Set them where the full site runs: in your host’s own settings before you publish the site, or in the environment of a Node.js server you export.
       </p>
       {env?.declarations === 'own' && (
         <p className="ep-note" role="note">
