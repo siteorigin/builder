@@ -3000,13 +3000,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('lists every host with its connection, and a host not set up yet says so', async () => {
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
-    await expect.poll(() => hosts.innerText()).toContain('Choose a host');
-    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Cloudflare', 'Netlify', 'Vercel', 'Web server']);
+    await expect.poll(() => page.getByRole('radiogroup', { name: 'Where to publish' }).count()).toBe(1);
+    // Each destination is a card named by the host alone, its connection said on the line under it.
+    const radios = hosts.getByRole('radio');
+    await expect.poll(() => radios.allInnerTexts()).toEqual(['Cloudflare\nNot connected', 'Netlify\nConnected', 'Vercel\nNot connected', 'Web server\nYour own hosting', 'Git\nPush to a branch']);
+    expect(await page.evaluate(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="radio"]')].map((el) => document.getElementById(el.getAttribute('aria-labelledby')).textContent)`)).toEqual(['Cloudflare', 'Netlify', 'Vercel', 'Web server', 'Git']);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
-    expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
+    // A host not set up yet says so, on its card and to the reader of its panel.
+    expect(await hosts.getByRole('radio', { name: 'Vercel' }).getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByTestId('vercel-account').textContent()).toBe('Not connected');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
   });
 
@@ -3042,21 +3047,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     }
   });
 
-  it('offers no free account at a host already connected, whose plan is still said (#2663)', async () => {
+  // What choosing a host costs is said under its connect step: once the host is connected, it has been chosen.
+  it('offers no free account, and no plan, at a host already connected (#2663)', async () => {
     await open({ setup: "window.__binding = null; window.__connected = ['cloudflare', 'netlify', 'vercel'];" });
     const host = page.getByTestId('publish-host');
     for (const name of ['Cloudflare', 'Netlify', 'Vercel']) {
       await page.getByTestId('publish-hosts').getByRole('radio', { name }).click();
       await host.getByRole('button', { name: 'Disconnect' }).waitFor();
-      expect(await page.getByTestId('host-plan').innerText()).toContain(`See ${name}’s plans`);
+      expect(await page.getByTestId('host-plan').count()).toBe(0);
       expect(await host.getByRole('button', { name: /Create a free/ }).count()).toBe(0);
     }
+    // Disconnected, the host's plan and its free account are offered again.
+    await host.getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => page.getByTestId('host-plan').innerText()).toContain('See Vercel’s plans');
+    expect(await host.getByRole('button', { name: 'Create a free Vercel account' }).count()).toBe(1);
   });
 
   it('says no plan until the shown host is settled, so focus never keeps the wrong one shown (#2663)', async () => {
     const held = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' ? async () => (await new Promise((r) => (window.__releaseStatus = r)), 0) ||");
     expect(held).not.toBe(HOSTING_BRIDGE);
-    await open({ bridge: held });
+    // Its plan is said while it is not connected: the token behind the target was removed.
+    await open({ bridge: held, setup: 'window.__connected = [];' });
     await expect.poll(() => page.getByTestId('publish-host').innerText()).toContain('Checking the connection…');
     expect(await page.getByTestId('host-plan').count()).toBe(0);
     // Netlify is where the project publishes.
@@ -3075,18 +3086,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('draws every host’s mark from the one table, in its panel and its switcher option alike', async () => {
-    await open({ setup: 'window.__binding = null;' });
+    // Connected, so each panel has the head that draws its mark.
+    await open({ setup: "window.__binding = null; window.__connected = ['cloudflare', 'netlify', 'vercel'];" });
     const hosts = page.getByTestId('publish-hosts');
     for (const provider of HOSTING_PROVIDERS) {
       const option = hosts.getByRole('radio', { name: HOSTING_PROVIDER_LABELS[provider] });
       await option.click();
       await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe(provider);
-      // The switcher's mark: beside the name, so hidden from assistive technology, and the same size for every host.
+      // The switcher's mark: beside the name, so hidden from assistive technology, and the same size for every host,
+      // the size of the destination cards' other icons.
       const icon = option.locator(`svg[data-host-mark="${provider}"]`);
       expect(await icon.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
       expect(await icon.getAttribute('aria-hidden')).toBe('true');
       const box = (await icon.boundingBox())!;
-      expect([box.width, box.height]).toEqual([14, 14]);
+      expect([box.width, box.height]).toEqual([16, 16]);
       // The panel's own mark, drawn from the same path.
       const mark = page.getByTestId('publish-host').locator(`svg[data-host-mark="${provider}"]`);
       expect(await mark.count()).toBe(1);
