@@ -24,7 +24,7 @@ function shownRecord(r: unknown, nested: boolean, secrets: readonly string[]): H
   if (typeof x.name !== 'string' || !recordName(x.name.toLowerCase())) return null;
   if (typeof x.value !== 'string' || !x.value.trim() || x.value.length > VALUE_MAX || !printable(x.value)) return null;
   // Each field as it would be copied: a saved secret in any of them keeps the record from being shown.
-  if (holdsSecretValue(x.name, secrets) || holdsSecretValue(x.value, secrets)) return null;
+  if (holdsSecretValue(x.name, secrets) || holdsSecretValue(x.name.toLowerCase(), secrets) || holdsSecretValue(x.value, secrets)) return null;
   const record: HostingDnsRecord = { type: x.type as HostingDnsRecord['type'], name: x.name.toLowerCase(), value: x.value };
   if (!nested && Array.isArray(x.or)) {
     const or = x.or.map((o) => shownRecord(o, true, secrets)).filter((o): o is HostingDnsRecord => !!o);
@@ -38,7 +38,7 @@ export function shownDomain(d: unknown, secrets: readonly string[]): HostingDoma
   if (!d || typeof d !== 'object') return null;
   const x = d as Record<string, unknown>;
   const name = hostingDomainName(x.name);
-  if (!name || name !== x.name) return null;
+  if (!name || name !== x.name || holdsSecretValue(name, secrets)) return null;
   if (typeof x.status !== 'string' || !(HOSTING_DOMAIN_STATUSES as readonly string[]).includes(x.status)) return null;
   if (!Array.isArray(x.records)) return null;
   const records: HostingDnsRecord[] = [];

@@ -2865,6 +2865,46 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('frees the dialog from a host still working past the deadline, and holds publishing until its call ends', async () => {
+    const { c, host, binding } = await bound();
+    let finish!: () => void;
+    host.adapter.addDomain = () => new Promise((resolve) => (finish = () => resolve({ name: 'www.books.example', status: 'waiting-dns', records: [], needsManagedDns: false })));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      await vi.advanceTimersByTimeAsync(64_000);
+      let said: unknown = null;
+      void adding.then((r) => (said = r));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(said).toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await adding).toEqual({ ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' });
+    } finally {
+      vi.useRealTimers();
+    }
+    // The host may still add it: no other target is chosen until it has answered.
+    expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: false, code: 'busy' });
+    finish();
+    await vi.waitFor(async () => expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: true }));
+  });
+
+  it('never sends the host, or says back, a saved token typed as a domain, nor shows a domain named with one', async () => {
+    const { c, host, binding } = await bound();
+    const label = 'harbourkey7781harbourkey7781';
+    // A token a DNS name can hold, saved as another connection's.
+    await c.hostingCredentials.connect('vercel', 'Other team', { kind: 'token', token: 'harbourkey7781harbourkey7781' });
+    const asked: string[] = [];
+    const add = host.adapter.addDomain!;
+    host.adapter.addDomain = async (token, target, name, signal) => (asked.push(name), add(token, target, name, signal));
+    const typed = await c.hostingAddDomain({ bindingId: binding.id, name: `${label}.books.example` });
+    expect(typed).toMatchObject({ ok: false, code: 'invalid' });
+    expect(JSON.stringify(typed)).not.toContain(label);
+    expect(asked).toEqual([]);
+    host.adapter.listDomains = async () => [{ name: `${label}.books.example`, status: 'live', records: [], needsManagedDns: false }];
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: false, code: 'failed' });
+  });
+
   it('says the host’s own refusals, and never shows a record holding a saved token or one it can’t read', async () => {
     const { c, host, binding } = await bound();
     const add = host.adapter.addDomain!;

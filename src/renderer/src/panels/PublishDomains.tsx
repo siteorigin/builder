@@ -120,6 +120,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
               setNotes(({ [d.name]: _gone, ...rest }) => rest);
             } else if (c && c.code !== 'busy') setNotes((now) => ({ ...now, [d.name]: c.message || `${d.name} could not be checked.` }));
           }
+          // A domain past its TXT check, as the host lists it now, leaves what an earlier check of it said.
+          const past = list.filter((d) => !waitsForTxt(d)).map((d) => d.name);
+          if (past.length) setNotes((now) => (past.some((n) => n in now) ? Object.fromEntries(Object.entries(now).filter(([n]) => !past.includes(n))) : now));
           const now = signature(list);
           // Something moved on: checked again soon. Nothing did: a little later each time.
           step.current = fresh || now !== seen.current ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
@@ -410,7 +413,10 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const said = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     const list = state.domains;
-    if (!list) return void (said.current = null);
+    if (!list) {
+      said.current = null;
+      return setAnnounce('');
+    }
     const before = said.current;
     said.current = new Map(list.map((d) => [d.name, `${d.status}\n${!!wwwInstead(d, list)}`]));
     if (!before) return;

@@ -10050,6 +10050,8 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
+      // A saved secret typed as a domain is never sent to the host, nor said back.
+      if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
         return Controller.domainShown(said, name, at.secrets);

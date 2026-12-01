@@ -1201,8 +1201,9 @@ export function ExportModal() {
   addressNow.current = publicAddress;
   // What stops a publish as Publish would see it: the offer to publish with a domain waits for it too.
   const domainPublishBlocked = websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
-  const blockedNow = useRef(domainPublishBlocked);
-  blockedNow.current = domainPublishBlocked;
+  // And once the question is answered: a publish or a host's controls begun meanwhile stop it too.
+  const blockedNow = useRef(false);
+  blockedNow.current = !!domainPublishBlocked || locked || hosting.held;
   /**
    * A domain live at the host made the Public URL (#2645), asked first: then set as an edit like any other, and the
    * website published again, to the target it was asked about and no other.

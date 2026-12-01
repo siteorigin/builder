@@ -3842,6 +3842,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("window.dispatchEvent(new Event('focus'))");
       await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
       expect(await section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
+      // Back at the host and past its TXT check: what the refused check said goes.
+      await page.evaluate("window.__checkAnswer = null; window.__domains = [{ name: 'shop.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Live');
+      expect(await section().getByTestId('publish-domain-note').count()).toBe(0);
 
       await page.context().close();
       await open({ setup: TXT });
