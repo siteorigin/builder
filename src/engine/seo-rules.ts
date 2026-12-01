@@ -17,7 +17,7 @@ import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
 import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
-import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
+import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
@@ -96,12 +96,15 @@ const baseUrl: SeoAuditRule = {
     // A value of another kind (a number written by hand) is a URL that can't be used, not a missing one.
     const raw: unknown = state.site.baseUrl;
     const saved = typeof raw === 'string' ? raw.trim() : raw == null ? '' : JSON.stringify(raw);
-    const check = checkPublicUrl(saved);
+    const check = checkSiteUrl(saved);
     const destination: EditorDestination = { kind: 'site', field: 'baseUrl' };
     const why = 'Without it the website has no canonical links, sitemap, sharing image addresses or structured data, so search engines and link previews cannot tell which address is the site’s own.';
     if (!check.ok)
       return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_INVALID', message: `The public site URL “${saved}” can’t be used. ${check.message}`, site: 'baseUrl', explanation: why, aiFixable: false, destination })];
     if (!check.url) return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_MISSING', message: 'No public site URL is set.', site: 'baseUrl', explanation: why, aiFixable: false, destination })];
+    // A folder alone (#2916) builds the site under it, with no address to link to.
+    if (check.url.startsWith('/'))
+      return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_MISSING', message: `The public site URL names only the folder ${check.url}, with no address.`, site: 'baseUrl', explanation: why, aiFixable: false, destination })];
     const stand = placeholderHost(check.url);
     if (stand)
       return [
