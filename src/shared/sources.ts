@@ -406,26 +406,27 @@ function listMappingProblem(f: string, m: Record<string, unknown>): string | nul
 /** Whether a mapping's reading of a field is a list's rows rather than one path. */
 export const isListMapping = (v: unknown): v is SourceListMapping => isPlain(v);
 
+/**
+ * A list field's reading as a source keeps it, each path trimmed, or none when it reads nothing: a list read from a
+ * blank path, or with every cell's path blank. Anything that is not a path where a path goes (a number, a damaged
+ * `fields`, a key no list has) is kept as it is, for mappingProblem to say rather than dropped unsaid.
+ */
+function cleanListMapping(m: Record<string, unknown>): unknown[] {
+  const { path, rowId, fields, ...rest } = m;
+  if (typeof path !== 'string' || !isPlain(fields) || Object.values(fields).some((p) => typeof p !== 'string') || (rowId !== undefined && typeof rowId !== 'string') || Object.keys(rest).length) return [m];
+  const cells = Object.fromEntries(Object.entries(fields as Record<string, string>).flatMap(([c, p]) => (p.trim() ? [[c, p.trim()]] : [])));
+  if (!path.trim() || !Object.keys(cells).length) return [];
+  return [{ path: path.trim(), ...(typeof rowId === 'string' && rowId.trim() ? { rowId: rowId.trim() } : {}), fields: cells }];
+}
+
 /** A mapping as a source keeps it: only the details it reads, each path trimmed. A list's rows read from nowhere, or with no cell read, are not read. */
 export function cleanMapping(m: SourceMapping): SourceMapping {
   const out: Record<string, unknown> = {};
   const trimmed = (paths: Record<string, unknown>) => Object.fromEntries(Object.entries(paths ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
   for (const [k, v] of Object.entries(m)) {
     if (k === 'values') {
-      const paths: Record<string, unknown> = {};
-      for (const [f, p] of Object.entries((v as Record<string, unknown>) ?? {})) {
-        if (typeof p === 'string') {
-          if (p.trim()) paths[f] = p.trim();
-        } else if (isListMapping(p)) {
-          // Blank paths are trimmed away; anything else that is no path is kept, for mappingProblem to say.
-          const { path, rowId, fields, ...rest } = p as unknown as Record<string, unknown>;
-          const cells = isPlain(fields) ? Object.fromEntries(Object.entries(fields).flatMap(([c, cp]) => (typeof cp !== 'string' ? [[c, cp]] : cp.trim() ? [[c, cp.trim()]] : []))) : fields;
-          const from = typeof path === 'string' ? path.trim() : path;
-          if (from === '' || (isPlain(cells) && !Object.keys(cells).length)) continue;
-          const key = typeof rowId === 'string' ? rowId.trim() || undefined : rowId;
-          paths[f] = { ...rest, path: from, ...(key !== undefined ? { rowId: key } : {}), fields: cells };
-        }
-      }
+      // Own keys whatever they are named, so a field called "__proto__" reaches mappingProblem rather than nothing.
+      const paths = Object.fromEntries(Object.entries((v as Record<string, unknown>) ?? {}).flatMap(([f, p]): Array<[string, unknown]> => (typeof p === 'string' ? (p.trim() ? [[f, p.trim()]] : []) : isListMapping(p) ? cleanListMapping(p as unknown as Record<string, unknown>).map((m): [string, unknown] => [f, m]) : [])));
       if (Object.keys(paths).length) out[k] = paths;
     } else if (k === 'terms') {
       const paths = trimmed(v as Record<string, unknown>);

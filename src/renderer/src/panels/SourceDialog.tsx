@@ -20,7 +20,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
-import type { ListFieldSchema, SourceDoc } from '@shared/types';
+import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
@@ -314,8 +314,8 @@ function shown(v: unknown): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
-  // A list's rows (each with its ID and no block type): each by its cells' words and pictures.
-  if (Array.isArray(v) && v.length && v.every((r) => !!r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' && !('type' in r)))
+  // A list's rows (each with its own ID, which no block of text has): each by its cells' words and pictures.
+  if (Array.isArray(v) && v.length && v.every((r) => !!r && typeof r === 'object' && !Array.isArray(r) && typeof (r as { id?: unknown }).id === 'string'))
     return `${v.map((r) => Object.entries(r as Record<string, unknown>).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ')).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
@@ -436,6 +436,20 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
       </tbody>
     </table>
   );
+}
+
+/**
+ * What a saved list's row key (`rowId.<field>`) or cell (`cells.<field>.<cell>`) is called when its list no longer
+ * reads it (the field is gone or no list, or the list has no such cell), or undefined while it does.
+ */
+function staleListKey(k: string, fields: Record<string, CollectionFieldSchema>): string | undefined {
+  const [kind, rest] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)];
+  const field = kind === 'cells' ? rest.slice(0, rest.indexOf('.')) : rest;
+  const f = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  if (kind === 'rowId') return f?.type === 'list' ? undefined : `${field}’s row key (a list the collection no longer has)`;
+  const cell = rest.slice(rest.indexOf('.') + 1);
+  if (f?.type === 'list' && Object.hasOwn(f.fields ?? {}, cell)) return undefined;
+  return f?.type === 'list' ? `${f.label} › ${cell} (a cell the list no longer has)` : `${field} › ${cell} (a list the collection no longer has)`;
 }
 
 /**
@@ -1034,6 +1048,15 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                       .filter((k) => k.startsWith('values.') && form.mapping[k].trim() && !Object.hasOwn(collection.settings.fields ?? {}, k.slice(7)))
                       .map((k) => (
                         <Field key={k} label={`${k.slice(7)} (a field the collection no longer has)`} controlId={`${uid}-map-${k}`} error="Clear it, or add the field again.">
+                          <input id={`${uid}-map-${k}`} className="input" value={form.mapping[k]} onChange={(e) => set({ mapping: { ...form.mapping, [k]: e.target.value } })} />
+                        </Field>
+                      ))}
+                    {/* A row key or cell read for a list the collection no longer has, or a cell it no longer has, which
+                        its sync would refuse: shown so it can be cleared. */}
+                    {Object.keys(form.mapping)
+                      .filter((k) => (k.startsWith('rowId.') || k.startsWith('cells.')) && form.mapping[k].trim() && staleListKey(k, collection.settings.fields ?? {}))
+                      .map((k) => (
+                        <Field key={k} label={staleListKey(k, collection.settings.fields ?? {})} controlId={`${uid}-map-${k}`} error="Clear it, or add it to the list again.">
                           <input id={`${uid}-map-${k}`} className="input" value={form.mapping[k]} onChange={(e) => set({ mapping: { ...form.mapping, [k]: e.target.value } })} />
                         </Field>
                       ))}

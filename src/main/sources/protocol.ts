@@ -248,12 +248,15 @@ export function isImageRef(v: unknown): v is SourceImageRef {
  */
 export const TEXT_IMAGE = '$image:';
 
+/** Whether an item of a value's list is a list field's row (it has its own ID), never a block of text, whatever cells it has. */
+export const isRow = (b: unknown): boolean => !!b && typeof b === 'object' && !Array.isArray(b) && typeof (b as { id?: unknown }).id === 'string';
+
 /** The pictures in text a record holds, by their image blocks. */
 export function textImages(blocks: unknown): SourceImage[] {
   if (!Array.isArray(blocks)) return [];
   const out: SourceImage[] = [];
   for (const b of blocks as Array<{ type?: unknown; assetId?: unknown; alt?: unknown }>) {
-    if (!b || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) continue;
+    if (!b || isRow(b) || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) continue;
     // Whatever address it gives: one that is no picture on the web is refused where every picture's address is.
     out.push({ url: b.assetId.slice(TEXT_IMAGE.length), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
   }
@@ -264,7 +267,7 @@ export function textImages(blocks: unknown): SourceImage[] {
 export function rowImages(rows: unknown): SourceImage[] {
   if (!Array.isArray(rows)) return [];
   const out: SourceImage[] = [];
-  for (const row of rows) if (row && typeof row === 'object' && !Array.isArray(row)) for (const v of Object.values(row)) if (isImageRef(v)) out.push(v.$image);
+  for (const row of rows) if (isRow(row)) for (const v of Object.values(row as object)) if (isImageRef(v)) out.push(v.$image);
   return out;
 }
 
@@ -302,7 +305,8 @@ export function recordProblem(r: unknown): string | null {
   if (o.values !== undefined && (!o.values || typeof o.values !== 'object' || Array.isArray(o.values))) return 'a record has field values that are damaged';
   if (o.body !== undefined && !Array.isArray(o.body)) return 'a record has text that is damaged';
   // A picture in a record's text is one the source has, at its address: never the project's own library image.
-  const ownPicture = (blocks: unknown) => Array.isArray(blocks) && blocks.some((b) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image' && !String((b as { assetId?: unknown }).assetId ?? '').startsWith(TEXT_IMAGE));
+  // A list's row is no block, whatever its cells are called.
+  const ownPicture = (blocks: unknown) => Array.isArray(blocks) && blocks.some((b) => !!b && typeof b === 'object' && !isRow(b) && (b as { type?: unknown }).type === 'image' && !String((b as { assetId?: unknown }).assetId ?? '').startsWith(TEXT_IMAGE));
   if (ownPicture(o.body) || (o.values && typeof o.values === 'object' && Object.values(o.values).some(ownPicture))) return 'a record’s text shows a picture by a library ID: give its web address with helpers.image or $image:';
   for (const k of Object.keys(o)) if (!RECORD_KEYS.has(k)) return 'a record has a detail no entry has';
   return null;

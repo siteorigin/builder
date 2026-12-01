@@ -200,9 +200,16 @@ describe('syncing a project without the app', () => {
     expect(skills.map((k) => k.label)).toEqual(['Drawing', 'Models']);
     expect(skills[0].icon.assetId && state.assets.assets[skills[0].icon.assetId].file).toMatch(/^static\/assets\/pen-[0-9a-f]{8}\.png$/);
     expect(skills[1].icon.assetId).toBeNull();
+    expect(existsSync(join(dir, state.assets.assets[skills[0].icon.assetId!].file))).toBe(true);
     const synced = fileTimes(dir);
     expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }]);
     expect(fileTimes(dir)).toEqual(synced);
+    expect(fetched).toEqual(['https://cdn.example.test/pen.png']);
+    // The rows moved in the source: the same rows, by their keys, in the new order.
+    people[0].skills.reverse();
+    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }]);
+    const moved = Object.values((await readState(dir)).collections.team.entries)[0].values.skills as Array<{ id: string }>;
+    expect(moved.map((k) => k.id)).toEqual([skills[1].id, skills[0].id]);
   });
 
   it('says which records have links that kept only their words, on every sync until the source puts them right (#1426)', async () => {

@@ -15,7 +15,7 @@ import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { kindOf, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
+import { isImageRef, kindOf, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
 import { canonical } from './hash';
 
 /** The most terms of one grouping an entry is filed under. */
@@ -250,12 +250,16 @@ const rowIdOf = (field: string, name: unknown): string => `i_${createHash('sha25
  */
 export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
   const held = new Map<string, number>();
+  // The IDs rows were given, which no row given one here may take.
+  const given = new Set(rows.flatMap((r) => (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' ? [(r as { id: string }).id] : [])));
   return rows.map((r) => {
     if (!r || typeof r !== 'object' || Array.isArray(r) || (r as { id?: unknown }).id !== undefined) return r;
     const what = canonical(r);
-    const n = held.get(what) ?? 0;
+    let n = held.get(what) ?? 0;
+    let id = rowIdOf(field, ['held', what, n]);
+    while (given.has(id)) id = rowIdOf(field, ['held', what, ++n]);
     held.set(what, n + 1);
-    return { id: rowIdOf(field, ['held', what, n]), ...r };
+    return { id, ...r };
   });
 }
 
@@ -287,10 +291,11 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
       const cellKind = kind.cells[cell];
       const v = readPath(x, path);
       const value = fieldValue(v, cellKind, read);
-      if (value !== undefined) row[cell] = value;
-      // Nothing there (blank, or the `false` WordPress gives a field left empty) is the cell's default; anything else
-      // that is no value of its kind is said.
-      else if (v !== undefined && v !== null && v !== false && !(typeof v === 'string' && !v.trim()))
+      // A picture's address too long to be one is said here, never left for the engine to refuse unnamed.
+      if (value !== undefined && (cellKind !== 'image' || isImageRef(value))) row[cell] = value;
+      // Nothing there is the cell's default, and so, for a picture or a link, is the blank or `false` WordPress gives
+      // one left empty. Anything else that is no value of its kind (a number left blank among them) is said.
+      else if (v !== undefined && v !== null && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
         throw new MappingError(`${rowAt}’s ${cell.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[cellKind] ?? 'text'}`);
     }
     return row;

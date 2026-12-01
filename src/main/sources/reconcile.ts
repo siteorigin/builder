@@ -13,7 +13,7 @@ import { sourceRemoval } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash } from './hash';
 import { oneLine } from './mapping';
-import { imageKey, isImageRef, recordImages, TEXT_IMAGE, textImages, type NormalizedRecord, type SourceImage } from './protocol';
+import { imageKey, isImageRef, isRow, recordImages, TEXT_IMAGE, textImages, type NormalizedRecord, type SourceImage } from './protocol';
 
 export class SyncPlanError extends Error {}
 
@@ -172,7 +172,7 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   const text = (blocks: unknown) =>
     Array.isArray(blocks)
       ? blocks.map((b: { type?: unknown; assetId?: unknown; alt?: unknown }) =>
-          b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
+          b && !isRow(b) && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
         )
       : blocks;
   // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.
