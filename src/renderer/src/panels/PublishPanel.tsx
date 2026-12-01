@@ -575,7 +575,7 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
 export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but its check there didn’t pass.` : `Your website is live on ${live.host}.`);
 
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
-export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string }) {
+export function LiveReceipt({ receipt, title, line, openLabel = 'Open live site' }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** What its first button says: the toolbar's popover has View website (#2898). */ openLabel?: string }) {
   const urlId = useId();
   const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
   const copy = async () => {
@@ -596,7 +596,7 @@ export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt;
       <span className="publish-receipt-actions">
         {/* The one primary action of a fresh receipt; under the target, Publish is. */}
         <button type="button" className={`btn btn-sm${title ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
-          <ExternalLink size={13} aria-hidden /> Open live site
+          <ExternalLink size={13} aria-hidden /> {openLabel}
         </button>
         <button type="button" className="btn btn-sm" aria-describedby={urlId} onClick={() => void copy()}>
           <Copy size={13} aria-hidden /> Copy address
