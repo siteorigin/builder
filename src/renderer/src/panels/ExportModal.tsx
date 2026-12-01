@@ -9,7 +9,7 @@ import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
-import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
+import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import { contentChoiceCount, goToShellPart, noteContentChoice, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -1919,7 +1919,7 @@ export function ExportModal() {
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
                     <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
-                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
+                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}>
                       View tasks
                       <ChevronRight size={13} aria-hidden />
                     </button>

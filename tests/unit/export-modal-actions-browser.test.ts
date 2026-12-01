@@ -911,7 +911,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
-    expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+    expect(
+      await page.evaluate('(() => { const s = window.__store.getState(); return { modal: s.modal, rightTab: s.rightTab, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()')
+    ).toEqual({ modal: null, rightTab: 'chat', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
   });
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
