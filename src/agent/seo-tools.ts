@@ -111,7 +111,7 @@ export const SITE_SEO_ARGS = z
     webmcp: z.boolean().optional().describe('WebMCP: contact and signup forms and site search as tools AI agents in visitors\' browsers can use.'),
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
-    redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.'),
+    redirectHost: z.enum(['cloudflare', 'netlify', 'vercel', 'apache']).optional().describe('Host the redirect rules are written for.'),
     search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket."),
     verification: z
       .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)

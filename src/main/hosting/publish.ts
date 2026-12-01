@@ -333,6 +333,14 @@ export interface DeployBuiltOptions {
   stage(stage: HostingStage, done?: number, total?: number): void;
   /** Asked just before the upload starts: why it must not start after all (the project closed, its target changed). */
   beforeUpload?(): Promise<HostingFailure | null>;
+  /**
+   * Asked once the files are listed and searched, before beforeUpload, for the token to upload with in place of
+   * `token`: a sign-in that would expire during the upload, the polling and the cleanup is renewed first (#2629). A
+   * failure stops it before anything is sent.
+   */
+  uploadToken?(): Promise<{ ok: true; token: string; secrets: readonly string[] } | HostingFailure>;
+  /** Handed to the adapter (DeployRequest.beforeLive): asked just before the request that can put the deployment live. */
+  beforeLive?(): Promise<void>;
 }
 
 /**
@@ -340,7 +348,7 @@ export interface DeployBuiltOptions {
  * Never throws: whatever stops it is a failure the author is told, with no secret in it. The `finalize` stage is the
  * caller's to say, as it records what the provider confirmed.
  */
-export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { mayBeLive?: true })> {
+export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { deployId?: string; mayBeLive?: true })> {
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
@@ -366,6 +374,18 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   const deployServer = opts.adapter.deployServer?.bind(opts.adapter);
   if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a full site, so nothing was published.' };
   if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a full site from the app yet, so nothing was published.' };
+  let token = opts.token;
+  if (opts.uploadToken) {
+    const fresh = await opts.uploadToken();
+    // Called off while it waited: that is what is said, whatever the renewal answered.
+    if (opts.signal.aborted) return cancelled;
+    if (!fresh.ok) return { ...fresh, message: redact(fresh.message) };
+    // A token renewed now was issued after the files were searched, so it cannot be in them: it is kept out of what is said.
+    token = fresh.token;
+    // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
+    for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
+  }
+  // Asked after any renewal, so the project, its target and its owner are checked last, just before anything is sent.
   const stop = await opts.beforeUpload?.();
   if (stop) return stop;
   if (opts.signal.aborted) return cancelled;
@@ -378,16 +398,18 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     accountId: opts.accountId,
     siteId: opts.siteId,
     signal: opts.signal,
+    ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }
   };
   try {
-    outcome = artifact && deployServer && opts.server ? await deployServer(opts.token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(opts.token, { ...request, files });
+    outcome = artifact && deployServer && opts.server ? await deployServer(token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(token, { ...request, files });
   } catch (e) {
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
-      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
+      // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
+      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
       return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).

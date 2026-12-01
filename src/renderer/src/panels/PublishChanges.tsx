@@ -134,7 +134,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : 'Publish failed'}</h2>
+        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' ? 'Not published yet' : 'Publish failed'}</h2>
         <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
           <X />
         </button>
@@ -200,6 +200,21 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
             <div className="publish-popover-actions">
               <button type="button" className="btn btn-sm btn-primary" onClick={details}>
                 Open details
+              </button>
+            </div>
+          </div>
+        )}
+        {/* The site serves what this project did not put there (#2656): never replaced from here, only once the author
+            confirms it in the dialog, where Replace live site, Keep live site and Open live site are. */}
+        {outcome?.kind === 'replace' && (
+          <div role="alert" className="publish-popover-outcome">
+            <p className="publish-popover-line warn">
+              <TriangleAlert aria-hidden />
+              <strong>{outcome.message}</strong>
+            </p>
+            <div className="publish-popover-actions">
+              <button type="button" className="btn btn-sm btn-primary" onClick={details}>
+                Review live site
               </button>
             </div>
           </div>

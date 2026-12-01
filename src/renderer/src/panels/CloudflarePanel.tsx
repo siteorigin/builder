@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingPublishMode, type HostingSite } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingPublishMode, type HostingSite } from '@shared/hosting';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
@@ -73,6 +73,9 @@ const deniedFor = (accounts: readonly HostingAccount[] | null, b: HostingBinding
   return !!b && b.provider === 'cloudflare' && !!accounts && (!at || !!at.denied?.includes(b.kind));
 };
 
+/** A site's key among those listed: a Pages project and a Worker may share a name. */
+const rowKey = (s: HostingSite): string => `${s.accountId} ${s.kind} ${s.id}`;
+
 const busyText = (busy: Busy, k: Kind): string =>
   ({
     connect: 'Checking the token with Cloudflare…',
@@ -108,6 +111,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const made = madeAs?.kind === k.kind ? madeAs.name : '';
   // Each list read's number: an answer to one asked before a later read, a disconnect or the panel going is dropped.
   const lists = useRef(0);
+  /** The connection each site shown was listed or made with, by account, kind and site: the one it publishes with once chosen. */
+  const rowsWith = useRef(new Map<string, string>());
   // Each action's number (connect, choose, make, disconnect): only the latest one's answer is said here.
   const acts = useRef(0);
   // A token Cloudflare accepted, before the dialog has read the connection again: connected from here on, so no
@@ -177,6 +182,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         setRefusedHere(r.code === 'auth-rejected');
         return;
       }
+      rowsWith.current = new Map(r.sites.map((s) => [rowKey(s), r.connectionId]));
       setAccounts(r.accounts);
       // Read with the token again (after its permissions were changed at Cloudflare, say): a publish of either way may
       // try it again, unless Cloudflare still says the token may not use that way's target's kind in its account (the
@@ -206,7 +212,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
   const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : (accounts?.[0]?.id ?? '');
   const shownSites = (sites ?? []).filter((s) => s.accountId === account && s.kind === k.kind);
-  const bound = (s: HostingSite) => !!binding && binding.kind === k.kind && binding.mode === mode && binding.accountId === s.accountId && binding.siteId === s.id;
+  // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
+  const bound = (s: HostingSite) => !!binding && binding.kind === k.kind && binding.mode === mode && binding.accountId === s.accountId && binding.siteId === s.id && sameConnection(binding.connectionId, rowsWith.current.get(rowKey(s)));
   // The token may not use this kind in the account shown: what to add to it is said in place of its list.
   const denied = !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
   // Nor in an account a target of either way is bound in: a publish of that way waits, rather than build for a refusal
@@ -301,8 +308,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setMade(null);
     try {
       // Chosen for the way the website goes out, which Cloudflare keeps in this kind: the other way's target stays.
-      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: k.kind, siteId: site.id, siteName: site.name, mode });
-      if (n === acts.current && workspace() === at && !r.ok) fail(r, `The ${k.one} could not be chosen.`);
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: k.kind, siteId: site.id, siteName: site.name, mode, ...withConnection(rowsWith.current.get(rowKey(site))) });
+      // A target serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+      if (n === acts.current && workspace() === at && !r.ok && r.code !== 'live-elsewhere') fail(r, `The ${k.one} could not be chosen.`);
     } catch {
       if (n === acts.current) setProblem(`The ${k.one} could not be chosen.`);
     } finally {
@@ -328,6 +336,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const asked = k;
     try {
       const r = await api.project.hostingCreateSite('cloudflare', account, slug, asked.kind);
+      // Chosen later with the connection it was made with.
+      if (r.ok) rowsWith.current.set(rowKey(r.site), r.connectionId);
       // Made at Cloudflare: listed while the panel is here, even when a later action means nothing else is said of it.
       // A Pages project and a Worker may share a name: only the one of the same kind is replaced.
       if (r.ok && connectedNow.current) setSites((all) => (all ? [...all.filter((s) => !(s.accountId === r.site.accountId && s.kind === r.site.kind && s.id === r.site.id)), r.site] : all));

@@ -39,6 +39,30 @@ export function pageParents(pages: Iterable<PageLike>): Map<string, string | nul
   return out;
 }
 
+/** Where the section of the page `id` ends in `order`: past the pages listed straight after it inside it; -1 when it is not listed. */
+export function sectionEnd(order: readonly string[], routeOf: (id: string) => string | undefined, id: string): number {
+  let end = order.indexOf(id) + 1;
+  const route = routeOf(id);
+  if (!end || route === undefined) return -1;
+  while (end < order.length && routeWithin(routeOf(order[end]) ?? '', route)) end++;
+  return end;
+}
+
+/**
+ * Where a new page at `route` is listed in `order` when no page is named for it to follow (#2693): at the end of the
+ * section of the nearest page above its address, so the Pages list draws it inside that page and not apart from it.
+ * -1, for last, when no page is above it or that page is not listed.
+ */
+export function newPageAt(pages: Iterable<PageLike>, order: readonly string[], route: string): number {
+  const byRoute = new Map<string, string>();
+  for (const p of pages) if (p.route !== '/') byRoute.set(p.route.toLowerCase(), p.id);
+  let parent: string | undefined;
+  for (let folder = routeFolder(route); folder && !parent; folder = routeFolder(folder)) parent = byRoute.get(folder.toLowerCase());
+  if (!parent) return -1;
+  const routes = new Map([...byRoute].map(([r, id]) => [id, r]));
+  return sectionEnd(order, (id) => routes.get(id), parent);
+}
+
 /** One page in the Pages list: its depth below the top level and the page it is inside. */
 export interface PageRow {
   id: string;

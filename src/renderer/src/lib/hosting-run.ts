@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { HOSTING_CANCELLED, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -14,8 +14,16 @@ import { afterEditsSettle } from './pending';
 import type { PublishFocus } from './publish-readiness';
 import { noteSiteOnline } from '../panels/FirstSteps';
 
-/** What a publish came to. */
-export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; mode?: HostingPublishMode } | { kind: 'cancelled'; message: string; mode?: HostingPublishMode };
+/**
+ * What a publish came to. `replace`: the site serves a deployment this project did not put there, and the author is
+ * asked whether to replace it (#2656); `checked`: what Check what's live found after an upload whose outcome was unknown.
+ */
+export type PublishOutcome =
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string }
+  | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode }
+  | { kind: 'cancelled'; message: string; mode?: HostingPublishMode }
+  | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode }
+  | { kind: 'checked'; status: Extract<HostingCheckLiveResult, { ok: true }>['status']; message: string; live: HostingLiveDeployment | null; bindingId: string; mode?: HostingPublishMode };
 
 /** A publish's outcome as it is shown: each with its own report id, so a test can tell one from the next. */
 export type ShownOutcome = PublishOutcome & { report: string };
@@ -57,7 +65,8 @@ let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */
 const newPublishId = () => `pub-${Date.now().toString(36)}-${++runs}`;
 let reports = 0;
-const report = () => `publish-${++reports}`;
+/** A new outcome's report id. */
+export const nextReport = (): string => `publish-${++reports}`;
 
 const UNEXPECTED = 'The website could not be published.';
 /** What a publish says when the way the website goes out changed between asking for it and its start. */
@@ -103,6 +112,8 @@ export interface RunOptions {
   published(): string[] | undefined;
   /** The revision its checks ran on (HostingPublishRequest.checked), asked just before the main process is. */
   checked?(): number | undefined;
+  /** The deployment live at the site that the author confirmed replacing (HostingPublishRequest.replaceLive, #2656). */
+  replaceLive?: string;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -129,7 +140,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     } else patch(j, { progress: p });
   });
   const current = () => job === j && getState().snapshot?.workspaceKey === j.opening && (o.alive?.() ?? true);
-  const say = (outcome: PublishOutcome) => void (current() && patch(j, { outcome: { ...outcome, mode: j.mode, report: report() } as ShownOutcome }));
+  const say = (outcome: PublishOutcome) => void (current() && patch(j, { outcome: { ...outcome, mode: j.mode, report: nextReport() } as ShownOutcome }));
   const cancelled = (): HostingPublishResult => ({ ok: false, code: 'cancelled', message: HOSTING_CANCELLED, warnings: [] });
   let stopped: RunStop | null = null;
   try {
@@ -161,7 +172,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (go !== true) return go;
         j.asked = true;
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}) });
       }
     );
     if (!started.ok) {
@@ -179,7 +190,9 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
     else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
-    else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
+    // The site serves what this project did not put there: the author is asked before it is replaced (#2656).
+    else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id });
+    else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}) });
     return current() ? { kind: 'done', binding, result: r } : { kind: 'gone' };
   } catch (e) {
     say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });

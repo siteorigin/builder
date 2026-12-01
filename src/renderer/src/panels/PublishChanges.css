@@ -15,5 +15,6 @@
   .publish-popover .publish-popover-line { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
   .publish-popover .publish-popover-line > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
   .publish-popover .publish-popover-line.danger > svg { color: var(--danger, var(--red)); }
+  .publish-popover .publish-popover-line.warn > svg { color: var(--amber); }
   .publish-popover .publish-popover-details { align-self: flex-start; }
 }

@@ -211,6 +211,22 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('outcome-unknown');
   });
 
+  it('never replaces a live site this project did not put there, leaving that to the dialog (#2656)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.evaluate('"replaceLive" in window.__publishes[0]')).toBe(false);
+    const live = { deployId: 'dpl_rollback', url: 'https://test-studio.netlify.app/', deployedAt: '2026-11-21T08:05:00.000Z' };
+    await page.evaluate(`window.__settle({ ok: false, code: 'live-changed', message: 'test-studio has changed at the host since this project last published it.', warnings: [], siteName: 'test-studio', live: ${JSON.stringify(live)} })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('replace');
+    expect(await popover().getByRole('heading').innerText()).toBe('Not published yet');
+    expect(await popover().getByRole('alert').innerText()).toContain('test-studio has changed at the host');
+    expect(await popover().getByRole('button', { name: /Replace/ }).count()).toBe(0);
+    await popover().getByRole('button', { name: 'Review live site' }).click();
+    expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+  });
+
   it('asks for a test inquiry from the forms new or changed in the publish, with Open details (#2657)', async () => {
     await load();
     await button().click();
