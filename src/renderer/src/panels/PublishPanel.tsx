@@ -757,7 +757,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
                   </span>
                   {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
-                  <button type="button" className="btn btn-sm" aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish(undefined, true)} data-testid="publish-anyway">
+                  <button type="button" className="btn btn-sm" aria-describedby={unconfirmed ? `${targetId}-password` : undefined} aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish(undefined, true)} data-testid="publish-anyway">
                     Publish anyway
                   </button>
                 </span>
@@ -871,13 +871,20 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               <label className="publish-host-password-confirm">
                 <input type="checkbox" checked={hostPassword.confirmed} disabled={locked || hosting.busy} onChange={(e) => hostPassword.onConfirm(e.target.checked)} />
                 <span>
-                  {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s password protection is turned on for {binding.siteName}, including its live address
+                  {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s protection is turned on for {binding.siteName}, including its live address
                 </span>
               </label>
             </div>
           )}
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} title="Last published from this project" line={`Published ${publishedOn(binding.receipt.publishedAt)}`} />}
+          {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
+          {binding.receipt?.hostProtected && binding.receipt.smoke?.status !== 'passed' && !live && (
+            <p className="publish-host-unverified" data-testid="publish-host-unverified">
+              <TriangleAlert aria-hidden />
+              <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
+            </p>
+          )}
           <PublishEnvSection env={env} disabled={locked || envDisabled} />
         </section>
       )}

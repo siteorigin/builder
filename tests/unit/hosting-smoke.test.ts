@@ -249,6 +249,9 @@ describe('checking a full site at the host', () => {
     expect(receiptOk(undigested)).toBe(true);
     // A static site has one when it went behind its host's own password protection (#2620).
     expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(true);
+    expect(receiptOk({ ...receipt, mode: 'static', smoke: { ...smoke, status: 'fine' } })).toBe(false);
+    expect(receiptOk({ ...receipt, mode: 'static', smoke, hostProtected: true })).toBe(true);
+    expect(receiptOk({ ...receipt, hostProtected: 'yes' })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', answer: 'x'.repeat(500) }] } })).toBe(false);
@@ -278,9 +281,9 @@ describe('checking a Password protected site behind its host’s own protection 
     return smokeCheck({ url: 'https://harbour.vercel.app/', live: locked(), endpoints: [HELLO], hostProtected, signal: new AbortController().signal, fetch: at.fetch, ...fast });
   };
 
-  it('passes only a host that refuses every address: HTTP 401 or 403, or Vercel’s redirect to its sign-in', async () => {
+  it('passes only a host that refuses every address: HTTP 401, or Vercel’s redirect to its sign-in', async () => {
     const signIn = () => new Response(null, { status: 302, headers: { location: 'https://vercel.com/sso-api?url=x' } });
-    for (const answer of [() => new Response('', { status: 401 }), () => new Response('', { status: 403 }), signIn]) {
+    for (const answer of [() => new Response('', { status: 401 }), signIn]) {
       const smoke = await check(answer);
       expect(smoke.status).toBe('passed');
       expect(smoke.checks.map((c) => `${c.kind} ${c.result}`)).toEqual(['page passed', 'not-found passed', 'redirect skipped', 'endpoint passed']);
@@ -289,6 +292,13 @@ describe('checking a Password protected site behind its host’s own protection 
     expect((await check(signIn, 'netlify')).status).toBe('failed');
     expect((await check(() => new Response(null, { status: 302, headers: { location: 'https://vercel.com.example.net/' } }))).status).toBe('failed');
     expect((await check(() => new Response(null, { status: 308, headers: { location: '/venue/' } }))).status).toBe('failed');
+    // Nor is another page of vercel.com a sign-in, nor a 403, which a firewall rule gives this check alone.
+    expect((await check(() => new Response(null, { status: 302, headers: { location: 'https://vercel.com/docs' } }))).status).toBe('failed');
+    expect((await check(() => new Response('', { status: 403 }))).status).toBe('failed');
+    // One address left open fails it, the endpoint alone too.
+    const at = fakeLiveSite((path) => (path === '/venue/api/hello' ? Response.json({ ok: true }) : new Response('', { status: 401 })));
+    const endpoint = await smokeCheck({ url: 'https://harbour.vercel.app/', live: locked(), endpoints: [HELLO], hostProtected: 'vercel', signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(endpoint.checks.filter((c) => c.result === 'failed').map((c) => c.kind)).toEqual(['endpoint']);
   });
 
   it('says a site that answers may be open to anyone, and one that doesn’t answer that nothing is known', async () => {

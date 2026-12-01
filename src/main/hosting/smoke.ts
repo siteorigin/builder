@@ -18,7 +18,8 @@
  *
  * One left to the host's own protection (#2620, Vercel's or Netlify's, static or full) is asked the same addresses, and
  * each must be refused: the protection can be off, or leave the production address open. The hosts don't document what
- * their refusal looks like, so HTTP 401 or 403, or Vercel's redirect to its own sign-in, count as one.
+ * their refusal looks like, so only HTTP 401, or Vercel's redirect to its own sign-in,
+ * counts as one. Not a 403: a firewall rule can turn this check away while visitors get in.
  */
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
@@ -210,12 +211,12 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
 
 /** Whether `res` is the host turning a visitor away: nothing of the site's is in it. */
 function hostRefused(res: Response, asked: string, host: PasswordHost): boolean {
-  if (res.status === 401 || res.status === 403) return true;
+  if (res.status === 401) return true;
   const to = res.headers.get('location');
   if (host !== 'vercel' || res.status < 300 || res.status >= 400 || !to) return false;
   try {
     const url = new URL(to, asked);
-    return url.protocol === 'https:' && url.hostname === 'vercel.com';
+    return url.protocol === 'https:' && url.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
   } catch {
     return false;
   }

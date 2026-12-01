@@ -2918,8 +2918,15 @@ describe('publishing a Password protected site to a host that checks the passwor
     const at = await protectedAt('netlify', { answer: () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) });
     await at.protect();
     expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('it may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
+    expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { hostProtected: true, smoke: { status: 'failed' } } } });
     expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed' });
     expect(at.sent()).toBe(2);
+    // Public again, built the same or not, it is sent: the password check stands for no open website's.
+    expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
+    const open = await at.go();
+    expect(open).toMatchObject({ ok: true });
+    expect(open).not.toHaveProperty('upToDate');
+    expect(at.sent()).toBe(3);
   }, 60_000);
 
   it('uploads nothing of a site protected while it was being built, without the confirmation', async () => {
@@ -2932,10 +2939,25 @@ describe('publishing a Password protected site to a host that checks the passwor
     expect(at.sent()).toBe(0);
   }, 60_000);
 
+  it('uploads nothing of a site protected during the last look at the host before the upload', async () => {
+    const at = await protectedAt('netlify');
+    const read = at.host.adapter.liveDeployment.bind(at.host.adapter);
+    // The first look comes before the build; the second just before the upload.
+    let looks = 0;
+    at.host.adapter.liveDeployment = async (...args) => {
+      const live = await read(...args);
+      if (++looks === 2) await at.protect();
+      return live;
+    };
+    expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
+    expect(looks).toBeGreaterThanOrEqual(2);
+    expect(at.sent()).toBe(0);
+  }, 60_000);
+
   it('never publishes one to a host with no protection of its own here, whatever is confirmed', async () => {
     const at = await protectedAt('cloudflare');
     await at.protect();
-    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t check a password on Cloudflare yet') });
+    for (const extra of [{}, { hostProtected: true }]) expect(await at.go(extra)).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t check a password on Cloudflare yet') });
     expect(at.sent()).toBe(0);
   });
 });

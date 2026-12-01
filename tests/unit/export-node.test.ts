@@ -387,8 +387,8 @@ describe('a Node.js server that is Password protected (#2618)', () => {
 });
 
 describe('a Password protected static website written for another host (#2620)', () => {
-  it('is exported whole with no gate and no password of its own, saying the host must check one', async () => {
-    const { c } = await site('static', { vercel: true, visibility: 'password' });
+  it('is exported whole with no gate, a password it kept from a Node.js server left out, saying the host must check one', async () => {
+    const { c } = await site('static', { vercel: true, visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'files');
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({ ok: true });
@@ -397,6 +397,13 @@ describe('a Password protected static website written for another host (#2620)',
     const files = filesIn(dest);
     expect(files.some((f) => f.endsWith('about/index.html'))).toBe(true);
     expect(files.filter((f) => /adapter-node|siteorigin-password|_worker\.js|middleware/.test(f))).toEqual([]);
+    const { hash } = c.snapshot()!.state.site.password!;
+    expect(files.filter((f) => readFileSync(join(dest, f), 'utf8').includes(hash))).toEqual([]);
+    // Written for another host than Vercel too, with no password set at all.
+    for (const redirectHost of ['netlify', 'apache'] as const) {
+      expect((await c.apply({ operations: [{ type: 'site.update', redirectHost, password: null }] })).ok).toBe(true);
+      expect(await c.buildStaticTo(join(temp('out'), redirectHost))).toMatchObject({ ok: true });
+    }
     // Updated in place as any website folder is: no server is expected there.
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
   });

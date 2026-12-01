@@ -352,6 +352,8 @@ export interface HostingReceipt {
    * password protection (#2620); any other static site has none.
    */
   smoke?: HostingSmoke;
+  /** It went Password protected behind the host's own protection (#2620): its check was for the host asking. */
+  hostProtected?: true;
   /**
    * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
    * place on the website (both 16 hex digits, so the file stays small however the place is named), so the next publish knows which forms are new or changed and asks for a test from them. At most

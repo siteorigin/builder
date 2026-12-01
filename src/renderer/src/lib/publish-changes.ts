@@ -114,8 +114,6 @@ export function publishChanges(): void {
     // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
     // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
-      // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
-      if (isPasswordHost(provider) && passwordProtected(getState().snapshot?.state.site)) return { stop: 'host-password' };
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       if (mode === 'static') {
         const r = await api.project.staticExportEndpoints(opening).catch(() => null);
@@ -126,6 +124,8 @@ export function publishChanges(): void {
       const now = getState();
       const stop = publishStopsNow(now, provider)[0];
       if (stop) return { stop: stop.at };
+      // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
+      if (isPasswordHost(provider) && passwordProtected(now.snapshot?.state.site)) return { stop: 'host-password' };
       if (publicUrlStops(now, live)) return { stop: 'public-url' };
       checked = now.snapshot?.revision;
       return { publicUrl: now.snapshot?.state.site.baseUrl ?? '' };

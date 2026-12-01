@@ -27,6 +27,7 @@ const ENTRY = [
   "let root;",
   "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h(ExportModal)));",
   "show();",
+  "window.__setVisibility = (v) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, visibility: v === 'public' ? undefined : v } } } })));",
   // The dialog closed and opened again.
   "window.__reopen = () => (flushSync(() => root.unmount()), show());"
 ].join('\n');
@@ -338,7 +339,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('holds a Password protected site’s Publish until Vercel’s protection is confirmed, for the site chosen (#2620)', async () => {
     await open(CONNECTED + BOUND + "window.__protect = true;");
     const block = page.getByTestId('publish-host-password');
-    const confirm = block.getByRole('checkbox', { name: 'Vercel’s password protection is turned on for harbour-lane, including its live address' });
+    const confirm = block.getByRole('checkbox', { name: 'Vercel’s protection is turned on for harbour-lane, including its live address' });
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
     expect(await block.innerText()).toContain('Standard Protection leaves the production address open');
     await publish().click({ force: true });
@@ -358,6 +359,13 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.getByTestId('publish-outcome').waitFor();
     await expect.poll(() => confirm.isChecked()).toBe(false);
     expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    // Nor does it carry past the site being made Public and protected again.
+    await confirm.check();
+    const visibility = (v: string) => page.evaluate(`window.__setVisibility(${JSON.stringify(v)})`);
+    await visibility('public');
+    await expect.poll(() => block.count()).toBe(0);
+    await visibility('password');
+    await expect.poll(() => confirm.isChecked()).toBe(false);
     // A fresh dialog asks again.
     await confirm.check();
     await page.evaluate('window.__reopen()');

@@ -355,7 +355,7 @@ describe('the password as the project keeps it', () => {
     }
     expect(passwordLeftToHost({ visibility: 'password' })).toBe(false);
     expect(passwordLeftToHost({ redirectHost: 'netlify' })).toBe(false);
-    expect(passwordDeliveryStop({ visibility: 'password' }, 'static')).toContain('choose your host under Redirects');
+    expect(passwordDeliveryStop({ visibility: 'password' }, 'static')).toContain('choose Vercel, Netlify or Apache under Redirects');
     for (const [provider, label] of [['vercel', 'Vercel'], ['netlify', 'Netlify']]) {
       expect(passwordPublishStop({ visibility: 'password' }, provider, label, false)).toContain(`only ${label}’s own protection can check a password for this website, so nothing was published`);
       expect(passwordPublishStop({ visibility: 'password' }, provider, label, true)).toBeNull();

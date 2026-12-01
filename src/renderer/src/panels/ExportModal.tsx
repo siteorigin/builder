@@ -37,7 +37,7 @@ import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useH
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
 import { publicUrlUnset } from '@shared/public-url';
-import { connectedAccount, type HostingPublishMode } from '@shared/hosting';
+import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
 
@@ -1154,6 +1154,8 @@ export function ExportModal() {
     if (wentLive) setConfirmedFor(null);
   }, [wentLive]);
   const hostPassword = passwordHost ? { provider: passwordHost, confirmed: confirmedFor === confirmKey, onConfirm: (on: boolean) => setConfirmedFor(on ? confirmKey : null) } : null;
+  // A full site published to such a host has no check of its own there: the line doesn't promise one.
+  const statusLine = passwordHost && tab === 'publish' && mode === 'full' ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.` : holdingStatus(state?.site);
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
   const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
   /**
@@ -1165,7 +1167,11 @@ export function ExportModal() {
     if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
-    if (hostPassword && !hostPassword.confirmed) return;
+    if (hostPassword && !hostPassword.confirmed) {
+      // Unticked while the Public URL was asked about: to the box, so nothing seems to have been published.
+      rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-host-password"] input')?.focus();
+      return;
+    }
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
@@ -1582,9 +1588,9 @@ export function ExportModal() {
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
           {/* Who can see the site, while it is anything but Public (#2616, #2618): one line, leading back to Site visibility. */}
-          {holdingStatus(state?.site) && (
+          {statusLine && (
             <p className="export-health" data-testid="export-site-visibility">
-              <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
+              <span id="export-site-visibility-line">{statusLine}</span>
               <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
                 Change
                 <ChevronRight size={13} aria-hidden />

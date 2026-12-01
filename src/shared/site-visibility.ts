@@ -210,7 +210,7 @@ export type PasswordHost = 'vercel' | 'netlify';
 export const PASSWORD_HOST_GUIDES: Record<PasswordHost, { label: string; steps: string; url: string }> = {
   vercel: {
     label: 'Vercel',
-    steps: 'In the project’s Settings, open Deployment Protection. Turn on Password Protection or Vercel Authentication, and set it to cover All Deployments: Standard Protection leaves the production address open. What it costs depends on your plan.',
+    steps: 'In the project’s Settings, open Deployment Protection. Turn on Password Protection (one password for visitors) or Vercel Authentication (only people with access through Vercel), and set it to cover All Deployments: Standard Protection leaves the production address open. What it costs depends on your plan.',
     url: 'https://vercel.com/docs/deployment-protection'
   },
   netlify: {
@@ -241,7 +241,7 @@ export const STATIC_PASSWORD_NOTE = 'A static website is plain files, so it can�
  */
 export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: string): string | null {
   if (!passwordProtected(site)) return null;
-  if (how === 'static') return passwordLeftToHost(site) ? null : 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, choose your host under Redirects if it is Vercel, Netlify or another with its own password protection, or make the site Public under Site visibility.';
+  if (how === 'static') return passwordLeftToHost(site) ? null : 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, choose Vercel, Netlify or Apache under Redirects if the site goes there, to protect it with the host’s own password, or make the site Public under Site visibility.';
   if (how === 'host') return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ?? 'this host'} yet, so nothing was published. Export the site as a Node.js server, or make the site Public under Site visibility.`;
   if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Export the site as a Node.js server, or make the site Public under Site visibility.';
   return sitePassword(site) ? null : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
