@@ -155,6 +155,12 @@ export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
  * whether or not its editing is paused right now. A viewer changes nothing, and a copy editor only words and pictures.
  */
 export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !copyGrant(s.snapshot) && (!isRemoteShell(s) || shellRole(s) === 'collaborator');
+/**
+ * Whether Edit with AI is offered for what is selected (#2778): over this computer's own project, or to a collaborator
+ * the host has allowed AI editing (aiHandoffOffered). The shortcut still opens a collaborator's AI view, which says
+ * when the host hasn't allowed it.
+ */
+export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): boolean => !isRemoteShell(s) || aiHandoffOffered(s);
 /** Why Edit with AI isn't offered to the guest shown (aiChatOffered), or null when it is. */
 export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string | null {
   if (aiChatOffered(s)) return null;

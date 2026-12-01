@@ -68,7 +68,8 @@ import { keyboardLeavesPage } from '../lib/clip-keys';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type PanelSide } from '../lib/layout';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
-import { isRemoteShell, loadedRevision } from '../lib/remote-session';
+import { editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
+import { elementMenu } from '../lib/element-menu';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
@@ -2246,13 +2247,16 @@ export function Canvas() {
     // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
     // A menu left open while the element went (the AI, the files on disk) copies nothing and opens no review for it.
     const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
-    const items = [
-        { heading: name },
-        ...(editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : []),
-        ...(parent ? [{ label: `Select ${chromeLabel(state, parent)}`, icon: <Component />, onSelect: live(parent, () => setState({ selection: parent })) }] : []),
-        { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
-        { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
-        ...(styleItems.length ? [{ separator: true }, ...styleItems] : []),
+    // A live session's viewer or copy editor is offered only what its role can use (#2778).
+    const shown = getState();
+    const items = elementMenu({ ai: editWithAiOffered(shown), structure: structureOffered(shown) }, {
+      heading: { heading: name },
+      editText: editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : [],
+      selectParent: parent ? [{ label: `Select ${chromeLabel(state, parent)}`, icon: <Component />, onSelect: live(parent, () => setState({ selection: parent })) }] : [],
+      inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
+      ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
+      style: styleItems,
+      structure: [
         // A part of a placed section has no place of its own to paste at (nor a Duplicate): only a component's own root, edited everywhere, does.
         ...(!t && clipboard.length && ref.owner.kind === 'component' && !ref.instancePath.length ? [{ separator: true }, ...clipboard] : []),
         ...(t
@@ -2273,10 +2277,11 @@ export function Canvas() {
               ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
               ...(locked || fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
             ]
-          : []),
-        // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
-        ...(lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : [])
-      ];
+          : [])
+      ],
+      // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
+      lock: lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : []
+    });
     if (trigger) return menu.openAt(trigger, items, `${name} actions`, { focusLast });
     // A right-click on the page: once the chip for the new selection has rendered, its More actions button
     // is where focus returns, so the keyboard picks up in the toolbar rather than inside the page.
@@ -4426,7 +4431,7 @@ function stepKey(s: ReturnType<typeof getState>): string {
  * (WAI-ARIA APG toolbar); the drag handle is pointer-only, with Move up and Move down as its keyboard
  * equivalent. Delete is not here: it lives at the end of More actions, in red, and on the Delete key.
  */
-function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
+export function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
   const askKeys = useAskAiKeys();
   const selection = useStore((s) => s.selection);
   const layerSet = useStore((s) => s.layerSet);
@@ -4487,7 +4492,10 @@ function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, rep
   const top = -CHIP_H - 6;
   const left = chipLeft(box.left, w, frameWidth, view);
   const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
-  const structural = !!t && !selection?.instancePath.length;
+  // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
+  const structure = useStore(structureOffered);
+  const askOffered = useStore(editWithAiOffered);
+  const structural = structure && !!t && !selection?.instancePath.length;
   // Not inside a locked layer (#2404), which takes no copy.
   const canEdit = structural && t!.owner.kind !== 'shell' && !(snapState && selectionLock(snapState, t)?.own === false);
   // With layers selected together in Layers, the chip's commands (like their shortcuts) move and duplicate them all.
@@ -4627,8 +4635,8 @@ function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, rep
           <Lock />
         </span>
       )}
-      {(!compact || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
-      {!compact && (
+      {((!compact && (askOffered || onEditText)) || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
+      {!compact && askOffered && (
         <button className="icon-btn" title={`Edit with AI… (${keys(askKeys.hint)})`} aria-label="Edit with AI…" aria-keyshortcuts={askKeys.aria} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>

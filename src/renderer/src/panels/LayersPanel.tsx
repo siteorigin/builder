@@ -11,6 +11,7 @@ import { scopeForWidth } from '@shared/styles';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
 import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
+import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
@@ -253,6 +254,8 @@ export function LayersPanel() {
   const templateMode = useStore((s) => s.templateMode);
   const visible = useStore((s) => s.leftTab === 'layers');
   const view = useStore((s) => s.layersView);
+  // A live session's viewer or copy editor changes no layer's place, look or name (#2778).
+  const structure = useStore(structureOffered);
   const menu = useMenu();
   const shownPage = useRef<string | null>(null);
   /** The switcher's pages, read again while it is open so a page added, renamed or removed meanwhile shows as it is. */
@@ -503,6 +506,8 @@ export function LayersPanel() {
 
   /** The menu for several layers selected together: each command is one change for all of them, planned now. */
   const openGroupMenu = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, g: Group) => {
+    // Every command here changes the layers, or asks the AI to (#2778).
+    if (!structureOffered(getState())) return;
     const plan = planLayers();
     if (!plan?.several) return;
     const tree = treeFor(st, g.owner);
@@ -570,7 +575,7 @@ export function LayersPanel() {
       // The chat about all of them, which stay selected (#2064): planned again as it is chosen, so a change to which
       // layers are selected while the menu is open says so instead of asking about others.
       // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
-      ...(g.owner.kind === 'template' || g.owner.kind === 'archive'
+      ...(g.owner.kind === 'template' || g.owner.kind === 'archive' || !editWithAiOffered(getState())
         ? []
         : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, ...(fixed ? [] : [{ separator: true }])]),
       ...(fixed
@@ -617,7 +622,11 @@ export function LayersPanel() {
   const openMenu = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, ref: ElementRef, topLevel: boolean, onRename?: () => void) => {
     // A menu opened on one of several layers selected together is for all of them; on any other layer, for that one.
     // Membership is the live group's (as the rows show it): a layer an Undo moved away from the others is not in it.
-    if (picked && inGroup(picked, ref)) return openGroupMenu(el, picked);
+    // A live session's viewer or copy editor is offered only what its role can use (#2778): it has no group's commands,
+    // so a menu on one of several layers selected together is that layer's own.
+    const shown = getState();
+    const structure = structureOffered(shown);
+    if (picked && inGroup(picked, ref) && structure) return openGroupMenu(el, picked);
     setState({ selection: ref });
     const tree = treeFor(st, ref.owner);
     if (!tree) return;
@@ -628,7 +637,7 @@ export function LayersPanel() {
     const name = partDef && ref.partId ? partDef.parts[ref.partId]?.label ?? ref.partId : isDefRoot ? st.components[ref.owner.id]?.name ?? 'Component' : node ? layerLabel(st, node, ownerDef).label : 'Layer';
     // Shared header and footer rows are shared across pages: they are not moved, duplicated or deleted here.
     // The root of a component being edited is the component itself: it is not moved, copied or deleted here.
-    const editable = topLevel && ref.owner.kind !== 'shell' && !isDefRoot;
+    const editable = structure && topLevel && ref.owner.kind !== 'shell' && !isDefRoot;
     // A locked layer (#2404), one inside one and one holding one stay where they are, as they are; a copy of one is
     // the author's own, though not inside a locked layer, which takes nothing.
     const fixed = !!structuralLockWhy(st, ref);
@@ -678,7 +687,7 @@ export function LayersPanel() {
     };
     const anchorOf = anchorFor(el);
     const visibility = visibilityItems();
-    const styleItems = styleCopyItems(ref);
+    const styleItems = structure ? styleCopyItems(ref) : [];
     // Paste goes by the selection, which opening this menu made the row it names: if something else has been selected
     // since (a Duplicate that finished, another menu), it would land beside that, so it says so instead.
     const pasteAfter = () => {
@@ -697,10 +706,10 @@ export function LayersPanel() {
     const kept = definitionMode ? undefined : placedDefinition(st, ref, !!getState().settings?.developerMode);
     const items = [
       { heading: name },
-      ...(onRename && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
+      ...(onRename && structure && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
       { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
       // Never about a row that has gone while the menu was open: the chat would fall back to editing the whole page.
-      { label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } },
+      ...(editWithAiOffered(shown) ? [{ label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } }] : []),
       ...(editable && !fixed && here
         ? [
             { separator: true },
@@ -727,7 +736,7 @@ export function LayersPanel() {
             ...(fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }])
           ]
         : // The component being edited everywhere takes a paste inside itself, though it is not copied or removed here.
-          isDefRoot
+          structure && isDefRoot
           ? [{ separator: true }, ...copyPasteItems({ copy: null, paste: pasteAfter }), ...slotItems]
           : []),
       // Lock it against every change, or unlock it (#2404): inside a locked layer, that layer is unlocked by name.
@@ -877,10 +886,12 @@ export function LayersPanel() {
             {groupCount(picked)}
             <span className="layers-picked-word"> selected</span>
           </span>
-          <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
-            Actions
-            <ChevronDown aria-hidden="true" />
-          </button>
+          {structure && (
+            <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
+              Actions
+              <ChevronDown aria-hidden="true" />
+            </button>
+          )}
           {(() => {
             const tree = treeFor(st, picked.owner);
             const keep = selection && tree?.nodes[selection.nodeId] ? layerLabel(st, tree.nodes[selection.nodeId]).label : 'one';
@@ -1137,6 +1148,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // Each render of a row, for the performance harness (scripts/perf/README.md); nothing while timing marks are off.
   perfCount('layers.rows');
   const definitionMode = useStore((s) => s.definitionMode);
+  // A live session's viewer or copy editor drags, hides and renames no layer (#2778).
+  const structure = useStore(structureOffered);
   const picked = useContext(Picked);
   const trigger = useContext(MenuTriggers);
   const triggerKey = `${owner.kind}:${owner.id}:${id}`;
@@ -1220,8 +1233,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   const lockedHere = locks.locked.has(id);
   // Dragging one of several layers selected together moves them all: none of them may be locked either.
   const fixedRow = (r: string) => locks.locked.has(r) || locks.holds.has(r);
-  const draggable = owner.kind !== 'shell' && !isDefRoot && !fixedRow(id) && !(member && picked?.ids.some(fixedRow));
-  const canToggleHidden = owner.kind !== 'shell' && !isDefRoot && !lockedHere && hideable(state, n);
+  const draggable = structure && owner.kind !== 'shell' && !isDefRoot && !fixedRow(id) && !(member && picked?.ids.some(fixedRow));
+  const canToggleHidden = structure && owner.kind !== 'shell' && !isDefRoot && !lockedHere && hideable(state, n);
   // What the eye shows; what a click on it changes is planned when it is clicked.
   const eye = canToggleHidden ? eyeFace(vis.own, size) : null;
   // Hidden here by its own setting and by a layer above as well: showing it here takes both, and the eye says so.
@@ -1232,7 +1245,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // Hidden here by its own size setting: the pressed eye carries the sizes, and no separate tag repeats it.
   const eyeTag = !!eye?.pressed && !!sizesTag && !vis.hiddenBy;
   const startRename = () => {
-    if (lockedHere) return;
+    if (lockedHere || !structure) return;
     cancelRename.current = false;
     renameBase.current = { snap: getState().snapshot, shown: editName, name: n?.name ?? '', ai: aiActivity() };
     setRenaming(true);
@@ -1562,8 +1575,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             tabIndex={-1}
             {...trigger(triggerKey)}
             // One of several selected together: its menu is theirs.
-            aria-label={member && picked ? `Actions for ${groupCount(picked)}` : `${name} options`}
-            title={member && picked ? `Actions for ${groupCount(picked)}` : 'Layer options'}
+            aria-label={member && picked && structure ? `Actions for ${groupCount(picked)}` : `${name} options`}
+            title={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}
             onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget, ref, true, startRename))}
           >

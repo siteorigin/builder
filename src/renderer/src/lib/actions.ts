@@ -46,7 +46,7 @@ import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
-import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
+import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1182,6 +1182,8 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
   if (!t || !s.snapshot || !codeTextIn(s.snapshot, t) || selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId })) return false;
+  // A live session's viewer types nothing on the host's page (#2778).
+  if (shellRole(s) === 'viewer') return false;
   // A live session's copy editor types on the page only into the copy the host lets it change (#1318, #2191), and
   // none while editing is paused; the rest is in the Inspector.
   const grant = copyGrant(s.snapshot);
@@ -1214,6 +1216,8 @@ export function canInlineEdit(ref: ElementRef): boolean {
   if (!s.snapshot) return false;
   // Locked content (#2404) is not typed into, by the author or a live session's copy editor.
   if (selectionLock(s.snapshot.state, ref)) return false;
+  // A live session's viewer types nothing on the host's page (#2778).
+  if (shellRole(s) === 'viewer') return false;
   if (copyGrant(s.snapshot)) return !!copyEditing(s.snapshot) && copyEditableText(s.snapshot.state, ref);
   const target = inlineField(resolveRef(s.snapshot.state, ref).node);
   if (!target) return false;
