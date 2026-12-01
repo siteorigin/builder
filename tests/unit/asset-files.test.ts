@@ -515,6 +515,25 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
     expect(await restoreAssetFiles(dir, record)).toEqual({ written: [], failed: [] });
   });
 
+  it('answers a check that a newer one overtook only once the newer one has landed', async () => {
+    const { dir, record } = await photoProject();
+    const state = createStarterState('blank', 'Checks', false);
+    state.assets.assets[record.id] = record;
+    const s = await ProjectSession.create(dir, state);
+    try {
+      const { file } = cut(dir, record, 'webp');
+      // The folder watch's check starts while the one asked for is still looking: the one asked for changes nothing,
+      // but whoever awaits it reads what the newer one found, never the state from before both.
+      const asked = s.refreshAssetFiles();
+      const watched = s.refreshAssetFiles();
+      expect(await asked).toBe(false);
+      expect(s.missingAssets).toEqual([{ assetId: record.id, original: false, variants: [file], damaged: [file] }]);
+      expect(await watched).toBe(true);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('in an open project, shows in Project health, is made again from Assets, and stops a website export that uses it', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;
