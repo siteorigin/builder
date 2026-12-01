@@ -19,6 +19,7 @@
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
 import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { hostName } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { redactSecrets } from '../sources/redact';
@@ -167,6 +168,7 @@ const MESSAGES = {
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
+  noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.'
 };
 
@@ -228,6 +230,14 @@ const deployOf = (v: unknown): Deploy | null => {
     errorMessage: str(v.error_message)
   };
 };
+
+/** Whether Netlify's certificate for a site names `host`, itself or by a wildcard, and has not expired. */
+function certificateCovers(v: unknown, host: string): boolean {
+  if (!isRecord(v) || !Array.isArray(v.domains)) return false;
+  if (typeof v.expires_at === 'string' && Date.parse(v.expires_at) <= Date.now()) return false;
+  const parent = host.slice(host.indexOf('.') + 1);
+  return v.domains.some((d) => typeof d === 'string' && (d.toLowerCase() === host || d.toLowerCase() === `*.${parent}`));
+}
 
 /** States in which Netlify has said which contents it needs. */
 const DIFFED = new Set(['prepared', 'uploading']);
@@ -407,6 +417,30 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           if (list.length < PAGE) break;
         }
         return { ...who, accounts: shown(teams), sites };
+      } catch (e) {
+        throw failure(e);
+      }
+    },
+
+    async readProductionUrl(token, target, signal) {
+      try {
+        const path = `/sites/${encodeURIComponent(target.siteId)}`;
+        const site = await api(token, path, signal);
+        if (!isRecord(site) || !str(site.name)) throw new HostingError('failed', MESSAGES.noAddress);
+        const fallback = NETLIFY_SITE_NAME_RE.test(site.name as string) ? `https://${site.name as string}.netlify.app/` : null;
+        // The primary domain, the one the site's other names lead to.
+        const own = hostName(site.custom_domain);
+        if (!own || own.endsWith('.netlify.app')) return fallback;
+        // `ssl_url` names the domain from the moment it is added: only a certificate naming it says it serves HTTPS,
+        // and Netlify issues one only once the domain's DNS leads to it.
+        let certificate: unknown;
+        try {
+          certificate = await api(token, `${path}/ssl`, signal);
+        } catch (e) {
+          if (e instanceof NetlifyHttpError && e.status === 404) return fallback;
+          throw e;
+        }
+        return certificateCovers(certificate, own) ? `https://${own}/` : fallback;
       } catch (e) {
         throw failure(e);
       }

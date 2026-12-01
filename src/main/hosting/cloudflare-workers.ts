@@ -38,6 +38,7 @@ import { parse as parseModule } from 'acorn';
 import { HOSTING_CANCELLED, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
+import { byLength, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
   assetKey,
@@ -426,7 +427,7 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
   return { compatibilityDate, flags, binding, assetConfig };
 }
 
-export function cloudflareWorkers(api: CloudflareClient) {
+export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   const { call, retried, accountPath, sleep, now } = api;
 
   const scriptPath = (accountId: string, name: string) => {
@@ -775,5 +776,42 @@ export function cloudflareWorkers(api: CloudflareClient) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, listEnv, setEnv };
+  /**
+   * Where a Worker is served: a custom domain of it that answers over HTTPS (Cloudflare lists one as soon as it is added,
+   * while its certificate is still being issued, and says nothing of that), else its workers.dev address while that route
+   * is on; null when it has neither.
+   */
+  async function productionAddress(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
+    const name = target.siteId;
+    const path = scriptPath(target.accountId, name);
+    const unreadable = 'Cloudflare’s reply about the Worker’s address could not be read. Try again.';
+    try {
+      const domains = (await retried<unknown>(`${accountPath(target.accountId)}/workers/domains?service=${name}`, { auth: token, signal })).result;
+      if (!Array.isArray(domains)) throw new HostingError('failed', unreadable);
+      const own = domains.flatMap((d) => {
+        if (!isObject(d) || d.service !== name || d.enabled === false || (typeof d.environment === 'string' && d.environment !== 'production')) return [];
+        const host = hostName(d.hostname);
+        return host && !host.endsWith('.workers.dev') ? [host] : [];
+      });
+      for (const host of byLength(own)) if (await probe(host, signal)) return siteUrl(host);
+      const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
+      if (!isObject(route)) throw new HostingError('failed', unreadable);
+      if (route.enabled !== true) return null;
+      let sub: unknown;
+      try {
+        sub = (await retried<unknown>(`${accountPath(target.accountId)}/workers/subdomain`, { auth: token, signal })).result;
+      } catch (e) {
+        // An account that has registered no workers.dev subdomain.
+        if (e instanceof CloudflareRefused && e.status === 404 && !signal?.aborted) return null;
+        throw e;
+      }
+      const label = isObject(sub) ? sub.subdomain : null;
+      return typeof label === 'string' && SUBDOMAIN_RE.test(label) ? siteUrl(`${name}.${label}.workers.dev`) : null;
+    } catch (e) {
+      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      throw hostingErrorOf(e, 'read the Worker’s address', goneMessage(name), NEEDS_WORKERS);
+    }
+  }
+
+  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv };
 }

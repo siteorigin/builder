@@ -88,7 +88,7 @@ export interface ServerDeployRequest extends Omit<DeployRequest, 'files'> {
   artifact: ServerBuildArtifact;
 }
 
-/** A target an environment variable is read or set on. */
+/** A target at a host, as a call about it names it: an environment variable read or set, or its address asked. */
 export interface EnvTarget {
   accountId: string;
   kind: HostingTargetKind;
@@ -122,6 +122,12 @@ export interface HostingProviderAdapter {
   deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome>;
   /** Deploy a full site's build to the target, as deployFiles does a static site's: the same errors, cancelling and progress. */
   deployServer?(token: string, request: ServerDeployRequest): Promise<DeployOutcome>;
+  /**
+   * The HTTPS address visitors reach the target at (#2640), asked without publishing anything: a custom domain that is
+   * verified and serving HTTPS, else the host's own subdomain for it; null when it has neither. A domain still pending
+   * is never the answer. Throws HostingError when the host does not say, so no answer is mistaken for another.
+   */
+  readProductionUrl?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null>;
   /**
    * Which of `names` are set on the target: only names, never a value. A name the provider has that is not one of
    * `names` is no concern of the app's, and is left out.

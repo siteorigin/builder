@@ -67,7 +67,7 @@ import { HostingError, type EnvTarget, type HostingProviders, type HostingServer
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
-import { deployBuilt, hostingStageOf } from './hosting/publish';
+import { deployBuilt, hostingStageOf, siteAddress } from './hosting/publish';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
@@ -91,6 +91,7 @@ import {
   type HostingAccount,
   type HostingBinding,
   type HostingBindingResult,
+  type HostingProductionUrlResult,
   type HostingCancelResult,
   type HostingConnection,
   type HostingConnectResult,
@@ -372,6 +373,8 @@ const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 const CHECKS_END_MS = 10_000;
+/** The longest a host is given to say where a target is served (#2640). */
+const ADDRESS_MS = 20_000;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
 const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
 
@@ -8448,6 +8451,47 @@ export class Controller {
   }
 
   /**
+   * The address visitors reach the open project's bound target at (#2640), read from the host without building or
+   * publishing: its custom domain when one is verified and serving HTTPS, else its subdomain at the host; null when the
+   * host has no address for it yet. A host that does not say is a failure, never an absent address.
+   */
+  async hostingProductionUrl(signal?: AbortSignal): Promise<HostingProductionUrlResult> {
+    const s = this.session;
+    const bound = await this.hostingBinding();
+    if (!bound.ok) return bound;
+    const binding = bound.binding;
+    if (!s || !binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    const access = await this.hostingAccess(binding.provider);
+    if ('ok' in access) return access;
+    if (!access.adapter.readProductionUrl) return { ok: false, code: 'unavailable', message: 'The app cannot ask this host for the site’s address yet.' };
+    let url: string | null;
+    try {
+      url = await this.readHostAddress(access.adapter, access.token, binding, [access.token], signal);
+    } catch (e) {
+      return this.hostingFailed(e, [access.token]);
+    }
+    // Answered for the target as it was asked: another project, or another site chosen meanwhile, is not given it.
+    const now = await this.hostingBinding();
+    if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (!now.ok) return now;
+    if (now.binding?.id !== binding.id) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    return { ok: true, url };
+  }
+
+  /**
+   * What `adapter` says `binding`'s target is served at, as a public address holding none of `secrets`, or null when it
+   * has none. Throws when the host does not say, within ADDRESS_MS.
+   */
+  private async readHostAddress(adapter: NonNullable<HostingProviders[HostingProviderId]>, token: string, binding: Pick<HostingBinding, 'accountId' | 'kind' | 'siteId'>, secrets: readonly string[], signal?: AbortSignal): Promise<string | null> {
+    const limit = AbortSignal.timeout(ADDRESS_MS);
+    const said = await adapter.readProductionUrl?.(token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, signal ? AbortSignal.any([signal, limit]) : limit);
+    if (said === null || said === undefined) return null;
+    const url = siteAddress(said);
+    if (!url || holdsSecretValue(url, secrets)) throw new HostingError('failed', 'The host’s answer about the site’s address could not be read. Try again.');
+    return url;
+  }
+
+  /**
    * Choose the site the open project publishes to, and how (null: none). The same site again, the same kind and way,
    * keeps what is known of it, its name refreshed; another, or the same site for the other way of publishing, starts
    * afresh, under a new binding, so a publish under way never records onto it and a full site never goes to a target
@@ -8611,27 +8655,33 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        const confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
-        let receipt = confirmed;
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
+        const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
+        say(built ? 'smoke' : 'finalize');
+        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+        // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
+        // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
+        // closed meanwhile, keeps the address the deployment was confirmed at, kept above.
+        const address = await this.readHostAddress(access.adapter, access.token, bound, secretValues, run.closed.signal).catch(() => null);
+        const moved = !!address && address !== confirmed.url;
+        if (moved) confirmed = { ...confirmed, url: address };
+        let receipt = confirmed;
         if (built) {
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, { ...confirmed, smoke: { status: 'interrupted', checks: [] } });
-          say('smoke');
           const endpoints = await listEndpoints(built.within).catch(() => []);
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
           // other answer that could not be kept is said, as a receipt that could not be.
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
-        } else {
-          say('finalize');
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
+        } else if (moved) {
+          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || receiptSaved;
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.

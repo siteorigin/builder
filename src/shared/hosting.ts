@@ -237,6 +237,8 @@ export type HostingConnectResult = { ok: true; connection: HostingConnection; ac
 export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
+/** Where the host serves a project's target, or null when it has no address yet. */
+export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
 
 export type HostingPublishResult =
   | {

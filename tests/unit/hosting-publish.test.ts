@@ -486,6 +486,40 @@ describe('publishing straight to a host', () => {
     expect(await publish(c, 'p')).toMatchObject({ ok: true, receipt: { url: 'https://bookshop.netlify.app/' } });
   });
 
+  it('reads where the bound target is served without publishing, and shows that address on the receipt', async () => {
+    const { c, host, binding } = await bound();
+    const asked: unknown[] = [];
+    let answer: () => Promise<string | null> = async () => 'https://books.example/';
+    c.hostingProviders = { netlify: { ...host.adapter, readProductionUrl: async (_token, target) => (asked.push(target), answer()) } };
+    expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: 'https://books.example/' });
+    expect(asked).toEqual([{ accountId: binding.accountId, kind: 'site', siteId: binding.siteId }]);
+    expect(host.deploys).toEqual([]);
+
+    const r = await publish(c, 'p1');
+    expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: 'https://books.example/' } });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { url: 'https://books.example/' } } });
+
+    // A host that does not say keeps the address the deployment was confirmed at, and the publish still succeeds.
+    answer = async () => {
+      throw new HostingError('failed', 'The host did not answer.');
+    };
+    expect(await c.hostingProductionUrl()).toEqual({ ok: false, code: 'failed', message: 'The host did not answer.' });
+    const again = await publish(c, 'p2');
+    expect(again).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: expect.stringContaining('netlify.app') } });
+
+    answer = async () => null;
+    expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: null });
+    answer = async () => `https://books.example/${TOKEN}`;
+    expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'failed' });
+
+    // Another site chosen while the host answers is not given the old one's address.
+    answer = async () => {
+      await c.hostingSetBinding(netlifySite('site-9', 'other'));
+      return 'https://books.example/';
+    };
+    expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'not-bound' });
+  });
+
   it('says which pages the browser check could not open before the website went live', async () => {
     const { c } = await bound();
     c.pageCheck = async (url) => (url.includes('/about/') ? { status: 'unchecked', detail: 'It did not start in time.' } : { status: 'working' });
