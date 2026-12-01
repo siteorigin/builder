@@ -151,7 +151,7 @@ export function App() {
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
         // An open from Welcome still on its way ends here too: its project closed before it could show.
-        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
+        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatSetAside: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
       }),
       // Before the project is closed, switched or the app quits: save what is being typed, or ask the author.
       api.on('lifecycle:request', ({ requestId }) => {
@@ -399,6 +399,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatContextEnabled: { page: true, scope: 'selection' },
     // The conversations that allowed the whole site are this project's own too (#1412).
     chatSiteGrants: cleanGrants(local.chatSiteGrants),
+    // What a Yes set aside was selected in the last opening (#2787).
+    chatSetAside: {},
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
     keptPublicUrl: typeof local.keptPublicUrl?.url === 'string' && typeof local.keptPublicUrl.live === 'string' ? local.keptPublicUrl : null,
     keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],

@@ -12,7 +12,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -1611,7 +1611,10 @@ export function setMode(mode: 'edit' | 'preview') {
         : selectionBack(st, back.pageId, back.ref, back.revision === s.snapshot?.revision)
       : null;
   unscrolled = ref;
-  setState({ mode, previewReturn: null, ...(ref ? { selection: ref } : {}) });
+  // The editor putting the selection back is no new choice of the author's: what a Yes set aside stays so, though the
+  // layers once selected together come back as the one (#2787).
+  const setAside = ref ? { selection: ref, chatSetAside: Object.fromEntries(Object.keys(s.chatSetAside).map((id) => [id, canvasTarget(ref, null)])) } : {};
+  setState({ mode, previewReturn: null, ...setAside });
   // The page Edit returns on (one a visitor's link opened, say) is the page being worked on, and reopens.
   if (s.pageId) saveLocal({ pageId: s.pageId });
 }

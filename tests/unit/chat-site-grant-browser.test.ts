@@ -21,7 +21,8 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { useStore, setState } from ${src('renderer/src/store')};`,
+  `import { setMode } from ${src('renderer/src/lib/actions')};`,
   "const time = '2026-11-28T00:00:00.000Z';",
   "const provider = { id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A' }] };",
   // A conversation whose request on Home waits on the AI's scope question.
@@ -40,8 +41,20 @@ const ENTRY = [
   "    chatMode: 'edit', dockOpen: true, rightTab: 'chat', chatContextEnabled: { page: true, scope: opts.scope ?? 'selection' }",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
+  '  if (opts.selected) window.so.select(0);',
   '};',
+  // An element of Home, as a click on the canvas selects it: through the store's own update, with what follows it.
+  "const element = (i) => { const id = window.home; const page = useStore.getState().snapshot.state.pages[id]; return { owner: { kind: 'page', id }, instancePath: [], nodeId: Object.keys(page.nodes)[i] }; };",
   'window.so = {',
+  // The run stops short of a request about an element that the allowed work has since removed.
+  "  cutOff: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'partial', incomplete: true, summary: 'Stopped early.', changes: [], validation: [], canUndo: false } } : { ...m, context: { ...m.context, scope: 'selection', selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: 'nd_gone' }, selectionLabel: 'Old section' } }) } })); },",
+  // Two layers of Home selected together, as Layers picks them, and Edit and Preview as the toolbar switches them.
+  "  group: () => { const first = element(0); flushSync(() => setState({ selection: first, layerSet: { owner: first.owner, ids: [first.nodeId, element(1).nodeId], anchor: first.nodeId } })); },",
+  "  mode: (m) => flushSync(() => setMode(m)),",
+  // A page with nothing on it yet, shown: its starters ask for more than the page.
+  "  emptyPage: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; const page = { ...home, id: 'pg_empty', title: 'Empty', route: '/empty', rootIds: [], nodes: {} }; flushSync(() => setState({ snapshot: { ...snap, state: { ...snap.state, pages: { ...snap.state.pages, pg_empty: page } } }, pageId: 'pg_empty', selection: null })); },",
+  "  goHome: () => flushSync(() => setState({ pageId: window.home, selection: null })),",
+  "  select: (i) => flushSync(() => setState({ selection: i === null ? null : element(i) })),",
   // The run goes on and finishes; the conversation keeps its answered question.
   "  finish: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'success', summary: 'Done.', changes: [], validation: [], canUndo: false } } : m) } })); },",
   "  show: (id) => flushSync(() => useStore.setState({ conversation: id === 'c_1' ? window.kept : { id, title: 'Other', createdAt: time, messages: [] } })),",
@@ -114,7 +127,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await browser?.close();
   }, 60_000);
 
-  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean } = {}) => {
+  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean } = {}) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -125,7 +138,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [createStarterState('blank', 'Site', false), opts] as unknown[]);
+    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [createStarterState(opts.selected ? 'business' : 'blank', 'Site', false), opts] as unknown[]);
   };
   const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
   const chip = () => page.locator('.composer .scope-chip');
@@ -169,6 +182,119 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await page.evaluate('so.finish()');
     await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Whole site/);
     expect(await sendNext('Proofread the Our Story page')).toBe('site');
+  });
+
+  const chipName = async () => (await chip().getAttribute('aria-label')) ?? '';
+  const onSite = () => expect.poll(chipName).toMatch(/^What the AI may change: Whole site/);
+  const onElement = () => expect.poll(chipName).not.toMatch(/^What the AI may change: (Whole site|Home)/);
+  const sentSelection = async () => ((await calls('ai.send')).at(-1)![1] as { selection: { nodeId: string } | null }).selection;
+
+  it('moves to Whole site with the element still selected, until another is selected (#2787)', async () => {
+    await mount({ selected: true });
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await onSite();
+    expect(await sendNext('Add a code component to another section')).toBe('site');
+    expect(await sentSelection()).toBeNull();
+    // The same element selected again is no new choice.
+    await page.evaluate('so.select(0)');
+    await onSite();
+    await page.evaluate('so.select(1)');
+    await onElement();
+    expect(await sendNext('Make this bigger')).toBe('selection');
+    expect(await sentSelection()).not.toBeNull();
+    // Back on the first one, which was selected anew: it narrows too.
+    await page.evaluate('so.select(0)');
+    await onElement();
+  });
+
+  it('keeps Whole site through Preview and back, for layers selected together too (#2787)', async () => {
+    await mount({ selected: true });
+    await page.evaluate('so.group()');
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await onSite();
+    // Edit selects the first of them again by itself.
+    await page.evaluate("so.mode('preview')");
+    await page.evaluate("so.mode('edit')");
+    await onSite();
+    await page.evaluate('so.select(0)');
+    await onSite();
+    await context.close();
+    // Allowed while previewing: what Edit selects again is what stood.
+    await mount({ selected: true });
+    await page.evaluate("so.mode('preview')");
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await page.evaluate("so.mode('edit')");
+    await onSite();
+    expect(await sendNext('Add a quiz page')).toBe('site');
+  });
+
+  it('continues a widened selection request from the whole site, though the element has gone (#2787)', async () => {
+    await mount();
+    await answerWith('click yes');
+    await page.evaluate('so.settle()');
+    await page.evaluate('so.cutOff()');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    expect((await calls('ai.send'))[0][1]).toMatchObject({ scope: 'site', selection: null, selectionLabel: null });
+  });
+
+  it('narrows to the element still selected when it is chosen from the scope menu (#2787)', async () => {
+    await mount({ selected: true });
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await onSite();
+    await chip().click();
+    await page.getByRole('menuitemradio', { name: /^Only / }).click();
+    await onElement();
+    expect(await sendNext('Make this bigger')).toBe('selection');
+  });
+
+  it('keeps the set-aside element so when another conversation’s starter widening is put back (#2787)', async () => {
+    await mount({ selected: true });
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await page.evaluate('so.keep()');
+    // An empty page, and over to another conversation there: nothing selected chooses nothing.
+    await page.evaluate('so.emptyPage()');
+    await page.evaluate("so.show('c_2')");
+    await page.locator('.suggestion:not([data-kind="page"])').first().click();
+    await expect.poll(() => page.evaluate('so.scope()')).toBe('site');
+    // Coming back puts that widening back, which chooses nothing in this conversation.
+    await page.evaluate("so.show('c_1')");
+    await expect.poll(() => page.evaluate('so.scope()')).toBe('selection');
+    await page.evaluate('so.goHome()');
+    await page.evaluate('so.select(0)');
+    await onSite();
+    expect(await sendNext('Add a quiz page')).toBe('site');
+  });
+
+  it('keeps another conversation on the selected element (#2787)', async () => {
+    await mount({ selected: true });
+    await answerWith('click yes');
+    await page.evaluate('so.finish()');
+    await page.evaluate('so.keep()');
+    await page.evaluate("so.show('c_2')");
+    await onElement();
+    await page.evaluate("so.show('c_1')");
+    await onSite();
+  });
+
+  it('keeps to an element selected while the Yes was on its way (#2787)', async () => {
+    await mount({ selected: true });
+    await page.evaluate('bridge.hold = true');
+    await answerWith('click yes');
+    await page.evaluate('so.settle()');
+    await page.evaluate('so.select(1)');
+    // Back to the first before the reply: chosen anew all the same.
+    await page.evaluate('so.select(0)');
+    await page.evaluate('bridge.release()');
+    await expect.poll(() => page.evaluate('so.grants()')).toEqual({ c_1: true });
+    await page.evaluate('so.finish()');
+    await onElement();
+    expect(await sendNext('Make this bigger')).toBe('selection');
   });
 
   it('takes a typed yes as the same answer', async () => {

@@ -510,6 +510,12 @@ export interface State {
    * Kept with the project's workspace state, so a conversation reopened later keeps it.
    */
   chatSiteGrants: Record<string, true>;
+  /**
+   * The canvas selection standing when each conversation allowed the whole site (#2787), by conversation, as
+   * `canvasTarget` names it: it does not narrow that conversation's next edits. Let go once something else is
+   * selected, or the selection is chosen again from the composer (setAsideFollows). Never saved.
+   */
+  chatSetAside: Record<string, string>;
   /** What the next message is: a change for the AI to make, or a read-only question. */
   chatMode: ChatMode;
   /**
@@ -704,6 +710,7 @@ const live = create<State>((set) => ({
   chatContextEnabled: { page: true, scope: 'selection' },
   chatTargetSite: null,
   chatSiteGrants: {},
+  chatSetAside: {},
   chatMode: 'edit',
   chatFocus: null,
   chatCommand: null,
@@ -911,13 +918,37 @@ export const setState = (p: Partial<State>) => {
   // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
   if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);
   leaveInspectorField(p);
-  useStore.setState(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))));
+  // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
+  const narrowed = p.chatContextEnabled?.scope === 'selection';
+  useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
   if (getState().leftTab !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
+}
+
+/** What is selected on the canvas, by identity: the element, and any layers selected together with it. */
+export const canvasTarget = (selection: ElementRef, layerSet: LayerSet | null): string => [refKey(selection), ...[...(layerSet?.ids ?? [])].sort()].join('|');
+
+/**
+ * A selection set aside by allowing the whole site (#2787) narrows again once the author chooses: another element or
+ * set of layers selected, in whichever conversation, or `narrowed`, an update asking for the selection by name (the
+ * composer's menu, Edit with AI about this, Edit and try again), which is about the conversation shown. Selecting
+ * nothing, or the very same thing again (a preview left, a page come back to), chooses nothing new. An update that
+ * says what is set aside keeps it.
+ */
+function setAsideFollows(p: Partial<State>, narrowed: boolean): Partial<State> {
+  if ('chatSetAside' in p) return p;
+  const s = useStore.getState();
+  const entries = Object.entries(s.chatSetAside);
+  if (!entries.length) return p;
+  const selection = 'selection' in p ? p.selection : s.selection;
+  const now = ('selection' in p || 'layerSet' in p) && selection ? canvasTarget(selection, ('layerSet' in p ? p.layerSet : s.layerSet) ?? null) : null;
+  const shown = narrowed ? (p.conversation ?? s.conversation)?.id : undefined;
+  const kept = entries.filter(([id, target]) => id !== shown && (now === null || target === now));
+  return kept.length === entries.length ? p : { ...p, chatSetAside: Object.fromEntries(kept) };
 }
 
 /**
