@@ -161,6 +161,7 @@
   .entry-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .entry-refs label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); }
   .post-record { display: flex; flex-direction: column; gap: 16px; margin: 12px 0 8px; }
+  .post-record > .post-fields { padding: 0; }
   .post-record-section.field-label { margin: 0 0 6px; }
   .post-readonly { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text-2); font-size: 13px; }
 

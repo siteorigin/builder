@@ -1229,6 +1229,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());
+  // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
+  const excerptField = (
+    <div data-entry-field="excerpt" className="post-field-wide">
+      <Field label="Excerpt" hint={`A sentence or two for lists of ${pluralLower} and for search engines.`}>
+        <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)} />
+      </Field>
+    </div>
+  );
+  const featuredImageField = <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />;
   const details = (
     <div className="post-fields">
       {/* Its date, revision date and address are the host's in a live session (#2187). */}
@@ -1274,16 +1283,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)} />
         </Field>
       </div>
-      <div data-entry-field="excerpt" className="post-field-wide">
-        <Field label="Excerpt" hint={`A sentence or two for lists of ${pluralLower} and for search engines.`}>
-          <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)} />
-        </Field>
-      </div>
+      {!structured && excerptField}
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
       <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
       <LockedFields value={copyOnly || readOnly}>
-      <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
+      {!structured && featuredImageField}
       {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
       </LockedFields>
       </fieldset>
@@ -1503,6 +1508,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {structured ? (
             <div className="post-record">
               {values}
+              <div className="post-fields">
+                {excerptField}
+                {/* A copy editor writes words, not the picture (#2187). */}
+                <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
+                  <LockedFields value={copyOnly || readOnly}>{featuredImageField}</LockedFields>
+                </fieldset>
+              </div>
               <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
                 <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
               </fieldset>
