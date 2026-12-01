@@ -8,7 +8,7 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectState, type RedirectHost, type SourceDoc } from '@shared/types';
+import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectManifest, type ProjectState, type RedirectHost, type SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
@@ -41,8 +41,9 @@ import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
-import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
+import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
+import { packageNameFor } from '@shared/project-name';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
@@ -2147,9 +2148,7 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
   }
   const scripts = pkg?.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts) ? pkg.scripts : null;
   const command = scripts && Object.hasOwn(scripts, 'sync') ? scripts.sync : undefined;
-  const write = (next: { scripts?: Record<string, string> }) =>
-    // Written as it was: its own indentation (the template's tabs), its line ends, and a line end after.
-    fs.writeFile(pkgPath, `${JSON.stringify(next, null, text?.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t')}\n`.replace(/\n/g, text?.includes('\r\n') ? '\r\n' : '\n'));
+  const write = (next: { scripts?: Record<string, string> }) => fs.writeFile(pkgPath, jsonAsWritten(text, next));
   // A source export whose script this build cannot give (it was built without one) leaves what the copy has as it is.
   if (sources && cli === null) return owned && command === SYNC_COMMAND;
   if (sources) {
@@ -2175,6 +2174,79 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
     await write({ ...pkg, scripts: rest });
   }
   return false;
+}
+
+/** `value` as JSON written the way `text` was: its own indentation (the template's tabs), its line ends, and a line end after. */
+const jsonAsWritten = (text: string | null, value: unknown): string => `${JSON.stringify(value, null, text?.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t')}\n`.replace(/\n/g, text?.includes('\r\n') ? '\r\n' : '\n');
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** The JSON object `text` holds, or null for none, or for text that is not one. */
+const jsonObject = (text: string | null): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = text === null ? null : JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether a string anywhere in `value` holds `name` as a whole name, not as part of a longer word. */
+function namesAnywhere(value: unknown, name: string): boolean {
+  const word = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}])`, 'u');
+  const walk = (v: unknown): boolean => (typeof v === 'string' ? word.test(v) : Array.isArray(v) ? v.some(walk) : isRecord(v) ? Object.values(v).some(walk) : false);
+  return walk(value);
+}
+
+/**
+ * Name an editable project handed over after its site as it is called now (#2755), so a project reused for another
+ * client and renamed carries nothing of the first one's name in its own files: siteorigin.project.json's name, and
+ * package.json's with its lockfile's while they still have the name SiteOrigin Builder gave them. A package name of
+ * the developer's own stays, the lockfile following it, and the record of the app's goes. The author's own name for
+ * the working copy is theirs alone, as a publication leaves it out. The name the Business starter wrote its sample
+ * text with is kept only while the project handed on still names it (in anything but the private brief and to-do
+ * list), for Project health to know that text by; otherwise the site's own stands in for it.
+ */
+export async function nameExportedProject(dest: string, state: ProjectState): Promise<void> {
+  // Written in place of the staged copy's file, with its permissions, only when it changes: a copied file may be read-only.
+  const rewrite = async (path: string, text: string | null, next: string) => {
+    if (next !== text) await atomicWrite(path, next, { durable: false, mode: (await fs.stat(path)).mode & 0o777 });
+  };
+  const manifestPath = join(dest, MANIFEST_FILE);
+  const manifestText = await fs.readFile(manifestPath, 'utf8');
+  const manifest = JSON.parse(manifestText) as ProjectManifest;
+  const name = state.site.name;
+  manifest.name = name;
+  delete manifest.workingCopyName;
+  const generated = typeof manifest.generatedPackageName === 'string' ? manifest.generatedPackageName : null;
+  const pkgPath = join(dest, 'package.json');
+  const pkgText = await readIfExists(pkgPath);
+  const pkg = jsonObject(pkgText);
+  const own = generated && pkg?.name !== generated;
+  // The package's name from here on: the site's while it is the app's, otherwise the developer's.
+  const next = !generated || !pkg ? null : own ? (typeof pkg.name === 'string' ? pkg.name : null) : packageNameFor(name);
+  if (generated && pkg && next !== null && next !== generated) {
+    if (!own) await rewrite(pkgPath, pkgText, jsonAsWritten(pkgText, { ...pkg, name: next }));
+    // The lockfile names the package as package.json does, at its top and for the project's own entry.
+    const lockPath = join(dest, 'package-lock.json');
+    const lockText = await readIfExists(lockPath);
+    const lock = jsonObject(lockText);
+    const root = lock && isRecord(lock.packages) && isRecord(lock.packages['']) ? lock.packages[''] : null;
+    // Rewritten only for a name it changes: one it has of its own is left exactly as it is.
+    if (lock && (lock.name === generated || root?.name === generated)) {
+      if (lock.name === generated) lock.name = next;
+      if (root?.name === generated) root.name = next;
+      await rewrite(lockPath, lockText, jsonAsWritten(lockText, lock));
+    }
+  }
+  if (generated && !own && next !== null) manifest.generatedPackageName = next;
+  else delete manifest.generatedPackageName;
+  const starter = manifest.starterSiteName;
+  if (typeof starter === 'string' && starter !== name) {
+    const { manifest: _manifest, brief: _brief, tasks: _tasks, ...handed } = state;
+    if (!namesAnywhere(handed, starter)) manifest.starterSiteName = name;
+  }
+  await rewrite(manifestPath, manifestText, jsonAsWritten(manifestText, manifest));
 }
 
 /**

@@ -5862,7 +5862,8 @@ export class ProjectSession extends EventEmitter {
     try {
       const read = await readProject(this.dir, { only: stored });
       // The brief stays too: it says what the project is for, whichever version of the site it holds.
-      state = { ...read.state, manifest: this.state.manifest };
+      // Named as the site it holds is called (#2755).
+      state = { ...read.state, manifest: read.state.site.name === this.state.manifest.name ? this.state.manifest : { ...this.state.manifest, name: read.state.site.name } };
       if (this.state.brief) state.brief = this.state.brief;
       else delete state.brief;
       // So does the record of what was exported, which no version of the site takes back.
