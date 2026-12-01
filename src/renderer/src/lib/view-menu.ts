@@ -4,14 +4,14 @@
  */
 import type { EditorViewMenuSnapshot, ViewMenuAction } from '@shared/view-menu';
 import { openDialogs, openMenus } from '../components/ui';
-import { editRunStatus, getState, openRunThread, setState, toast, type State } from '../store';
+import { editRunStatus, getState, openRunThread, setState, toast, toggleSidebar, type State } from '../store';
 import { setMode } from './actions';
 import { aiChatUnavailable } from './remote-session';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
-export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'leftTab' | 'dockOpen' | 'rightTab' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
+export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'leftTab' | 'workspace' | 'dockOpen' | 'rightTab' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
   const covered = canvasCovered(activeWorkspace(s));
   return {
@@ -91,7 +91,7 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
   if (s.leaving || s.screen !== 'editor' || !s.snapshot || s.snapshot.workspaceKey !== target) return false;
   switch (action) {
     case 'sidebar':
-      setState({ leftTab: s.leftTab ? null : 'pages' });
+      toggleSidebar();
       return true;
     case 'right-panel':
       setState({ dockOpen: !s.dockOpen });

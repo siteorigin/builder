@@ -204,6 +204,13 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(viewMenu.runViewMenuAction('sidebar', target)).toBe(true);
     expect(store.getState().leftTab).toBe('pages');
 
+    // Hiding and showing the sidebar inside a centre workspace keeps the workspace and brings its list back (#2886).
+    store.setState({ leftTab: 'seo' });
+    expect(viewMenu.runViewMenuAction('sidebar', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ leftTab: null, workspace: 'seo' });
+    expect(viewMenu.runViewMenuAction('sidebar', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ leftTab: 'seo', workspace: 'seo' });
+
     expect(viewMenu.runViewMenuAction('right-panel', target)).toBe(true);
     expect(store.getState().dockOpen).toBe(false);
     expect(store.getState().rightTab).toBe('styles');
