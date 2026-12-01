@@ -1663,13 +1663,30 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-card:not(.secondary)')`)).toBe(true);
   });
 
+  /** Git, among Publish to web's destinations (#2497): chosen, and another shown in its place. */
+  const gitDestination = () => page.getByTestId('publish-hosts').getByRole('radio', { name: 'Git', exact: true });
+  const chooseGit = async () => {
+    await gitDestination().click();
+    await expect.poll(() => gitDestination().getAttribute('aria-checked')).toBe('true');
+    await page.getByTestId('git-publish').waitFor();
+  };
+  const showAnotherDestination = async () => {
+    const other = page.getByTestId('publish-hosts').getByRole('radio').first();
+    await other.click();
+    await expect.poll(() => other.getAttribute('aria-checked')).toBe('true');
+    await page.getByTestId('git-publish').waitFor({ state: 'hidden' });
+  };
+
   it('connects a Git repository to a chosen branch, says what the branch holds, and publishes after the edits land (#2289)', async () => {
-    // Publishing to a Git repository sits on Publish to web, with the hosts (#2497).
+    // Publishing to a Git repository is one of Publish to web's destinations, beside the hosts (#2497).
     // With a Get started list, whose last step a publish ticks (#2664).
     await open(1100, 900, { quiet: true, bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`, ask: { kind: 'export' } });
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
     const section = page.getByTestId('git-publish');
+    // Read as the dialog opens, chosen or not.
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status'], ['author']]);
+    await chooseGit();
+    // The branch, with who publishes, is folded under the connection's own fields.
+    await section.locator('summary', { hasText: 'Branch and author' }).click();
     const branch = section.getByLabel('Branch');
     // Left empty, the branch is chosen on connecting (#2662).
     expect(await branch.inputValue()).toBe('');
@@ -1677,19 +1694,29 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await branch.fill('refs/heads/main');
     await expect.poll(() => section.getByRole('alert').innerText()).toContain('without “refs/heads/”');
     await branch.fill('main');
-    await section.getByRole('button', { name: 'Connect' }).click();
+    await section.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => section.getByRole('alert').innerText()).toContain('https:// address');
+    // With focus on the field it is about.
+    const urlId = await section.getByLabel('Repository address').getAttribute('id');
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe(urlId);
     await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
     await section.getByLabel('Username').fill('publisher');
     await section.getByLabel('Access token').fill('tok_0123456789abcdef');
-    await section.getByRole('button', { name: 'Connect' }).click();
+    // Who publishes is asked with the connection, filled from the user's Git settings (#2662).
+    expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
+    expect(await section.getByLabel('Email').inputValue()).toBe('jane@example.com');
+    await section.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }]);
+    // Saved before the repository is connected.
+    expect(await page.evaluate('window.__calls.at(-2)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
     await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
     expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
-    // Who publishes is asked once before publishing, from the user's Git settings (#2662): nothing is published until then.
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    // Nothing is published while who publishes is being changed.
+    await section.getByTestId('git-publish-author').getByRole('button', { name: 'Change' }).click();
     expect(await section.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
     await section.getByRole('button', { name: 'Publish', exact: true }).click({ force: true });
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Say who you publish as first');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Save or cancel the change to who you publish as first');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
@@ -1701,9 +1728,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
     expect(await section.getByTestId('git-publish-outcome').getAttribute('role')).toBe('alert');
     expect(await page.evaluate('window.__calls.at(-1)'), 'the connection shown is the one checked').toEqual(['check', 'rb_0123456789abcdef01234567']);
-    // Folded and opened again, what the check said stays.
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    // Another destination shown, then Git chosen again: what the check said stays.
+    await showAnotherDestination();
+    expect(await section.isVisible()).toBe(false);
+    await chooseGit();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own');
 
     // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for.
@@ -1748,48 +1776,70 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {
     await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    await chooseGit();
     const section = page.getByTestId('git-publish');
-    // The hosts, each with its import page.
+    // The hosts, each with its import page, folded under the destination.
+    const hosts = section.getByTestId('git-publish-hosts');
+    await hosts.locator('summary').click();
     for (const [name, url] of [
       ['Cloudflare', 'https://dash.cloudflare.com/?to=/:account/workers-and-pages'],
       ['Netlify', 'https://app.netlify.com/start'],
       ['Vercel', 'https://vercel.com/new']
     ]) {
-      await section.getByRole('button', { name: `Import to ${name}` }).click();
+      await hosts.getByRole('button', { name: `Import to ${name}` }).click();
       await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['open', url]);
     }
-    expect(await section.getByTestId('git-publish-hosts').innerText()).toContain('Cloudflare, Netlify and Vercel can each build the site from this repository and publish it on every push');
-    // Filled from the user's Git settings; refused when it is not an address, without asking the main process.
+    expect(await hosts.innerText()).toContain('Build it at Cloudflare, Netlify or Vercel');
+    expect(await hosts.innerText()).toContain('Each can build the site from this repository and publish it on every push');
+    // Asked with the connection, under Branch and author: filled from the user's Git settings, and refused when it is
+    // not an address, without asking the main process.
+    await section.locator('summary', { hasText: 'Branch and author' }).click();
     const email = section.getByLabel('Email');
     await expect.poll(() => email.inputValue()).toBe('jane@example.com');
     expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
-    for (const bad of ['jane', 'jane@example.com,']) {
-      await email.fill(bad);
-      await section.getByRole('button', { name: 'Save author' }).click();
-      await expect.poll(() => section.getByRole('alert').innerText()).toContain('Give one email address');
-    }
-    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'set-author'), 'nothing refused is saved').toEqual([]);
-    await email.fill('jane@studio.example');
-    await section.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
-    // Changed later, then left as it was.
-    await section.getByRole('button', { name: 'Change' }).click();
-    await section.getByLabel('Email').fill('other@example.com');
-    await section.getByRole('button', { name: 'Cancel' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
-    // Folded and opened again, Change starts from what is saved.
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
-    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
-    await section.getByRole('button', { name: 'Change' }).click();
-    await expect.poll(() => section.getByLabel('Email').inputValue()).toBe('jane@studio.example');
-    await section.getByRole('button', { name: 'Cancel' }).click();
-    // No branch named: none is sent, and the one the main process chose is shown.
     await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
     await section.getByLabel('Username').fill('publisher');
     await section.getByLabel('Access token').fill('tok_0123456789abcdef');
-    await section.getByRole('button', { name: 'Connect' }).click();
+    for (const bad of ['jane', 'jane@example.com,']) {
+      await email.fill(bad);
+      await section.getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => section.getByRole('alert').innerText()).toContain('Give one email address');
+    }
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'set-author' || c[0] === 'connect'), 'nothing refused is saved, nor connected').toEqual([]);
+    await email.fill('jane@studio.example');
+    // No branch named: none is sent, and the one the main process chose is shown.
+    await section.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.evaluate(`window.__calls.find((c) => c[0] === 'connect')`)).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef' }]);
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'set-author')).toEqual([['set-author', { name: 'Jane Citizen', email: 'jane@studio.example' }]]);
+    const author = section.getByTestId('git-publish-author');
+    await expect.poll(() => author.innerText()).toContain('jane@studio.example');
+    // Changed later, then left as it was.
+    await author.getByRole('button', { name: 'Change' }).click();
+    await section.getByLabel('Email').fill('other@example.com');
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
+    // Another destination shown and Git chosen again, Change starts from what is saved.
+    await showAnotherDestination();
+    await chooseGit();
+    await section.getByTestId('git-publish-author').getByRole('button', { name: 'Change' }).click();
+    await expect.poll(() => section.getByLabel('Email').inputValue()).toBe('jane@studio.example');
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'set-author'), 'nothing left as it was is saved').toHaveLength(1);
+
+    // A repository connected before anyone said who publishes: nothing is published until it is said (#2662).
+    await page.context().close();
+    await open(1100, 900, { quiet: true, bridge: `${GIT_BRIDGE}window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null };`, ask: { kind: 'export' } });
+    const again = page.getByTestId('git-publish');
+    await chooseGit();
+    await expect.poll(() => again.locator('.git-publish-binding').innerText()).toContain('main');
+    expect(await again.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await again.getByRole('button', { name: 'Publish', exact: true }).click({ force: true });
+    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Say who you publish as first');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
+    await again.getByRole('button', { name: 'Save author' }).click();
+    await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
+    expect(await again.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {
@@ -1853,6 +1903,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
   const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
+  /** Opens the fold under a live receipt (its notes, and a first publish's next steps), named by its summary: whether it opened. */
+  const unfold = async (summary: string) => {
+    const fold = page.getByTestId('publish-outcome').getByTestId('publish-more');
+    expect(await fold.locator('summary').innerText()).toBe(summary);
+    await fold.locator('summary').click();
+    return (await fold.getAttribute('open')) !== null;
+  };
+  /** What screen readers are told of a publish's outcome: at once (an alert) or politely (a status). */
+  const alerted = async () => {
+    const region = page.getByTestId('publish-alert');
+    expect(await region.getAttribute('role')).toBe('alert');
+    return (await region.textContent())?.trim() ?? '';
+  };
+  const announced = async () => {
+    const region = page.getByTestId('publish-announce');
+    expect(await region.getAttribute('role')).toBe('status');
+    return (await region.textContent())?.trim() ?? '';
+  };
 
   it('opens a static website on Publish to web, with the readiness checks shared by both tabs and no hosting notice', async () => {
     await open({ state: createStarterState('business', 'Test Studio', false) });
@@ -2045,6 +2113,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish(${live({ notes, warnings: notes.map((n) => n.message) })})`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     expect(await page.evaluate('window.__online()'), 'a host publish ticks the Get started step').toBe(true);
+    // Folded under the receipt, counted on its fold.
+    expect(await unfold('3 notes about this publish')).toBe(true);
     const said = page.getByTestId('publish-notes');
     expect(await said.locator('.export-note-line').count()).toBe(3);
     expect(await said.getByRole('button').allInnerTexts()).toEqual(['Go to Public URL', 'Go to Not-found page']);
@@ -2063,12 +2133,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] }));
+    // Folded under the receipt, whose own buttons open the live site and copy its address to share.
+    const receipt = page.getByTestId('publish-outcome').getByTestId('publish-receipt');
+    expect(await receipt.getByRole('button', { name: 'Open live site' }).count()).toBe(1);
+    expect(await receipt.getByRole('button', { name: 'Copy URL' }).count()).toBe(1);
+    expect(await unfold('Next steps')).toBe(true);
     const next = page.getByTestId('publish-next');
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
-      expect.stringContaining('Open the live site'),
+      expect.stringContaining('Look through the live site'),
       expect.stringContaining('Send a test inquiry'),
-      expect.stringContaining('Use your own domain'),
-      expect.stringContaining('Share the address')
+      expect.stringContaining('Use your own domain')
     ]);
     await next.getByRole('button', { name: 'Go to Public URL' }).click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
@@ -2076,14 +2150,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: null }));
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
+    expect(await unfold('Next steps')).toBe(true);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
 
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
+    expect(await unfold('Next steps')).toBe(true);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
@@ -2506,6 +2582,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    expect(await unfold('Next steps')).toBe(true);
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.innerText()).toContain('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);
@@ -2561,7 +2639,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'outcome-unknown', message: 'Publishing stopped during the upload, so the host may or may not have the new version.', warnings: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('outcome-unknown');
-    expect(await outcome.getAttribute('role')).toBe('alert');
+    // Said at once, as an alert, and never as a status.
+    await expect.poll(() => alerted()).toContain('may or may not have the new version');
+    expect(await announced()).toBe('');
     expect(await outcome.innerText()).toContain('may or may not have the new version');
   });
 
@@ -2574,7 +2654,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'live-changed', message: ${JSON.stringify(message)}, siteName: 'test-studio', live: ${JSON.stringify(live)}, warnings: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('replace');
-    expect(await outcome.getAttribute('role')).toBe('alert');
+    // A decision to make, said at once as an alert.
+    await expect.poll(() => alerted()).toBe(message);
+    expect(await announced()).toBe('');
     expect(await outcome.innerText()).toContain(message);
     // What it serves can be opened first.
     await outcome.getByRole('button', { name: 'Open live site' }).click();
@@ -2633,7 +2715,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
-    expect(await outcome.getAttribute('role')).toBe('alert');
+    // Why it failed its check is said at once, as an alert, not announced as a plain success.
+    await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
+    expect(await announced()).toBe('');
     expect(await outcome.innerText()).toContain('Your website is live on Studio’s Netlify.');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
