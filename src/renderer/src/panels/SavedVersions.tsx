@@ -6,7 +6,7 @@ import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@sha
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { Spinner } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { settleEdits } from '../lib/leave';
 import { formatBytes, plural } from '../lib/storage';
@@ -189,9 +189,12 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     toast(said, done.notice ? 'info' : 'success', done.entryId ? undoAction({ entryId: done.entryId, revision: done.revision ?? 0, workspaceKey: key }) : undefined);
   };
 
-  /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). */
+  /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). Back where the person was: its tooltip has nothing new to say. */
   const focusRow = (id: string, which: 'rename' | 'restore' | 'pin') =>
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`)?.focus());
+    requestAnimationFrame(() => {
+      const control = listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`);
+      if (control) quietFocus(control);
+    });
 
   /** Back from a review to the list, scrolled where it was, with focus on the Restore… that opened it. */
   const back = (id: string) => {
