@@ -9,7 +9,7 @@
  *   through operators on true and false into an `{#if}`, a markup expression or a top-level `$derived(…)`, never where
  *   a function, an effect or another call could run again when it is reworded;
  * - `{prop}`, the words of a text element (or of a `<svelte:element>` whose tag is a property choosing only headings
- *   and paragraphs);
+ *   and paragraphs, or an item's heading derived as shared/item-heading.ts reads it);
  * - the picture of the runtime's `<SoImage image={prop}>`, or the rich text of its `<SoRichText value={prop}>`, given
  *   nothing else that changes how they show it;
  * - `<SoLink link={…}>{prop}</SoLink>`, the words of the runtime's link, whose destination is another property.
@@ -22,6 +22,7 @@
  */
 import { parse } from 'svelte/compiler';
 import type { PropSchema } from '@shared/types';
+import { itemHeadingNames } from '@shared/item-heading';
 
 /** What a use shows: words, rich text, a picture; or only whether it is set. */
 export type CopyUse = 'presence' | 'text' | 'rich' | 'image';
@@ -185,15 +186,22 @@ export function copyUses(source: string, prop: string, properties: Record<string
     }
     return true;
   };
-  /** Whether a `<svelte:element>`'s tag is a text element, or a property choosing only headings and paragraphs. */
+  /** Whether a property is one the source takes from $props() and never binds again, choosing only headings and paragraphs. */
+  const choosesHeading = (name: string): boolean => {
+    if (!propNames.has(name) || rebound.has(name)) return false;
+    const schema = Object.hasOwn(properties, name) ? properties[name] : undefined;
+    return schema?.type === 'enum' && schema.options.length > 0 && schema.options.every((o) => /^(h[1-6]|p|span|div)$/.test(o.value));
+  };
+  /** The names the script gives an item's heading, a tag that is always a heading (shared/item-heading.ts). */
+  const itemHeadings = itemHeadingNames(root, source);
+  /** Whether a `<svelte:element>`'s tag is a text element, a property choosing only headings and paragraphs, or an item heading derived from one. */
   const headingTag = (el: AstNode): boolean => {
     const tag = el.tag as AstNode | string;
     if (typeof tag === 'string') return TEXT_ELEMENTS.has(tag);
     if (tag.type === 'Literal') return TEXT_ELEMENTS.has(String(tag.value));
+    if (tag.type !== 'Identifier') return false;
     const name = String(tag.name);
-    if (tag.type !== 'Identifier' || !propNames.has(name) || rebound.has(name)) return false;
-    const schema = Object.hasOwn(properties, name) ? properties[name] : undefined;
-    return schema?.type === 'enum' && schema.options.length > 0 && schema.options.every((o) => /^(h[1-6]|p|span|div)$/.test(o.value));
+    return choosesHeading(name) || itemHeadings.has(name);
   };
   /**
    * Whether a presence test (`chain` ends at the `has()` call) is read again with nothing running again: only through
