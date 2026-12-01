@@ -310,13 +310,14 @@ describe('a website built as a server, for each host', () => {
 
 describe('a server, as each host builds it from the repository', () => {
   it.each([
-    ['vercel', '.vercel/output/config.json'],
-    ['netlify', '.netlify/v1/functions/sveltekit-render.mjs'],
-    ['workers', '.svelte-kit/cloudflare/worker/index.js']
-  ] as const)('builds with %s’s own adapter, from its variable alone', async (host, written) => {
+    ['vercel', '.vercel/output/functions', '.vercel/output/static'],
+    ['netlify', '.netlify/v1/functions/sveltekit-render.mjs', 'build'],
+    ['workers', '.svelte-kit/cloudflare/worker/index.js', '.svelte-kit/cloudflare/client']
+  ] as const)('builds with %s’s own adapter, from its variable alone', async (host, written, files) => {
     const { code, out } = await npmBuild(HOSTS[host]);
     expect(code, out).toBe(0);
     expect(existsSync(join(site, written))).toBe(true);
+    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toContain(PAGE);
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
     if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
   }, CASE_MS);
@@ -339,6 +340,7 @@ describe('a static website, as each host builds it from the repository', () => {
     put('src/routes/404.html/+page.js', "export const trailingSlash = 'never';\n");
     put('src/routes/404.html/+page.svelte', '<h1>Nothing at this address</h1>\n');
     put('static/_headers', '/*\n  X-Harbour: on\n');
+    put('static/_redirects', '/venue/older/ /venue/contact/ 301\n');
   });
 
   /** The website under /venue in `root`: its files at that sub-path, the host's rules and a not-found page at the top. */
@@ -347,6 +349,8 @@ describe('a static website, as each host builds it from the repository', () => {
     expect(existsSync(join(site, root, 'venue/_app'))).toBe(true);
     expect(existsSync(join(site, root, 'venue/robots.txt'))).toBe(true);
     expect(read(`${root}/_headers`)).toContain('X-Harbour');
+    expect(read(`${root}/_redirects`)).toContain('/venue/older/');
+    for (const rules of ['_headers', '_redirects']) expect(existsSync(join(site, root, 'venue', rules)), rules).toBe(false);
     expect(read(`${root}/404.html`)).toContain('Nothing at this address');
   }
 
@@ -399,6 +403,18 @@ describe('a static website, as each host builds it from the repository', () => {
     const named = await npmBuild({ ...HOSTS.workers, WRANGLER_CI_OVERRIDE_NAME: 'harbour-lane' });
     expect(named.code, named.out).toBe(0);
     expect(JSON.parse(read('.wrangler/deploy/wrangler.json')).name).toBe('harbour-lane');
+  }, CASE_MS + BUILD_MS);
+
+  it.each([
+    ['netlify', 'build'],
+    ['pages', '.svelte-kit/cloudflare'],
+    ['workers', 'build']
+  ] as const)('is written at the top of %s’s folder when the website has no sub-path', async (host, root) => {
+    paths('');
+    const { code, out } = await npmBuild(HOSTS[host]);
+    expect(code, out).toBe(0);
+    expect(read(`${root}/index.html`)).toContain(PAGE);
+    expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
   }, CASE_MS);
 
   it('is written to build/ as it is, on no host', async () => {

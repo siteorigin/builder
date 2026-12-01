@@ -2143,9 +2143,9 @@ Vercel, Netlify and Cloudflare can build this website from its Git repository. I
 
 - **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
-- **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Build command \`npm run build\`, deploy command \`npx wrangler deploy\` (the default). There is no output folder to set.
+- **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Enter the build command \`npm run build\` (Cloudflare calls it optional, but this website needs it). ${node ? 'Change the deploy command to `npx wrangler deploy --keep-vars`, which keeps the variables set in Cloudflare’s dashboard.' : 'Keep the deploy command, `npx wrangler deploy`.'} There is no output folder to set.
 ${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command \`npm run build\`, build output directory \`.svelte-kit/cloudflare\`.'}
-`;
+${node ? '' : '\nRules for old addresses are written for one host (see Redirects below): choose the host you import into before publishing.\n'}`;
 
 /** How a README says the static website is published. */
 const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. On GitHub Pages, keep the hidden \`.nojekyll\` file (\`static/.nojekyll\`, \`build/.nojekyll\` after a build) at the top of the folder it publishes (the branch's root or its \`docs/\` folder), above any sub-folder the site lives in: without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.

@@ -1177,6 +1177,11 @@ describe('source export helpers', () => {
       expect(isGeneratedReadme(readme)).toBe(true);
     }
     expect(vercel).toContain('leave the Vercel project’s Output Directory unset');
+    // Each host that builds from the repository, with what it asks for (#2661).
+    for (const step of ['**Vercel**', 'publish directory `build`', 'deploy command, `npx wrangler deploy`', 'build output directory `.svelte-kit/cloudflare`', 'written for one host']) expect(cloudflare).toContain(step);
+    const server = projectReadme('Old', false, undefined, false, 'cloudflare', false, null, true);
+    for (const step of ['**Vercel**', 'publish directory `build`', '`npx wrangler deploy --keep-vars`, which keeps', 'cannot run this website’s server code']) expect(server).toContain(step);
+    expect(isGeneratedReadme(server)).toBe(true);
     // Each host's README is the app's with its drafts too.
     for (const host of ['cloudflare', 'netlify', 'vercel'] as const)
       for (const [drafts, entries] of [[true, false], [false, true], [true, true]]) expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries, host))).toBe(true);
