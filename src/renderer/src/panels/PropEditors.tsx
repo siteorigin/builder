@@ -2628,7 +2628,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                   <ChoiceLabel
                     choice={c}
                     index={i}
-                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt.has(c.id) ? `${hintId}-kept` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
+                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt.has(c.id) ? `${hintId}-kept-${c.id}` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
                     clash={(text) => choices.some((o) => o.id !== c.id && sameChoice(o.label, text))}
                     onClash={(text) => setClashAt(text ? { id: c.id, label: text } : null)}
                     onKept={(on) =>
@@ -2658,7 +2658,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                   </div>
                 )}
                 {keptAt.has(c.id) && (
-                  <div className="field-hint" id={`${hintId}-kept`}>
+                  <div className="field-hint" id={`${hintId}-kept-${c.id}`}>
                     Not saved. Press Enter to save it, or Escape to keep the label the project has.
                   </div>
                 )}

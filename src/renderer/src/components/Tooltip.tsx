@@ -166,8 +166,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   const keys = shortcut ? controlShortcut(shortcut, api.platform, askAi) : undefined;
 
   useEffect(() => {
-    // Open for Radix's own bookkeeping (its handoff delay), but with nothing to show: it is not on screen for Escape or a scroll.
-    if (!shownNow || silent) return;
+    if (!shownNow) return;
     me.openedAt = performance.now();
     open.add(me);
     // The control's own menu or popover opening (a combobox keeps focus as its list opens) closes it.
@@ -178,7 +177,12 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
       open.delete(me);
       watch?.disconnect();
     };
-  }, [shownNow, silent, me]);
+  }, [shownNow, me]);
+
+  // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close.
+  useEffect(() => {
+    if (silent && shownRef.current) me.close();
+  }, [silent, me]);
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;
@@ -250,10 +254,9 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
           requestAnimationFrame(nudge);
         }}
       >
-        <Control control={control} closer={radixClose} />
+        <Control control={control} closer={radixClose} silent={silent} />
       </Tip.Trigger>
       <Tip.Portal>
-        {!silent && (
         <Tip.Content className="tip" side={side} sideOffset={offset} collisionPadding={8} aria-hidden>
           {(label || keys) && (
             <span className="tip-main">
@@ -272,7 +275,6 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
           )}
           {state && <span className="tip-state">{state}</span>}
         </Tip.Content>
-        )}
       </Tip.Portal>
     </Tip.Root>
   );
@@ -288,17 +290,19 @@ type Handler = (...args: unknown[]) => void;
 function Control({
   control,
   closer,
+  silent,
   ref,
   'aria-describedby': _radix,
   'data-state': _state,
   ...radix
-}: { control: ReactElement<ControlProps>; closer: RefObject<(() => void) | null>; ref?: Ref<HTMLElement>; 'aria-describedby'?: string; 'data-state'?: string } & Record<string, unknown>) {
+}: { control: ReactElement<ControlProps>; closer: RefObject<(() => void) | null>; silent?: boolean; ref?: Ref<HTMLElement>; 'aria-describedby'?: string; 'data-state'?: string } & Record<string, unknown>) {
   const radixClick = radix.onClick as Handler | undefined;
   closer.current = radixClick ? () => radixClick({ defaultPrevented: false }) : null;
   const own = control.props as Record<string, unknown>;
-  const props: Record<string, unknown> = { ...radix };
+  // Silent: the control is not Radix's to open, so it never starts a delay, an open or a handoff of its own.
+  const props: Record<string, unknown> = silent ? Object.fromEntries(Object.entries(radix).filter(([name]) => !/^on[A-Z]/.test(name))) : { ...radix };
   for (const [name, value] of Object.entries(own)) {
-    const theirs = radix[name];
+    const theirs = silent ? undefined : radix[name];
     // A prop the control leaves unset (an unavailable button's press handlers) leaves Radix's in place.
     if (value === undefined && theirs !== undefined) continue;
     // The control's own handler first, then Radix's, as Radix's Slot composes them; anything else is the control's.

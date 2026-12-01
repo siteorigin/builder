@@ -446,6 +446,13 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('quiet');
     await wait(times.delay * 2);
     expect(await tip().count()).toBe(0);
+    // It never started the handoff: after a pause the next control waits its full delay.
+    await rest();
+    await hover('alpha');
+    await wait(times.delay - 50);
+    expect(await tip().count()).toBe(0);
+    await wait(100);
+    expect(await tipText()).toBe('Alpha');
     await rest();
     await page.locator('#ai').focus();
     await page.keyboard.press('Tab');
