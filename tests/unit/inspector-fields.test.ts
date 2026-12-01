@@ -398,7 +398,7 @@ describe('shared field grouping', () => {
       const groups = groupFields(Object.entries(header.properties).map(([key, schema]) => ({ key, schema, data: null })));
       expect((shape(groups) as unknown[]).filter((g) => typeof g === 'object')).toEqual([
         { title: 'Action', items: ['Label', 'Link', 'Style'] },
-        { title: 'Notice', items: ['Text', 'Link label', 'Link'] }
+        { title: 'Notice', items: ['Text', 'Link label', 'Link', 'End date'] }
       ]);
     });
 

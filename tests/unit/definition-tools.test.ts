@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
+import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { definitionTarget, definitionTools, type DefinitionTarget } from '@agent/definition';
 import { authorityFor, checkAuthority, type Authority } from '@agent/scope';
 import { findForbiddenShapes, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
@@ -112,7 +112,7 @@ describe('choosing the definition tools', () => {
     // A model whose window cannot hold the general tools beside the request is narrowed to them too.
     expect(toolsForRun({ ...base, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 }, focused: true, definitionTarget: whole })).toMatchObject({ mode: 'definition', focused: true });
     // A model with room to spare keeps the general tools, and so does a small one the author let change more.
-    expect(toolsForRun({ ...base, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 64_000 }, definitionTarget: whole })).toMatchObject({ mode: 'general', focused: false });
+    expect(toolsForRun({ ...base, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: FOCUSED_WINDOW_TOKENS }, definitionTarget: whole })).toMatchObject({ mode: 'general', focused: false });
     const widened = toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: null });
     expect(widened).toMatchObject({ mode: 'general', focused: false });
     expect(names(widened.tools)).toContain('apply_operations');

@@ -154,11 +154,11 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     '',
     ...(forms.length
       ? [
-          'Where each form sends its enquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
+          'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
           '',
           ...grouped(forms)
         ]
-      : ['No form on this site sends enquiries to an outside service.']),
+      : ['No form on this site sends inquiries to an outside service.']),
     ''
   );
 

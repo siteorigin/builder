@@ -238,7 +238,9 @@ describe('an entry’s generated page', () => {
       '<meta name="twitter:image" content={"https://example.com/studio/assets/img_share-1a2b3c4d.png"} />',
       '<meta name="twitter:image:alt" content={"The studio from the river"} />',
       // The connected graph every listed entry carries (site-identity.test.ts reads what it says).
-      expect.stringMatching(/^\{@html "\\u003cscript type=\\"application\/ld\+json\\">/)
+      expect.stringMatching(/^\{@html "\\u003cscript type=\\"application\/ld\+json\\">/),
+      // Its collection's own feed, beside the site's in the shared layout.
+      '<link rel="alternate" type="application/rss+xml" title={"Riverside Studio – Posts"} href={"https://example.com/studio/rss/posts.xml"} />'
     ]);
   });
 
