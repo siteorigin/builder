@@ -17,6 +17,7 @@ import { slotAccepts, slotDeclProblem } from '@engine/slots';
 import { applyOps, claimRefusals, confirmDialog, getState, setState, toast, useStore } from '../store';
 import { isRequiredRefusal } from '@shared/required';
 import { Disclosure, DraftInput, Field, Section, Segmented, Switch } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { designContent, type DesignContent } from '../lib/design-content';
 import { planSlotRemoval } from '../lib/removal-review';
@@ -166,9 +167,11 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
               Change…
             </button>
           )}
-          <button className="insp-mini" onClick={unbind} title="Every placement shows what this shows now. The property and each placement’s own value stay, in case you need them again.">
-            Same everywhere
-          </button>
+          <Tooltip state="Every placement shows what this shows now. The property and each placement’s own value stay.">
+            <button className="insp-mini" onClick={unbind}>
+              Same everywhere
+            </button>
+          </Tooltip>
         </div>
         {open && <div className="contract-box">{chooser}</div>}
       </div>
@@ -233,9 +236,11 @@ export function TagBindingControl({ def, node, binding }: { def: ComponentDefini
     <div className="contract-bind" data-contract="tag">
       <div className="contract-bind-line">
         <span className="faint">Each placement chooses its tag, as “{label}”.</span>
-        <button className="insp-mini" onClick={unbind} title="Every placement uses the tag this default gives it now. The property stays, in case you need it again.">
-          Same everywhere
-        </button>
+        <Tooltip state="Every placement uses the tag this default gives it now. The property stays.">
+          <button className="insp-mini" onClick={unbind}>
+            Same everywhere
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
@@ -389,36 +394,39 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                     />
                   </div>
                   <RowActions label={`Actions for ${schema.label}`}>
-                  <button
-                    className="icon-btn sm"
-                    aria-disabled={!up || undefined}
-                    aria-describedby={i > 0 && !up ? levelNote : undefined}
-                    aria-label={`Move ${schema.label} up`}
-                    title="Move up"
-                    onClick={() => up && move(prop, -1)}
-                  >
-                    <ArrowUp />
-                  </button>
-                  <button
-                    className="icon-btn sm"
-                    aria-disabled={!down || undefined}
-                    aria-describedby={i < entries.length - 1 && !down ? levelNote : undefined}
-                    aria-label={`Move ${schema.label} down`}
-                    title="Move down"
-                    onClick={() => down && move(prop, 1)}
-                  >
-                    <ArrowDown />
-                  </button>
-                  <button
-                    className="icon-btn sm"
-                    aria-disabled={uses.length > 0}
-                    aria-describedby={uses.length ? shownNote : undefined}
-                    aria-label={`Remove ${schema.label}`}
-                    title={uses.length ? `Shown by ${uses.join(', ')}. Change ${uses.length === 1 ? 'that' : 'those'} first, so the design no longer shows it.` : 'Remove'}
-                    onClick={() => uses.length === 0 && void remove(prop)}
-                  >
-                    <Trash2 />
-                  </button>
+                  <Tooltip label="Move up">
+                    <button
+                      className="icon-btn sm"
+                      aria-disabled={!up || undefined}
+                      aria-describedby={i > 0 && !up ? levelNote : undefined}
+                      aria-label={`Move ${schema.label} up`}
+                      onClick={() => up && move(prop, -1)}
+                    >
+                      <ArrowUp />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Move down">
+                    <button
+                      className="icon-btn sm"
+                      aria-disabled={!down || undefined}
+                      aria-describedby={i < entries.length - 1 && !down ? levelNote : undefined}
+                      aria-label={`Move ${schema.label} down`}
+                      onClick={() => down && move(prop, 1)}
+                    >
+                      <ArrowDown />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Remove">
+                    <button
+                      className="icon-btn sm"
+                      aria-disabled={uses.length > 0}
+                      aria-describedby={uses.length ? shownNote : undefined}
+                      aria-label={`Remove ${schema.label}`}
+                      onClick={() => uses.length === 0 && void remove(prop)}
+                    >
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                   </RowActions>
                 </div>
                 <div className="contract-row-line">
@@ -666,9 +674,11 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
                   }}
                 />
               </div>
-              <button className="icon-btn sm" aria-label={`Remove ${a.label}`} title="Remove, with its options" onClick={() => void removeChoice(axis, a.label)}>
-                <Trash2 />
-              </button>
+              <Tooltip label="Remove" state="Its options go with it">
+                <button className="icon-btn sm" aria-label={`Remove ${a.label}`} onClick={() => void removeChoice(axis, a.label)}>
+                  <Trash2 />
+                </button>
+              </Tooltip>
             </div>
           </div>
           <ul className="contract-list" aria-label={`${a.label} options`}>
@@ -691,12 +701,16 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
                     />
                     {styled && <span className="contract-meta">Has its own styles</span>}
                   </div>
-                  <button className="icon-btn sm" aria-pressed={styling} aria-label={`Style ${o.label}`} title={styling ? 'Styling this option' : 'Style this option'} onClick={() => onStyle(styling ? null : { axis, variant: option })}>
-                    <Paintbrush />
-                  </button>
-                  <button className="icon-btn sm" aria-label={`Remove ${o.label}`} title="Remove" onClick={() => void remove(axis, option, o.label)}>
-                    <Trash2 />
-                  </button>
+                  <Tooltip label={styling ? 'Styling this option' : 'Style this option'}>
+                    <button className="icon-btn sm" aria-pressed={styling} aria-label={`Style ${o.label}`} onClick={() => onStyle(styling ? null : { axis, variant: option })}>
+                      <Paintbrush />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Remove">
+                    <button className="icon-btn sm" aria-label={`Remove ${o.label}`} onClick={() => void remove(axis, option, o.label)}>
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                 </li>
               );
             })}
@@ -830,12 +844,16 @@ function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefi
             {shown} · {filled}
           </span>
         </div>
-        <button ref={pencil} className="icon-btn sm" aria-expanded={editing} aria-label={`Edit ${decl.label}`} title="Rename it, or change what it takes" onClick={() => setEditing((o) => !o)}>
-          <Pencil />
-        </button>
-        <button className="icon-btn sm" aria-label={`Remove ${decl.label}`} title={places.length ? `${filled}. Review it before removing.` : 'Remove, with its place in the design'} onClick={remove}>
-          <Trash2 />
-        </button>
+        <Tooltip label="Edit slot" state="Rename it, or change what it takes">
+          <button ref={pencil} className="icon-btn sm" aria-expanded={editing} aria-label={`Edit ${decl.label}`} onClick={() => setEditing((o) => !o)}>
+            <Pencil />
+          </button>
+        </Tooltip>
+        <Tooltip label="Remove" state={places.length ? 'Review it before removing' : 'Its place in the design goes too'}>
+          <button className="icon-btn sm" aria-label={`Remove ${decl.label}`} onClick={remove}>
+            <Trash2 />
+          </button>
+        </Tooltip>
       </div>
       {editing && <SlotForm def={def} name={name} decl={decl} onDone={close} />}
     </div>

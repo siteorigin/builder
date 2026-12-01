@@ -127,13 +127,13 @@
   .tip[data-state='delayed-open'] { animation: fade-in 100ms ease-out; }
   @media (prefers-reduced-motion: reduce) { .tip[data-state='delayed-open'] { animation: none; } }
   .tip-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  /* A path or an address with no break in it wraps inside the bubble instead of running past it. */
-  .tip-name { font-weight: 500; overflow-wrap: anywhere; }
+  .tip-name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
   .tip-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
   .tip-key { min-width: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--border-strong); background: var(--panel); font-family: var(--font); font-size: 11px; line-height: 16px; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .tip-join, .tip-state { color: var(--text-3); }
+  .tip-state { overflow-wrap: anywhere; }
   .tip-join { font-size: 11px; }
-  .tip-state { white-space: pre-line; overflow-wrap: anywhere; }
+  .tip-state { white-space: pre-line; }
   @media (forced-colors: active) { .tip { border-color: CanvasText; } .tip-key { border-color: CanvasText; } }
   .info-bubble[data-side='above']::after { top: 100%; }
   .info-bubble[data-side='below']::after { bottom: 100%; }

@@ -246,7 +246,8 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
           queueMicrotask(() => (closing.current = false));
         }}
         onPointerEnter={(e) => {
-          if (e.pointerType === 'touch') return;
+          // Nothing to say: the pointer's arrival changes nothing, and the tooltip another control holds stays.
+          if (e.pointerType === 'touch' || empty) return;
           // The pointer is on another control now: the last one's tooltip gives way at once, whatever Radix makes of
           // the path the pointer took (it waits to see whether the pointer is on its way into that tooltip).
           for (const other of [...open]) if (other !== me) other.close();

@@ -8,6 +8,7 @@ import { pickGate, type PickGate } from '../lib/pick-gate';
 import { getState } from '../store';
 import { ColorTextInput } from './ColorTextInput';
 import { DraftInput, openMenus } from './ui';
+import { Tooltip } from './Tooltip';
 
 const LANDED_MS = 500; // how long a pick stays in flight after its save succeeds: the saved value arrives meanwhile (a save that changes nothing never sends one)
 /** A backstop for a pick whose save never reports back (the owner's `onPick` returns nothing to wait on): the swatch then goes back to the saved color. */
@@ -187,33 +188,36 @@ export function ColorPick({
   );
   if (!canOpen)
     return (
-      <span className={`color-pick${state}${className ? ` ${className}` : ''}`} title={title ?? (linked ? `Same as ${follows}` : undefined)} data-color-pick>
-        {fill}
-        {mark}
-      </span>
+      <Tooltip state={title ?? (linked ? `Same as ${follows}` : undefined)}>
+        <span className={`color-pick${state}${className ? ` ${className}` : ''}`} data-color-pick>
+          {fill}
+          {mark}
+        </span>
+      </Tooltip>
     );
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`color-pick${state}${className ? ` ${className}` : ''}`}
-        title={title ?? (linked ? `Same as ${follows}` : opacity ? `${shown}, ${opacity}` : undefined)}
-        aria-label={named}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-color-pick
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape' || !open) return;
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(false);
-        }}
-      >
-        {fill}
-        {mark}
-      </button>
+      <Tooltip state={title ?? (linked ? `Same as ${follows}` : opacity ? `${shown}, ${opacity}` : undefined)}>
+        <button
+          ref={trigger}
+          type="button"
+          className={`color-pick${state}${className ? ` ${className}` : ''}`}
+          aria-label={named}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          data-color-pick
+          onClick={() => setOpen(!open)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !open) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }}
+        >
+          {fill}
+          {mark}
+        </button>
+      </Tooltip>
       {open && trigger.current && (
         <ColorPopover
           anchor={trigger.current}
@@ -556,9 +560,11 @@ function ColorPopover({
           <div className="color-pop-controls">
             <Track kind="hue" value={hsv.h} max={360} label="Hue" text={`Hue ${Math.round(hsv.h)} degrees`} placed={placed} onChange={(h, how) => change({ ...hsv, h }, how)} onEnd={flush} />
             {eyedropper ? (
-              <button type="button" className="icon-btn color-pop-dropper" title="Pick a color from the screen" aria-label="Pick a color from the screen" onClick={() => void sample()}>
-                <Pipette aria-hidden="true" />
-              </button>
+              <Tooltip label="Pick a color from the screen">
+                <button type="button" className="icon-btn color-pop-dropper" aria-label="Pick a color from the screen" onClick={() => void sample()}>
+                  <Pipette aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : (
               <span />
             )}
@@ -743,11 +749,13 @@ function Presets({ presets, onChoose }: { presets: ColorPreset[]; onChoose: (val
         }}
       >
         {presets.map((p, i) => (
-          <button key={p.id} type="button" className="color-pop-preset" tabIndex={i === focus ? 0 : -1} title={`${p.label}, ${p.value}`} onFocus={() => setFocus(i)} onClick={() => onChoose(p.value)}>
-            <ColorChip color={p.value} className="wide" />
-            <span className="color-pop-preset-name">{p.label}</span>
-            <span className="sr-only">, {p.value}</span>
-          </button>
+          <Tooltip key={p.id} label={p.label} state={p.value}>
+            <button type="button" className="color-pop-preset" tabIndex={i === focus ? 0 : -1} onFocus={() => setFocus(i)} onClick={() => onChoose(p.value)}>
+              <ColorChip color={p.value} className="wide" />
+              <span className="color-pop-preset-name">{p.label}</span>
+              <span className="sr-only">, {p.value}</span>
+            </button>
+          </Tooltip>
         ))}
       </div>
     </div>

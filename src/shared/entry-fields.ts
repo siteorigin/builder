@@ -228,12 +228,13 @@ export function entryComparisonProblem(collection: Pick<Collection, 'settings'>,
 }
 
 /**
- * Why a placed component's property cannot show `field`: a list field's rows, which no placed section shows yet
- * (#2936). Null for every other field; a condition still tests whether the list has any rows.
+ * Why a section placed in a collection loop cannot show `field`: a list field's rows, which only a section in the
+ * collection's own entry layout shows (see shared/entry-list-binding.ts). Null for every other field; a condition
+ * still tests whether the list has any rows.
  */
 export function entryRowsBindingProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
   const f = typeof field === 'string' ? customField(collection, field) : undefined;
-  return f?.type === 'list' ? `“${f.label}” is a list of rows, which no placed section shows yet.` : null;
+  return f?.type === 'list' ? `“${f.label}” is a list of rows, which a section shows only in the collection's entry layout, not in a list of entries.` : null;
 }
 
 /** How a binding is named to authors: the field's label ("Title", "Price"). */
@@ -495,7 +496,7 @@ function listRows(state: Pick<ProjectState, 'assets'>, schema: ListFieldSchema, 
 }
 
 /** A number as readers of `language` write it, every digit the author gave kept. */
-function shownNumber(n: number, language: string): string {
+export function shownNumber(n: number, language: string): string {
   try {
     // 'min2' groups only from five digits up, as most languages write a year.
     return new Intl.NumberFormat(language, { maximumFractionDigits: 20, useGrouping: 'min2' } as Intl.NumberFormatOptions).format(n);

@@ -3,6 +3,7 @@ import type { ResponsiveStyles, StyleState } from '@shared/types';
 import { isGroupStyleState } from '@shared/types';
 import { setState } from '../store';
 import { statesWithChanges } from '../lib/style-source';
+import { Tooltip } from '../components/Tooltip';
 
 export const STATE_LABEL: Record<StyleState, string> = { groupHover: 'Group hover', groupFocus: 'Group focus', hover: 'Hover', selected: 'Selected', focus: 'Focus', active: 'Active' };
 /** When a state's changes show, for the note under the picker and each option's tooltip. */
@@ -64,25 +65,25 @@ export function StatePicker({ styles, state, part, grouped = false }: { styles: 
           const name = v ? STATE_LABEL[v] : 'Default';
           const dot = v !== null && marked.has(v);
           return (
-            <button
-              key={name}
-              type="button"
-              role="radio"
-              className={v && isGroupStyleState(v) ? 'style-state-group' : undefined}
-              data-state={v ?? 'default'}
-              aria-checked={state === v}
-              tabIndex={state === v ? 0 : -1}
-              onClick={() => choose(v)}
-              title={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}
-            >
-              {name}
-              {dot && (
-                <>
-                  <span className="style-scope-dot" aria-hidden="true" />
-                  <span className="sr-only">, has its own changes</span>
-                </>
-              )}
-            </button>
+            <Tooltip key={name} state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
+              <button
+                type="button"
+                role="radio"
+                className={v && isGroupStyleState(v) ? 'style-state-group' : undefined}
+                data-state={v ?? 'default'}
+                aria-checked={state === v}
+                tabIndex={state === v ? 0 : -1}
+                onClick={() => choose(v)}
+              >
+                {name}
+                {dot && (
+                  <>
+                    <span className="style-scope-dot" aria-hidden="true" />
+                    <span className="sr-only">, has its own changes</span>
+                  </>
+                )}
+              </button>
+            </Tooltip>
           );
         })}
       </div>
