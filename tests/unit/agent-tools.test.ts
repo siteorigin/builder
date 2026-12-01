@@ -2761,7 +2761,9 @@ describe('completeness check', () => {
       'Fill the canonical URLs on About',
       'Complete the structured data on About',
       'Fill the captions on Home',
-      'Generate Open Graph images for About'
+      'Generate Open Graph images for About',
+      'Generate a meta description for About explaining what they build here.',
+      'Fill missing search titles on About so each page is complete.'
     ])
       expect(findStubPages(state, state, request), request).toEqual([]);
     for (const request of [
@@ -2779,11 +2781,22 @@ describe('completeness check', () => {
       'Fill in the missing SEO title on About, then build out the rest of the page.',
       'On About, fill the metadata after you finish the FAQs',
       'Finish meta descriptions plus About and image credits',
-      'Finish meta descriptions, About, and image credits'
+      'Finish meta descriptions, About, and image credits',
+      'Can we build out About, then fill in the SEO title?',
+      'About is still just a hero. Please flesh out. Then fill its SEO title'
     ])
       expect(findStubPages(state, state, request).map((p) => p.route), request).toEqual(['/about/']);
     // With page work asked for too, every named page is checked.
     expect(findStubPages(state, state, 'Fill missing metadata on Home, then build out About').map((p) => p.route)).toEqual(['/', '/about/']);
+    expect(findStubPages(state, state, "Finish About, then complete Home's SEO title").map((p) => p.route)).toEqual(['/', '/about/']);
+  });
+
+  it('does not read a build verb in a page name as an instruction (#2749)', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    Object.assign(pageAt(state, '/about/')!, { title: 'Design and Build', route: '/design-and-build/' });
+    expect(findStubPages(state, state, 'Fill metadata for the Design and Build page')).toEqual([]);
+    expect(findStubPages(state, state, 'Finish the Design and Build page').map((p) => p.title)).toEqual(['Design and Build']);
   });
 
   it('finishes a metadata-only request on single-section pages as completed (#2749)', async () => {

@@ -19,8 +19,8 @@ const BUILD_INTENT = /\b(build|flesh|fill|finish|complete|generate)\b/i;
 
 /** What a page or an image holds about itself: filling these in is no page building (#2749). */
 const FIELDS = /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)(?:[ -]preview)?[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
-/** Where a verb's object ends: what follows says where, from what, or what else. */
-const OBJECT_END = /[.;:!?\n()]|\s[-–—]\s|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
+/** Where a verb's object ends: what follows says where, from what, what else, or what to do next. */
+const OBJECT_END = /[.;:!?\n()]|\s[-–—]\s|\bthen\b|(?:,|\band\b)(?=\s*(?:(?:also|please)\s+)?(?:build|flesh|fill|finish|complete|generate|create|make|write|add)\b)|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
 /** The words in an object that mean page content, besides a page's own name. */
 const PAGE_WORDS = /\b(?:pages?|sections?|content|copy|body|site|website)\b/gi;
 
@@ -48,15 +48,26 @@ function objectOf(after: string, pages: PageDoc[]): 'page' | 'fields' | 'none' {
 
 /**
  * Whether any build verb asks for page work. Filling in fields is none (#2749), and beside such a verb neither is one
- * that only describes ("a description that explains how we build kitchens").
+ * that only describes ("how we build kitchens", "so each page is complete") or is part of a page's name.
  */
 function asksToBuild(request: string, pages: PageDoc[]): boolean {
+  const titles = pages.filter((p) => /\s/.test(p.title) && BUILD_INTENT.test(p.title)).map((p) => p.title.toLowerCase());
+  const inTitle = (at: number) => titles.some((t) => {
+    const from = request.toLowerCase().lastIndexOf(t, at);
+    return from >= 0 && at < from + t.length;
+  });
   const verbs = [...request.matchAll(new RegExp(BUILD_INTENT, 'gi'))].map((m) => ({
-    object: objectOf(request.slice(m.index + m[0].length), pages),
-    narrated: /\b(?:we|they|i|that|which|who)\s+$/i.test(request.slice(0, m.index))
+    at: m.index,
+    before: request.slice(0, m.index),
+    object: objectOf(request.slice(m.index + m[0].length), pages)
   }));
   if (!verbs.some((v) => v.object === 'fields')) return verbs.length > 0;
-  return verbs.some((v) => v.object === 'page' && !v.narrated);
+  return verbs.some(({ at, before, object }) => {
+    if (object === 'fields' || inTitle(at)) return false;
+    // With nothing named after it, only an instruction counts ("Please flesh out.").
+    if (object === 'none') return /(?:^|[.;:!?\n,]|\b(?:please|then|and|also))\s*$/i.test(before);
+    return !/\b(?:that|which|who|how|what|why)(?:\s+(?:we|they|i))?\s+$/i.test(before);
+  });
 }
 
 /** No content yet: nothing at all, or only an opening section (a hero or page introduction). */
