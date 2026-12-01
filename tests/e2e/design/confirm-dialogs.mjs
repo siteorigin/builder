@@ -332,7 +332,7 @@ await titleField.press('Tab');
 await pause(400);
 
 // ---- Links followed in Preview, through the page's own click handling ----
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await frame.locator('html').waitFor();
 await pause(1200);
 const follow = (href) =>

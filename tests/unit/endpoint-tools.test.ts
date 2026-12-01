@@ -48,7 +48,7 @@ async function project() {
   dirs.push(dir);
   const s = await ProjectSession.create(dir, createStarterState('business', 'Solar', false));
   open.push(s);
-  // A local value the author typed in Site settings > Endpoints: never the model's to see.
+  // A local value the author typed in Site settings > Deployment and API endpoints > API endpoints: never the model's to see.
   writeFileSync(join(dir, '.env'), `CRM_KEY=${SECRET}\n`);
   return { dir, s };
 }

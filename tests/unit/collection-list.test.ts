@@ -16,6 +16,8 @@ import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { queryProblem } from '@engine/collection-sources';
 import { planSourceSync, syncOperations } from '../../src/main/sources/reconcile';
 import { DEFINE_COLLECTION_ARGS } from '@agent/collection-tools';
+import { collectionGrantRefusal } from '@shared/collection-grant';
+import { collectionsSummary } from '@agent/context';
 import { collectionsFromDocs, stateToDocs } from '../../src/main/project/documents';
 import { removeRendered, serverHtml } from './generated-site';
 
@@ -422,16 +424,27 @@ describe('a layout reading a list field', () => {
     expect(await serverHtml(files, 'entry-list-', 'src/routes/services/plastering/+page.svelte')).not.toContain('Questions answered here');
   });
 
-  it('is not bound to a placed section to show until one can (#2936), even one whose cells fit a list of photos', () => {
+  it("is bound to a placed section's list in the entry layout (#2936), each item field from the cell of its name", () => {
     let s = run(studio(), setFields({ faqs: FAQ, slides: { type: 'list', label: 'Slides', fields: { image: { type: 'image', label: 'Image' }, caption: { type: 'string', label: 'Caption' } } } }));
     const r = applyOperations(s, [{ type: 'node.insert', owner: SERVICES, parentId: null, componentId: 'media.carousel' }]);
     s = r.state;
     const carousel = r.results[0].nodeId as string;
-    expect(refusal(s, { type: 'node.setBinding', owner: SERVICES, nodeId: carousel, field: 'prop', prop: 'slides', binding: { $entry: 'field.slides' } })).toMatch(/“Slides” is a list of rows, which no placed section shows yet/);
-    // Written by hand, the binding is reported.
-    const hand = structuredClone(s);
-    (hand.collections.services.settings.template.nodes[carousel] as InstanceNode).props.slides = { $entry: 'field.slides' };
-    expect(validateState(hand).some((d) => d.message.includes('is a list of rows, which no placed section shows yet'))).toBe(true);
+    s = run(s, { type: 'node.setBinding', owner: SERVICES, nodeId: carousel, field: 'prop', prop: 'slides', binding: { $entry: 'field.slides' } });
+    expect((s.collections.services.settings.template.nodes[carousel] as InstanceNode).props.slides).toEqual({ $entry: 'field.slides', fields: { image: 'image', caption: 'caption' } });
+    expect(errors(s)).toEqual([]);
+  });
+
+  it('is not shown by a section repeated in a collection loop, and one written by hand is reported', () => {
+    const s = studio();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const box = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, primitive: 'container' }]);
+    const r = applyOperations(box.state, [{ type: 'node.insert', owner: home, parentId: box.results[0].nodeId as string, primitive: 'repeat', query: { collectionId: 'services' } }]);
+    const f = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: r.results[0].nodeId as string, componentId: 'faq.list' }]);
+    const faq = f.results[0].nodeId as string;
+    expect(refusal(f.state, { type: 'node.setBinding', owner: home, nodeId: faq, field: 'prop', prop: 'items', binding: { $item: 'field.faqs' } })).toMatch(/“Questions” is a list of rows, which a section shows only in the collection's entry layout/);
+    const hand = structuredClone(f.state);
+    (hand.pages[s.site.homePageId].nodes[faq] as InstanceNode).props.items = { $item: 'field.faqs' };
+    expect(validateState(hand).some((d) => d.nodeId === faq && d.message.includes("which a section shows only in the collection's entry layout"))).toBe(true);
   });
 });
 
@@ -466,6 +479,7 @@ describe('the rest of the site and a list field, until each can use one', () => 
 });
 
 describe('the assistant and a list field', () => {
+  /** A host that applies as the project does, holding every batch to its grant. */
   function host(start: ProjectState) {
     let state = start;
     let revision = 1;
@@ -473,11 +487,14 @@ describe('the assistant and a list field', () => {
       state: () => state,
       revision: () => revision,
       diagnostics: () => [],
-      apply: async (ops) => {
+      apply: async (ops, _rev, _label, _id, opts) => {
         try {
-          state = applyOperations(state, ops).state;
+          const refused = opts?.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, state.collections) : null;
+          if (refused) return { ok: false, revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          const r = applyOperations(state, ops);
+          state = r.state;
           revision++;
-          return { ok: true, revision, results: [] };
+          return { ok: true, revision, results: r.results };
         } catch (e) {
           return { ok: false, revision, error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true } };
         }
@@ -490,28 +507,323 @@ describe('the assistant and a list field', () => {
     return { h, now: () => state };
   }
   const tool = (h: ToolHost, name: string, args: unknown) => executeTool(name, JSON.stringify(args), h, `call_${name}`);
+  type Cell = { field: string; value: unknown; clipped?: true; editorOnly?: true };
+  type Shown = { id: string; cells: Cell[] };
+  const cell = (r: Shown, field: string) => r.cells.find((c) => c.field === field)?.value;
+  const upsert = (h: ToolHost, entryId: string, value: unknown) => tool(h, 'upsert_collection_entry', { collectionId: 'services', entryId, values: [{ field: 'faqs', value }] });
+  const read = async (h: ToolHost, args: Record<string, unknown> = {}) => (await tool(h, 'read_collection_entry', { collectionId: 'services', entryId: 'en_paint', ...args })).content as unknown as Record<string, unknown>;
+  const text = (r: unknown) => JSON.stringify(r).replace(/\\"/g, '"');
 
-  it("reads a list as the author's to edit, and never writes or clears its rows (#2941)", async () => {
-    const { h, now } = host(studio());
-    const read = (await tool(h, 'read_collection_entry', { collectionId: 'services', entryId: 'en_paint' })).content as unknown as { values: Array<{ field: string; value: unknown; editorOnly?: true }> };
-    expect(read.values.find((v) => v.field === 'faqs')).toEqual({ field: 'faqs', value: null, editorOnly: true });
-    for (const value of [null, 'Q']) {
-      const write = await tool(h, 'upsert_collection_entry', { collectionId: 'services', entryId: 'en_paint', values: [{ field: 'faqs', value }] });
-      expect(write.ok, JSON.stringify(value)).toBe(false);
-      expect(JSON.stringify(write)).toMatch(/is a list field: its rows are the author's to edit in Content/);
-    }
-    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'services', entryId: 'en_paint', values: [{ field: 'faqs', value: [{ question: 'Q' }] }] })).ok).toBe(false);
-    expect(rows(now())).toEqual(rows(studio()));
+  describe('define_collection', () => {
+    it('creates a list field with typed single-value cells, in the order sent', async () => {
+      const { h, now } = host(createStarterState('business', 'Harbour Studio', false));
+      const made = await tool(h, 'define_collection', {
+        action: 'create',
+        collectionId: 'products',
+        kind: 'structured',
+        fields: [
+          {
+            name: 'specs',
+            type: 'list',
+            label: 'Specifications',
+            itemLabel: 'Specification',
+            titleField: 'name',
+            min: 0,
+            max: 12,
+            cells: [
+              { name: 'name', type: 'string', label: 'Name', required: true },
+              { name: 'value', type: 'string' },
+              { name: 'unit', type: 'enum', options: ['mm', 'kg'] },
+              { name: 'datasheet', type: 'link' }
+            ]
+          }
+        ]
+      });
+      expect(made.ok, text(made)).toBe(true);
+      const f = now().collections.products.settings.fields.specs;
+      expect(f).toMatchObject({ type: 'list', label: 'Specifications', itemLabel: 'Specification', titleField: 'name', max: 12, default: [] });
+      expect(f.type === 'list' && Object.keys(f.fields)).toEqual(['name', 'value', 'unit', 'datasheet']);
+      expect(f.type === 'list' && f.fields.name).toMatchObject({ type: 'string', label: 'Name', required: true });
+      expect(f.type === 'list' && f.fields.unit).toMatchObject({ type: 'enum', options: [{ value: 'mm' }, { value: 'kg' }] });
+      expect(errors(now())).toEqual([]);
+    });
+
+    it('says what is wrong with a list field before anything is applied', async () => {
+      const { h, now } = host(studio());
+      const before = now();
+      const define = (field: Record<string, unknown>) => tool(h, 'define_collection', { action: 'update', collectionId: 'services', fields: [{ name: 'steps', type: 'list', ...field }] });
+      for (const [field, message] of [
+        [{}, /a list field needs its cells/],
+        [{ cells: [{ name: 'a', type: 'enum' }] }, /an enum cell needs its options/],
+        [{ cells: [{ name: 'a', type: 'string', options: ['x'] }] }, /only an enum cell has options/],
+        [{ cells: [{ name: 'a', type: 'string' }, { name: 'a', type: 'number' }] }, /“a” is listed twice/]
+      ] as const) {
+        const r = await define(field);
+        expect(r.ok, text(field)).toBe(false);
+        expect(text(r), text(field)).toMatch(message);
+      }
+      // A cell is a single value: no list, gallery or reference inside a row.
+      expect(DEFINE_COLLECTION_ARGS.safeParse({ action: 'update', collectionId: 'services', fields: [{ name: 'steps', type: 'list', cells: [{ name: 'a', type: 'list' }] }] }).success).toBe(false);
+      // The engine's own checks come back as they are: a title that is not a cell, a row count past the field's.
+      expect(text(await define({ titleField: 'nope', cells: [{ name: 'a', type: 'string' }] }))).toMatch(/titleField "nope" is not one of its fields/);
+      const other = await tool(h, 'define_collection', { action: 'update', collectionId: 'services', fields: [{ name: 'note', type: 'string', cells: [{ name: 'a', type: 'string' }] }] });
+      expect(text(other)).toMatch(/only a list field has itemLabel, titleField, min, max and cells/);
+      expect(now()).toBe(before);
+    });
+
+    it('adds cells and relabels a list it has, keeping every row and its ID, and never retypes or removes a cell', async () => {
+      const { h, now } = host(studio());
+      const ids = rows(now()).map((r) => r.id);
+      const r = await tool(h, 'define_collection', {
+        action: 'update',
+        collectionId: 'services',
+        fields: [{ name: 'faqs', type: 'list', label: 'Common questions', itemLabel: 'FAQ', max: 6, cells: [{ name: 'question', type: 'string', label: 'The question' }, { name: 'level', type: 'enum', options: ['expert'] }, { name: 'source', type: 'string', label: 'Source' }] }]
+      });
+      expect(r.ok, text(r)).toBe(true);
+      const f = now().collections.services.settings.fields.faqs;
+      expect(f).toMatchObject({ label: 'Common questions', itemLabel: 'FAQ', max: 6, titleField: 'question' });
+      expect(f.type === 'list' && Object.keys(f.fields)).toEqual(['question', 'answer', 'minutes', 'level', 'free', 'photo', 'guide', 'clip', 'source']);
+      expect(f.type === 'list' && f.fields.question.label).toBe('The question');
+      expect(f.type === 'list' && f.fields.level).toMatchObject({ options: [{ value: 'basic' }, { value: 'advanced' }, { value: 'expert' }] });
+      expect(rows(now()).map((x) => x.id)).toEqual(ids);
+      expect(rows(now())[0]).toMatchObject({ question: 'What does it cost?', source: '' });
+      const retype = await tool(h, 'define_collection', { action: 'update', collectionId: 'services', fields: [{ name: 'faqs', type: 'list', cells: [{ name: 'minutes', type: 'string' }] }] });
+      expect(text(retype)).toMatch(/“minutes” is a number cell, and its type stays/);
+      const required = await tool(h, 'define_collection', { action: 'update', collectionId: 'services', fields: [{ name: 'faqs', type: 'list', cells: [{ name: 'question', type: 'string', required: false }] }] });
+      expect(text(required)).toMatch(/is required, and that stays/);
+      const tooFew = await tool(h, 'define_collection', { action: 'update', collectionId: 'services', fields: [{ name: 'faqs', type: 'list', max: 1 }] });
+      expect(tooFew.ok).toBe(false);
+      expect(text(tooFew)).toMatch(/at most 1 row/);
+    });
+
+    it('holds a list to what a call may change of it: no cell goes, none changes kind, nothing else of the field moves', () => {
+      const s = studio();
+      const was = s.collections.services.settings.fields.faqs as unknown as Record<string, unknown> & { fields: Record<string, Record<string, unknown>> };
+      const grant = { kind: 'schema', action: 'update', collectionId: 'services' } as const;
+      const refused = (faqs: unknown) => collectionGrantRefusal([setFields({ faqs })], grant, s.collections);
+      const next = (change: (f: typeof was) => void) => {
+        const f = structuredClone(was);
+        change(f);
+        return f;
+      };
+      expect(refused(next((f) => (f.fields.extra = { type: 'string', label: 'Extra', default: '' })))).toBeNull();
+      expect(refused(next((f) => Object.assign(f, { label: 'Other', itemLabel: 'FAQ', max: 6, titleField: 'answer' })))).toBeNull();
+      expect(refused(next((f) => delete f.fields.clip))).toMatch(/never removes a cell of a list: “faqs” would lose “clip”/);
+      expect(refused(next((f) => (f.fields.minutes = { ...f.fields.minutes, type: 'string' })))).toMatch(/never changes a cell’s type/);
+      expect(refused(next((f) => (f.fields.minutes = { ...f.fields.minutes, min: 5 })))).toMatch(/changes no more of “minutes” in “faqs” than its label and its choices/);
+      expect(refused(next((f) => (f.description = 'x')))).toMatch(/changes no more of the list “faqs” than/);
+      const [first, ...others] = Object.entries(was.fields);
+      const added = { type: 'string', label: 'Extra', default: '' };
+      // New cells go after those it has: not between them, and not with the ones it has in another order.
+      expect(refused(next((f) => (f.fields = Object.fromEntries([first, ['extra', added], ...others]))))).toMatch(/only after those it has, which keep their order/);
+      expect(refused(next((f) => (f.fields = Object.fromEntries([others[0], first, ...others.slice(1)]))))).toMatch(/only after those it has, which keep their order/);
+      expect(refused(next((f) => (f.fields = Object.fromEntries([...Object.entries(was.fields), ['extra', added]]))))).toBeNull();
+    });
+
+    it('shows a list as its cells in read_project, with nothing marked for the editor only', () => {
+      const f = collectionsSummary(studio())[0].fields!.find((x) => x.name === 'faqs')!;
+      expect(f).toMatchObject({ type: 'list', itemLabel: 'Question', titleField: 'question', max: 4 });
+      expect(f).not.toHaveProperty('editorOnly');
+      expect((f as unknown as { cells: Array<{ name: string; type: string; options?: string[] }> }).cells.map((c) => [c.name, c.type])).toEqual([['question', 'string'], ['answer', 'richtext'], ['minutes', 'number'], ['level', 'enum'], ['free', 'boolean'], ['photo', 'image'], ['guide', 'link'], ['clip', 'audio']]);
+      expect((f as unknown as { cells: Array<{ name: string; options?: string[] }> }).cells.find((c) => c.name === 'level')!.options).toEqual(['basic', 'advanced']);
+    });
+
+    it('offers a list field to define, and still no list inside a row', () => {
+      const tools = toolsForRun({ state: studio(), selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 100000 }, codeEnabled: false, definitionOps: true }).tools;
+      const define = JSON.stringify(tools.find((t) => t.name === 'define_collection')!.parameters);
+      expect(define).toContain('"list"');
+      expect(DEFINE_COLLECTION_ARGS.safeParse({ action: 'create', collectionId: 'faqs', fields: [{ name: 'steps', type: 'list', cells: [{ name: 'step', type: 'string' }] }] }).success).toBe(true);
+    });
   });
 
+  describe('read_collection_entry', () => {
 
-  it('is not offered a list field to define until its tools can write one (#2941)', () => {
-    const s = studio();
-    const tools = toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 100000 }, codeEnabled: false, definitionOps: true }).tools;
-    const define = JSON.stringify(tools.find((t) => t.name === 'define_collection')!.parameters);
-    const kinds = /"type":\{"type":"string","enum":(\[[^\]]*\])/.exec(define)?.[1];
-    expect(kinds && JSON.parse(kinds)).toEqual(['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio']);
-    expect(DEFINE_COLLECTION_ARGS.safeParse({ action: 'create', collectionId: 'faqs', fields: [{ name: 'steps', type: 'list' }] }).success).toBe(false);
-    expect(DEFINE_COLLECTION_ARGS.safeParse({ action: 'create', collectionId: 'faqs', fields: [{ name: 'photos', type: 'gallery' }] }).success).toBe(true);
+    it("shows an entry's rows with their IDs and cells, and how many it has", async () => {
+      const { h } = host(studio());
+      const values = (await read(h)).values as Array<{ field: string; value: Shown[]; total?: number; clipped?: true }>;
+      const faqs = values.find((v) => v.field === 'faqs')!;
+      expect(faqs).toMatchObject({ total: 2 });
+      expect(faqs.clipped).toBeUndefined();
+      expect(faqs.value.map((r) => r.id)).toEqual(['i_cost', 'i_time']);
+      const first = faqs.value[0];
+      expect(cell(first, 'question')).toBe('What does it cost?');
+      expect(cell(first, 'answer')).toBe('It depends on the size.');
+      expect(cell(first, 'photo')).toBe('a_room');
+      expect(cell(first, 'guide')).toBe('document:d_guide');
+      expect(cell(first, 'free')).toBe(true);
+      expect(cell(first, 'level')).toBe('basic');
+      // A row that left cells out reads them at their defaults.
+      expect(cell(faqs.value[1], 'minutes')).toBe(0);
+      // An entry with no rows says so.
+      const none = (((await read(h, { entryId: 'en_plaster' })).values ?? []) as Array<{ field: string }>).find((v) => v.field === 'faqs');
+      expect(none).toBeUndefined();
+    });
+
+    it('reads a long list a part at a time, with its total and where to go on, as a gallery does', async () => {
+      const long = Array.from({ length: 20 }, (_, i) => ({ id: `i_r${i}`, question: `Question ${i} ${'q'.repeat(400)}` }));
+      const { h } = host(run(studio(), { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: long.slice(0, 4) } } as EditOperation, setFields({ faqs: { ...FAQ, max: 20 } })));
+      const { h: h2 } = host(run(studio(), setFields({ faqs: { ...FAQ, max: 20 } }), { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: long } } as EditOperation));
+      void h;
+      const entry = (await read(h2)).values as Array<{ field: string; value: Shown[]; total: number; clipped?: true }>;
+      const summary = entry.find((v) => v.field === 'faqs')!;
+      expect(summary.total).toBe(20);
+      expect(summary.clipped).toBe(true);
+      expect(summary.value.length).toBeLessThan(20);
+      expect(JSON.stringify(summary.value).length).toBeLessThanOrEqual(2000);
+      const seen: string[] = [];
+      let offset: number | null = 0;
+      let parts = 0;
+      while (offset !== null) {
+        const part = (await read(h2, { field: 'faqs', offset })) as { total: number; offset: number; next: number | null; value: Shown[]; type: string };
+        expect(part).toMatchObject({ type: 'list', total: 20, offset });
+        expect(JSON.stringify(part.value).length).toBeLessThanOrEqual(8000);
+        seen.push(...part.value.map((r) => r.id));
+        offset = part.next;
+        parts++;
+      }
+      expect(parts).toBeGreaterThan(1);
+      expect(seen).toEqual(long.map((r) => r.id));
+      // limit holds a part to that many rows, and a page past the end is empty.
+      const two = (await read(h2, { field: 'faqs', offset: 3, limit: 2 })) as { next: number | null; value: Shown[] };
+      expect(two.value.map((r) => r.id)).toEqual(['i_r3', 'i_r4']);
+      expect(two.next).toBe(5);
+      expect(await read(h2, { field: 'faqs', offset: 99 })).toMatchObject({ total: 20, offset: 20, next: null, value: [] });
+    });
+
+    it('cuts a long text cell short and says so, and marks a link only the editor can write', async () => {
+      const long = 'x'.repeat(3000);
+      let s = run(studio(), { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_cost', question: 'Q', answer: long }] } } as EditOperation);
+      s = structuredClone(s);
+      // A link to a section of an entry is one no write makes.
+      (s.collections.services.entries.en_paint.values.faqs as ListItem[])[0].guide = { type: 'entry', target: 'en_plaster', anchor: 'top' } as never;
+      const { h } = host(s);
+      const part = (await read(h, { field: 'faqs' })) as { value: Shown[] };
+      const q = part.value[0].cells.find((c) => c.field === 'answer')!;
+      expect(q.clipped).toBe(true);
+      expect((q.value as string).length).toBeLessThan(1100);
+      expect(part.value[0].cells.find((c) => c.field === 'guide')).toMatchObject({ value: null, editorOnly: true });
+    });
+  });
+
+  describe('upsert_collection_entry', () => {
+    it('writes rows in order with an ID for each new one, and keeps those it is sent by ID', async () => {
+      const { h, now } = host(studio());
+      const w = await upsert(h, 'en_plaster', [
+        { cells: [{ field: 'question', value: 'Do you plaster ceilings?' }, { field: 'minutes', value: 90 }, { field: 'level', value: 'advanced' }, { field: 'free', value: true }, { field: 'photo', value: 'a_room' }, { field: 'guide', value: 'document:d_guide' }, { field: 'answer', value: 'Yes, **all** of them.' }] },
+        { id: 'i_second', cells: [{ field: 'question', value: 'Second?' }] }
+      ]);
+      expect(w.ok, text(w)).toBe(true);
+      const stored = rows(now(), 'en_plaster');
+      expect(stored.map((r) => r.question)).toEqual(['Do you plaster ceilings?', 'Second?']);
+      expect(stored[0].id).toMatch(/^i_[A-Za-z0-9]+$/);
+      expect(stored[1].id).toBe('i_second');
+      expect(stored[0]).toMatchObject({ minutes: 90, level: 'advanced', free: true, photo: { assetId: 'a_room' }, guide: { type: 'document', target: 'd_guide' } });
+      expect(stored[1]).toMatchObject({ minutes: 0, level: 'basic', free: false });
+      expect(errors(now())).toEqual([]);
+    });
+
+    it('edits one cell of a row without touching the others, and reorders by ID alone', async () => {
+      const { h, now } = host(studio());
+      const before = structuredClone(rows(now()));
+      const edit = await upsert(h, 'en_paint', [{ id: 'i_cost', cells: [{ field: 'question', value: 'What is the price?' }] }, { id: 'i_time' }]);
+      expect(edit.ok, text(edit)).toBe(true);
+      expect(rows(now())[0]).toEqual({ ...before[0], question: 'What is the price?' });
+      expect(rows(now())[1]).toEqual(before[1]);
+      // A picture sent as it was read keeps its description; a null cell stays as it is.
+      const kept = structuredClone(now());
+      const again = await upsert(h, 'en_paint', [{ id: 'i_time' }, { id: 'i_cost', cells: [{ field: 'photo', value: 'a_room' }, { field: 'answer', value: null }] }]);
+      expect(again.ok, text(again)).toBe(true);
+      expect(rows(now()).map((r) => r.id)).toEqual(['i_time', 'i_cost']);
+      expect(rows(now())[1]).toEqual(rows(kept)[0]);
+    });
+
+    it('keeps a picture’s own description while it is the same picture', async () => {
+      const s = run(studio(), { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_cost', question: 'Q', photo: { assetId: 'a_room', alt: 'A fresh blue room' } }] } } as EditOperation);
+      const { h, now } = host(s);
+      expect((await upsert(h, 'en_paint', [{ id: 'i_cost', cells: [{ field: 'photo', value: 'a_room' }, { field: 'question', value: 'Q2' }] }])).ok).toBe(true);
+      expect(rows(now())[0].photo).toMatchObject({ assetId: 'a_room', alt: 'A fresh blue room' });
+    });
+
+    it('clears the rows with [], goes back to none with null, and drops a row by leaving it out', async () => {
+      const { h, now } = host(studio());
+      expect((await upsert(h, 'en_paint', [{ id: 'i_time' }])).ok).toBe(true);
+      expect(rows(now()).map((r) => r.id)).toEqual(['i_time']);
+      expect((await upsert(h, 'en_paint', [])).ok).toBe(true);
+      expect(rows(now())).toEqual([]);
+      expect((await upsert(h, 'en_paint', [{ cells: [{ field: 'question', value: 'Q' }] }])).ok).toBe(true);
+      expect((await upsert(h, 'en_paint', null)).ok).toBe(true);
+      expect(rows(now()) ?? []).toEqual([]);
+    });
+
+    it('refuses what is wrong with a row, names it, and changes nothing', async () => {
+      const { h, now } = host(studio());
+      const before = now();
+      const Q = { field: 'question', value: 'Q' };
+      const bad: Array<[unknown, RegExp]> = [
+        [[{ cells: [{ field: 'nope', value: 'x' }] }], /rows have the cells question, answer, minutes, level, free, photo, guide, clip, not "nope"/],
+        [[{ cells: [Q, { field: 'minutes', value: 'lots' }] }], /faqs\.minutes.*is a number field: send a number/],
+        [[{ cells: [Q, { field: 'level', value: 'expert' }] }], /must be one of basic, advanced/],
+        [[{ cells: [Q, { field: 'photo', value: 'a_missing' }] }], /a_missing/],
+        [[{ cells: [{ field: 'question', value: 'a' }, { field: 'question', value: 'b' }] }], /“question” is sent twice in one row/],
+        [[{ id: 'i_x' }, { id: 'i_x' }], /the row "i_x" is sent twice/],
+        [[{ id: 'bad id!' }], /is not a row ID/],
+        [[{ cells: [Q, { field: 'free', value: 'yes' }] }], /faqs\.free.*is a boolean field: send true or false/],
+        [[{ cells: [Q, { field: 'guide', value: { link: ' ' } }] }], /send an address/],
+        [Array.from({ length: 5 }, () => ({})), /at most 4 rows/],
+        ['Q', /is a list field: send every row in order/],
+        [[{ cells: [{ field: 'question', value: '' }] }], /Question 1 → Question is required/]
+      ];
+      for (const [value, message] of bad) {
+        const r = await upsert(h, 'en_paint', value);
+        expect(r.ok, text(value)).toBe(false);
+        expect(text(r), text(value)).toMatch(message);
+      }
+      expect(now()).toBe(before);
+    });
+
+    it('keeps a long cell when it is sent back as it was read, and replaces it when it is sent whole', async () => {
+      const long = 'x'.repeat(3000);
+      const { h, now } = host(run(studio(), { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_cost', question: 'Q', answer: long }] } } as EditOperation));
+      const cells = ((await read(h, { field: 'faqs' })) as unknown as { value: Shown[] }).value[0].cells;
+      const preview = cells.find((c) => c.field === 'answer')!;
+      expect(preview.clipped).toBe(true);
+      const echoed = await upsert(h, 'en_paint', [{ id: 'i_cost', cells: [{ field: 'question', value: 'Q2' }, { field: 'answer', value: preview.value }] }]);
+      expect(echoed.ok, text(echoed)).toBe(true);
+      expect(JSON.stringify(rows(now())[0].answer)).toContain(long);
+      expect(rows(now())[0].question).toBe('Q2');
+      expect((await upsert(h, 'en_paint', [{ id: 'i_cost', cells: [{ field: 'answer', value: 'Short now.' }] }])).ok).toBe(true);
+      expect(JSON.stringify(rows(now())[0].answer)).not.toContain('xxx');
+    });
+
+    it('never takes a photo for a row, nor a row for a photo', async () => {
+      const { h, now } = host(studio());
+      const before = now();
+      const photo = await upsert(h, 'en_paint', [{ assetId: 'a_room' }]);
+      expect(photo.ok).toBe(false);
+      expect(text(photo)).toMatch(/is a list field: send every row in order/);
+      expect(now()).toBe(before);
+    });
+
+    it('refuses to go back to no rows while the list needs some', async () => {
+      const { h, now } = host(run(studio(), setFields({ faqs: { ...FAQ, min: 1 } })));
+      const r = await upsert(h, 'en_paint', null);
+      expect(r.ok).toBe(false);
+      expect(text(r)).toMatch(/needs at least 1 row/);
+      const few = await upsert(h, 'en_paint', []);
+      expect(few.ok).toBe(false);
+      expect(text(few)).toMatch(/at least 1 row/);
+      expect(rows(now()).length).toBe(2);
+    });
+
+    it('writes the rows of two entries in one turn, and one undo group holds both', async () => {
+      const { h, now } = host(studio());
+      const a = await upsert(h, 'en_plaster', [{ cells: [{ field: 'question', value: 'One' }] }]);
+      const b = await upsert(h, 'en_paint', [{ id: 'i_time', cells: [{ field: 'question', value: 'Two' }] }, { id: 'i_cost' }]);
+      expect(a.ok && b.ok).toBe(true);
+      expect(rows(now(), 'en_plaster').map((r) => r.question)).toEqual(['One']);
+      expect(rows(now()).map((r) => [r.id, r.question])).toEqual([['i_time', 'Two'], ['i_cost', 'What does it cost?']]);
+      // Each call is one entry.update op, which a turn's history group takes as one step.
+      expect((a as unknown as { ops: Array<{ type: string }> }).ops.map((o) => o.type)).toEqual(['entry.update']);
+    });
   });
 });

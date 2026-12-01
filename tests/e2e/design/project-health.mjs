@@ -120,7 +120,7 @@ const pageNamed = (snap, title) => {
   return p;
 };
 const openHealth = async () => {
-  await win.locator('.status-bar button[title^="Project health:"]').click();
+  await win.locator('.status-bar button.problems').click();
   await win.locator('.modal').first().waitFor();
   await pause(350);
 };

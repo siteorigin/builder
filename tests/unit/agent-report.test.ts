@@ -104,8 +104,8 @@ describe('change descriptions', () => {
     const { changes } = run(state, [() => [{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }]]);
     // Each in its own entry, opening its own section of Site styles.
     expect(changes.map((c) => [c.label, c.view])).toEqual([
-      ['Changed the site integrations', { kind: 'siteStyles', section: 'site-integrations' }],
-      ['Changed the site search engine verification', { kind: 'siteStyles', section: 'site-verification' }]
+      ['Changed the site integrations', { kind: 'siteSettings', group: 'code', section: 'site-integrations' }],
+      ['Changed the site search engine verification', { kind: 'siteSettings', group: 'visibility', section: 'site-verification' }]
     ]);
     // Each named only when it changed.
     expect(run(state, [() => [{ type: 'site.update', verification: { bing: '0123456789ABCDEF0123456789ABCDEF' } }]]).changes.map((c) => c.label)).toEqual(['Changed the site search engine verification']);
@@ -394,15 +394,16 @@ describe('change descriptions', () => {
     // Site details is one entry, in Site settings at the first field changed (#2894); the other site settings one entry
     // for each section of Site styles they are in; the header menu order has none.
     expect(viewOf(/^Changed the site name and language$/)).toEqual({ kind: 'siteSettings', group: 'details', field: 'name' });
-    expect(viewOf(/^Changed the site llms\.txt$/)).toEqual({ kind: 'siteStyles', section: 'site-agents' });
+    expect(viewOf(/^Changed the site llms\.txt$/)).toEqual({ kind: 'siteSettings', group: 'visibility', section: 'site-agents' });
     expect(after.site.crawlerPolicy).toMatchObject({ preset: 'block-ai-training' });
-    expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteStyles', section: 'site-crawlers' });
-    expect(viewOf(/^Changed the site search service$/)).toEqual({ kind: 'siteStyles', section: 'site-search' });
-    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteStyles', section: 'site-visitor-text' });
-    expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteStyles', section: 'site-code' });
+    expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteSettings', group: 'visibility', section: 'site-crawlers' });
+    expect(viewOf(/^Changed the site search service$/)).toEqual({ kind: 'siteSettings', group: 'search', section: 'site-search' });
+    // The not-found wording is edited under Not-found page.
+    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteSettings', group: 'text', section: 'site-not-found' });
+    expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteSettings', group: 'code', section: 'site-code' });
     expect(viewOf(/^Changed the site header menu order$/)).toBeUndefined();
-    expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
-    expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
+    expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
+    expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
     expect(viewOf(/^Changed the details of “Office” in the library$/)).toEqual({ kind: 'assets', assetId: 'as_office' });
     // At its field in Site settings' Project group (#2897): the summary here.
     expect(viewOf(/^Changed the project brief$/)).toEqual({ kind: 'brief', field: 'description' });

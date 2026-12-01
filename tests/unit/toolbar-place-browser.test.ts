@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { hoverTip } from './app-tip';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://toolbar-place.test';
@@ -115,7 +116,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await set({ templateMode });
     expect(await place()).toBe(title);
     expect(await homeGlyphs()).toBe(0);
-    expect(await page.locator('.toolbar-page').getAttribute('title')).toBe(`${title}: switch page`);
+    expect(await page.locator('.toolbar-page').getAttribute('title')).toBeNull();
+    expect(await hoverTip(page, page.locator('.toolbar-page'))).toEqual({ name: title, keys: [], state: 'Switch page' });
     expect(await page.getByRole('button', { name: new RegExp(`${title}$`) }).count()).toBe(1);
     await set({ templateMode: null });
     expect(await place()).toBe(home);
@@ -137,20 +139,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     // Nothing published to it yet: the export is still the measure.
     await patch({ publishStatus: status('never'), unexported: exported });
     expect(await page.getByTestId('publish-state').getAttribute('data-state')).toBe('never');
-    expect(await page.getByTestId('publish-state').getAttribute('title')).toContain('Never published. Netlify: https://books.example/.');
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet');
+    expect(await page.getByTestId('publish-state').getAttribute('title')).toBeNull();
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Never published. Netlify: https://books.example/.');
+    expect((await hoverTip(page, page.getByTestId('publish-state'))).name).toContain('Never published. Netlify: https://books.example/.');
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet. Publish your website');
 
     // Published since: what the export left out no longer counts.
     await patch({ publishStatus: status('live', AT) });
-    expect(await page.getByTestId('publish-state').getAttribute('title')).toMatch(/^Live\. Netlify: https:\/\/books\.example\/\. Last published /);
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toMatch(/^Live\. Netlify: https:\/\/books\.example\/\. Last published /);
     expect(await button.getAttribute('data-unexported')).toBeNull();
 
     await patch({ publishStatus: status('changes', AT), unexported: null });
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet');
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet. Publish your website');
 
     await patch({ publishStatus: { ...status('changes', AT), by: 'git', host: 'Git', branch: 'main', address: 'https://git.example/site.git' }, unexported: null });
-    expect(await page.getByTestId('publish-state').getAttribute('title')).toContain('Git repository https://git.example/site.git, branch main, which your host builds from.');
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet');
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Git repository https://git.example/site.git, branch main, which your host builds from.');
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet. Publish your website');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
   });
@@ -165,8 +169,9 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     });
     expect(await button.getAttribute('data-unexported')).toBe('true');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
-    expect(await button.getAttribute('title')).toMatch(/^Website changes not exported yet\. Publish your website/);
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet');
+    expect(await button.getAttribute('title')).toBeNull();
+    expect(await hoverTip(page, button)).toEqual({ name: null, keys: ['⌘E'], state: 'Website changes not exported yet. Publish your website' });
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet. Publish your website');
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
     await page.evaluate(() => {
       const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
@@ -174,8 +179,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     });
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
     expect(await button.getAttribute('data-unexported')).toBeNull();
-    expect(await button.getAttribute('aria-description')).toBeNull();
-    expect(await button.getAttribute('title')).toMatch(/^Publish your website/);
+    expect(await hoverTip(page, button)).toEqual({ name: null, keys: ['⌘E'], state: 'Publish your website' });
+    expect(await button.getAttribute('aria-description')).toBe('Publish your website');
   });
 
   it('names what covers a layout: the SEO view, a post previewed, or a component edited everywhere', async () => {

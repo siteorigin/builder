@@ -27,7 +27,7 @@ function Named({ name, tech }: { name: string; tech: string }) {
 }
 
 /**
- * Site styles' AI agents section: what the website offers AI agents beside its pages (see shared/llms.ts). The page
+ * Site settings' AI agents section: what the website offers AI agents beside its pages (see shared/llms.ts). The page
  * index's summary and its preview sit under the index's switch, the only setting they belong to; the other three
  * are written whether or not the index is. While Crawlers keeps AI search and AI assistants out, a note says so: the
  * index is then off unless the author turns it on, and those crawlers can't read any of these files.

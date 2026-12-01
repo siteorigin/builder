@@ -1,6 +1,6 @@
-import type { ChatChangeView, EditorDestination, SiteDetailsField, SiteStylesSection } from '@shared/api';
-import { isSiteDetailsField } from '@shared/site-settings';
-import { openProjectSettings, openSiteSettings } from './site-settings';
+import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
+import { isSiteDetailsField, SITE_SETTINGS_SECTION_NAMES } from '@shared/site-settings';
+import { openProjectSettings, openSiteSettings, SITE_SECTION_CONTROLS, SITE_TYPE_CONTROL, siteSectionShown } from './site-settings';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -13,30 +13,9 @@ import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, 
 import { formDestinationField } from './destinations';
 import { treeFor } from './model';
 import { showAsset, showLibrary } from './place';
-import { runsOnNode } from '@shared/deploy-target';
 import { showProjectTasks } from './project-tasks';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
-
-/**
- * The section of Site styles each site field still there is in, and the control it is reached by (see SiteStyles).
- * Site details' fields are in Site settings (lib/site-settings, #2894).
- */
-const SITE_FIELDS: Record<Exclude<Extract<EditorDestination, { kind: 'site' }>['field'], SiteDetailsField>, { section: string; focus: string }> = {
-  privacyConsent: { section: 'site-integrations', focus: '#site-privacy-consent' },
-  llmsTxt: { section: 'site-agents', focus: '#site-llms-txt' },
-  webmcp: { section: 'site-agents', focus: '#site-webmcp' },
-  noindex: { section: 'site-visibility', focus: '#site-noindex' },
-  // The chosen mode's option: the radio group's one tab stop.
-  visibility: { section: 'site-visibility', focus: '#site-visibility-mode [aria-checked="true"]' },
-  crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
-  // The first redirect with a problem, by its Edit button.
-  redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
-  search: { section: 'site-search', focus: '#site-search-endpoint' },
-  notFound: { section: 'site-not-found', focus: '#site-not-found-preview' },
-  headCode: { section: 'site-code', focus: '#site-head-code' },
-  verification: { section: 'site-verification', focus: '#site-verification-google' }
-};
 
 /** The control each Search & sharing field of a page is reached by (see the page Inspector). */
 const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string> = {
@@ -78,8 +57,8 @@ export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
 /**
  * Take the author to where a Project health finding, an SEO finding or an export note is fixed, closing the dialog that named it.
  * A contact form is selected where it is (its page, a page showing the shared header or footer, its collection's
- * layout, or its component in Component Studio) with Content open and the setting it needs focused; a Site details
- * setting opens Site settings at its field, another site setting Site styles with its section expanded and its field focused, and a colour pair Colors, in its palette. A form that has gone since is said, and nothing
+ * layout, or its component in Component Studio) with Content open and the setting it needs focused; a site setting
+ * opens Site settings at its group, with its section expanded and its field focused, and a colour pair Site styles' Colors, in its palette. A form that has gone since is said, and nothing
  * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the Pages view it was opened from.
  */
 export function openEditorDestination(dest: EditorDestination, sidebar: DestinationSidebar = 'layers') {
@@ -87,18 +66,14 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   const snap = s.snapshot;
   if (!snap) return;
   if (dest.kind === 'site') {
-    // A Site details field is in Site settings, focused there.
+    // A site setting is in Site settings, focused there: a Site details field in its group, another in its section.
     const field = dest.field;
     if (isSiteDetailsField(field)) return void openSiteSettings(field);
-    setState({ modal: null });
-    openSiteStyles();
-    // Site styles shows once the dock has switched to it: the field's section then opens, scrolls to the field and focuses it.
-    const { section, focus: control } = SITE_FIELDS[field];
+    const { section, focus: control } = SITE_SECTION_CONTROLS[field];
     // A named old address lands on its redirect's Edit, or with none kept yet, on Add redirect.
     const kept = dest.from !== undefined && (snap.state.site.redirects ?? []).some((r) => r.from === dest.from);
     const focus = dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';
-    requestAnimationFrame(() => openSection(section, { focus }));
-    return;
+    return void openSiteSettings(null, { section, control: focus });
   }
   if (dest.kind === 'siteSection') return void openSiteSection(dest.section);
   if (dest.kind === 'colors') {
@@ -158,28 +133,18 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
 }
 
-/** What each section reached by a `siteSection` destination is called, as its heading in Site styles says. */
-export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = { 'site-deployment': 'Deployment', 'site-endpoints': 'API endpoints' };
+/** What each section reached by a `siteSection` destination is called, as its heading in Site settings says. */
+export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = { 'site-deployment': SITE_SETTINGS_SECTION_NAMES['site-deployment'], 'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints'] };
 
 /**
- * Whether Site styles shows `section` now (see SiteStyles): API endpoints with Developer mode on, Deployment then or
- * for a site built as a Node.js server; neither for a guest in someone else's project.
- */
-export function siteSectionShown(section: Extract<EditorDestination, { kind: 'siteSection' }>['section'], s = getState()): boolean {
-  if (s.remote.phase === 'admitted') return false;
-  if (s.settings?.developerMode) return true;
-  return section === 'site-deployment' && !!s.snapshot && runsOnNode(s.snapshot.state.site);
-}
-
-/**
- * Open Deployment or API endpoints in Site styles (#2141), turning Developer mode on first when the section shows only
- * with it. A guest is told the section is the host's, and a project in Content mode that Site styles is held; neither
+ * Open Deployment or API endpoints in Site settings (#2141), turning Developer mode on first when the section shows only
+ * with it. A guest is told the section is the host's, and a project in Content mode that Site settings is held; neither
  * changes a setting or closes the dialog that asked. A setting that could not be saved is said, and nothing moves.
  */
 async function openSiteSection(section: Extract<EditorDestination, { kind: 'siteSection' }>['section']) {
   const s = getState();
   if (s.remote.phase === 'admitted') return toast(`${SITE_SECTION_NAMES[section]} is set on the project’s own computer.`, 'info');
-  if (contentMode(s.snapshot)) return toast(`Site styles are the site’s design. ${CONTENT_MODE_UNLOCK}`, 'info');
+  if (contentMode(s.snapshot)) return toast(`The site’s settings are part of how it is set up. ${CONTENT_MODE_UNLOCK}`, 'info');
   const opening = s.snapshot?.workspaceKey;
   const asked = s.modal;
   if (!siteSectionShown(section, s)) {
@@ -191,11 +156,9 @@ async function openSiteSection(section: Extract<EditorDestination, { kind: 'site
     // Another project opened, or the dialog that asked was closed or replaced, while the setting saved: nothing moves.
     const now = getState();
     if (now.snapshot?.workspaceKey !== opening || now.modal !== asked) return;
-    if (contentMode(now.snapshot)) return toast(`Site styles are the site’s design. ${CONTENT_MODE_UNLOCK}`, 'info');
   }
-  setState({ modal: null });
-  openSiteStyles();
-  requestAnimationFrame(() => openSection(section));
+  // Deployment lands on its Site type; API endpoints at their heading.
+  openSiteSettings(null, { section, ...(section === 'site-deployment' ? { control: SITE_TYPE_CONTROL } : {}) });
 }
 
 /** The sidebar view shown beside a selected element. */
@@ -212,8 +175,8 @@ const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {
 
 /**
  * Show where a site-level change from a result card is seen (see lib/result changeTarget), in the project it was
- * offered in: Site styles at its section, a colour in its palette, or another style's row; Assets at a file; or Site
- * settings' Project group at the brief's field or the handover note (#2897).
+ * offered in: Site styles at its section, a colour in its palette, or another style's row; Site settings at its group,
+ * section or field; Assets at a file; or Site settings' Project group at the brief's field or the handover note (#2897).
  */
 export function openChangeView(view: ChatChangeView, opening: string) {
   const snap = getState().snapshot;
@@ -222,29 +185,25 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   // The to-do list, shown in Notes & tasks (#1928, #2890).
   if (view.kind === 'tasks') return showProjectTasks(false);
   if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : showLibrary(opening);
-  // Site settings at the group, at the field the change named (#2894).
-  if (view.kind === 'siteSettings') return void openSiteSettings(view.field ?? null, { group: view.group, ...(view.field ? {} : { control: `#site-settings-${view.group}` }) });
+  // Site settings at the group, at the field or section the change named (#2894, #2896).
+  if (view.kind === 'siteSettings') {
+    const focus = view.section === 'site-deployment' && !view.field ? SITE_TYPE_CONTROL : undefined;
+    return void openSiteSettings(view.field ?? null, { group: view.group, ...(view.section ? { section: view.section } : {}), ...(focus ? { control: focus } : {}), ...(view.field || view.section ? {} : { control: `#site-settings-${view.group}` }) });
+  }
   // Colors shows one palette at a time: the change's own, at its colour.
   if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
   openSiteStyles();
-  // Deployment shows only where it can change (see SiteStyles): otherwise Site styles opens, and says why it is not there.
-  const s = getState();
-  const guest = s.remote.phase === 'admitted';
-  if (view.section === 'site-deployment' && (guest || (!s.settings?.developerMode && !runsOnNode(snap.state.site)))) {
-    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in App settings > General.', 'info');
-  }
   const control = STYLE_FOCUS[view.section];
   const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;
   requestAnimationFrame(() => openSection(view.section, focus ? { focus } : {}));
 }
 
 /**
- * Redirects in Site styles, as the command menu opens it (#1809): its section expanded, at a redirect being written,
+ * Redirects in Site settings, as the command menu opens it (#1809): its section expanded, at a redirect being written,
  * else at Add redirect, which a site with none still has. For Chat (#1937).
  */
 export function openRedirects() {
-  openSiteStyles();
-  requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }));
+  openSiteSettings(null, { section: 'site-redirects', control: '.so-redirect-form input, #site-redirects-add' });
 }
 
 /**

@@ -103,11 +103,11 @@ describe('Get started', () => {
     expect(firstStepsDone(written, record).heading).toBe(true);
   });
 
-  it('ticks name and colors for a new site name or a colour, not for spacing', () => {
+  it('ticks the brand color step for a colour, and not for the site name or spacing, which its own link does not reach', () => {
     const s = fresh();
     const record = recordOf(s);
     const renamed = applyOperations(s, [{ type: 'site.update', name: 'Harbour Lane Interiors' }]).state;
-    expect(firstStepsDone(renamed, record).style).toBe(true);
+    expect(firstStepsDone(renamed, record).style).toBe(false);
     const color = record.start.colorIds[0];
     const recolored = { ...s, tokens: { ...s.tokens, overrides: { ...s.tokens.overrides, [color]: '#7a2e8f' } } };
     expect(firstStepsDone(recolored, record).style).toBe(true);
@@ -142,7 +142,7 @@ describe('Get started', () => {
     expect(back?.hidden).toBe(true);
     expect(back?.online).toBe(false);
     expect(readFirstSteps(undefined)).toBeNull();
-    expect(readFirstSteps({ start: { name: 1 } })).toBeNull();
+    expect(readFirstSteps({ start: { themeId: 1 } })).toBeNull();
     expect(readFirstSteps('hidden')).toBeNull();
   });
 });

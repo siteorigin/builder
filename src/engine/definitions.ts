@@ -3,7 +3,7 @@
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
 import { parseAssetIcon } from '@shared/asset-icons';
-import type { Collection, ComponentDefinition, Comparison, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction } from '@shared/types';
+import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
 import { isArticleDate } from '@shared/articles';
@@ -14,6 +14,7 @@ import { formDestinationLookup } from './form-destinations';
 import { codeImports } from './code-imports';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
+import { entryListField, listBindingMap, listBindingProblem, mappedListProp } from '@shared/entry-list-binding';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -260,7 +261,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       if (from && (from.type !== schema.type || (from.type === 'token' && schema.type === 'token' && from.tokenGroup !== schema.tokenGroup)))
         fail(`"${parent!.name}" passes its ${typeName(from)} property to "${name}". Change both together, or unbind it there first.`);
       // What arrives through the binding must never be empty where the property now requires a value.
-      const source = from ?? bindingSource(state, owner, node, v);
+      const source = from ?? bindingSource(state, owner, node, v, schema);
       const gap = source ? requiredGap(source, schema) : null;
       if (gap) fail(`${label}: ${describeNode(node)} takes “${source!.label}” as “${schema.label}”: ${gap}. Make it required there first, or unbind it.`);
       continue;
@@ -1014,18 +1015,23 @@ function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { t
   if (ok && !ok.includes(schema.type)) fail(`"${schema.label}" cannot be shown as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}: it needs a ${ok.join(' or ')} field.`);
   const choice = entryChoiceProblem(schema, nested);
   if (choice) fail(`"${schema.label}" ${choice}`);
-  // A gallery's photos fill a list of pictures, item by item; a list filled from a collection shows its entries instead.
+  // A list field's rows fill any list, each item field from the cell the map names (shared/entry-list-binding.ts); a
+  // gallery's photos fill a list of pictures, item by item; a list filled from a collection shows its entries instead.
+  const rows = at.read === '$entry' && field === 'prop' ? entryListField(collection, read) : undefined;
+  const map = rows ? listBindingMap(rows, nested, b as EntryBinding) : undefined;
+  if (Object.hasOwn(b, 'fields') && !rows) fail(`Only a placed section's list showing the rows of a list field names the cell that fills each item field ("fields").`);
   if (field === 'prop' && schema.type === 'list') {
-    const fit = (scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested);
+    const fit = rows ? listBindingProblem(rows, nested, map) : ((scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested));
     if (fit) fail(fit);
     if (own((node as InstanceNode).listSources, op.prop!) !== undefined) fail(`${describeNode(node)} shows entries of a collection as “${nested?.label ?? op.prop}”. Disconnect it from the collection first.`);
   }
   const comparison = op.eq !== undefined ? ({ ref: clone(b), eq: op.eq } as Comparison) : op.ne !== undefined ? ({ ref: clone(b), ne: op.ne } as Comparison) : undefined;
   const compared = comparison ? (scope ? scope.comparison(read) : entryComparisonProblem(collection, read)) : null;
   if (compared) fail(compared);
-  const problem = bindingProblem(state, { node, field, prop: op.prop, comparison }, schema);
+  const problem = bindingProblem(state, { node, field, prop: op.prop, comparison }, rows && map ? mappedListProp(rows, nested, map) : schema);
   if (problem) fail(`${describeNode(node)} ${problem}`);
-  holder[key] = comparison ?? clone(b);
+  // The map is kept as it is read now, so a cell added later under an item field's name never starts filling it.
+  holder[key] = comparison ?? (rows && map ? { $entry: read, fields: { ...map } } : clone(b));
   return {};
 }
 

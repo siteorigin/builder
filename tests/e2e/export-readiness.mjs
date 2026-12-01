@@ -64,7 +64,7 @@ if ((await contentHead().getAttribute('aria-expanded')) === 'true') await conten
 await openPage(homeTitle, '/');
 
 step('Project health: Go to form opens the form where it is, with its setting focused');
-await win.getByTitle('Project health: check this project for problems').click();
+await win.locator('.status-bar button.problems').click();
 const health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 const row = health.locator('li', { hasText: 'the contact form is not connected to a form service' }).last();

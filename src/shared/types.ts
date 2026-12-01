@@ -189,8 +189,13 @@ export type ImageUseTarget =
  */
 export type Binding = { $prop: string; field?: string } | { $item: string } | EntryBinding;
 export type Bindable<T> = T | Binding;
-/** A read of one field of the collection entry a layout template is shown for: `title`, `body`, `field.price`... */
-export type EntryBinding = { $entry: string };
+/**
+ * A read of one field of the collection entry a layout template is shown for: `title`, `body`, `field.price`... A
+ * placed section's list property reading a list field also names, in `fields`, the cell of each row that fills each of
+ * its item fields (item field → cell, see shared/entry-list-binding.ts); without it, each is filled from the cell of
+ * its own name.
+ */
+export type EntryBinding = { $entry: string; fields?: Record<string, string> };
 
 export function isBinding(v: unknown): v is Binding {
   return !!v && typeof v === 'object' && ('$prop' in (v as object) || '$item' in (v as object) || '$entry' in (v as object));
@@ -1682,7 +1687,7 @@ export interface HandoverPublication {
   url?: string;
 }
 
-/** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
+/** The site settings a project task can lead to, each opened in Site settings at its field (EditorDestination 'site'). */
 export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
 
 /**

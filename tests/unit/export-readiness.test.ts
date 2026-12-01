@@ -180,7 +180,7 @@ describe('the SearchSocket note (#1903)', () => {
     const s = socket(withSearch());
     const note = searchSocketNote(s)!;
     expect(note).toEqual({
-      message: 'Site search asks SearchSocket, but no Search address is set, so every search on the website fails. Set the Search address, or choose This site’s own index, in Site styles › Site search, then export again.',
+      message: 'Site search asks SearchSocket, but no Search address is set, so every search on the website fails. Set the Search address, or choose This site’s own index, in Site settings › Site search, then export again.',
       destination: { kind: 'site', field: 'search' }
     });
     expect(destinationLabel(note.destination!)).toBe('Go to Site search');

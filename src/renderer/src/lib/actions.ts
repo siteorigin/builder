@@ -1991,7 +1991,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
     case 'share':
       return setState({ shareOpen: true });
     case 'redirects':
-      // Site styles' sections open through the Inspector's own event, kept out of this module (components/ui).
+      // Site settings' Redirects section, opened through open-destination, which this module never loads up front.
       return void opensLater(still, (m) => m.openRedirects());
     case 'code_workspace':
       return chatDialog({ kind: 'code-workspace' });
@@ -2000,7 +2000,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
 setEditorOpener(openFromChat);
 
 /**
- * What Chat opens through open-destination (Site styles' sections, a page's Inspector), loaded once asked for so this
+ * What Chat opens through open-destination (Site settings' sections, a page's Inspector), loaded once asked for so this
  * module never loads the Inspector's components. The request, and the dialogs, are asked about again once it has.
  */
 async function opensLater(still: () => boolean, open: (m: typeof import('./open-destination')) => void) {

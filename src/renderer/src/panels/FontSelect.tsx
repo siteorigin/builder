@@ -6,6 +6,7 @@ import { Library, Upload } from 'lucide-react';
 import { FONT_LIBRARY, type LibraryFontRef } from '@catalogue/font-library';
 import { api, getState, toast } from '../store';
 import { FontLibraryDialog } from './FontLibraryDialog';
+import { Tooltip } from '../components/Tooltip';
 
 /** The entry shown while a font follows another; choosing a font gives it its own. */
 const FOLLOWING = '__following';
@@ -178,12 +179,16 @@ export function FontSelect({
   const control = importable ? (
     <div className="font-select">
       {select}
-      <button type="button" className="icon-btn sm" title="Browse the font library and use a font here" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
-        <Library />
-      </button>
-      <button type="button" className="icon-btn sm" title="Add a font file and use it here" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
-        <Upload />
-      </button>
+      <Tooltip label="Browse fonts" state="Use a font from the library here">
+        <button type="button" className="icon-btn sm" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
+          <Library />
+        </button>
+      </Tooltip>
+      <Tooltip label="Add a font file" state="Use it here">
+        <button type="button" className="icon-btn sm" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
+          <Upload />
+        </button>
+      </Tooltip>
       {browsing && <FontLibraryDialog purpose={`Use for ${importable}`} exclude={exclude} onClose={() => setBrowsing(false)} onAdded={(f) => onChoose(f.stack)} />}
     </div>
   ) : (
@@ -201,24 +206,25 @@ export function FontSelect({
       {askFallback && (
         <div className="font-select-fallback">
           <label htmlFor={fallbackId}>Fallback</label>
-          <select
-            id={fallbackId}
-            className="select sm"
-            title="Shown while the font loads, and for any character its file lacks"
-            disabled={!!adding}
-            value={fallback ?? ''}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (isFontCategory(v)) onChoose(withFallback(stack, v));
-            }}
-          >
-            {!fallback && <option value="">{fallback === null ? 'Custom fallback' : 'None'}</option>}
-            {FALLBACK_CHOICES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <Tooltip state="Shown while the font loads, and for any character its file lacks">
+            <select
+              id={fallbackId}
+              className="select sm"
+              disabled={!!adding}
+              value={fallback ?? ''}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (isFontCategory(v)) onChoose(withFallback(stack, v));
+              }}
+            >
+              {!fallback && <option value="">{fallback === null ? 'Custom fallback' : 'None'}</option>}
+              {FALLBACK_CHOICES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
         </div>
       )}
     </div>

@@ -18,6 +18,7 @@ import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
 import { cancelHostingRun, forgetHostingOutcome, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
+import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
 import { announceHostingTarget } from '../lib/hosting-target-event';
@@ -904,6 +905,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // way it publishes is picked from what the site contains and Deployment follows it: a static site says nothing, and
   // one with a server (or a change of the pick, or one Deployment can't follow yet) says so in one line.
   const modeChoice = choice.developer;
+  // Deployment, where this setting is kept, when Site settings shows it (Developer mode, or a site that runs on a server).
+  const deploymentReachable = useStore((s) => siteSettingsGroups(s).includes('deployment') && siteSectionShown('site-deployment', s));
   const shownMode = choice.pending ?? mode;
   const modeShown = modeChoice || shownMode === 'full' || picked === 'full' || !!flippedText || staticBlocked;
   return (
@@ -1358,6 +1361,14 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </span>
             )}
             {choice.reason && <span className="publish-mode-reason">{choice.reason}</span>}
+            {/* The same setting, under the same name, where it is kept: Site settings › Deployment (#2896). */}
+            {deploymentReachable && (
+              <span className="publish-mode-reason">
+                <button type="button" className="link-btn" data-testid="publish-open-deployment" disabled={locked || working || hosting.held} onClick={() => void openSiteSettings(null, { section: 'site-deployment', control: SITE_TYPE_CONTROL })}>
+                  Open Deployment settings
+                </button>
+              </span>
+            )}
           </div>
         </section>
       )}

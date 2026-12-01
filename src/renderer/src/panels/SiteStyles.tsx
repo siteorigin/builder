@@ -3,7 +3,7 @@ import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'luci
 import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { huesDiffer } from '@shared/palette';
 import { resolveCssColor } from '../lib/color';
@@ -21,8 +21,8 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
-import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
@@ -32,20 +32,6 @@ import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
 import type { ContrastPair, ForegroundSuggestion } from '@shared/contrast';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, notFoundCopy, notFoundEnglish } from '@shared/not-found';
-import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
-import { VisitorTextFields, WordingField, languageName, visitorTextScope, type Wording } from './VisitorText';
-import { notFoundScope } from './site-details';
-import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
-import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
-import { CrawlerPolicyFields } from './CrawlerPolicy';
-import { RedirectsFields } from './RedirectsManager';
-import { NotFoundCardWays, NotFoundRecoveryFields } from './NotFoundRecovery';
-import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
-import { EndpointsPanel } from './EndpointsPanel';
-import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
-import { redirectRecords } from '@shared/redirects';
-import { siteDirection, siteLanguage } from '@shared/languages';
 import './SiteStyles.css';
 
 /**
@@ -111,8 +97,7 @@ const JUMPS = [
   { id: 'tok-text', label: 'Text' },
   { id: 'tok-buttons', label: 'Buttons' },
   { id: 'tok-layout', label: 'Layout' },
-  { id: 'tok-custom', label: 'Yours' },
-  { id: 'site-visibility', label: 'Site' }
+  { id: 'tok-custom', label: 'Yours' }
 ];
 /** The jump links for a theme: Buttons only when it declares a button style, as its section shows only then. */
 const jumpsFor = (buttons: boolean) => (buttons ? JUMPS : JUMPS.filter((j) => j.id !== 'tok-buttons'));
@@ -403,123 +388,30 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
   const say = useContext(SayContext);
   const [origin, whose] = RESET_FROM[from];
   return (
-    <button
-      className="reset-dot"
-      title={`Changed from ${origin}. Click to go back to ${whose} ${theme}.`}
-      aria-label={`Set ${label} back to ${whose} ${theme}`}
-      onClick={(e) => {
-        const row = e.currentTarget.closest('[data-ss-row]');
-        const item = e.currentTarget.closest('li');
-        // The next change's reset, or the one before when this was the last: never the list's own footer.
-        const next = item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? null;
-        const panel = e.currentTarget.closest('.ss');
-        const trigger = e.currentTarget;
-        // Said once the change has saved, never before: a refused reset says nothing.
-        void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
-        refocus(trigger, row, next, () => panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
-      }}
-    >
-      <RotateCcw />
-    </button>
+    <Tooltip label="Reset" state={`Changed from ${origin}. Goes back to ${whose} ${theme}.`}>
+      <button
+        className="reset-dot"
+        aria-label={`Set ${label} back to ${whose} ${theme}`}
+        onClick={(e) => {
+          const row = e.currentTarget.closest('[data-ss-row]');
+          const item = e.currentTarget.closest('li');
+          // The next change's reset, or the one before when this was the last: never the list's own footer.
+          const next = item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ?? null;
+          const panel = e.currentTarget.closest('.ss');
+          const trigger = e.currentTarget;
+          // Said once the change has saved, never before: a refused reset says nothing.
+          void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
+          refocus(trigger, row, next, () => panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
+        }}
+      >
+        <RotateCcw />
+      </button>
+    </Tooltip>
   );
 }
 
 /** What a type scale does, behind the info button beside Type scale. */
 const SCALE_INFO = 'A scale sets the size, line height and letter spacing of every style in the table at once, keeping their fonts. The samples are drawn smaller; the numbers are the sizes on the site.';
-
-/** The not-found page's three wordings, in page order: each falls back to the built-in wording when left empty. */
-const NOT_FOUND_FIELDS: Array<Wording & { key: NotFoundTextKey; copy: keyof typeof NOT_FOUND_PIECES }> = [
-  { key: 'notFoundHeading', copy: 'heading', label: 'Heading', hint: 'The page’s main heading.' },
-  { key: 'notFoundMessage', copy: 'message', label: 'Message', hint: 'Under the heading: what happened, and where to go.' },
-  { key: 'notFoundLinkLabel', copy: 'linkLabel', label: 'Home link', hint: 'The link at the end of the page, to your home page.' }
-];
-
-/** A language as the not-found page's picker names it: "Arabic (ar)", or the code alone when it has no name. */
-const pickerName = (code: string) => (languageName(code) !== code ? `${languageName(code)} (${code})` : code);
-
-/**
- * The page visitors see at an address the site does not have: its wording in the site's language and in each language
- * section's (a translated Home's address, under which a missing address shows the page in that Home's language), each
- * the author's own or the wording used without it (shown while the field is empty, and under it once it holds text),
- * and the page as it reads with them.
- */
-function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown }) {
-  const say = useContext(SayContext);
-  const { site } = state;
-  const siteCode = siteLanguage(site);
-  // The site's language first, for every address outside a section, then each section's language, once.
-  const sections = notFoundLanguageSections(state);
-  const choices: Array<{ language: string; under: string[]; dir: 'ltr' | 'rtl' }> = [{ language: siteCode, under: [], dir: siteDirection(site) }];
-  for (const s of sections) {
-    const known = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(s.language));
-    if (known) known.under.push(s.route);
-    else choices.push({ language: s.language, under: [s.route], dir: s.dir });
-  }
-  const [chosen, setChosen] = useState(siteCode);
-  const choice = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(chosen)) ?? choices[0];
-  const { language } = choice;
-  const code = visitorTextLanguage(language);
-  const isSite = choice === choices[0];
-  // The author's wording for the language, and what each field says while it is empty: the wording for the language
-  // without the author's own for it (their wording for its primary language, or the built-in wording).
-  const own = ownVisitorTextFor(site, code);
-  const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : {};
-  const others = { visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) };
-  const fallback = visitorTextFor(others, language);
-  const fallbackEnglish: readonly string[] = code.split('-')[0] === 'en' ? NOT_FOUND_FIELDS.map((f) => f.key) : resolveVisitorText(others, language).english;
-  const shown = notFoundCopy(site, language);
-  // Marked as the website marks it: built-in English reads as English, left to right.
-  const english = isSite ? notFoundEnglish(site) : notFoundEnglish(site, language, choice.dir);
-  const phrase = (key: keyof typeof shown) => (english[key] ? <span {...NOT_FOUND_ENGLISH}>{shown[key]}</span> : shown[key]);
-  const under = (routes: string[]) => routes.map((r) => `${r.replace(/\/$/, '')}/…`).join(', ');
-  return (
-    <>
-      <p className="agents-intro">Visitors see this page, with your header and footer, at any address your site doesn’t have. Leave a field empty to use the wording shown.</p>
-      {choices.length > 1 && (
-        <Field
-          label="Language"
-          hint={`At a missing address under a translated Home (${under(sections.map((s) => s.route))}), the page reads in that Home’s language and its link leads there, once it has started in the visitor’s browser. Everywhere else it reads in ${languageName(siteCode)}.`}
-        >
-          <select className="select" value={language} onChange={(e) => setChosen(e.target.value)}>
-            {choices.map((c, i) => (
-              <option key={c.language} value={c.language}>
-                {pickerName(c.language)} · {i === 0 ? 'everywhere else' : `under ${under(c.under)}`}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
-      {NOT_FOUND_FIELDS.map((f) => (
-        <WordingField
-          key={`${code}:${f.key}`}
-          f={f}
-          limit={NOT_FOUND_LIMITS[f.key]}
-          own={own[f.key] ?? ''}
-          fallback={fallback[f.key]}
-          fallbackEnglish={fallbackEnglish.includes(f.key)}
-          lang={language}
-          dir={choice.dir}
-          onCommit={(v) => {
-            const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
-            const saved = onCommit(language, f.key, text);
-            // Putting a wording back is said once it has saved: a refused save says nothing.
-            if (!text && own[f.key]) void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${fallback[f.key]}”.`));
-            return saved;
-          }}
-        />
-      ))}
-      <figure className="nf-preview" aria-label="How the page reads">
-        <figcaption className="ss-group-label">How the page reads</figcaption>
-        <div className="nf-page" lang={language} dir={choice.dir}>
-          <div className="nf-heading">{phrase('heading')}</div>
-          <p className="nf-message">{phrase('message')}</p>
-          <span className="nf-link">{phrase('linkLabel')}</span>
-          <NotFoundCardWays state={state} language={language} />
-        </div>
-      </figure>
-    </>
-  );
-}
 
 /** The preview a theme is pictured by: its split hero, or else its first section with a thumbnail. */
 function themeShotFile(theme: Pick<ThemePack, 'previews'>): string | undefined {
@@ -933,12 +825,6 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
 
 export function SiteStyles() {
   const snap = useStore((s) => s.snapshot);
-  // The site's own head code and CSS change in Developer mode alone (Custom code).
-  const developer = useStore((s) => !!s.settings?.developerMode);
-  // So do its API endpoints and where it is deployed (#1481): the host's own, never a guest's in another computer's
-  // live session, whose project they are.
-  const endpointsShown = useStore((s) => !!s.settings?.developerMode && s.remote.phase !== 'admitted');
-  const remotePhase = useStore((s) => s.remote.phase);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1046,8 +932,6 @@ export function SiteStyles() {
     if (t.group === 'font') return void openSection('tok-basics', { focus: `${at} select` });
     openSection('tok-layout', { focus: `${at} :is(input, select, button:not(.reset-dot))` });
   };
-  const site = st.site;
-  const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   const changedIds = tokens.map((t) => t.id).filter(changed);
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
@@ -1177,9 +1061,11 @@ export function SiteStyles() {
     return (
       <div className={`ss-color${shownChanged(t.id) ? ' set' : ''}${open ? ' open' : ''}${compact ? ' compact' : ''}${follows ? ' linked' : ''}`} key={t.id} data-ss-row data-token-id={compact ? undefined : t.id}>
         {!compact && (
-          <button className="ss-disclose" title="Linking, contrast and where it is used" aria-expanded={open} aria-controls={detailId} aria-label={`${t.label}: linking, contrast and where it is used`} onClick={() => setOpenDetail(open ? null : t.id)}>
-            <DisclosureMark />
-          </button>
+          <Tooltip label="Details" state="Linking, contrast and where it is used">
+            <button className="ss-disclose" aria-expanded={open} aria-controls={detailId} aria-label={`${t.label}: linking, contrast and where it is used`} onClick={() => setOpenDetail(open ? null : t.id)}>
+              <DisclosureMark />
+            </button>
+          </Tooltip>
         )}
         {/* Each palette has its own picker and field: a pick or a draft under way never carries over to the other. */}
         <ColorPick
@@ -1212,9 +1098,9 @@ export function SiteStyles() {
           )}
         </div>
         {follows ? (
-          <span className="ss-hex ss-hex-linked mono" title={lost ? 'The color it followed is no longer available. Open its details to choose another.' : `${value}. Follows ${follows}. Choose "Use its own color" to set it separately.`}>
-            {value || '—'}
-          </span>
+          <Tooltip state={lost ? 'The color it followed is no longer available. Open its details to choose another.' : `Follows ${follows}. Choose “Use its own color” to set it separately.`}>
+            <span className="ss-hex ss-hex-linked mono">{value || '—'}</span>
+          </Tooltip>
         ) : (
           <ColorTextInput key={`field-${palette}`} className="input sm mono ss-hex" errorClassName="ss-color-extra" value={value} onSave={(v) => setShown(t.id, v)} ariaLabel={`${t.label}${darkShown ? ' dark' : ''} color value`} />
         )}
@@ -1775,7 +1661,6 @@ export function SiteStyles() {
     })
   );
 
-  const redirectCount = redirectRecords(st).length;
   const reviewId = `${uid}-review`;
 
   return (
@@ -2086,80 +1971,6 @@ export function SiteStyles() {
 
       <Section title="Your styles" id="tok-custom" defaultOpen={st.tokens.custom.length > 0} scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}>
         <CustomTokens state={st} say={say} whereUsed={(id) => usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))} onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))} />
-      </Section>
-
-      <Section title="Site visibility" id="site-visibility" defaultOpen={false} scope={siteVisibilityScope(site)}>
-        <SiteVisibilityFields site={site} opening={snap?.workspaceKey} readOnly={!!snap?.readOnly} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
-      </Section>
-
-      <Section title="Site search" id="site-search" defaultOpen={false} keepMounted scope={siteSearchScope(site)}>
-        {/* Keyed by the project's opening: an address typed in one project is never offered in the next. */}
-        <SiteSearchFields key={`search-${snap?.workspaceKey}`} state={st} onChange={updSite} />
-      </Section>
-
-      <Section title="AI agents" id="site-agents" defaultOpen={false} scope={agentsScope(site)}>
-        {/* Keyed by the project's opening: a summary typed in one project is never previewed in the next. */}
-        <AgentDiscoveryFields key={`agents-${snap?.workspaceKey}`} state={st} onChange={updSite} />
-      </Section>
-
-      <Section title="Crawlers" id="site-crawlers" defaultOpen={false} keepMounted>
-        {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
-        <CrawlerPolicyFields key={`crawlers-${snap?.workspaceKey}`} state={st} onChange={updSite} />
-      </Section>
-
-      <Section title="Search engine verification" id="site-verification" defaultOpen={false} keepMounted scope={verificationScope(site)}>
-        {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
-        <VerificationFields key={`verification-${snap?.workspaceKey}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
-      </Section>
-
-      <Section title="Integrations" id="site-integrations" defaultOpen={false} keepMounted scope={integrationsScope(site)}>
-        {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
-        {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
-        <IntegrationFields key={`integrations-${snap?.workspaceKey}`} site={site} onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
-      </Section>
-
-      <Section title="Custom code" id="site-code" defaultOpen={false} keepMounted scope={siteCodeScope(site)}>
-        <SiteCodeFields key={`code-${snap?.workspaceKey}`} site={site} developer={developer} onChange={updSite} />
-      </Section>
-
-      {(endpointsShown || (runsOnNode(site) && remotePhase !== 'admitted')) && (
-        <Section title="Deployment" id="site-deployment" defaultOpen={false} scope={DEPLOY_TARGET_LABELS[deployTarget(site)]}>
-          <ChoiceField
-            label="Build the website as"
-            full
-            value={deployTarget(site)}
-            options={DEPLOY_TARGETS.map((value) => ({ value, label: DEPLOY_TARGET_LABELS[value] }))}
-            hint={DEPLOY_TARGET_HINTS[deployTarget(site)]}
-            onChange={(target) => updSite({ deployTarget: target })}
-          />
-        </Section>
-      )}
-
-      {endpointsShown && (
-        <Section title="API endpoints" id="site-endpoints" defaultOpen={false} keepMounted>
-          {/* Keyed by the project's opening: what one project's panel had open never shows in the next. */}
-          <EndpointsPanel key={`endpoints-${snap?.workspaceKey}`} />
-        </Section>
-      )}
-
-      <Section title="Redirects" id="site-redirects" defaultOpen={false} keepMounted scope={redirectCount ? plural(redirectCount, 'redirect', 'redirects') : undefined}>
-        {/* Keyed by the project's opening: a redirect half typed in one project is never offered in the next. */}
-        <RedirectsFields key={`redirects-${snap?.workspaceKey}`} state={st} problems={snap?.diagnostics ?? []} revision={snap?.revision} />
-      </Section>
-
-      <Section title="Visitor text" id="site-visitor-text" defaultOpen={false} scope={visitorTextScope(site)}>
-        {/* Its saves report back, so a wording put back is said only once it has saved. */}
-        <VisitorTextFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
-      </Section>
-
-      <Section title="Not-found page" id="site-not-found" defaultOpen={false} keepMounted scope={notFoundScope(site)}>
-        {/* Its saves report back, so a wording put back is said only once it has saved. */}
-        <NotFoundFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
-        <NotFoundRecoveryFields
-          state={st}
-          onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page')}
-          onCommitAt={(patch, revision, replan) => commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })}
-        />
       </Section>
     </div>
     </SayContext.Provider>

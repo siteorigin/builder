@@ -137,8 +137,8 @@ export const CREATE_ENDPOINT_BRIEF = `A new endpoint under /api/ with its whole 
 export const UPDATE_ENDPOINT_DESCRIPTION = `Change an API endpoint's code: exact edits, or its whole new text, from the hash read_endpoint returned (changed since: read it again). ${SAVE_NOTE} It is part of this request's change: Undo takes it back.`;
 export const UPDATE_ENDPOINT_BRIEF = 'Change an endpoint: edits (each find once) or its whole text, from read_endpoint\'s hash. The author allows each save.';
 export const DECLARE_ENDPOINT_VARIABLES_DESCRIPTION =
-  'Declare the names of environment variables the endpoints read from $app/env/private (private: never sent to the browser). It never sets or reads a value: a value is the author\'s to type in Site settings > Endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
-export const DECLARE_ENDPOINT_VARIABLES_BRIEF = 'Declare variable names the endpoints read (never values; the author types those in Site settings > Endpoints).';
+  'Declare the names of environment variables the endpoints read from $app/env/private (private: never sent to the browser). It never sets or reads a value: a value is the author\'s to type in Site settings > Deployment and API endpoints > API endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
+export const DECLARE_ENDPOINT_VARIABLES_BRIEF = 'Declare variable names the endpoints read (never values; the author types those in Site settings > Deployment and API endpoints > API endpoints).';
 export const TEST_ENDPOINT_DESCRIPTION =
   'Send one test request to an API endpoint in the site\'s preview on this computer, after the author allows that exact request: it runs with this computer\'s variable values and can reach the services the endpoint calls (a real email or record). The answer\'s text is never shown to you: you get its status, time, size and kind, a JSON answer\'s kind and how many keys or items it has, and whether it met expect (its status, JSON keys of each kind, text it contains). Allowed once is one request: send another only when a change needs checking.';
 export const TEST_ENDPOINT_BRIEF = 'One test request to an /api/ endpoint in the preview, once the author allows it; you get status and whether expect held, never the text.';
@@ -246,7 +246,7 @@ export async function runListEndpoints(host: ToolHost): Promise<ToolOutcome> {
       deployTarget: node ? 'node' : 'static',
       ...(node ? {} : { deployNote: 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (site.update deployTarget "node"), or the export stops.' }),
       variables: r.environment.variables.map((v) => ({ name: v.name, declared: v.declared, hasLocalValue: v.local })),
-      ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Endpoints. You never see values.` } : {}),
+      ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints. You never see values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js: a name declared here must also be declared there.' } : {})
     }
   };
@@ -353,7 +353,7 @@ export async function runDeclareEndpointVariables(a: z.infer<typeof DECLARE_ENDP
       declared: r.declared,
       ...(names.length > r.declared.length ? { alreadyDeclared: names.filter((n) => !r.declared.includes(n)) } : {}),
       variables: vars.map((v) => ({ name: v.name, hasLocalValue: v.local })),
-      ...(missing.length ? { missingLocalValues: missing, note: `Tell the author to type a local value for ${missing.join(', ')} in Site settings > Endpoints (and set ${missing.length === 1 ? 'it' : 'them'} with their host where the site runs). You never see or set values.` } : {}),
+      ...(missing.length ? { missingLocalValues: missing, note: `Tell the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints (and set ${missing.length === 1 ? 'it' : 'them'} with their host where the site runs). You never see or set values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js, which is left as it is: tell the author to declare these names there too.' } : {})
     }
   };

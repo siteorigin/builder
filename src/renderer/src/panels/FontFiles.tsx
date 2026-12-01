@@ -8,6 +8,7 @@ import { effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { api, applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { DisclosureMark, DraftInput, Modal } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { openSiteStyles } from '../lib/actions';
 import { formatBytes, plural } from '../lib/storage';
 import { usePreviewStack, useEditorFontFile, useEditorFontFiles, type EditorFontFile } from '../lib/editor-fonts';
@@ -369,7 +370,7 @@ function FontRow({
     <li className="font-face" aria-label={named} data-font={a.id} data-font-file={file}>
       <FontFaceHead
         parts={[...faceParts(a, covers), formatBytes(a.bytes)]}
-        removeTitle={used ? `Remove ${importedName(a)}: see what changes first` : `Remove ${importedName(a)}`}
+        removeNote={used ? 'See what changes first' : undefined}
         removeLabel={`Remove ${named}`}
         onRemove={onRemove}
       />
@@ -398,9 +399,9 @@ function FontRow({
           {variable ? (
             <>
               <span className="field-label">Weight</span>
-              <span className="font-face-weight" title="A variable font covers a range of weights.">
-                {weightText(a)}
-              </span>
+              <Tooltip state="A variable font covers a range of weights.">
+                <span className="font-face-weight">{weightText(a)}</span>
+              </Tooltip>
             </>
           ) : (
             <>

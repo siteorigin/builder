@@ -6,6 +6,7 @@ import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
 import { effectiveTokens } from '@generator/index';
 import { ChoiceField, Modal, type MenuItem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { ColorChip } from '../components/ColorPick';
 import { BlockedNote, useProjectBlock } from '../components/BlockedNote';
 import { commitOps, dismissToast, getState, setState, toast, undoAction, useStore, type State } from '../store';
@@ -182,16 +183,20 @@ export function HeldStyle() {
   const held = useStore((s) => s.styleCopy);
   if (!held || !opening || held.opening !== opening) return null;
   return (
-    <span className="held-style" title={`Style copied from ${held.label}. Choose Paste style on another section, part or element.`}>
+    <span className="held-style">
       <Paintbrush aria-hidden="true" />
-      <span className="held-style-label">
-        <span className="sr-only">Copied style: </span>
-        <span aria-hidden="true">Style of </span>
-        {held.label}
-      </span>
-      <button className="held-style-clear" aria-label={`Forget the style copied from ${held.label}`} title="Forget the copied style" onClick={() => setState({ styleCopy: null })}>
-        <X aria-hidden="true" />
-      </button>
+      <Tooltip side="top" state={`Style copied from ${held.label}. Choose Paste style on another section, part or element.`}>
+        <span className="held-style-label">
+          <span className="sr-only">Copied style: </span>
+          <span aria-hidden="true">Style of </span>
+          {held.label}
+        </span>
+      </Tooltip>
+      <Tooltip side="top" label="Forget the copied style">
+        <button className="held-style-clear" aria-label={`Forget the style copied from ${held.label}`} onClick={() => setState({ styleCopy: null })}>
+          <X aria-hidden="true" />
+        </button>
+      </Tooltip>
     </span>
   );
 }

@@ -19,7 +19,8 @@ import type { PropSchema } from '@shared/types';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
 import { RenameOffer } from './RenameOffer';
 import { JoinRequests } from './JoinRequests';
-import { quietFocus } from './Tooltip';
+import { quietFocus, Tooltip } from './Tooltip';
+import type { ShortcutId } from '../lib/shortcut-reference';
 // The house disclosure, in a module of its own so the failure screens can use it without the store.
 export { Disclosure, DisclosureMark } from './Disclosure';
 
@@ -711,7 +712,7 @@ export function Section({ title, children, defaultOpen = true, actions, id, scop
     return () => cancelAnimationFrame(frame);
   }, [landing]);
   return (
-    <div className="section" ref={rootRef}>
+    <div className="section" ref={rootRef} data-section={id}>
       <div className="row" role={level ? 'heading' : undefined} aria-level={level}>
         <button
           className="section-head grow"
@@ -760,13 +761,7 @@ function revealable(el: HTMLElement, reveal?: () => void): Refocusable {
   };
 }
 
-/**
- * Open (and scroll to) a collapsible Section by its id. `scroll: false` only opens it; `focus`, a selector
- * inside it, names the control to scroll to and focus instead of the section's heading.
- */
-export function openSection(id: string, opts: { scroll?: boolean; focus?: string } = {}) {
-  window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id, scroll: opts.scroll ?? true, focus: opts.focus } }));
-}
+export { openSection } from '../lib/open-section';
 
 /** What an info button is named after: its field's label when that is text, else a plain fallback. */
 const infoName = (label: ReactNode) => (typeof label === 'string' ? label : 'this setting');
@@ -1001,6 +996,14 @@ export interface SegmentedOption<T extends string> {
   icon?: ReactNode;
   /** The tooltip: what the option does, or why it is unavailable. */
   title?: string;
+  /**
+   * The app's tooltip (#2961) in place of the native `title`: its second line, what the option does or why it is
+   * unavailable. Its first line is the option's `name` when the label is not shown, and `shortcut`'s keycaps follow.
+   * Not for `cards`, which describe themselves.
+   */
+  tip?: string;
+  /** The row of Settings' keyboard shortcuts that does what the option does. */
+  shortcut?: ShortcutId;
   /** The accessible name when the label is not shown (icon-only); defaults to the title. */
   name?: string;
   /** Unavailable: shown, skipped by the arrow keys. */
@@ -1075,8 +1078,8 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
               )}
             </button>
           );
-        return (
-          <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.title} aria-label={o.name ?? (o.label ? undefined : o.title)}>
+        const button = (
+          <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.tip ? undefined : o.title} aria-label={o.name ?? (o.label ? undefined : o.title)}>
             {o.icon}
             {/* A text label reserves its chosen (bold) width, so choosing an option never moves its neighbours. */}
             {typeof o.label === 'string' ? (
@@ -1087,6 +1090,13 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
               o.label
             )}
           </button>
+        );
+        return o.tip ? (
+          <Tooltip key={o.value} label={o.label ? undefined : o.name} shortcut={o.shortcut} state={o.tip}>
+            {button}
+          </Tooltip>
+        ) : (
+          button
         );
       })}
     </div>

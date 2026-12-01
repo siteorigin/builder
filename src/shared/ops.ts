@@ -102,7 +102,9 @@ export const STYLE_VALUE = z.union([z.string(), z.number(), z.boolean(), STYLE_T
 const styleValue = STYLE_VALUE;
 // Strict, so a value naming two sources ({ $prop, $state }) is refused rather than read as whichever comes first.
 const contentBinding = [z.object({ $prop: z.string(), field: z.string().optional() }).strict(), z.object({ $item: z.string() }).strict()] as const;
-const binding = z.union([...contentBinding, z.object({ $state: z.string() }).strict(), z.object({ $entry: z.string().max(80) }).strict()]);
+/** A read of the entry a layout is shown for; a list property reading a list field may name the cell filling each item field. */
+const entryBinding = z.object({ $entry: z.string().max(80), fields: z.record(z.string().max(80), z.string().max(80)).optional() }).strict();
+const binding = z.union([...contentBinding, z.object({ $state: z.string() }).strict(), entryBinding]);
 /** node.setBinding's binding as the assistant is offered it: a property, an item field or UI state, never a collection entry's field. */
 export const MODEL_BINDING = z
   .union([...contentBinding, z.object({ $state: z.string() }).strict()])
@@ -113,9 +115,9 @@ export const MODEL_BINDING = z
  * also show the entry its page is for, by field.
  */
 export const LAYOUT_BINDING = z
-  .union([...contentBinding, z.object({ $state: z.string() }).strict(), z.object({ $entry: z.string().max(80) }).strict()])
+  .union([...contentBinding, z.object({ $state: z.string() }).strict(), entryBinding])
   .nullable()
-  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
+  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). A placed section\'s list showing a list field\'s rows may add "fields": { itemField: cell } naming the cell that fills each item field (left out: the cell of the same name). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
 /** What a button does to its component's UI state (see `StateAction` in shared/types). */
 const stateAction = z.discriminatedUnion('op', [
   z.object({ state: z.string(), op: z.literal('set'), value: z.union([z.boolean(), z.string()]).describe('true or false for a yes/no state; one of the options of a choice.') }).strict(),
@@ -741,7 +743,7 @@ export const OPERATION_SCHEMAS = {
     axis: z.string().optional().describe('For field "variant": the nested instance variant axis to bind to an enum property.'),
     binding: binding
       .nullable()
-      .describe('{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state; {"$entry": field} (a collection\'s layout template only) reads the entry it is shown for. null unbinds, keeping the current default.'),
+      .describe('{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state; {"$entry": field} (a collection\'s layout template only) reads the entry it is shown for, with "fields": { itemField: cell } on a list property showing a list field\'s rows. null unbinds, keeping the current default.'),
     eq: conditionValue.optional().describe('For "when"/"unless": render when the bound value equals this (or, for unless, when it does not).'),
     ne: conditionValue.optional().describe('For "when"/"unless": render when the bound value differs from this (or, for unless, when it does not).')
   }),

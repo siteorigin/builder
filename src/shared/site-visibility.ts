@@ -1,5 +1,5 @@
 /**
- * Who can see the site (Site styles › Site visibility, #2616): Public, one of the two holding modes, Coming soon and
+ * Who can see the site (Site settings › Site visibility, #2616): Public, one of the two holding modes, Coming soon and
  * Maintenance, in which the website holds only its holding page (generator/holding.ts), or Password protected (#2618),
  * in which the whole website is delivered behind a password its server checks (main/password-gate.ts), or Cloudflare
  * checks in front of it (main/password-gate-worker.ts, #2619). The holding

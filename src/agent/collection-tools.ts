@@ -8,9 +8,10 @@
  */
 import { z } from 'zod';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
-import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc, ProjectState } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, LINK_RELS, MAX_GALLERY_PHOTOS, type LinkValue } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc, ListFieldSchema, ListItem, ProjectState } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, LINK_RELS, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_CELLS, MAX_LIST_FIELD_ROWS, type LinkValue } from '@shared/types';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
+import { listFieldRows } from '@shared/list-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
@@ -67,15 +68,35 @@ type LinkOptions = z.infer<typeof LINK_OPTIONS>;
 /** An audio field's value as values shows it, sent back as it is: a library recording's, or an address's. */
 const AUDIO_VALUE = z.union([z.object({ assetId: z.string().min(1).max(80) }).strict(), z.object({ url: z.string().max(MAX_AUDIO_URL) }).strict()]);
 type AudioArg = z.infer<typeof AUDIO_VALUE>;
-const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
+/** One cell of a list row as a call sends it, read as the cell's type takes it (see entryValue); null keeps the cell as the row has it. */
+const CELL_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
+/** One row of a list field as a call sends it: its ID to keep that row (its place and every cell not sent), and the cells to set. */
+const LIST_ROW = z
+  .object({
+    id: z.string().min(1).max(64).optional().describe('The row\'s ID as values shows it, to keep that row; leave it out for a new row, which is given one.'),
+    cells: z
+      .array(z.object({ field: z.string().min(1).max(40).describe('A cell\'s name, from read_project collections.'), value: CELL_VALUE }).strict())
+      .max(MAX_LIST_FIELD_CELLS)
+      .optional()
+      .describe('The cells to set. A kept row keeps every cell not sent; a new row takes the default of each. null keeps a cell as it is, and so does a long text sent back as it was read (clipped).')
+  })
+  .strict();
+type ListRowArg = z.infer<typeof LIST_ROW>;
+const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), z.array(LIST_ROW).max(MAX_LIST_FIELD_ROWS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
 export const LIST_ENTRIES_ARGS = z.object({ collectionId, offset }).strict();
 export const READ_ENTRY_ARGS = z
-  .object({ collectionId, entryId, offset, field: z.string().min(1).max(60).optional().describe('A custom field to read whole in place of the text (long text a part at a time): one that values shows cut short (clipped), or any other.') })
+  .object({
+    collectionId,
+    entryId,
+    offset,
+    field: z.string().min(1).max(60).optional().describe('A custom field to read whole in place of the text (long text a part at a time): one that values shows cut short (clipped), or any other.'),
+    limit: z.number().int().min(1).max(MAX_LIST_FIELD_ROWS).optional().describe('field of a list or gallery only: at most this many rows or photos in this part (fewer when they are long).')
+  })
   .strict();
 export const UPSERT_ENTRY_ARGS = z
   .object({
@@ -160,8 +181,8 @@ const BODY_FORMAT =
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
-export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
+  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it. A list field shows its total rows and as many whole rows as fit, each { id, cells: [{ field, value }] }; read it with field, offset (and limit) until next is null before sending its rows, and send back every row you keep by its id.";
+export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way (a list\'s rows too: offset=next, limit). editorOnly: leave it out.';
 export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
 export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
@@ -204,6 +225,12 @@ const VALUE_CHARS = 400;
 const GALLERY_CHARS = 2000;
 /** How much of a gallery one read of the field shows: offset goes on from the photo after it (next). */
 const GALLERY_PART_CHARS = 8000;
+/** How much of a list field's rows an entry's read shows before it is clipped (read whole with field): a few rows' words. */
+const LIST_CHARS = 2000;
+/** How much of a list field one read of the field shows: offset goes on from the row after it (next). */
+const LIST_PART_CHARS = 8000;
+/** Most characters one text or rich text cell of a row shows in a read: a longer one is clipped, and a row sent back without it keeps it. */
+const LIST_CELL_CHARS = 500;
 const REFERENCES_SHOWN = 10;
 
 /** A custom text or rich text value as text: rich text as its Markdown. */
@@ -250,12 +277,35 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
   }
 }
 
+/**
+ * One row of a list field as a call sends it back: its ID and each cell, as a cell of its own type is written. A text
+ * cell too long to show is cut short (clipped) and a link nothing writes is the editor's (editorOnly): a row sent
+ * without that cell, or with it null, keeps it as it is.
+ */
+function listRowShown(schema: ListFieldSchema, row: ListItem, pages: ProjectState['pages']): { id: string; cells: Array<{ field: string; value: unknown; clipped?: true; editorOnly?: true }> } {
+  const cells = Object.entries(schema.fields)
+    .filter(([, cell]) => !!cell && typeof cell === 'object')
+    .map(([field, cell]) => {
+      const v = row[field] as CollectionFieldValue;
+      const text = cell.type === 'string' || cell.type === 'richtext' ? valueText(cell, v, pages) : null;
+      if (text !== null) return text.length > LIST_CELL_CHARS ? { field, value: `${text.slice(0, LIST_CELL_CHARS)}…`, clipped: true as const } : { field, value: text };
+      const { clipped: _c, total: _t, ...shown } = valueShown(cell, v, pages);
+      return { field, ...shown };
+    });
+  return { id: row.id, cells };
+}
+
 /** A custom field's value as values writes it back, and whether it was cut short or is the editor's to change. */
-function valueShown(schema: CollectionFieldSchema, v: CollectionFieldValue, pages: ProjectState['pages']): { value: unknown; clipped?: true; editorOnly?: true } {
+function valueShown(schema: CollectionFieldSchema, v: CollectionFieldValue, pages: ProjectState['pages']): { value: unknown; clipped?: true; editorOnly?: true; total?: number } {
   // A gallery's photos in order, each by its ID, so a call sending them back edits or moves the ones it names.
   // A long one is shown in part (its first photos whole), and read whole with field.
-  // A list field's rows are the author's to edit in Content until the assistant can write them (#2941).
-  if (schema.type === 'list') return { value: null, editorOnly: true };
+  // A list field's rows in order, each by its ID with its cells, as many whole rows as fit; its count says how many it has.
+  if (schema.type === 'list') {
+    const rows = listFieldRows(schema, v).map((r) => listRowShown(schema, r, pages));
+    let shown = rows;
+    while (shown.length && JSON.stringify(shown).length > LIST_CHARS) shown = shown.slice(0, -1);
+    return shown.length < rows.length ? { value: shown, total: rows.length, clipped: true } : { value: shown, total: rows.length };
+  }
   if (schema.type === 'gallery') {
     const photos = galleryRows(v).map((r) => ({ id: r.id, assetId: r.image.assetId, ...(r.image.alt ? { alt: r.image.alt } : {}), ...(r.image.decorative ? { decorative: true } : {}), ...(r.caption ? { caption: r.caption } : {}) }));
     let shown = photos;
@@ -276,7 +326,8 @@ function valueShown(schema: CollectionFieldSchema, v: CollectionFieldValue, page
 }
 
 /** One custom value whole (read with field): a list of entries in full. */
-function valueShownWhole(schema: CollectionFieldSchema, v: CollectionFieldValue, pages: ProjectState['pages']): { value: unknown; editorOnly?: true } {
+function valueShownWhole(schema: CollectionFieldSchema, v: CollectionFieldValue, pages: ProjectState['pages']): { value: unknown; editorOnly?: true; total?: number } {
+  if (schema.type === 'list') return { value: listFieldRows(schema, v).map((r) => listRowShown(schema, r, pages)) };
   if (schema.type === 'reference') return { value: v };
   if (schema.type === 'gallery') return { value: galleryRows(v).map((r) => ({ id: r.id, assetId: r.image.assetId, ...(r.image.alt ? { alt: r.image.alt } : {}), ...(r.image.decorative ? { decorative: true } : {}), ...(r.caption ? { caption: r.caption } : {}) })) };
   const { clipped: _c, ...shown } = valueShown(schema, v, pages);
@@ -284,7 +335,7 @@ function valueShownWhole(schema: CollectionFieldSchema, v: CollectionFieldValue,
 }
 
 /** The custom values an entry has of its own, by field: those it leaves to the field's default are not listed. */
-function entryValues(collection: Collection, entry: EntryDoc, pages: ProjectState['pages']): Array<{ field: string; value: unknown; clipped?: true; editorOnly?: true }> {
+function entryValues(collection: Collection, entry: EntryDoc, pages: ProjectState['pages']): Array<{ field: string; value: unknown; clipped?: true; editorOnly?: true; total?: number }> {
   const fields = collection.settings.fields ?? {};
   const values = entry.values && typeof entry.values === 'object' ? entry.values : {};
   return Object.keys(fields)
@@ -408,13 +459,14 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
     const schema = Object.hasOwn(fields, args.field) ? fields[args.field] : undefined;
     const stored = entry.values && Object.hasOwn(entry.values, args.field) ? entry.values[args.field] : schema?.default;
     if (!schema || typeof schema !== 'object') return fieldError([{ field: 'field', message: `the ${collection.settings.name} collection has no field "${args.field}"` }], 'Nothing was read.');
-    // A gallery a few photos at a time, each part whole photos, so one with long words is read to its end.
-    if (schema.type === 'gallery') {
-      const photos = (valueShownWhole(schema, stored as CollectionFieldValue, state.pages).value as unknown[]) ?? [];
-      const start = Math.min(args.offset ?? 0, photos.length);
+    // A gallery a few photos at a time, and a list a few rows, each part whole photos or rows, so one with long words is read to its end.
+    if (schema.type === 'gallery' || schema.type === 'list') {
+      const items = (valueShownWhole(schema, stored as CollectionFieldValue, state.pages).value as unknown[]) ?? [];
+      const start = Math.min(args.offset ?? 0, items.length);
+      const room = schema.type === 'list' ? LIST_PART_CHARS : GALLERY_PART_CHARS;
       let end = start;
-      while (end < photos.length && (end === start || JSON.stringify(photos.slice(start, end + 1)).length <= GALLERY_PART_CHARS)) end++;
-      return { ok: true, content: { revision: host.revision(), collectionId: collection.settings.id, entryId: entry.id, field: args.field, type: 'gallery', total: photos.length, offset: start, next: end < photos.length ? end : null, value: photos.slice(start, end) } };
+      while (end < items.length && end - start < (args.limit ?? Infinity) && (end === start || JSON.stringify(items.slice(start, end + 1)).length <= room)) end++;
+      return { ok: true, content: { revision: host.revision(), collectionId: collection.settings.id, entryId: entry.id, field: args.field, type: schema.type, total: items.length, offset: start, next: end < items.length ? end : null, value: items.slice(start, end) } };
     }
     const whole = valueText(schema, stored as CollectionFieldValue, state.pages);
     // Anything but text is read whole at once, as values writes it.
@@ -634,9 +686,9 @@ function termsValue(collection: Collection, categories: string[] | undefined, te
  * One custom field's value as the operation takes it, read as the field's type takes it: the engine checks the rest
  * (an enum's options, a reference's entries, an image in the library). Null goes back to the field's default.
  */
-function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | AudioArg | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
-  // Until the assistant can write a list's rows (#2941), they are the author's to edit in Content: clearing them too.
-  if (schema.type === 'list') return (issues.push({ field: at, message: `“${field}” is a list field: its rows are the author's to edit in Content, so leave it out of values` }), undefined);
+function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | ListRowArg[] | LinkOptions | AudioArg | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
+  // Going back to the default is no rows at all, which a list that needs some does not take.
+  if (v === null && schema.type === 'list' && schema.min) return (issues.push({ field: at, message: `“${field}” needs at least ${schema.min} ${schema.min === 1 ? 'row' : 'rows'}: send them` }), undefined);
   if (v === null) return null;
   const library = state?.assets.assets;
   // Only a link field takes a link's options, and only an audio field a recording's { assetId } or { url }.
@@ -655,7 +707,7 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
       if (schema.multiple) return Array.isArray(v) && v.every((id) => typeof id === 'string') ? v : wrong('send a list of entry IDs ([] for none)');
       return typeof v === 'string' ? v : wrong('send one entry ID ("" for none)');
     case 'gallery': {
-      if (!Array.isArray(v) || !v.every((p) => p && typeof p === 'object')) return wrong('send every photo in order, each { id?, assetId, alt?, caption? } ([] for none)');
+      if (!Array.isArray(v) || !v.every((p) => p && typeof p === 'object' && typeof (p as GalleryPhoto).assetId === 'string')) return wrong('send every photo in order, each { id?, assetId, alt?, caption? } ([] for none)');
       // A photo sent with its ID and the picture it shows keeps its description and whether it is decorative unless
       // the call gives another; the engine checks the rest (the ID, the picture in the library).
       const before = new Map(galleryRows(stored).map((r) => [r.id, r]));
@@ -666,6 +718,11 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
         const image = { assetId: p.assetId, alt: p.alt ?? (kept ? kept.alt : ''), ...(decorative ? { decorative: true } : {}) };
         return { ...(p.id !== undefined ? { id: p.id } : {}), image, caption: p.caption ?? '' };
       });
+    }
+    case 'list': {
+      // A row is only its id and its cells: a photo's { assetId, alt, caption } is a gallery's, never read as a row of default cells.
+      if (!Array.isArray(v) || !v.every((r) => r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every((k) => k === 'id' || k === 'cells'))) return wrong('send every row in order, each { id?, cells?: [{ field, value }] } ([] for none)');
+      return listRows(field, schema, v as ListRowArg[], issues, at, stored, state);
     }
     case 'richtext':
       // Markdown as read: one string, which the field reads as its text is written (a hard break stays in its block),
@@ -695,6 +752,54 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
     default:
       return typeof v === 'string' ? v : wrong(schema.type === 'enum' ? `send one of its options (${schema.options.map((o) => o.value).join(', ')})` : schema.type === 'date' ? 'send a date written YYYY-MM-DD ("" for none)' : 'send text');
   }
+}
+
+/** The text a read shows of a text or rich text cell too long to show whole (what a call sends back to keep it), or null when it is shown whole. */
+function clippedText(cell: ListFieldSchema['fields'][string], v: CollectionFieldValue, state?: ProjectState): string | null {
+  const text = cell.type === 'string' || cell.type === 'richtext' ? valueText(cell, v, state?.pages ?? {}) : null;
+  return text !== null && text.length > LIST_CELL_CHARS ? `${text.slice(0, LIST_CELL_CHARS)}…` : null;
+}
+
+/**
+ * A list field's rows as the operation takes them, each cell read as a cell of its own type is. A row sent with the ID of
+ * one it holds keeps every cell not sent (the engine alone would give it the default), and a cell sent null stays as it is;
+ * a row without an ID is a new one, which the engine gives its own. The engine checks the rest: the number of rows, the
+ * options and the library.
+ */
+function listRows(field: string, schema: ListFieldSchema, rows: ListRowArg[], issues: FieldIssue[], at: string, stored: CollectionFieldValue | undefined, state?: ProjectState): unknown[] {
+  const before = new Map(listFieldRows(schema, stored).map((r) => [r.id, r]));
+  const names = Object.keys(schema.fields);
+  const ids = new Set<string>();
+  return rows.map((row, i) => {
+    const here = `${at}[${i}]`;
+    const was = row.id !== undefined ? before.get(row.id) : undefined;
+    if (row.id !== undefined) {
+      if (ids.has(row.id)) issues.push({ field: `${here}.id`, message: `the row "${row.id}" is sent twice: send a row without an id to add another` });
+      ids.add(row.id);
+    }
+    const item: Record<string, unknown> = row.id !== undefined ? { id: row.id } : {};
+    const sent = new Set<string>();
+    for (const [j, c] of (row.cells ?? []).entries()) {
+      const cellAt = `${here}.cells[${j}]`;
+      if (!Object.hasOwn(schema.fields, c.field)) {
+        issues.push({ field: `${cellAt}.field`, message: `“${field}” rows have the cells ${names.join(', ')}, not "${c.field}"` });
+        continue;
+      }
+      if (sent.has(c.field)) {
+        issues.push({ field: `${cellAt}.field`, message: `“${c.field}” is sent twice in one row` });
+        continue;
+      }
+      sent.add(c.field);
+      if (c.value === null) continue;
+      // A cell sent back as it was read cut short (clipped) is the cell as it is, never its preview in place of the whole.
+      const shown = was && typeof c.value === 'string' ? clippedText(schema.fields[c.field], was[c.field] as CollectionFieldValue, state) : null;
+      if (shown !== null && c.value === shown) continue;
+      const v = entryValue(`${field}.${c.field}`, schema.fields[c.field] as CollectionFieldSchema, c.value, issues, `${cellAt}.value`, was ? (was[c.field] as CollectionFieldValue) : undefined, state);
+      if (v !== undefined) item[c.field] = v;
+    }
+    if (was) for (const k of names) if (!Object.hasOwn(item, k)) item[k] = structuredClone(was[k]);
+    return item;
+  });
 }
 
 /**
@@ -945,18 +1050,36 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
 // define_collection (#679): a collection's shape, made or changed in one call
 // ---------------------------------------------------------------------------
 
-/** The kinds of custom field define_collection makes: every kind but a list of rows, which its tools cannot write yet. */
-export const DEFINABLE_FIELD_TYPES = COLLECTION_FIELD_TYPES.filter((t): t is Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'> => t !== 'list') as [Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'>, ...Array<Exclude<(typeof COLLECTION_FIELD_TYPES)[number], 'list'>>];
+/** One cell of a list field's rows as define_collection takes it: a single value, never a list inside a list. */
+const LIST_CELL = z
+  .object({
+    name: z.string().min(1).max(40).describe('Stable camelCase name of the cell ("question", "price"): what a row\'s cells call it.'),
+    type: z.enum(LIST_FIELD_CELL_TYPES),
+    label: z.string().min(1).max(80).optional().describe('What the author reads. Defaults to the name.'),
+    options: z.array(z.string().min(1).max(60)).min(1).max(50).optional().describe('enum only: its choices, in order.'),
+    required: z.boolean().optional().describe('Every row must fill it in. A new cell is never required while rows exist.')
+  })
+  .strict();
+type ListCellArg = z.infer<typeof LIST_CELL>;
 
 const FIELD_ROW = z
   .object({
     name: z.string().min(1).max(40).describe('Stable camelCase name ("role", "photo"): what values and bindings call it ("field.role").'),
-    // A list field is not offered until the assistant can define and write its rows (#2941).
-    type: z.enum(DEFINABLE_FIELD_TYPES),
+    type: z.enum(COLLECTION_FIELD_TYPES),
     label: z.string().min(1).max(80).optional().describe('What the author reads. Defaults to the name.'),
     options: z.array(z.string().min(1).max(60)).min(1).max(50).optional().describe('enum only: its choices, in order.'),
     collection: z.string().min(1).max(60).optional().describe('reference only: the ID of the collection whose entries it names (this one, or another).'),
-    multiple: z.boolean().optional().describe('reference only: a list of entries rather than one.')
+    multiple: z.boolean().optional().describe('reference only: a list of entries rather than one.'),
+    itemLabel: z.string().min(1).max(40).optional().describe('list only: what one row is called ("Question", "Step"). Default "Item".'),
+    titleField: z.string().min(1).max(40).optional().describe('list only: the cell that titles a row, by name.'),
+    min: z.number().int().min(0).max(MAX_LIST_FIELD_ROWS).optional().describe('list only: the fewest rows an entry holds.'),
+    max: z.number().int().min(0).max(MAX_LIST_FIELD_ROWS).optional().describe(`list only: the most rows an entry holds, up to ${MAX_LIST_FIELD_ROWS}.`),
+    cells: z
+      .array(LIST_CELL)
+      .min(1)
+      .max(MAX_LIST_FIELD_CELLS)
+      .optional()
+      .describe('list only: what each row holds, one single value each (text, number, true/false, enum, image, link, richtext, audio), in order. Needed for a new list. On update, a cell named here is added or relabelled; every cell it has stays.')
   })
   .strict();
 
@@ -1026,22 +1149,79 @@ export const DEFINE_COLLECTION_ARGS = z
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 
 export const DEFINE_COLLECTION_DESCRIPTION =
-  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) keeps its entries as the source writes them and cannot be deleted until the author detaches it; its settings, fields and groupings can still be changed.';
+  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. A list field is a repeatable group of rows each entry fills in (specifications, sessions, downloads, FAQs): type "list" with its cells (single values only), itemLabel, titleField, min and max; on update it only gains cells. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) keeps its entries as the source writes them and cannot be deleted until the author detaches it; its settings, fields and groupings can still be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. A "list" field is repeatable rows: cells [{name, type, ...}], itemLabel, titleField, min, max (update only adds cells). browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
+
+/** An enum's choices with the new ones added after its own. */
+const withOptions = (have: Array<{ value: string; label: string }>, added: string[]) => {
+  const seen = new Set(have.map((o) => o.value));
+  return [...have, ...added.map((v) => v.trim()).filter((v) => !seen.has(v)).map((v) => ({ value: v, label: v }))];
+};
+
+/** A new cell of a list field as collection.create and collection.update take it. */
+function newCell(cell: ListCellArg, issues: FieldIssue[], at: string): Record<string, unknown> {
+  if (cell.options !== undefined && cell.type !== 'enum') issues.push({ field: `${at}.options`, message: 'only an enum cell has options' });
+  if (cell.type === 'enum' && !cell.options?.length) issues.push({ field: `${at}.options`, message: 'an enum cell needs its options' });
+  return {
+    type: cell.type,
+    label: cell.label?.trim() || cell.name.trim(),
+    ...(cell.type === 'enum' ? { options: (cell.options ?? []).map((v) => ({ value: v.trim(), label: v.trim() })) } : {}),
+    ...(cell.required ? { required: true } : {})
+  };
+}
+
+/** The cells of a list field a call names, by name, on top of those it has: a new one is added after the others, one it has is relabelled (an enum also gains the options given). */
+function listCells(cells: ListCellArg[], have: ListFieldSchema['fields'] | undefined, issues: FieldIssue[], at: string): Record<string, unknown> {
+  const out: Record<string, unknown> = structuredClone(have ?? {});
+  const named = new Set<string>();
+  for (const [j, cell] of cells.entries()) {
+    const name = cell.name.trim();
+    const here = `${at}.cells[${j}]`;
+    if (named.has(name)) {
+      issues.push({ field: `${here}.name`, message: `“${name}” is listed twice` });
+      continue;
+    }
+    named.add(name);
+    const was = have && Object.hasOwn(have, name) ? have[name] : undefined;
+    if (!was) {
+      out[name] = newCell({ ...cell, name }, issues, here);
+      continue;
+    }
+    if (cell.type !== was.type) {
+      issues.push({ field: `${here}.type`, message: `“${name}” is a ${was.type} cell, and its type stays: add a new cell instead` });
+      continue;
+    }
+    if (cell.options !== undefined && was.type !== 'enum') issues.push({ field: `${here}.options`, message: 'only an enum cell has options' });
+    if (cell.required !== undefined && cell.required !== !!was.required) issues.push({ field: `${here}.required`, message: `“${name}” ${was.required ? 'is' : 'is not'} required, and that stays: add a new cell instead` });
+    out[name] = { ...structuredClone(was), ...(cell.label?.trim() ? { label: cell.label.trim() } : {}), ...(was.type === 'enum' && cell.options ? { options: withOptions(was.options, cell.options) } : {}) };
+  }
+  return out;
+}
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
   if (row.options !== undefined && row.type !== 'enum') issues.push({ field: `${at}.options`, message: 'only an enum field has options' });
   if ((row.collection !== undefined || row.multiple !== undefined) && row.type !== 'reference') issues.push({ field: `${at}.collection`, message: 'only a reference field names a collection' });
+  if ((row.itemLabel !== undefined || row.titleField !== undefined || row.min !== undefined || row.max !== undefined || row.cells !== undefined) && row.type !== 'list') issues.push({ field: `${at}.cells`, message: 'only a list field has itemLabel, titleField, min, max and cells' });
   if (!was) {
     if (row.type === 'enum' && !row.options?.length) issues.push({ field: `${at}.options`, message: 'an enum field needs its options' });
     if (row.type === 'reference' && !row.collection) issues.push({ field: `${at}.collection`, message: 'a reference field names the collection whose entries it holds' });
+    if (row.type === 'list' && !row.cells?.length) issues.push({ field: `${at}.cells`, message: 'a list field needs its cells: what each row holds, such as [{ name: "question", type: "string" }]' });
     return {
       type: row.type,
       label: row.label?.trim() || row.name,
       ...(row.type === 'enum' ? { options: (row.options ?? []).map((v) => ({ value: v.trim(), label: v.trim() })) } : {}),
-      ...(row.type === 'reference' ? { collection: row.collection, ...(row.multiple ? { multiple: true } : {}) } : {})
+      ...(row.type === 'reference' ? { collection: row.collection, ...(row.multiple ? { multiple: true } : {}) } : {}),
+      ...(row.type === 'list'
+        ? {
+            fields: listCells(row.cells ?? [], undefined, issues, at),
+            ...(row.itemLabel?.trim() ? { itemLabel: row.itemLabel.trim() } : {}),
+            ...(row.titleField?.trim() ? { titleField: row.titleField.trim() } : {}),
+            ...(row.min !== undefined ? { min: row.min } : {}),
+            ...(row.max !== undefined ? { max: row.max } : {})
+          }
+        : {})
     };
   }
   // A field it has keeps what it is: its type, the entries it names, its default and every option.
@@ -1054,9 +1234,14 @@ function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema 
     return null;
   }
   const next: Record<string, unknown> = { ...structuredClone(was), ...(row.label?.trim() ? { label: row.label.trim() } : {}) };
-  if (was.type === 'enum' && row.options) {
-    const have = new Set(was.options.map((o) => o.value));
-    next.options = [...was.options, ...row.options.map((v) => v.trim()).filter((v) => !have.has(v)).map((v) => ({ value: v, label: v }))];
+  if (was.type === 'enum' && row.options) next.options = withOptions(was.options, row.options);
+  // A list keeps its cells and rows: its row words, its limits and new cells are what a call changes of it.
+  if (was.type === 'list') {
+    if (row.cells) next.fields = listCells(row.cells, was.fields, issues, at);
+    if (row.itemLabel?.trim()) next.itemLabel = row.itemLabel.trim();
+    if (row.titleField?.trim()) next.titleField = row.titleField.trim();
+    if (row.min !== undefined) next.min = row.min;
+    if (row.max !== undefined) next.max = row.max;
   }
   return next;
 }

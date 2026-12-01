@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpFromLine, Plus, Trash2 } from 'lucide-react';
 import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
 import { Section } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { getState, useStore, type State } from '../store';
 import { emptySlot, insertHere } from '../lib/actions';
@@ -161,21 +162,27 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
                     const { label, full } = layerLabel(state, treeFor(state, owner)!.nodes[child]);
                     return (
                       <li key={child}>
-                        <button type="button" className="insp-mini" aria-label={`Select ${full}`} title={`Select ${full}`} onClick={() => onSelect({ owner, instancePath: [], nodeId: child })}>
-                          <span>{label}</span>
-                          <ArrowRight aria-hidden="true" />
-                        </button>
+                        <Tooltip label={`Select ${full}`}>
+                          <button type="button" className="insp-mini" aria-label={`Select ${full}`} onClick={() => onSelect({ owner, instancePath: [], nodeId: child })}>
+                            <span>{label}</span>
+                            <ArrowRight aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       </li>
                     );
                   })}
                 </ul>
                 <div className="contract-actions">
-                  <button type="button" className="btn btn-sm" disabled={!!(locked ?? takeOutWhy)} aria-label={row.children.length > 1 ? `Move all out of ${row.label}` : `Move out of ${row.label}`} aria-describedby={lockNote ?? takeOutNote} title={`Move what it holds to just after ${nodeLabel(state, owner, selection.nodeId)}`} onClick={() => void emptySlot(selection, row.slot, 'move')}>
-                    <ArrowUpFromLine aria-hidden="true" /> {row.children.length > 1 ? 'Move all out' : 'Move out'}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-danger" disabled={!!(locked ?? row.shared)} aria-label={row.children.length > 1 ? `Clear all in ${row.label}` : `Clear ${row.label}`} aria-describedby={lockNote ?? (row.shared ? takeOutNote : undefined)} title="Delete what it holds" onClick={() => void emptySlot(selection, row.slot, 'clear')}>
-                    <Trash2 aria-hidden="true" /> {row.children.length > 1 ? 'Clear all' : 'Clear'}
-                  </button>
+                  <Tooltip state={`Moves what it holds to just after ${nodeLabel(state, owner, selection.nodeId)}`}>
+                    <button type="button" className="btn btn-sm" disabled={!!(locked ?? takeOutWhy)} aria-label={row.children.length > 1 ? `Move all out of ${row.label}` : `Move out of ${row.label}`} aria-describedby={lockNote ?? takeOutNote} onClick={() => void emptySlot(selection, row.slot, 'move')}>
+                      <ArrowUpFromLine aria-hidden="true" /> {row.children.length > 1 ? 'Move all out' : 'Move out'}
+                    </button>
+                  </Tooltip>
+                  <Tooltip state="Deletes what it holds">
+                    <button type="button" className="btn btn-sm btn-danger" disabled={!!(locked ?? row.shared)} aria-label={row.children.length > 1 ? `Clear all in ${row.label}` : `Clear ${row.label}`} aria-describedby={lockNote ?? (row.shared ? takeOutNote : undefined)} onClick={() => void emptySlot(selection, row.slot, 'clear')}>
+                      <Trash2 aria-hidden="true" /> {row.children.length > 1 ? 'Clear all' : 'Clear'}
+                    </button>
+                  </Tooltip>
                 </div>
                 {takeOutNote && (
                   <p className="insp-note muted" id={takeOutNote}>

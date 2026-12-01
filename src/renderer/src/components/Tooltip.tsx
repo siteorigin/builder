@@ -218,10 +218,17 @@ function Shown({
   }, [shownNow, empty, me]);
 
   // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close.
-  const muted = !!silent || empty;
   useEffect(() => {
-    if (muted && shownRef.current) me.close();
-  }, [muted, me]);
+    if (silent && shownRef.current) me.close();
+  }, [silent, me]);
+  // Silent or with nothing to say: the control is not Radix's to open.
+  const muted = !!silent || empty;
+
+  // Its last words went while it was open (a seam collapsed under the keyboard's focus): it stays closed when words come back.
+  // Radix already holds it shut (its open is `shownNow && !empty`), so this ends the app's own open state directly.
+  useEffect(() => {
+    if (shownNow && empty) setShown(false);
+  }, [shownNow, empty]);
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;
@@ -283,7 +290,8 @@ function Shown({
           queueMicrotask(() => (closing.current = false));
         }}
         onPointerEnter={(e) => {
-          if (e.pointerType === 'touch') return;
+          // Nothing to say: the pointer's arrival changes nothing, and the tooltip another control holds stays.
+          if (e.pointerType === 'touch' || empty) return;
           // The pointer is on another control now: the last one's tooltip gives way at once, whatever Radix makes of
           // the path the pointer took (it waits to see whether the pointer is on its way into that tooltip).
           for (const other of [...open]) if (other !== me) other.close();

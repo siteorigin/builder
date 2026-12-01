@@ -1,20 +1,20 @@
 /**
- * Site settings (#2894): the workspace for the published website's own settings, opened from the rail like the SEO view,
- * with its groups listed in the sidebar and the chosen group's fields in the canvas's place. Site details is its first
- * group; the others are still in Site styles. Project (#2897) holds what is the project's alone and never reaches the
- * website: its brief, its handover note and the design lock. Every way to one of its fields comes through openSiteSettings.
+ * Site settings (#2894, #2896): the workspace for the published website's own settings, opened from the rail like the SEO
+ * view, with its groups listed in the sidebar and the chosen group's fields in the canvas's place. Project (#2897) holds
+ * what is the project's alone and never reaches the website: its brief, its handover note and the design lock. Every way
+ * to one of its fields or sections comes through openSiteSettings.
  */
-import type { ProjectSettingsField, SiteDetailsField, SiteSettingsGroup } from '@shared/api';
+import type { EditorDestination, ProjectSettingsField, SiteDetailsField, SiteSettingsGroup, SiteSettingsSection } from '@shared/api';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import { runsOnNode } from '@shared/deploy-target';
+import { SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES, siteSettingsGroupOf } from '@shared/site-settings';
 import { getState, setState, toast, useStore, type State } from '../store';
+import { openSection } from './open-section';
 import { canSetContentMode, contentMode } from './content-mode';
 import { isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
 
 /** The workspace's groups, in the order its list shows them. */
-export const SITE_SETTINGS_GROUPS: ReadonlyArray<{ id: SiteSettingsGroup; label: string; description: string }> = [
-  { id: 'details', label: 'Site details', description: 'Name, search description, address, language, icons and publisher' },
-  { id: 'project', label: 'Project', description: 'Summary, AI working notes, handover and design lock. Private, not on the website' }
-];
+export const SITE_SETTINGS_GROUPS = SITE_SETTINGS_GROUP_LIST;
 
 /** The control each Site details field is reached by (see SiteDetailsFields): a site image's card, by its first button. */
 export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
@@ -34,6 +34,25 @@ export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   sameAs: '#site-identity-profiles'
 };
 
+type OtherSiteField = Exclude<Extract<EditorDestination, { kind: 'site' }>['field'], SiteDetailsField>;
+
+/** The section each other site setting is in, and the control inside it that the setting is reached by (see the sections). */
+export const SITE_SECTION_CONTROLS: Record<OtherSiteField, { section: SiteSettingsSection; focus: string }> = {
+  privacyConsent: { section: 'site-integrations', focus: '#site-privacy-consent' },
+  llmsTxt: { section: 'site-agents', focus: '#site-llms-txt' },
+  webmcp: { section: 'site-agents', focus: '#site-webmcp' },
+  noindex: { section: 'site-visibility', focus: '#site-noindex' },
+  // The chosen mode's option: the radio group's one tab stop.
+  visibility: { section: 'site-visibility', focus: '#site-visibility-mode [aria-checked="true"]' },
+  crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
+  // The first redirect with a problem, by its Edit button.
+  redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
+  search: { section: 'site-search', focus: '#site-search-endpoint' },
+  notFound: { section: 'site-not-found', focus: '#site-not-found-preview' },
+  headCode: { section: 'site-code', focus: '#site-head-code' },
+  verification: { section: 'site-verification', focus: '#site-verification-google' }
+};
+
 /**
  * The control each of the Project group's fields is reached by (see ProjectSettingsFields), the first that can take
  * focus: the design lock's switch waits while the project can't save it, and its row, which says why, is reached then.
@@ -45,23 +64,18 @@ export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | st
   contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row']
 };
 
-/**
- * The groups the editor offers now. Site details: never in Content mode (#2403), whose protection covers the site's own
- * settings, and to a live session's guest only where the role had Site details before (a viewer or a collaborator).
- * Project: only in this computer's own project, Content mode or not, so a guest never has it (#2897).
- */
-export function siteSettingsGroups(s: Pick<State, 'snapshot' | 'remote'> = getState()): SiteSettingsGroup[] {
-  const snap = s.snapshot;
-  if (!snap) return [];
-  const remote = isRemoteShell(s);
-  const out: SiteSettingsGroup[] = [];
-  if (!contentMode(snap) && (!remote || remoteLeftTabs(shellRole(s)).has('site'))) out.push('details');
-  if (!remote && canSetContentMode(snap)) out.push('project');
-  return out;
-}
+/** The control Deployment is reached by: the chosen Site type's option, the radio group's one tab stop. */
+export const SITE_TYPE_CONTROL = '#site-deployment-type [aria-checked="true"]';
 
-/** Whether the editor offers Site settings now: any of its groups (see siteSettingsGroups). */
-export const siteSettingsOffered = (s: Pick<State, 'snapshot' | 'remote'> = getState()): boolean => siteSettingsGroups(s).length > 0;
+/**
+ * Whether the editor offers the website's own groups now (every group but Project): never in Content mode (#2403), whose
+ * protection covers the site's own settings, and to a live session's guest only where the role had Site details before
+ * (a viewer or a collaborator).
+ */
+function siteGroupsOffered(s: Pick<State, 'snapshot' | 'remote'>): boolean {
+  if (!s.snapshot || contentMode(s.snapshot)) return false;
+  return !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('site');
+}
 
 /** Why `group` (or the workspace, with none) is not offered now, as the author is told when something asks for it. */
 function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup | null): string {
@@ -70,8 +84,48 @@ function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup
   return 'Site settings are the host’s to change.';
 }
 
+/**
+ * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then or for a site built as
+ * a Node.js server, neither for a guest in someone else's project (the host's own); every other section always.
+ */
+export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean {
+  if (section !== 'site-deployment' && section !== 'site-endpoints') return true;
+  if (s.remote.phase === 'admitted') return false;
+  if (s.settings?.developerMode) return true;
+  return section === 'site-deployment' && !!s.snapshot && runsOnNode(s.snapshot.state.site);
+}
+
+/**
+ * The groups the editor offers now, in the list's order. The website's own (see siteGroupsOffered): Site details always,
+ * another while one of its sections shows (see siteSectionShown). Project: only in this computer's own project, Content
+ * mode or not, so a guest never has it (#2897).
+ */
+export function siteSettingsGroups(s: Pick<State, 'snapshot' | 'remote' | 'settings'> = getState()): SiteSettingsGroup[] {
+  const snap = s.snapshot;
+  if (!snap) return [];
+  const site = siteGroupsOffered(s);
+  const project = !isRemoteShell(s) && canSetContentMode(snap);
+  return SITE_SETTINGS_GROUPS.filter((g) => (g.id === 'project' ? project : site && (g.id === 'details' || g.sections.some((x) => siteSectionShown(x, s))))).map((g) => g.id);
+}
+
+/** Whether the editor offers Site settings now: any of its groups (see siteSettingsGroups). */
+export const siteSettingsOffered = (s: Pick<State, 'snapshot' | 'remote' | 'settings'> = getState()): boolean => siteSettingsGroups(s).length > 0;
+
+/** Whether Site settings lists `group` now (see siteSettingsGroups). */
+export const siteSettingsGroupShown = (group: SiteSettingsGroup, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean => siteSettingsGroups(s).includes(group);
+
+/** Why `section` is not shown now, as the author is told when something asks for it. */
+export function sectionRefusal(section: SiteSettingsSection, s: Pick<State, 'remote'>): string {
+  const name = SITE_SETTINGS_SECTION_NAMES[section];
+  if (s.remote.phase === 'admitted') return `${name} is set on the project’s own computer.`;
+  if (section === 'site-deployment') return 'Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.';
+  return `${name} shows in Site settings with Developer mode on, in App settings > General.`;
+}
+
 /** Frames to wait for the workspace to show a field (built the first time it shows), before giving up quietly. */
 const REVEAL_FRAMES = 60;
+/** Frames a section may stay open without its control before the control is given up for the section's own heading. */
+const CONTROL_FRAMES = 12;
 /** The newest request to show a field: an older one still waiting for its field gives way to it. */
 let request = 0;
 // Leaving Site settings, however it is left (the rail, Escape, another project), lets go of a request still waiting: a
@@ -81,31 +135,49 @@ useStore.subscribe((s, prev) => {
 });
 
 /**
- * Open Site settings at `group`, with `field` scrolled into view and focused once it shows, closing a dialog that asked.
- * What is selected or typed on the page is left as it is: the page waits under the workspace. Nothing opens where
- * the group asked for (Site details for a field of its own) is not offered, or where Site settings is not at all (see
- * siteSettingsGroups): that is said instead. False then.
+ * Open Site settings at `group` (or the group `section` is in), with `field` or a control of `section` scrolled into view and
+ * focused once it shows, closing a dialog that asked. A `section` with no control named has its own heading focused, and
+ * is opened first. `control` may list several, the first that shows taking focus. What is selected or typed on the page is
+ * left as it is: the page waits under the workspace. Nothing opens where the group asked for is not offered (the website's
+ * own groups, or Project; see siteSettingsGroups), where Site settings is not at all, or for a section not shown (see
+ * siteSectionShown): that is said instead. False then.
  */
-export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; control?: string | string[] } = {}): boolean {
+export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}): boolean {
   const s = getState();
   if (!s.snapshot) return false;
-  const group = opts.group ?? (field ? 'details' : null);
+  const { section } = opts;
+  const group = opts.group ?? (section ? siteSettingsGroupOf(section) : field ? 'details' : null);
   const offered = siteSettingsGroups(s);
-  if (group ? !offered.includes(group) : !offered.length) {
+  if (group === 'project' ? !offered.includes('project') : group ? !siteGroupsOffered(s) : !offered.length) {
     toast(refusal(s, group), 'info');
     return false;
   }
-  setState({ modal: null, leftTab: 'site' });
+  if (section && !siteSectionShown(section, s)) {
+    toast(sectionRefusal(section, s), 'info');
+    return false;
+  }
+  setState({ modal: null, leftTab: 'site', siteSettingsGroup: group ?? s.siteSettingsGroup });
   const control = opts.control ?? (field ? SITE_DETAILS_CONTROLS[field] : null);
   const asked = ++request;
-  if (!control) return true;
+  if (!control && !section) return true;
   const opening = s.snapshot.workspaceKey;
   let frames = 0;
   const step = () => {
     const now = getState();
-    // Left, another project open, a newer request, or the group no longer offered: this one is let go.
-    if (asked !== request || now.workspace !== 'site' || now.snapshot?.workspaceKey !== opening || (group && !siteSettingsGroups(now).includes(group))) return;
-    const el = (typeof control === 'string' ? [control] : control).map((c) => document.querySelector<HTMLElement>(`.site-settings-view ${c}`)).find((e) => e && e.getClientRects().length) ?? null;
+    // Left, another project open, a newer request, or the group or section gone (access lost): this one is let go.
+    if (asked !== request || now.workspace !== 'site' || now.snapshot?.workspaceKey !== opening || (group && !siteSettingsGroups(now).includes(group)) || (section && !siteSectionShown(section, now))) return;
+    const view = document.querySelector<HTMLElement>('.site-settings-view');
+    const box = section ? view?.querySelector<HTMLElement>(`[data-section="${section}"]`) : view;
+    // The first of the controls asked for that shows.
+    const find = (within: HTMLElement) => (typeof control === 'string' ? [control] : (control ?? [])).map((c) => within.querySelector<HTMLElement>(c)).find((e) => e && e.getClientRects().length) ?? null;
+    let el: HTMLElement | null = null;
+    if (section && box && box.getClientRects().length) {
+      // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
+      openSection(section, { scroll: false });
+      const head = box.querySelector<HTMLElement>('.section-head');
+      el = control ? find(box) : head;
+      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && head?.getAttribute('aria-expanded') === 'true') el = head;
+    } else if (!section && box && control) el = find(box);
     if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
@@ -116,6 +188,23 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
   };
   requestAnimationFrame(step);
   return true;
+}
+
+/**
+ * Show `section` open, in its group, without moving focus: before a field kept in it (refused text the author returns to
+ * with Keep editing) takes focus itself. Nothing where Site settings or the section is not offered.
+ */
+export function revealSiteSection(section: SiteSettingsSection): void {
+  const s = getState();
+  if (!siteGroupsOffered(s) || !siteSectionShown(section, s)) return;
+  setState({ leftTab: 'site', siteSettingsGroup: siteSettingsGroupOf(section) });
+  let frames = 0;
+  const step = () => {
+    const box = document.querySelector<HTMLElement>(`.site-settings-view [data-section="${section}"]`);
+    if (box) openSection(section, { scroll: false });
+    if (!(box && box.querySelector('.section-head[aria-expanded="true"]')) && ++frames < REVEAL_FRAMES) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 /** Open Site settings' Project group (#2897) at `field`, or at its heading with none. */

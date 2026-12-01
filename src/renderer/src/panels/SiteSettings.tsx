@@ -1,36 +1,57 @@
 /**
- * The Site settings workspace (#2894): its groups listed in the sidebar (SiteSettingsPanel) and their fields in the
- * canvas's place (SiteSettingsView), one after the other, as the SEO view has its list and its view. Choosing a group
- * in the list brings it into view. The page stays loaded under it, out of reach, as it was.
+ * The Site settings workspace (#2894, #2896, #2897): its groups listed in the sidebar (SiteSettingsPanel) and the chosen group's
+ * fields in the canvas's place (SiteSettingsView), as the SEO view has its list and its view. The page stays loaded
+ * under it, out of reach, as it was.
  */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Settings2, X } from 'lucide-react';
-import { leaveSiteSettings, useStore } from '../store';
+import type { SiteSettingsGroup } from '@shared/api';
+import { getState, leaveSiteSettings, useStore } from '../store';
 import { activeWorkspace } from '../lib/workspace';
 import { leaveField } from '../lib/leave-field';
 import { openSiteSettings, SITE_SETTINGS_GROUPS, siteSettingsGroups } from '../lib/site-settings';
 import { SiteDetailsFields } from './SiteDetails';
-import { siteDetailsScope } from './site-details';
 import { ProjectSettingsFields } from './ProjectSettings';
+import { SiteSettingsSections } from './SiteSettingsSections';
+import { siteDetailsScope } from './site-details';
 import './SiteSettings.css';
 
-/** The groups offered now (see siteSettingsGroups), in the list's order. */
-const useShownGroups = () => {
-  const offered = useStore((s) => siteSettingsGroups(s).join(' '));
-  return SITE_SETTINGS_GROUPS.filter((g) => offered.split(' ').includes(g.id));
+/** What each group says about itself above its fields, in the workspace. */
+const INTRO: Record<SiteSettingsGroup, string> = {
+  details: 'The website’s own name and description, where it is published, its language, the pictures browsers and link previews show for it, and who publishes it.',
+  project: 'Private to this project and never part of the website: what it is for, the notes the AI reads on every request, the note for whoever it is handed to, and whether its design is locked.',
+  visibility: 'What visitors, search engines and AI agents may see of the website, and the codes that prove it is yours.',
+  search: 'Whether the website has its own search, and where it looks.',
+  redirects: 'Where an address the website used to have, or has moved from, now leads.',
+  code: 'Analytics and other services the website loads, and the code you add to every page.',
+  deployment: 'How the website is built to be published, and the endpoints it answers to.',
+  text: 'The words the website says for itself in each language, and the page visitors get at an address it does not have.'
 };
 
-/** What each group says about itself under its heading. */
-const GROUP_DESCRIPTIONS: Record<string, string> = {
-  details: 'The website’s own name and description, where it is published, its language, the pictures browsers and link previews show for it, and who publishes it.',
-  project: 'Private to this project and never part of the website: what it is for, the notes the AI reads on every request, the note for whoever it is handed to, and whether its design is locked.'
+/** The groups offered now (see siteSettingsGroups), in the list's order. */
+const useOfferedGroups = () => {
+  const offered = useStore((s) => siteSettingsGroups(s).join(' ')).split(' ');
+  return SITE_SETTINGS_GROUPS.filter((g) => offered.includes(g.id));
 };
+
+/**
+ * The group Site settings shows: the one chosen, or the first offered once the chosen one is not (a gate closed, Content
+ * mode turned on and Site details with it).
+ */
+const useShownGroup = (): SiteSettingsGroup =>
+  useStore((s) => {
+    const offered = siteSettingsGroups(s);
+    return offered.includes(s.siteSettingsGroup) ? s.siteSettingsGroup : (offered[0] ?? 'details');
+  });
 
 /** The workspace's groups, in the sidebar. Choosing one shows it, at its heading. */
 export function SiteSettingsPanel() {
   // Where the site lives, or who publishes it, under Site details' name once it is set (see siteDetailsScope).
   const scope = useStore((s) => (s.snapshot ? siteDetailsScope(s.snapshot.state.site) : undefined));
-  const groups = useShownGroups();
+  const shown = useShownGroup();
+  // The groups with something to show: Deployment and API endpoints come and go with Developer mode, the site's build target
+  // and a live session's guest (see siteSectionShown), the website's own with Content mode, which the list follows.
+  const groups = useOfferedGroups();
   return (
     <div className="site-settings-panel">
       <div className="panel-head">
@@ -38,7 +59,7 @@ export function SiteSettingsPanel() {
       </div>
       <nav className="ssg-list" aria-label="Site settings groups">
         {groups.map((g) => (
-          <button key={g.id} type="button" className="ssg-row" data-group={g.id} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
+          <button key={g.id} type="button" className="ssg-row" data-group={g.id} aria-current={g.id === shown ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
             <span className="ssg-label">{g.label}</span>
             <span className="ssg-description">{(g.id === 'details' && scope) || g.description}</span>
           </button>
@@ -51,13 +72,23 @@ export function SiteSettingsPanel() {
 /** The chosen group's fields, in the canvas's place. */
 export function SiteSettingsView({ shown }: { shown: boolean }) {
   const root = useRef<HTMLElement>(null);
-  const groups = useShownGroups();
-  // A field with focus as the workspace goes (Escape from a switch, another rail button) is left first, as a click away
-  // would leave it, so what it holds is saved, or kept as refused, by its own control.
+  const scroller = useRef<HTMLDivElement>(null);
+  const group = useShownGroup();
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  // A group is built the first time it shows, and kept while another shows, with what was typed in it.
+  const built = useRef<{ opening?: string; groups: Set<SiteSettingsGroup> }>({ opening, groups: new Set() });
+  if (built.current.opening !== opening) built.current = { opening, groups: new Set() };
+  built.current.groups.add(group);
+  // Said in the status region: a wording put back, which happens where focus is not.
+  const [said, setSaid] = useState('');
+  const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
+  // A field with focus as the workspace goes (Escape from a switch, another rail button) or as another group is chosen is
+  // left first, as a click away would leave it, so what it holds is saved, or kept as refused, by its own control.
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
         if (activeWorkspace(prev) === 'site' && activeWorkspace(s) !== 'site') leaveField(root.current);
+        else if (activeWorkspace(s) === 'site' && prev.siteSettingsGroup !== s.siteSettingsGroup) leaveField(root.current?.querySelector<HTMLElement>(`[data-ssv-group="${prev.siteSettingsGroup}"]`) ?? null);
       }),
     []
   );
@@ -65,6 +96,18 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
     const at = document.activeElement;
     if (!shown && at instanceof HTMLElement && root.current?.contains(at)) at.blur();
   }, [shown]);
+  // Another group starts at its top. When the group left was taken away (a setting saved that removed Deployment, Developer
+  // mode turned off), focus that went with it lands on the heading of the group that shows instead.
+  const lastGroup = useRef(group);
+  useLayoutEffect(() => {
+    const was = lastGroup.current;
+    lastGroup.current = group;
+    if (was === group) return;
+    scroller.current?.scrollTo({ top: 0 });
+    const at = document.activeElement;
+    const lost = !at || at === document.body || !!at.closest('[hidden]');
+    if (lost && getState().siteSettingsGroup !== group && shown) root.current?.querySelector<HTMLElement>(`#site-settings-${group}`)?.focus({ preventScroll: true });
+  }, [group, shown]);
   return (
     <section className="site-settings-view" aria-label="Site settings" ref={root}>
       <div className="ssv-bar">
@@ -84,23 +127,20 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
           Close
         </button>
       </div>
-      <div className="ssv-scroll panel-body">
-        {groups.map((g) => (
-          <div key={g.id} className="ssv-group" role="group" aria-labelledby={`site-settings-${g.id}`} data-group={g.id}>
+      <div className="ssv-scroll panel-body ss" ref={scroller}>
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {said}
+        </div>
+        {SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id)).map((g) => (
+          <div key={g.id} className="ssv-group" role="group" aria-labelledby={`site-settings-${g.id}`} data-ssv-group={g.id} data-group={g.id} hidden={g.id !== group}>
             <h3 className="ssv-group-title" id={`site-settings-${g.id}`} tabIndex={-1}>
               {g.label}
             </h3>
-            <p className="ssv-group-description">{GROUP_DESCRIPTIONS[g.id]}</p>
-            {GROUP_FIELDS[g.id]()}
+            <p className="ssv-group-description">{INTRO[g.id]}</p>
+            {g.id === 'details' ? <SiteDetailsFields /> : g.id === 'project' ? <ProjectSettingsFields /> : <SiteSettingsSections group={g.id} say={say} />}
           </div>
         ))}
       </div>
     </section>
   );
 }
-
-/** Each group's fields. */
-const GROUP_FIELDS: Record<string, () => ReactNode> = {
-  details: () => <SiteDetailsFields />,
-  project: () => <ProjectSettingsFields />
-};

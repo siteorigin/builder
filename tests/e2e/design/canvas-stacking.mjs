@@ -171,7 +171,7 @@ async function dismissToasts() {
   await pause(400);
 }
 const toPreview = async () => {
-  await win.locator('button[title^="Preview:"]').click();
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
   await win.locator(PILL).waitFor({ timeout: 8000 });
   await pause(1500);
 };

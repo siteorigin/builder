@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { hoverTip } from './app-tip';
 import { installComponent, makeInstance } from '@engine/install';
 import type { ProjectState } from '@shared/types';
 
@@ -131,7 +132,8 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await load(null);
     expect((await button().innerText()).trim()).toBe('Publish');
     expect(await button().getAttribute('aria-haspopup')).toBeNull();
-    expect(await button().getAttribute('title')).toBe('Publish your website (⌘E)');
+    expect(await button().getAttribute('title')).toBeNull();
+    expect(await hoverTip(page, button())).toEqual({ name: null, keys: ['⌘E'], state: 'Publish your website' });
     await button().click();
     expect(await modal()).toEqual({ kind: 'export' });
     expect(await popover().count()).toBe(0);
@@ -141,13 +143,21 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await load();
     expect((await button().innerText()).trim()).toBe('Publish changes');
     expect(await button().getAttribute('aria-haspopup')).toBe('dialog');
-    expect(await button().getAttribute('title')).toContain('Publish your changes to test-studio.netlify.app (⇧⌘E). Open the Publish dialog with ⌘E');
+    expect(await button().getAttribute('title')).toBeNull();
+    expect(await hoverTip(page, button())).toEqual({ name: null, keys: ['⇧⌘E'], state: 'Website changes not published yet. Publish your changes to test-studio.netlify.app. ⌘E opens the Publish dialog' });
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     expect(await page.evaluate('window.__publishes[0].bindingId')).toBe('hb_0123456789abcdef01234567');
     expect((await button().innerText()).trim()).toBe('Publishing…');
     expect(await button().getAttribute('aria-expanded')).toBe('true');
-    expect(await button().getAttribute('title')).toContain('Show the publish under way');
+    // Its popover is open, so the tooltip stays away; the button still says what it does.
+    expect(await button().getAttribute('title')).toBeNull();
+    expect(await button().getAttribute('aria-description')).toBe('Website changes not published yet. Show the publish under way');
+    await page.mouse.move(2, 2, { steps: 4 });
+    const box = (await button().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.waitForTimeout(800);
+    expect(await page.locator('.tip').count()).toBe(0);
     expect(await popover().getAttribute('aria-labelledby')).toBeTruthy();
     expect(await popover().getByRole('heading').innerText()).toBe('Publishing to test-studio.netlify.app');
     // Publish settings is there while it runs, too; closing the popover never calls the publish off.
@@ -363,6 +373,8 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
   it('is Published once nothing is left to send, opening the popover without publishing until the next edit (#2898)', async () => {
     await load({ ...BOUND, state: 'live', hostTarget: { ...TARGET, state: 'live' } });
     expect((await button().innerText()).trim()).toBe('Published');
+    // Its press shows the site's state, not the Publish dialog ⌘E opens: no keycap, and the words say which key does.
+    expect(await hoverTip(page, button())).toMatchObject({ name: null, keys: [], state: expect.stringContaining('⌘E opens the Publish dialog') });
     expect(await button().getAttribute('class')).toContain('is-published');
     expect(await button().getAttribute('class')).not.toContain('btn-primary');
     expect(await button().locator('.export-unexported-dot').count()).toBe(0);

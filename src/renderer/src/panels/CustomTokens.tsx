@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@generator/index';
@@ -10,6 +10,7 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { colorFieldProblem } from '@shared/color';
 import { normalizeColorText } from '@shared/color-names';
 import { DisclosureMark, DraftInput, Field } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 
@@ -276,6 +277,18 @@ export interface RowProps {
 }
 
 export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
+  // The name is clamped to two lines: only one that is cut off needs its tooltip to be read whole.
+  const nameEl = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = nameEl.current;
+    if (!el) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [t.label]);
   // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
   const inUse = used > 0 || written.length > 0;
   // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
@@ -440,9 +453,11 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
           <Mark t={t} value={literal} tokens={tokens} />
           <span className="ss-custom-spec">
             <span className="ss-custom-top">
-              <span className="ss-custom-name" title={t.label}>
-                {t.label}
-              </span>
+              <Tooltip label={clipped ? t.label : undefined}>
+                <span ref={nameEl} className="ss-custom-name">
+                  {t.label}
+                </span>
+              </Tooltip>
               <span className={`badge${inUse ? ' accent' : ''} ss-custom-uses`}>{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : written.length ? 'Used in CSS' : 'Not used'}</span>
             </span>
             {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
@@ -453,25 +468,26 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             </span>
           </span>
         </button>
-        <button
-          type="button"
-          className="icon-btn sm ss-custom-remove-toggle"
-          title={inUse ? `Remove ${t.label}…` : `Remove ${t.label}`}
-          aria-label={`Remove ${t.label}`}
-          // Only a style in use asks first; one that is not used is removed at once, and the notice's Undo brings it back.
-          aria-expanded={inUse ? removing && open : undefined}
-          aria-controls={inUse ? bodyId : undefined}
-          onClick={() => {
-            if (!inUse) return void remove();
-            if (removing && open) return closeRemove();
-            // A fresh decision each time: a replacement picked and then cancelled is not kept.
-            setChoice('');
-            onOpen(true);
-            setRemoving(true);
-          }}
-        >
-          <Trash2 />
-        </button>
+        <Tooltip label="Remove" state={inUse ? 'Shows where it is used first' : undefined}>
+          <button
+            type="button"
+            className="icon-btn sm ss-custom-remove-toggle"
+            aria-label={`Remove ${t.label}`}
+            // Only a style in use asks first; one that is not used is removed at once, and the notice's Undo brings it back.
+            aria-expanded={inUse ? removing && open : undefined}
+            aria-controls={inUse ? bodyId : undefined}
+            onClick={() => {
+              if (!inUse) return void remove();
+              if (removing && open) return closeRemove();
+              // A fresh decision each time: a replacement picked and then cancelled is not kept.
+              setChoice('');
+              onOpen(true);
+              setRemoving(true);
+            }}
+          >
+            <Trash2 />
+          </button>
+        </Tooltip>
       </div>
       <div className="ss-custom-body" id={bodyId} hidden={!open}>
         {open &&

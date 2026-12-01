@@ -40,8 +40,10 @@ let guestReaches: (dest: { kind: 'site'; field: string }, role: Role, state: unk
 let guestCommand: (id: string, role: Role, writable: boolean) => boolean;
 let siteSettingsOffered: (s?: unknown) => boolean;
 let siteSettingsGroups: (s?: unknown) => string[];
-let openSiteSettings: (field?: string | null, opts?: { group?: string; control?: string }) => boolean;
+let openSiteSettings: (field?: string | null, opts?: { group?: string; section?: string; control?: string }) => boolean;
 let openProjectSettings: (field?: string | null) => boolean;
+let siteSectionShown: (section: string, s?: unknown) => boolean;
+let siteSettingsGroupShown: (group: string, s?: unknown) => boolean;
 let openSiteStyles: () => void;
 const frames: Array<() => void> = [];
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
@@ -54,7 +56,7 @@ beforeAll(async () => {
   ({ getState, setState, leaveSeoView, leaveSiteSettings } = await import(/* @vite-ignore */ STORE));
   ({ activeWorkspace, canvasCovered, railSelection } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
-  ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
+  ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings, siteSectionShown, siteSettingsGroupShown } = await import(/* @vite-ignore */ SITE_SETTINGS));
   ({ openSiteStyles } = await import(/* @vite-ignore */ ACTIONS));
 });
 
@@ -188,9 +190,19 @@ describe('who has Site settings', () => {
     for (const field of ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'publisherUrl', 'logo', 'sameAs']) expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
     expect(guestCommand('settings:site', 'copy-editor', true)).toBe(false);
     expect(guestCommand('details:name', 'copy-editor', true)).toBe(false);
-    // The settings still in Site styles keep that view's reach.
-    expect(guestReaches({ kind: 'site', field: 'redirects' }, 'viewer', state)).toBe(true);
-    expect(guestReaches({ kind: 'site', field: 'redirects' }, 'copy-editor', state)).toBe(false);
+    // The other site settings (#2896) are in Site settings too, with the same reach.
+    for (const field of ['redirects', 'crawlerPolicy', 'noindex', 'visibility', 'llmsTxt', 'webmcp', 'search', 'headCode', 'verification', 'privacyConsent', 'notFound']) {
+      expect(guestReaches({ kind: 'site', field }, 'viewer', state)).toBe(true);
+      expect(guestReaches({ kind: 'site', field }, 'collaborator', state)).toBe(true);
+      expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
+    }
+    for (const id of ['redirects', 'site-visibility', 'site-verification', 'site-integrations', 'site-code', 'site-search', 'site-agents', 'site-crawlers', 'site-visitor-text', 'site-not-found']) {
+      expect(guestCommand(id, 'viewer', true)).toBe(true);
+      expect(guestCommand(id, 'copy-editor', true)).toBe(false);
+    }
+    // Site styles keeps its own: the theme and the design tokens.
+    expect(guestCommand('styles', 'viewer', true)).toBe(true);
+    expect(guestCommand('styles', 'copy-editor', true)).toBe(false);
   });
 
   it('is not opened for a copy editor however it is asked for', () => {
@@ -222,7 +234,7 @@ describe('who has Site settings', () => {
 
   it('stays open when Content mode is turned on, with only the Project group (#2897)', () => {
     setState({ leftTab: 'site' });
-    expect(siteSettingsGroups()).toEqual(['details', 'project']);
+    expect(siteSettingsGroups()).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
     setState({ snapshot: project('content') });
     expect(siteSettingsGroups()).toEqual(['project']);
     expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
@@ -232,7 +244,7 @@ describe('who has Site settings', () => {
     for (const role of ['viewer', 'collaborator', 'copy-editor'] as const) {
       const snapshot = { ...project(), workspaceKey: 'remote:j1' };
       setState({ snapshot, remote: { phase: 'admitted', joinId: 'j1', role }, leftTab: 'pages', toasts: [] });
-      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details']);
+      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details', 'visibility', 'search', 'redirects', 'code', 'text']);
       expect(openProjectSettings('notes'), role).toBe(false);
       expect(getState(), role).toMatchObject({ leftTab: 'pages', workspace: null });
       expect(getState().toasts.at(-1)?.text, role).toBe('The project’s brief and handover note are the host’s.');
@@ -241,6 +253,75 @@ describe('who has Site settings', () => {
     }
     // A project of this computer's has both.
     setState({ snapshot: project(), remote: { phase: 'idle', ended: null } });
-    expect(siteSettingsGroups()).toEqual(['details', 'project']);
+    expect(siteSettingsGroups()).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
+  });
+});
+
+describe('the sections moved out of Site styles (#2896)', () => {
+  const developer = (on: boolean) => setState({ settings: { developerMode: on } });
+  const site = (patch: Record<string, unknown>) => {
+    const p = project();
+    return { ...p, state: { ...p.state, site: { ...p.state.site, ...patch } } };
+  };
+
+  it('shows Deployment and API endpoints as Site styles did: with Developer mode, Deployment alone for a site that runs on a server, neither for a guest', () => {
+    setState({ snapshot: project(), remote: { phase: 'idle' } });
+    developer(false);
+    expect([siteSectionShown('site-deployment'), siteSectionShown('site-endpoints')]).toEqual([false, false]);
+    expect(siteSettingsGroupShown('deployment')).toBe(false);
+    setState({ snapshot: site({ deployTarget: 'node' }) });
+    expect([siteSectionShown('site-deployment'), siteSectionShown('site-endpoints')]).toEqual([true, false]);
+    expect(siteSettingsGroupShown('deployment')).toBe(true);
+    setState({ snapshot: project() });
+    developer(true);
+    expect([siteSectionShown('site-deployment'), siteSectionShown('site-endpoints')]).toEqual([true, true]);
+    // The host's own: a guest in someone else's project never has them, whatever this computer's Developer mode.
+    setState({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' } });
+    expect([siteSectionShown('site-deployment'), siteSectionShown('site-endpoints')]).toEqual([false, false]);
+    expect(siteSettingsGroupShown('deployment')).toBe(false);
+    // Every other section, and so every other group, shows whatever the mode.
+    for (const section of ['site-visibility', 'site-crawlers', 'site-agents', 'site-verification', 'site-search', 'site-redirects', 'site-integrations', 'site-code', 'site-visitor-text', 'site-not-found']) expect(siteSectionShown(section)).toBe(true);
+    for (const group of ['details', 'visibility', 'search', 'redirects', 'code', 'text']) expect(siteSettingsGroupShown(group)).toBe(true);
+  });
+
+  it('opens each section in its group, closing the dialog that asked, and says why a gated one is not there', () => {
+    setState({ snapshot: project(), remote: { phase: 'idle' }, modal: { kind: 'export' } });
+    developer(false);
+    const groups: Array<[string, string]> = [
+      ['site-visibility', 'visibility'],
+      ['site-crawlers', 'visibility'],
+      ['site-agents', 'visibility'],
+      ['site-verification', 'visibility'],
+      ['site-search', 'search'],
+      ['site-redirects', 'redirects'],
+      ['site-integrations', 'code'],
+      ['site-code', 'code'],
+      ['site-visitor-text', 'text'],
+      ['site-not-found', 'text']
+    ];
+    for (const [section, group] of groups) {
+      setState({ modal: { kind: 'export' }, leftTab: 'pages', siteSettingsGroup: 'details' });
+      expect(openSiteSettings(null, { section })).toBe(true);
+      expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site', modal: null, siteSettingsGroup: group });
+    }
+    // Deployment and API endpoints need Developer mode: nothing moves, and the author is told how to get them.
+    setState({ modal: { kind: 'export' }, leftTab: 'pages', siteSettingsGroup: 'details' });
+    expect(openSiteSettings(null, { section: 'site-deployment' })).toBe(false);
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, modal: { kind: 'export' }, siteSettingsGroup: 'details' });
+    expect(getState().toasts.at(-1)?.text).toContain('Developer mode');
+    developer(true);
+    expect(openSiteSettings(null, { section: 'site-endpoints' })).toBe(true);
+    expect(getState()).toMatchObject({ workspace: 'site', siteSettingsGroup: 'deployment' });
+    setState({ remote: { phase: 'admitted', joinId: 'j1', role: 'viewer' } });
+    expect(openSiteSettings(null, { section: 'site-deployment' })).toBe(false);
+  });
+
+  it('is never opened at a section in Content mode', () => {
+    setState({ snapshot: project('content'), remote: { phase: 'idle' } });
+    for (const section of ['site-visibility', 'site-redirects', 'site-code']) {
+      expect(openSiteSettings(null, { section })).toBe(false);
+      expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null });
+    }
+    expect(getState().toasts.at(-1)?.text).toMatch(/unlock design editing/);
   });
 });

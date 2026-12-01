@@ -13,7 +13,6 @@ export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'preview'
 
 /** The site as its starter made it: what each step is measured against. */
 export interface FirstStepsStart {
-  name: string;
   themeId: string;
   /** The theme's colour tokens, and their light and dark values and palette mode as JSON (see colorsOf). */
   colorIds: string[];
@@ -97,7 +96,6 @@ function colorsOf(tokens: TokensDoc, ids: string[]): string {
 /** The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens. */
 export function firstStepsStart(state: ProjectState, colorIds: string[]): FirstStepsStart {
   return {
-    name: state.site.name,
     themeId: state.site.themeId,
     colorIds,
     colors: colorsOf(state.tokens, colorIds),
@@ -124,7 +122,7 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord): R
   const known = new Set(start.pages);
   return {
     heading,
-    style: state.site.name !== start.name || state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds) !== start.colors,
+    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     preview: !!record.previewed,
     publish: !!record.online
@@ -141,11 +139,11 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
   const pages = strings(s?.pages);
   const colorIds = strings(s?.colorIds);
   const headings = strings(s?.headings);
-  if (!s || typeof s !== 'object' || typeof s.name !== 'string' || typeof s.themeId !== 'string' || typeof s.colors !== 'string' || !pages || !colorIds || !headings) return null;
+  if (!s || typeof s !== 'object' || typeof s.themeId !== 'string' || typeof s.colors !== 'string' || !pages || !colorIds || !headings) return null;
   const h = s.heading as Record<string, unknown> | undefined;
   const heading = h && typeof h === 'object' && typeof h.pageId === 'string' && typeof h.nodeId === 'string' && typeof h.prop === 'string' && typeof h.value === 'string' ? { pageId: h.pageId, nodeId: h.nodeId, prop: h.prop, value: h.value } : undefined;
   return {
-    start: { name: s.name, themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
+    start: { themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
     previewed: v.previewed === true,
     online: v.online === true,
     folded: v.folded === true,

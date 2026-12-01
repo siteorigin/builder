@@ -115,7 +115,7 @@ await win.locator('.side-panel .list-item', { hasText: 'About' }).click();
 await eventually(async () => assert.equal(await frameAt(), '/about/'));
 await win.locator('.side-panel .list-item', { hasText: 'Home' }).click();
 await eventually(async () => assert.equal(await frameAt(), '/'));
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await at('/', 'Home', { canBack: false, canForward: false });
 
 step('Home → About → Book a call');
@@ -199,12 +199,12 @@ await at('/', 'Home', { canBack: false, canForward: true });
 
 step('a quick visit to Edit keeps the journey; opening another page there starts a new one');
 await pill.getByRole('button', { name: 'Back to editing' }).click();
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await at('/', 'Home', { canBack: false, canForward: true });
 await pill.getByRole('button', { name: 'Back to editing' }).click();
 await win.locator('.side-panel .list-item', { hasText: 'Contact' }).click();
 await eventually(async () => assert.equal(await frameAt(), '/contact/'));
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await at('/contact/', 'Contact', { canBack: false, canForward: false });
 
 step('a page loaded in full is a visit, and Back returns across it');
@@ -219,7 +219,7 @@ const created = await win.evaluate((o) => window.builder.projects.create(o), { n
 assert.equal(created.ok, true, `the second project opens: ${created.message}`);
 await eventually(async () => assert.notEqual((await snapshot()).workspaceKey, firstProject, 'the second project is open'), 120000);
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 120000 });
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await at('/', 'Home', { canBack: false, canForward: false });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

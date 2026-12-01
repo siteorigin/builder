@@ -232,7 +232,7 @@ describe('the editor and the AI', () => {
     expect(Object.keys(props.verification.properties!)).toEqual(VERIFICATION_SERVICES.map((s) => s.id));
     expect(props.fathomSiteId).toMatchObject({ type: 'string' });
     const s = run(fresh(), { type: 'site.update', verification: { bing: BING } });
-    expect(locate(s, { kind: 'site', field: 'verification' })).toEqual({ ok: true, path: ['Site styles', 'Search engine verification'], value: 'Bing Webmaster Tools' });
+    expect(locate(s, { kind: 'site', field: 'verification' })).toEqual({ ok: true, path: ['Site settings', 'Search visibility', 'Search engine verification'], value: 'Bing Webmaster Tools' });
     expect(locate(fresh(), { kind: 'site', field: 'verification' })).toMatchObject({ ok: true, value: null });
   });
 

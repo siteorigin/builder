@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { MENU_BUTTON, windowChrome } from '@shared/window-chrome';
 import { api } from '../store';
+import { Tooltip } from './Tooltip';
 import { useToolbarChrome } from '../lib/window-chrome';
 import './WindowMenuButton.css';
 
@@ -123,30 +124,31 @@ export function WindowMenuButton() {
     };
   }, []);
   return (
-    <button
-      ref={button}
-      type="button"
-      className="icon-btn window-menu-button no-drag"
-      style={{ left: MENU_BUTTON.left, top: MENU_BUTTON.top, width: MENU_BUTTON.size, height: MENU_BUTTON.size }}
-      aria-label="Application menu"
-      title="Menu (F10)"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-keyshortcuts="F10"
-      data-testid="window-menu-button"
-      onClick={(e) => {
-        // Nor does the page hear the click.
-        e.stopPropagation();
-        popup.current();
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowDown') return;
-        e.preventDefault();
-        popup.current();
-      }}
-    >
-      <Menu aria-hidden="true" />
-    </button>
+    <Tooltip label="Menu" shortcut="appMenu">
+      <button
+        ref={button}
+        type="button"
+        className="icon-btn window-menu-button no-drag"
+        style={{ left: MENU_BUTTON.left, top: MENU_BUTTON.top, width: MENU_BUTTON.size, height: MENU_BUTTON.size }}
+        aria-label="Application menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-keyshortcuts="F10"
+        data-testid="window-menu-button"
+        onClick={(e) => {
+          // Nor does the page hear the click.
+          e.stopPropagation();
+          popup.current();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          popup.current();
+        }}
+      >
+        <Menu aria-hidden="true" />
+      </button>
+    </Tooltip>
   );
 }
 

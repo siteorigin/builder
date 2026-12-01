@@ -25,7 +25,7 @@ export const TASK_ID_RE = /^task_[a-z0-9]{4,32}$/;
 /** A new task's ID. */
 export const newTaskId = (): string => newId('task');
 
-/** The site settings a task can lead to, in the order Site settings and Site styles show them, each by the name it has there. */
+/** The site settings a task can lead to, in the order Site settings shows them, each by the name it has there. */
 export const TASK_SITE_FIELDS: Record<TaskSiteField, string> = {
   name: 'Site name',
   description: 'Default search description',

@@ -971,7 +971,7 @@ await win.waitForTimeout(600);
 assert.equal(delivered.length, 0, 'Edit sends nothing');
 assert.equal(await formStatus(), '', 'Edit shows no sent message');
 
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await eventually(async () => {
   const text = await practicePanel.innerText();
   assert.ok(text.includes('Form sends are practice in Preview. Only a real test is sent.'), `Preview says before any send that sends are practice: ${text}`);
@@ -1009,7 +1009,7 @@ await answer();
 await contact.getByLabel('Email').press('Enter');
 await eventually(async () => assert.equal(await practiceNote(), 'The form showed its success message. Nothing was sent.', 'the next send is a practice again'));
 assert.equal(delivered.length, 1, 'only the confirmed live test was sent');
-await win.locator('button[title^="Edit:"]').click();
+await win.locator('button[role="radio"][aria-label="Edit"]').click();
 await app.context().unroute('https://forms.e2e.test/**', deliver);
 
 step('repeatable lists: capacity, and focus after a move to either end');

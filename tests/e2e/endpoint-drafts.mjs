@@ -44,8 +44,10 @@ try {
   await openGeneralSettings();
   await developerMode.click();
   await closeSettings();
-  await win.getByRole('tab', { name: 'Site styles', exact: true }).click();
-  await win.locator('#dock-panel-styles').getByRole('button', { name: 'API endpoints', exact: true }).click();
+  // API endpoints are in Site settings (#2896), with Deployment.
+  await win.locator('.rail [data-rail="site"]').click();
+  await win.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
+  await win.locator('.site-settings-view .section-head', { hasText: /^API endpoints/ }).click();
   await panel.getByRole('textbox', { name: 'New endpoint' }).fill('availability');
   await panel.getByRole('combobox', { name: 'Language' }).selectOption('js');
   await panel.getByRole('button', { name: 'Add endpoint' }).click();

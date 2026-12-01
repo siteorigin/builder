@@ -73,8 +73,8 @@
   }
 
   .seo-leave { margin-left: auto; flex: none; }
-  .seo-edit { margin-left: auto; flex: none; }
-  .seo-edit + .seo-leave { margin-left: 0; }
+  .seo-edit, .seo-visibility { margin-left: auto; flex: none; }
+  .seo-edit + .seo-visibility, .seo-visibility + .seo-leave, .seo-edit + .seo-leave { margin-left: 0; }
   /* With the open button beside Close, a narrow view gives the document's name the room: what it is goes first, then
      its address (the list shows it) and Close's words, which stay its name. */
   @container seo-view (max-width: 860px) {

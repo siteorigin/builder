@@ -5,7 +5,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppWindow, Building2, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
-import { useDialogFocus, sendCommand, openSection } from '../components/ui';
+import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
@@ -31,8 +31,8 @@ import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode } from '../lib/content-mode';
-import { openProjectSettings, openSiteSettings } from '../lib/site-settings';
-import type { SiteDetailsField } from '@shared/api';
+import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
+import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
@@ -204,8 +204,8 @@ const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: str
   { field: 'identity', label: 'Who publishes the site', keywords: 'site details publisher published by organization person business logo profiles contact address telephone email hours schema', icon: <Building2 /> }
 ];
 
-/** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
-const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
+/** Site settings' sections, each opened from the menu by its own name and the words people use for it (#1858, #2896). */
+const SITE_SECTIONS: { id: string; label: string; keywords: string; section: SiteSettingsSection; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
   { id: 'site-visibility', label: 'Site visibility', keywords: 'hide from search engines noindex unlisted staging intranet private x-robots-tag coming soon maintenance holding page under construction launch', section: 'site-visibility', icon: <EyeOff /> },
   { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
   { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
@@ -213,7 +213,7 @@ const SITE_SECTIONS: { id: string; label: string; keywords: string; section: str
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
   { id: 'site-crawlers', label: 'Crawlers', keywords: 'robots.txt robots bots sitemap indexing', section: 'site-crawlers', icon: <Globe /> },
-  { id: 'site-deployment', label: 'Deployment', keywords: 'deploy node.js node server hosting static adapter build target', section: 'site-deployment', icon: <Server />, gate: 'deployment' },
+  { id: 'site-deployment', label: 'Deployment', keywords: 'deploy site type node.js node server hosting static adapter build target', section: 'site-deployment', focus: SITE_TYPE_CONTROL, icon: <Server />, gate: 'deployment' },
   { id: 'site-endpoints', label: 'API endpoints', keywords: 'api endpoints server functions', section: 'site-endpoints', icon: <ShieldCheck />, gate: 'endpoints' },
   { id: 'site-visitor-text', label: 'Visitor text', keywords: 'translations wording labels messages strings copy', section: 'site-visitor-text', icon: <MessageSquareText /> },
   { id: 'site-not-found', label: 'Not-found page', keywords: '404 not found error page missing', section: 'site-not-found', icon: <FileQuestion /> },
@@ -229,7 +229,7 @@ export function CommandMenu() {
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
   const oneClick = useStore(publishesInOneClick);
-  // Site styles hides its Deployment and API endpoints sections from a guest in the host's session.
+  // Site settings hides its Deployment and API endpoints sections from a guest in the host's session.
   const admitted = useStore((s) => s.remote.phase === 'admitted');
   // A guest in another computer's live session (#1853) is offered only what its role reaches there.
   const role = useStore(shellRole);
@@ -295,9 +295,9 @@ export function CommandMenu() {
       // Site settings (#2894), and each Site details field in it, focused.
       { id: 'settings:site', label: 'Site settings', keywords: 'site details website name description address language favicon publisher', action: 'Open Site settings', group: 'View', icon: <Settings2 />, run: () => void openSiteSettings() },
       ...SITE_DETAILS_ROWS.map((c) => ({ id: `details:${c.field}`, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(c.field) })),
-      // Each of Site styles' site sections opens from here (#1858), the way Redirects does (#1809): its section opens at a
-      // redirect being written, else at Add redirect, which a site with none still has.
-      ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site styles`, group: 'View', icon: c.icon, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection(c.section, { focus: c.focus }))) })),
+      // Each of Site settings' sections opens from here (#1858, #2896), the way Redirects does (#1809): at a redirect being
+      // written, else at Add redirect, which a site with none still has. A gated section is offered only where it shows.
+      ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(null, { section: c.section, ...(c.focus ? { control: c.focus } : {}) }) })),
       // The project's private brief, handover note and design lock (#2897), in Site settings' Project group.
       { id: 'brief', label: 'Project brief', keywords: 'project summary description working notes ai client audience goals private', action: 'Open Project summary in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('description') },
       { id: 'brief-notes', label: 'AI working notes', keywords: 'project brief notes ai reads instructions client audience goals private', action: 'Open AI working notes in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('notes') },

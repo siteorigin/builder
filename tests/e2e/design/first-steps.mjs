@@ -113,14 +113,13 @@ await win.setViewportSize({ width: 1440, height: 900 });
 await pause(600);
 
 // The colours step and a website export: every step done.
-await win.locator('.gs-step', { hasText: 'name or colors' }).click();
+await win.locator('.gs-step', { hasText: 'brand color' }).click();
 await pause(900);
 await shot('style-step', '.dock', { themes: LIGHT });
 // Focus is on the Brand color control, in view, and both halves of the step are open: Basics, and Site details.
-if (!(await win.evaluate(() => document.activeElement?.closest('[data-color-pick]') !== null && document.activeElement?.closest('.dock') !== null))) throw new Error('the name and colors step did not focus Brand color');
-if ((await win.locator('.dock .section-head', { hasText: 'Site details' }).getAttribute('aria-expanded')) !== 'true') throw new Error('Site details did not open with the name and colors step');
-const t = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', name: 'Harbour Lane Interiors' }] }, { label: 'Rename site' }));
-if (!t.ok) throw new Error(`site rename refused: ${t.error?.message}`);
+if (!(await win.evaluate(() => document.activeElement?.closest('[data-color-pick]') !== null && document.activeElement?.closest('.dock') !== null))) throw new Error('the brand color step did not focus Brand color');
+const t = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' }] }, { label: 'Change brand color' }));
+if (!t.ok) throw new Error(`brand color change refused: ${t.error?.message}`);
 const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir, { recursive: true });
 // A source export is the editable project, not a website: it leaves the step open.
