@@ -22,7 +22,7 @@ import { MAX_DEPLOY_FILES } from './publish';
 import type { StagedServerBuild } from './provider';
 
 /** Each host as a build's messages name it: Cloudflare's full site is a Worker, never a Pages project. */
-export const SERVER_HOST_NAMES: Record<HostingProviderId, string> = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare Workers' };
+export const SERVER_HOST_NAMES: Record<HostingProviderId, string> = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare Workers', 'web-server': 'your web server' };
 
 /** A full site's build, found where its adapter left it in the staged project. */
 export interface LocatedServerBuild {

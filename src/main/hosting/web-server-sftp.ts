@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import ssh2 from 'ssh2';
 import type { SFTPWrapper } from 'ssh2';
-import { ConnectionLost, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
+import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
 
 const { Client } = ssh2;
 /** SFTP's status for a path that isn't there. */
@@ -29,7 +29,7 @@ export const connectSftp: WebServerConnector = (target, signal) =>
     let settled = false;
     let opening: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
-    const secrets = [target.password, target.passphrase];
+    const secrets = credentialSecrets(target);
     const settle = (e: WebServerError | null, folder?: RemoteFolder) => {
       if (settled) return;
       settled = true;
