@@ -15,9 +15,9 @@ The skill's `SKILL.md` and `references/ci-and-recovery.md` are the detailed runb
 The skill proves the release pipeline; these need a person:
 
 - [ ] The local stabilize pass (`/stabilize`) is green on the commit being released: typecheck, the whole unit suite with the browser tests, e2e, the build and the packaged smoke, on macOS.
-- [ ] Smoke-test every advertised provider live (cloud runs cost money): `npm run test:ai` for OpenAI and `PROVIDER=anthropic npm run test:ai` for Anthropic, each with its API key set, reading the logged replies as well as the exit code. For a local model, start its server and run `npm run eval:agent -- --live --provider local`.
+- [ ] Smoke-test every advertised provider live (cloud runs cost money): `PROVIDER=openai npm run test:ai` for OpenAI and `PROVIDER=anthropic npm run test:ai` for Anthropic, each with its API key set, reading the logged replies as well as the exit code. For a local model, start its server and run `npm run eval:agent -- --live --provider local`.
 - [ ] Foundation is the theme you mean to ship. The release ships the Foundation release committed in `resources/` and pinned by `resources/packs.lock.json` (built from the builder-components commit it names), and not the `foundation-alt` development fixture committed beside it; the workflows only check both against the lock and never need the private repository. To ship newer Foundation work, someone with a builder-components checkout refreshes them first with `npm run build:packs` (CONTRIBUTING.md, "Theme releases") and lands that through a pull request like any change.
-- [ ] Run the agent benchmark (`npm run eval:agent`; free with its scripted adapter, live as above).
+- [ ] Run the agent benchmark (`npm run eval:agent`; free with its scripted adapter; live with `-- --live --provider <provider> --model <model>`, which only prints the estimated cost until you add `--yes`).
 - [ ] Root `LICENSE` (Apache-2.0) and `CONTRIBUTING.md` present. Exports that redistribute the starter images include `resources/starter-assets/NOTICE.md`: the source export does, the static export doesn't yet.
 
 And after it:
