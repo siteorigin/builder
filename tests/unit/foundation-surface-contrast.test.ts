@@ -216,8 +216,8 @@ interface Sample {
   outline: { color: string; style: string; width: string; focusVisible: boolean } | null;
   /** A check list item's disc (::before) and mark (::after), with what makes the mark show. */
   check?: { mark: string; disc: string; content: string; width: string };
-  /** A current-page link's mark: a 2 px rule its menu item draws under it (the item's ::after bottom border). */
-  current?: { color: string; content: string; height: string };
+  /** A current-page link's mark: its own fill, and what its menu item draws after it (none: no rule under it, #2881). */
+  current?: { fill: string; rule: string };
   above: Array<{ background: string; opacity: string }>;
   opacity: string;
 }
@@ -231,8 +231,7 @@ const SAMPLE_FN = `(el) => {
   for (let p = el.parentElement; p; p = p.parentElement) above.push({ background: getComputedStyle(p).backgroundColor, opacity: getComputedStyle(p).opacity });
   const after = getComputedStyle(el, '::after');
   const check = role === 'check' ? { mark: after.borderRightColor, disc: getComputedStyle(el, '::before').backgroundColor, content: after.content, width: after.borderRightWidth } : undefined;
-  const mark = role === 'current' ? getComputedStyle(el.closest('li'), '::after') : undefined;
-  const current = mark ? { color: mark.borderBottomColor, content: mark.content, height: mark.borderBottomWidth } : undefined;
+  const current = role === 'current' ? { fill: cs.backgroundColor, rule: getComputedStyle(el.closest('li'), '::after').content } : undefined;
   return { id: el.dataset.probeId, label: el.dataset.label, role, ink: el.dataset.ink || undefined, color: cs.color, background: cs.backgroundColor, outline: null, check, current, above, opacity: cs.opacity };
 }`;
 
@@ -274,7 +273,7 @@ function ratios(s: Sample): Array<[what: string, ratio: number, min: number]> {
     expect(mark.a, `${s.label}: an opaque check mark`).toBe(1);
     out.push(['check mark', contrastBetween(shown(mark), shown(color(s.check.disc))), 3]);
   }
-  if (s.current) out.push(['current-page mark', contrastBetween(shown(color(s.current.color)), ground), 3]);
+  if (s.current) out.push(['current-page text on its fill', contrastBetween(shown(color(s.color)), shown(color(s.current.fill))), 4.5]);
   return out;
 }
 
@@ -365,7 +364,7 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
     }
     await p.evaluate('document.activeElement?.blur()');
     const hover: Sample[] = [];
-    for (const s of rest.filter((r) => ['primary', 'light', 'text', 'link'].includes(r.role))) {
+    for (const s of rest.filter((r) => ['primary', 'light', 'text', 'link', 'current'].includes(r.role))) {
       await p.locator(`[data-probe-id="${s.id}"]`).hover();
       await settle(p);
       hover.push({ ...(await sample(p, s.id)), label: `${s.label} (hover)` });
@@ -488,10 +487,15 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       const { rest, hover } = await sampleAll(p);
       const headerColor = (await p.evaluate(`getComputedStyle(document.querySelector('header.so-header')).color`)) as string;
       expect(rest.map((s) => s.label).sort()).toEqual(['header action', 'header brand', 'header link 0', 'header link 1']);
-      const current = rest.find((s) => s.current)!.current!;
-      expect(current.content).not.toBe('none');
-      expect(parseFloat(current.height)).toBeGreaterThanOrEqual(2);
-      expect(current.color).toBe(headerColor);
+      // The current page is filled with 8% of the header's text colour, the hover's fill a step deeper, with no rule
+      // under it, and keeps that fill under the pointer.
+      const current = rest.find((s) => s.current)!;
+      expect(current.current!.rule).toBe('none');
+      const fill = rgba(current.current!.fill, current.label);
+      expect(fill.a).toBeCloseTo(0.08, 2);
+      const ink = rgba(headerColor, 'header');
+      for (const c of ['r', 'g', 'b'] as const) expect(fill[c], c).toBeCloseTo(ink[c], 0);
+      expect(hover.find((h) => h.id === current.id)!.current!.fill).toBe(current.current!.fill);
       expect(unoutlined(rest)).toEqual([]);
       // Header links fade to 72% of the header's text colour; their own colour is not the ink.
       expect(wrongInk(rest.filter((s) => s.role !== 'link'), sites['header-dark'].colors)).toEqual([]);
