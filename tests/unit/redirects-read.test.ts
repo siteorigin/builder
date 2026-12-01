@@ -204,6 +204,31 @@ describe('read_project redirects with collection entries and drafts', () => {
     expect(at(soon).inactive).toMatch(/^a draft entry has this address/);
   });
 
+  it('says an old address to a term archive only a draft is filed under waits for it, rather than leading nowhere (#2784)', async () => {
+    const session = await sessionFor();
+    await session.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'posts' },
+          { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
+          { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
+          { type: 'redirect.add', from: '/older/', to: '/category/internal/' }
+        ],
+        expectedRevision: session.revision
+      },
+      { label: 'Add posts' }
+    );
+    expect(session.state.collections.posts.entries.en_soon).toMatchObject({ draft: true, terms: { categories: ['internal'] } });
+    const waits = 'it leads to /blog/category/internal/, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published';
+    const rows = redirectsRead(session.state).redirects;
+    // One leading there through another old address says where it ends, not where it goes next.
+    expect(rows).toEqual([
+      { from: '/category/internal/', to: '/blog/category/internal/', source: 'author', archiveOf: 'posts', inactive: waits },
+      { from: '/older/', to: '/category/internal/', source: 'author', inactive: waits }
+    ]);
+  });
+
   it('never calls live a redirect the exported website leaves out', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }], expectedRevision: session.revision }, { label: 'Add posts' });

@@ -5,7 +5,7 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, ProjectState, RichText } from '@shared/types';
-import { cleanBlocks, linkFromTarget, mergeLists, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText } from '@shared/richtext';
+import { cleanBlocks, linkFromTarget, mergeLists, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText, withoutArticleForms } from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations, pageLinkReferences } from '@engine/apply';
@@ -933,5 +933,16 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(richTextToPlain(value)).toContain('A | B Code\ntwo\nlines bold a|b\n last');
     expect(richTextToPlain([{ type: 'hr' }, { type: 'p', spans: [{ text: 'x' }] }])).toBe('x');
     expect(richTextToParagraphs([{ type: 'table', rows: [[[{ text: 'a' }], [{ text: 'b', strong: true }]]] }, { type: 'hr' }])).toEqual(['a **b**']);
+  });
+});
+
+describe('withoutArticleForms', () => {
+  const blocks: RichText = [
+    { type: 'h2', spans: [{ text: 'Details', link: { type: 'url', target: 'https://example.com/' } }] },
+    { type: 'h3', spans: [{ text: 'More' }] }
+  ];
+  it('makes a section heading a heading of the next level, unless the caller keeps section headings (#2773)', () => {
+    expect(withoutArticleForms(blocks).map((b) => b.type)).toEqual(['h3', 'h3']);
+    expect(withoutArticleForms(blocks, { keepSectionHeadings: true })).toEqual(blocks);
   });
 });

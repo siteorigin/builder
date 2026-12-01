@@ -15,8 +15,9 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
-import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
+import { effectiveMapping, sourceOfCollection } from '@shared/sources';
 import { taxonomyFeedUses } from '@engine/terms';
 import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichImageBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
@@ -1014,9 +1015,9 @@ export const DEFINE_COLLECTION_ARGS = z
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 
 export const DEFINE_COLLECTION_DESCRIPTION =
-  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
+  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) keeps its entries as the source writes them and cannot be deleted until the author detaches it; its settings, fields and groupings can still be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. Never a readOnly one.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
@@ -1059,7 +1060,8 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   if (args.action === 'create' && !isCollectionId(id)) return fieldError([{ field: 'collectionId', message: `"${id}" is not a collection ID: lowercase letters, numbers and hyphens, starting with a letter` }], 'Nothing was applied.');
   if (args.action !== 'create' && !exists) return fieldError([{ field: 'collectionId', message: ids().length ? `there is no collection "${id}". Collections: ${ids().join(', ')}` : 'this project has no collections yet: use action "create"' }], 'Nothing was applied.');
   const collection = exists ? state.collections[id] : undefined;
-  if (collection && isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: id, sourceId: collection.settings.sourceId } });
+  // A synced collection's entries are its source's, and deleting it would take them (deleteCollection refuses it); its own
+  // settings and schema are the site's, and the project keeps its entries as the source wrote them (#2804).
   if (args.action === 'delete') return deleteCollection(args, collection!, host, callId);
 
   const issues: FieldIssue[] = [];
@@ -1157,6 +1159,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   }
   if (args.archivePreset && collection?.settings.archiveTemplate)
     issues.push({ field: 'archivePreset', message: `the ${collection.settings.name} index has a design of its own, which a ready-made layout would replace. Only the author can do that, with Layout in the index settings in Pages: tell them so, or change the design with edit_collection_layout` });
+  if (collection && isSyncedCollection(collection.settings)) syncedSchemaIssues(state, collection, args, issues);
   if (collection && !Object.keys(settings).length) issues.push({ field: 'arguments', message: 'send at least one setting, field or grouping to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
@@ -1196,6 +1199,28 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
       ...(defaultsMoved.length ? { defaultsMoved } : {})
     }
   };
+}
+
+/**
+ * What an update of a synced collection may not take from it (#2804): a field (or a choice of one) or grouping its source
+ * writes on every sync, or the entry text it reads, would save and then fail the next sync, or lose what the source
+ * wrote. A source read by its mapping writes what the mapping names; one read by the author's converter is known only
+ * by what its entries hold. Its settings and the rest of its schema are the site's to change.
+ */
+function syncedSchemaIssues(state: ProjectState, collection: Collection, args: DefineCollectionArgs, issues: FieldIssue[]) {
+  const source = sourceOfCollection(state, collection.settings.id);
+  if (!source) return;
+  const mapping = source.converter ? undefined : effectiveMapping(source.adapter, source.mapping);
+  const entries = Object.values(collection.entries);
+  const held = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+  const writesField = (f: string) => (mapping ? Object.hasOwn(mapping.values ?? {}, f) : entries.some((e) => held(e.values?.[f])));
+  const writesGrouping = (t: string) => (mapping ? Object.hasOwn(mapping.terms ?? {}, t) : entries.some((e) => held(e.terms?.[t])));
+  const written = (what: string) => `the source “${source.name}” writes ${what} on every sync. The author can change ${mapping ? 'its mapping' : 'its converter'} in the source settings first`;
+  for (const [i, raw] of (args.removeFields ?? []).entries()) if (writesField(raw.trim())) issues.push({ field: `removeFields[${i}]`, message: written(`the field “${raw.trim()}”`) });
+  // Choices of a field it writes: one no entry has now can still come with the next record.
+  for (const [i, row] of (args.removeOptions ?? []).entries()) if (writesField(row.field.trim())) issues.push({ field: `removeOptions[${i}].field`, message: written(`the field “${row.field.trim()}”, with any of its choices`) });
+  for (const [i, raw] of (args.removeTaxonomies ?? []).entries()) if (writesGrouping(raw.trim())) issues.push({ field: `removeTaxonomies[${i}]`, message: written(`the grouping “${raw.trim()}”`) });
+  if (args.hasBody === false && mapping?.body && collectionHasBody(collection.settings)) issues.push({ field: 'hasBody', message: written("each entry's text") });
 }
 
 /**

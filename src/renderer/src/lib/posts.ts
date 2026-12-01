@@ -429,6 +429,16 @@ export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>
 }
 
 /**
+ * What the Publication date of a draft says when it is after `today` (#2808): the date schedules nothing, so the entry
+ * stays off the website until it is published by hand. Null for an entry already published, which `futureDateWarning`
+ * covers, and for a date today or earlier.
+ */
+export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, today: string): string | null {
+  if (entry.draft === false || !isFutureDay(entry.publishedAt, today)) return null;
+  return `This ${noun} stays a draft until it is published. A future date doesn’t schedule publishing.`;
+}
+
+/**
  * What Publish asks first when the post is dated after `today` (#1115): nothing makes the website wait for that day,
  * so a post published now is included in the next export. Null for a post dated today or earlier,
  * or without a valid date.

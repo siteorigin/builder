@@ -14,7 +14,7 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages } from './archives';
+import { archivePages, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, validateRoute, validateSegment } from './routes';
 import type { AssetRecord, PageDoc, ProjectState, SiteRedirect } from './types';
@@ -40,12 +40,15 @@ export type LiveRedirect = { from: string; to: string; query: string; hash: stri
  * Why an old address sends visitors nowhere, or not straight there: it leads to itself (`self`), into a loop of old
  * addresses (`loop`, with the addresses that go round), to an address the site does not have (`missing`, with that
  * address), to one that is not an address of the site at all (`invalid`, which Project health names with the
- * redirect), or through other old addresses (`chain`, which still works: the website goes straight to the end).
+ * redirect), or through other old addresses (`chain`, which still works: the website goes straight to the end). One a
+ * collection keeps for its archive (`archiveOf`) that leads to a term's archive only drafts are filed under waits for
+ * it (`pending`, with that address): the website leaves it out until a post there is published, and that is no fault.
  */
 export type RedirectProblem =
   | { kind: 'self'; from: string }
   | { kind: 'loop'; from: string; cycle: string[] }
   | { kind: 'missing'; from: string; to: string }
+  | { kind: 'pending'; from: string; to: string }
   | { kind: 'invalid'; from: string }
   | { kind: 'chain'; from: string; via: string[]; hops: number; to: string; temporary?: true };
 
@@ -198,7 +201,7 @@ type Outcome =
   | { ok: true; to: string; query: string; hash: string; temporary: boolean; title: string; via: string[]; hops: number; page?: PageDoc; entry?: SiteEntry }
   | { ok: false; kind: 'self' | 'invalid' }
   | { ok: false; kind: 'loop'; cycle: string[] }
-  | { ok: false; kind: 'missing'; to: string };
+  | { ok: false; kind: 'missing' | 'pending'; to: string };
 
 /**
  * What a visitor carries from `rule`, an old address that leads on to another, to the end `end`: the query and section
@@ -267,6 +270,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     archives ??= new Map(archivePages(state).map((p) => [p.route.toLowerCase(), { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route }]));
     return archives.get(key);
   };
+  // A term's archive that waits for a published post, worked out only when a redirect leads nowhere else.
+  let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
   const rules = new Map<string, SiteRedirect>();
   for (const r of list) {
@@ -305,7 +310,9 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);
-    return draft ? { ok: true, ...own, to: draft.route, title: draft.title, page: draft } : { ok: false, kind: 'missing', to };
+    if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
+    // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
+    return r.archiveOf !== undefined && (awaited ??= termArchiveAwaiter(state))(r.archiveOf, at) ? { ok: false, kind: 'pending', to } : { ok: false, kind: 'missing', to };
   };
   const outcomes = new Map<string, Outcome>();
   const from = (key: string) => rules.get(key)!.from;
@@ -346,7 +353,7 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
       const next = rules.get(key)!;
       key = walk[i];
       // Only the first few are named, so a chain however long takes as little room per address.
-      end = end.ok ? { ...end, ...carried(rules.get(key)!, end), via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 } : end.kind === 'loop' || end.kind === 'missing' ? end : end.kind === 'self' ? { ok: false, kind: 'loop', cycle: [hop] } : { ok: false, kind: 'missing', to: next.to! };
+      end = end.ok ? { ...end, ...carried(rules.get(key)!, end), via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 } : end.kind === 'loop' || end.kind === 'missing' || end.kind === 'pending' ? end : end.kind === 'self' ? { ok: false, kind: 'loop', cycle: [hop] } : { ok: false, kind: 'missing', to: next.to! };
       outcomes.set(key, end);
     }
     return end;
@@ -357,7 +364,7 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     const o = follow(key);
     const source = rule.from;
     if (!o.ok) {
-      problems.push(o.kind === 'loop' ? { kind: 'loop', from: source, cycle: o.cycle } : o.kind === 'missing' ? { kind: 'missing', from: source, to: o.to } : { kind: o.kind, from: source });
+      problems.push(o.kind === 'loop' ? { kind: 'loop', from: source, cycle: o.cycle } : o.kind === 'missing' || o.kind === 'pending' ? { kind: o.kind, from: source, to: o.to } : { kind: o.kind, from: source });
       continue;
     }
     if (o.hops) problems.push({ kind: 'chain', from: source, via: o.via, hops: o.hops, to: o.to + o.query + o.hash, ...(o.temporary ? { temporary: true as const } : {}) });

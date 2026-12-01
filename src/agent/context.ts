@@ -251,7 +251,7 @@ function siteSeoSummary(state: ProjectState) {
 export const REDIRECTS_LISTED = 100;
 
 /** Why an old address sends visitors nowhere, in words. */
-function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' }>): string {
+function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' | 'pending' }>): string {
   if (p.kind === 'loop') {
     // A loop of however many old addresses takes as little room as a chain does: its first few are named.
     const round = loopText(p.cycle, p.from).split(' → ');
@@ -332,7 +332,8 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
         Object.assign(row, { leadsTo: at.to + at.query + at.hash, title: at.title, ...(at.hops ? { via: at.via } : {}), ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {}) });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
         else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
-      } else if (problem) row.problem = redirectProblemText(problem);
+      } else if (problem?.kind === 'pending') row.inactive = `it leads to ${problem.to}, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published`;
+      else if (problem) row.problem = redirectProblemText(problem);
     }
     return row;
   });

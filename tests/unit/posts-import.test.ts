@@ -18,7 +18,7 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import type { EditOperation } from '@shared/ops';
 import { siteHref } from '../../src/generator/llms';
-import { pageIds } from '../../src/generator/checks';
+import { pageHeadings, pageIds } from '../../src/generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { constants as fsConstants, promises as fsp, realpathSync } from 'node:fs';
 import { vi } from 'vitest';
@@ -1315,6 +1315,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ['/category/soil-science/', '/blog/category/soil-science/'],
       ['/category/page/', '/blog/category/page/']
     ]);
+    // The category only a draft is filed under waits for its archive, with no warning (#2784).
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/category/clay/', to: '/blog/category/clay/' });
+    expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     const own = (state: ProjectState) => runSeoAudit(state).filter((f) => f.code === 'SEO_LINK_OWN_MISSING');
     // While the site's address is elsewhere, the old site may still be up there.
@@ -1436,6 +1439,10 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     expect(generateHostRedirects(publishedState(after))).toContain('/tag/nitrogen/ /blog/tag/nitrogen/ 301');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    // The draft's tag address waits for its archive, as the draft's own does: no warning, and not on the website (#2784).
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/blog/tag/legumes/' });
+    expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
+    expect(generateHostRedirects(publishedState(after))).not.toContain('/tag/legumes/');
     // Published, the draft's tag has its archive, and its old address leads there.
     const later = Object.values(after.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(after, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
@@ -1483,6 +1490,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
     // Moved before its draft is published, the old address goes with the collection, and works once it is.
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    expect(resolveRedirects(moved, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/journal/tag/legumes/' });
+    expect(validateState(moved).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     const later = Object.values(moved.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(moved, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
     expect(resolveRedirects(published, 'website').live.find((r) => r.from === '/tag/legumes/')?.to).toBe('/journal/tag/legumes/');
@@ -2711,13 +2720,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // The same WordPress ID on another site, or another installation on the same host, is another page.
     expect(new Set([membership.id, importedPageId('https://other.example', '20'), importedPageId('https://old.example/news', '20'), importedPageId('https://old.example', '21')]).size).toBe(4);
     expect([membership.title, membership.draft, access.title, at(after, '/programme-archive/')?.title]).toEqual(['Membership', undefined, 'Accessibility', 'Programme archive']);
-    // The title in the page's introduction, the text below it: a section heading one level down, as a page's text keeps it.
+    // The title in the page's introduction, the text below it, its section heading the text section's (#2773).
     expect(sectionsOf(after, '/membership/')).toEqual([
       ['intro.page', 'Membership', null],
-      ['content.text', '', ['Join', 'Members get early tickets. See the access guide.']]
+      ['content.text', 'Join', ['Members get early tickets. See the access guide.']]
     ]);
     const body = (at(after, '/membership/')!.nodes[membership.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
-    expect(body[0]).toMatchObject({ type: 'h3' });
+    expect(body[0]).toMatchObject({ type: 'p' });
     expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${access.id}"}`);
     expect(sectionsOf(after, '/accessibility/')[1]).toEqual(['content.text', '', ['Step-free entrance.', 'Ramps | Lifts']]);
     // The post links to the page, not the old site's address; the draft is still a draft.
@@ -2739,6 +2748,76 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // The website links the post to the page's new address.
     const link = spring.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link?.type === 'page')!.link;
     expect(resolveLink(link, { state: publishedState(after) } as Parameters<typeof resolveLink>[1])?.href).toBe('/membership/');
+  });
+
+  it('heads a text section with each of a page’s section headings, so its outline goes Heading 1, 2, 3 with no level skipped (#2773)', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        page(30, live('Classes', 'classes', 'https://old.example/classes/'), '<p>Our classes.</p><h2>Wheel <em>basics</em></h2><p>Centring the clay.</p><h3>Tools</h3><p>A sponge.</p><h2>Glazing</h2><p>Colours.</p><h3>Firing</h3><p>The kiln.</p>')
+      ]),
+      s
+    );
+    const { after } = commit(s, source);
+    expect(sectionsOf(after, '/classes/')).toEqual([
+      ['intro.page', 'Classes', null],
+      ['content.text', '', ['Our classes.']],
+      ['content.text', 'Wheel basics', ['Centring the clay.', 'Tools', 'A sponge.']],
+      ['content.text', 'Glazing', ['Colours.', 'Firing', 'The kiln.']]
+    ]);
+    const { outline, review } = pageHeadings(after, at(after, '/classes/')!.id, { shell: false });
+    expect(outline.map((h) => [h.level, h.text])).toEqual([
+      [1, 'Classes'],
+      [2, 'Wheel basics'],
+      [3, 'Tools'],
+      [2, 'Glazing'],
+      [3, 'Firing']
+    ]);
+    expect(review.skips).toEqual([]);
+  });
+
+  it('cuts no text for its section headings: past the sections a page is given they go on under the one before, and a long one is shortened (#2773)', async () => {
+    const s = site();
+    const groups = Array.from({ length: 10 }, (_, i) => `<h2>Part ${i}</h2><p>Words ${i}.</p>`).join('');
+    const long = 'Long '.repeat(600).trim();
+    const source = await read(wxr([page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups), page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`), page(35, live('Book', 'book', 'https://old.example/book/'), '<h2><a href="https://shop.example/">Book now</a></h2><p>Seats.</p>')]), s);
+    const { plan, after } = commit(s, source);
+    // The eight text sections a page is given, each headed: the last two parts go on in the last section.
+    expect(sectionsOf(after, '/parts/').slice(1)).toEqual([
+      ...Array.from({ length: 7 }, (_, i) => ['content.text', `Part ${i}`, [`Words ${i}.`]]),
+      ['content.text', 'Part 7', ['Words 7.', 'Part 8', 'Words 8.', 'Part 9', 'Words 9.']]
+    ]);
+    expect([plan.pages[0].draft, plan.pages[0].notes]).toEqual([false, []]);
+    expect(pageHeadings(after, at(after, '/parts/')!.id, { shell: false }).review.skips).toEqual([]);
+    const max = (catalogueComponent(after.site.themeId, 'content.text')!.properties.heading as { maxLength?: number }).maxLength ?? 2000;
+    const [, headed] = sectionsOf(after, '/long/');
+    expect([(headed[1] as string).length <= max, (headed[1] as string).endsWith('…'), headed[2]]).toEqual([true, true, ['Under it.']]);
+    expect(plan.pages[1].notes).toEqual([`A heading in its text was shortened to the ${max} characters a section’s heading takes.`]);
+    // A heading's link can't come with it, and is said.
+    expect(sectionsOf(after, '/book/')[1]).toEqual(['content.text', 'Book now', ['Seats.']]);
+    expect(plan.pages[2].notes).toEqual(['A heading in its text lost its link: a section’s heading holds words alone.']);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps a section heading as a heading of the next level where the site’s text section has no heading of its own (#2773)', async () => {
+    const s = site();
+    const def = catalogueComponent(s.site.themeId, 'content.text')!;
+    const { heading: _heading, ...properties } = (s.components[def.id] ?? def).properties;
+    s.components[def.id] = { ...(s.components[def.id] ?? def), properties };
+    const { plan, after } = commit(s, await read(wxr([page(34, live('Plain', 'plain', 'https://old.example/plain/'), '<p>Intro.</p><h2>Details</h2><p>Words.</p>')]), s));
+    expect(plan.pageText).not.toHaveProperty('heading');
+    expect(sectionsOf(after, '/plain/').slice(1)).toEqual([['content.text', null, ['Intro.', 'Details', 'Words.']]]);
+    expect((at(after, '/plain/')!.nodes[at(after, '/plain/')!.rootIds[1]] as unknown as { props: { body: RichText } }).props.body.map((b) => b.type)).toEqual(['p', 'h3', 'p']);
+  });
+
+  it('updating a page puts the source’s section headings over its text sections’ headings, and takes away one the source no longer has (#2773)', async () => {
+    const s = site();
+    const { after: first } = commit(s, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Visit</h2><p>Open daily.</p>')]), s));
+    expect(sectionsOf(first, '/studio/')[1]).toEqual(['content.text', 'Visit', ['Open daily.']]);
+    const { after: renamed } = commit(first, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Come by</h2><p>Open daily.</p>')]), first), 'update');
+    expect(sectionsOf(renamed, '/studio/')[1]).toEqual(['content.text', 'Come by', ['Open daily.']]);
+    const { after } = commit(renamed, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<p>Open daily.</p>')]), renamed), 'update');
+    expect(sectionsOf(after, '/studio/').slice(1)).toEqual([['content.text', '', ['Open daily.']]]);
   });
 
   it('gives a page whose old address is taken one beside it, keeps the old one working where it can, and says why where it can’t', async () => {

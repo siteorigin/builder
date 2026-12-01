@@ -36,7 +36,7 @@ import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type Dra
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
-import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
+import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
@@ -1233,6 +1233,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());
+  // A draft dated ahead stays a draft: the date schedules nothing, said under it in place of the backdating note (#2808).
+  const futureDraft = futureDraftNote(entry, nounLower, todayArticleDate());
   // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
   const excerptField = (
     <div data-entry-field="excerpt" className="post-field-wide">
@@ -1275,7 +1277,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               Static exports don’t schedule publishing.
             </>
           ) : (
-            `A date in the past backdates the ${nounLower}.`
+            futureDraft ?? `A date in the past backdates the ${nounLower}.`
           )
         }
       >

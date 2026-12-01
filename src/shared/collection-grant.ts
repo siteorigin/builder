@@ -77,7 +77,7 @@ const NEVER_SENT = ['redirectFrom', 'entryId'] as const;
 const NEVER_SET = ['sourceId', 'archiveTemplate'] as const;
 
 /** How a synced collection's refusal is said, wherever it is met. */
-export const syncedRefusal = (name: string) => `The ${name} collection is synced from an external source, so its entries and settings are read-only here. The author can detach it from its source in the editor to edit it.`;
+export const syncedRefusal = (name: string) => `The ${name} collection is synced from an external source, so its entries are read-only here and it can't be deleted until the author detaches it from its source in the editor. Its index settings, fields and groupings can still be changed with define_collection.`;
 
 type Collections = Record<string, Collection> | undefined;
 const collectionIn = (collections: Collections, id: string) => (collections && Object.hasOwn(collections, id) ? collections[id] : undefined);
@@ -205,7 +205,7 @@ function schemaRefusal(ops: readonly EditOperation[], grant: Extract<CollectionW
   if (op.type === 'collection.create') return null;
   const c = collectionIn(collections, op.collectionId);
   if (!c) return null;
-  if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  // A synced collection's settings and schema are the site's to change; the project keeps its entries as the source wrote them.
   return schemaLoss(op, c, grant);
 }
 

@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://redirect-form.test';
@@ -148,6 +149,31 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const row = page.locator('[data-from="/old-studio/"]');
     await row.waitFor();
     expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \(\/about\/\)\s+Added by you\s+Draft “Studio rewrite” takes it over once published$/);
+  });
+
+  it('says an old address to a term archive only a draft is filed under waits for a published post there (#2784)', async () => {
+    const ops: EditOperation[] = [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
+      { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
+      { type: 'redirect.add', from: '/category/gone/', to: '/blog/category/gone/' }
+    ];
+    const show = async (state: unknown) => {
+      await page.evaluate((s) => {
+        const w = globalThis as unknown as { after: unknown; take: () => void };
+        w.after = s;
+        w.take();
+      }, state);
+      await page.locator('[data-from="/category/internal/"]').waitFor();
+    };
+    const state = ops.reduce((s, op) => applyOperations(s, [op]).state, before);
+    await show(state);
+    const text = (from: string) => page.locator(`[data-from="${from}"] .so-redirect-main`).innerText();
+    expect(await text('/category/internal/')).toMatch(/Added by you · not exported until a post is published in \/blog\/category\/internal\/$/);
+    expect(await text('/category/gone/')).not.toMatch(/not exported until/);
+    await show(applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]).state);
+    await expect.poll(() => text('/category/internal/')).not.toMatch(/not exported until/);
   });
 
   it('adds a temporary redirect to an address with a query, and refuses a query on its own (#2238)', async () => {

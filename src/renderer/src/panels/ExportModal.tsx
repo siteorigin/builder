@@ -10,7 +10,7 @@ import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDe
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
-import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
+import { contentChoiceCount, goToShellPart, noteContentChoice, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
@@ -33,7 +33,9 @@ import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
-import { contentFacts, publishStops, websiteReadiness, type PublishFocus, type ReadinessContent } from '../lib/publish-readiness';
+import { contentFacts, failedSourceSyncs, publishStops, websiteReadiness, type FailedSourceSync, type PublishFocus, type ReadinessContent } from '../lib/publish-readiness';
+import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
+import { SyncTime } from './SourceSyncNote';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
@@ -60,13 +62,17 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   search: '[data-testid="export-search-note"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
+  'source-sync': '[data-testid="export-source-sync-review"]',
   'host-password': '[data-testid="publish-host-password"] input',
   // The first variable the host doesn't have, once they are read; or why they couldn't be.
   env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
+const NO_SYNCS: FailedSourceSync[] = [];
 /** No project shown: nothing of its content stands in the way. */
-const EMPTY_READINESS: ReadinessContent = { held: null, draftsStopWebsite: false, formNotes: NO_NOTES, searchNote: null, samples: NO_SAMPLES, noticeNotes: NO_NOTES };
+const EMPTY_READINESS: ReadinessContent = { held: null, draftsStopWebsite: false, formNotes: NO_NOTES, searchNote: null, samples: NO_SAMPLES, noticeNotes: NO_NOTES, sourceSyncs: NO_SYNCS };
+/** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
+const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'samples', 'notices', 'source-sync']);
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -494,6 +500,66 @@ function EndedNotices({ notes, disabled, flat = false }: { notes: ExportNote[]; 
 }
 
 /**
+ * The collections whose external source's last sync failed (#2812), as Content says it under each one's head: both
+ * exports publish the entries an earlier sync brought in, so the website may be out of date with the source. None
+ * stops the export: the author may mean to publish the last entries that came through. Each leads to its collection in
+ * Content, where the sync can be tried again.
+ */
+function FailedSyncs({ syncs, held, disabled, flat = false }: { syncs: readonly FailedSourceSync[]; /** Coming soon or Maintenance: the website is the holding page alone. */ held: boolean; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
+  const baseId = useId();
+  if (!syncs.length) return null;
+  // As the command menu goes to a collection: the entry open now is saved first, and whatever the author goes to
+  // meanwhile (another page, panel, entry or dialog, or another project) takes its place.
+  const open = (collectionId: string) => {
+    setState({ modal: null });
+    noteContentChoice();
+    const choice = contentChoiceCount();
+    const start = getState();
+    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.post?.entryId, s.postView]);
+    const from = view(start);
+    // Another page chosen, not one that stands in for a page removed meanwhile.
+    const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
+    // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
+    const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+    const closing = new Set(modals());
+    void openCollectionList(collectionId, () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && modals().every((d) => closing.has(d)));
+  };
+  return (
+    <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-source-sync-review" aria-labelledby={`${baseId}-head`}>
+      <div className="export-review-head">
+        <TriangleAlert aria-hidden />
+        <strong className="grow" id={`${baseId}-head`}>
+          {syncs.length === 1 ? 'A source’s last sync failed' : 'Sources’ last syncs failed'}
+        </strong>
+      </div>
+      <ul className="export-review-list">
+        {syncs.map((f, i) => (
+          <li key={`${f.collectionId}:${f.sourceId}`} data-testid="export-source-sync-note">
+            <div className="export-review-row">
+              <span className="export-review-what" id={`${baseId}-${i}`}>
+                {f.collectionName}: the last sync from {f.sourceName} failed on <SyncTime at={f.failedAt} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(f.code)]}{' '}
+                {!f.attached ? (
+                  'No entries from the source have come through yet.'
+                ) : (
+                  <>
+                    {held ? 'Exported project files keep' : 'Publishing uses'} the entries from {f.lastSuccessAt ? <>the last sync that succeeded, on <SyncTime at={f.lastSuccessAt} /></> : 'an earlier sync'}.{held ? ' The website shows the holding page alone while it is on.' : ''}
+                  </>
+                )}
+              </span>
+              <div className="export-review-actions">
+                <button className="btn btn-sm" disabled={disabled} aria-describedby={`${baseId}-${i}`} onClick={() => open(f.collectionId)}>
+                  Open collection
+                </button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
  * Everything else Project health lists, as counted lines with the way there: the search and sharing findings and the
  * project's other notes, then the sample content the website still shows, in the words Project health and the status
  * bar count it in, leading to its own list. Each is dealt with in Project health, and none of them stops the export.
@@ -713,6 +779,9 @@ export function ExportModal() {
   // The header notices shown past their end date are those on this computer's today (#2136).
   const today = todayArticleDate();
   const readiness = useMemo(() => (state ? websiteReadiness(state, today) : null), [state, today]);
+  // The sources whose last sync failed (#2812), kept on this computer: a sync that succeeds since clears its note here.
+  const syncStatus = useStore((s) => s.snapshot?.sourceSyncStatus);
+  const sourceSyncs = useMemo(() => (state ? failedSourceSyncs(state, syncStatus) : NO_SYNCS), [state, syncStatus]);
   // What the website export publishes, worked out the way the export itself does.
   const plan = readiness?.plan ?? null;
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
@@ -911,6 +980,8 @@ export function ExportModal() {
     // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
     // the forms that can't work on its host (#2657), which only that tab names.
     if (askedNow === 'env' || askedNow === 'host-password' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
+    // What to check before publishing is folded: it opens to show what was asked for.
+    if (IN_CHECKS.has(askedNow)) setChecksOpen(true);
   }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;
@@ -1086,7 +1157,7 @@ export function ExportModal() {
   const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');
   // What to check before publishing, folded to one line (it informs, it never stops a publish): open when asked, or
   // when a result's contact details lead back to it.
-  const [checksOpen, setChecksOpen] = useState(() => focusAsked.current === 'samples');
+  const [checksOpen, setChecksOpen] = useState(() => !!focusAsked.current && IN_CHECKS.has(focusAsked.current));
   // Put away while a job runs (what it lists waits for it), and folded again after.
   useEffect(() => {
     if (locked) setChecksOpen(false);
@@ -1094,7 +1165,7 @@ export function ExportModal() {
   const checksShown = checksOpen && !locked;
   // Once the website has gone out, what is listed is worth checking on it rather than before it.
   const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
-  const checks = publishChecksText({ forms: visitorForms.length, sampleContacts: samplesToReview.length, search: !!searchNote, notices: noticeNotes.length, tasks: openTasks, seo: health?.seo ?? 0, other: health?.other ?? 0, samples: health?.samples ?? 0 });
+  const checks = publishChecksText({ forms: visitorForms.length, sampleContacts: samplesToReview.length, search: !!searchNote, notices: noticeNotes.length, sourceSyncs: sourceSyncs.length, tasks: openTasks, seo: health?.seo ?? 0, other: health?.other ?? 0, samples: health?.samples ?? 0 });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
     setContactsFirst(contacts);
@@ -1108,7 +1179,7 @@ export function ExportModal() {
   const websiteBlockedBy = [...blockedBy, ...(draftsStopWebsite ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
   // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
   // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers.
-  const websiteUnavailable = publishStops({ readOnly, aiBusy, heldBack, toolsSettingUp, ...contentFacts(readiness ?? EMPTY_READINESS, keptValues) }).some((stop) => stop.kind === 'blocker') || modeSaving;
+  const websiteUnavailable = publishStops({ readOnly, aiBusy, heldBack, toolsSettingUp, ...contentFacts(readiness ? { ...readiness, sourceSyncs } : EMPTY_READINESS, keptValues) }).some((stop) => stop.kind === 'blocker') || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -1836,6 +1907,7 @@ export function ExportModal() {
               <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
                 {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
                 <EndedNotices notes={noticeNotes} disabled={locked} flat />
+                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
                     <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
