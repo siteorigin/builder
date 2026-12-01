@@ -171,12 +171,12 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     timer.current = null;
   }, []);
 
-  /** Record a timed interruption result if a row's manual Check now is cut short by publish, add, or another row's remove. */
-  const interruptCheck = useCallback((reason: string, skipName?: string) => {
+  /** Record a timed interruption result if a row's manual Check now is cut short by publish, add, or remove. */
+  const interruptCheck = useCallback((reason: string) => {
     const interrupted = checkingNow.current;
     checkingNow.current = null;
     setChecking(null);
-    if (interrupted && interrupted !== skipName) {
+    if (interrupted) {
       const result: DomainCheckResult = { at: new Date().toISOString(), seq: ++checkSeq.current, text: reason };
       setChecks((now) => ({ ...now, [interrupted]: result }));
       setLastManual({ name: interrupted, ...result });
@@ -244,17 +244,26 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           step.current = fresh || now !== seen.current ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
           seen.current = now;
           shown.current = list;
-          const nextChecks: Record<string, DomainCheckResult> = {};
+          const checkedTxt = new Set(txtTargets.map((d) => d.name));
+          const computed: Record<string, DomainCheckResult> = {};
           for (const d of list) {
-            nextChecks[d.name] = txtFailed.has(d.name)
+            computed[d.name] = txtFailed.has(d.name)
               ? { at: completedAt, seq, text: `Couldn’t check ${d.name}.`, failed: true }
               : { at: completedAt, seq, text: checkSummary(d, providerNow.current, hostNow.current, wwwInstead(d, list), writableNow.current) };
           }
-          setChecks(nextChecks);
+          // Preserve a skipped sibling TXT row's prior result during another row's manual check so an old failure isn't overwritten.
+          setChecks((prev) => {
+            const nextChecks: Record<string, DomainCheckResult> = {};
+            for (const d of list) {
+              const skippedTxt = !!manualName && d.name !== manualName && waitsForTxt(d) && !checkedTxt.has(d.name);
+              nextChecks[d.name] = skippedTxt && prev[d.name] ? prev[d.name] : computed[d.name];
+            }
+            return nextChecks;
+          });
           if (manualName) {
             if (names.has(manualName)) {
               setMissingCheck(null);
-              setLastManual({ name: manualName, ...nextChecks[manualName] });
+              setLastManual({ name: manualName, ...computed[manualName] });
             } else {
               const gone = { name: manualName, at: completedAt, seq, text: `${hostNow.current} no longer lists ${manualName} on this site.` };
               setMissingCheck(gone);
@@ -405,7 +414,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       // A read or check on its way was asked before this domain was removed.
       reads.current++;
       stop();
-      interruptCheck('Stopped while removing a domain.', name);
+      interruptCheck('Stopped while removing a domain.');
       try {
         const r: HostingRemoveDomainResult = await api.project.hostingRemoveDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
         if (scope.current !== at || e !== epoch.current) return false;
@@ -734,7 +743,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const provider: HostingProviderId = binding?.provider ?? 'netlify';
 
   // Live region always mounted: announces manual check results (even same-minute repeats), removals, and status changes.
-  const [announce, setAnnounce] = useState('');
+  const [announce, setAnnounce] = useState({ text: '', tick: 0 });
   const lastSaid = useRef('');
   const pendingSay = useRef('');
   const announceRaf = useRef(0);
@@ -744,20 +753,20 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     pendingSay.current = '';
     if (message && message === lastSaid.current) {
       pendingSay.current = message;
-      setAnnounce('');
+      setAnnounce((prev) => ({ text: '', tick: prev.tick + 1 }));
     } else {
       lastSaid.current = message;
-      setAnnounce(message);
+      setAnnounce((prev) => ({ text: message, tick: prev.tick + 1 }));
     }
   }, []);
   // Only schedule the repeat announcement frame after the empty live-region commit has landed in the DOM.
   useEffect(() => {
-    if (announce !== '' || !pendingSay.current) return;
+    if (announce.text !== '' || !pendingSay.current) return;
     const msg = pendingSay.current;
     announceRaf.current = requestAnimationFrame(() => {
       if (pendingSay.current !== msg) return;
       pendingSay.current = '';
-      setAnnounce(msg);
+      setAnnounce((prev) => ({ text: msg, tick: prev.tick + 1 }));
     });
   }, [announce]);
   useEffect(
@@ -790,7 +799,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
         say(`${manual.name}: Checked at ${clock(manual.at)}: ${manual.text}`);
       } else {
         lastSaid.current = '';
-        setAnnounce('');
+        setAnnounce((prev) => (prev.text ? { text: '', tick: prev.tick + 1 } : prev));
       }
       return;
     }
@@ -991,7 +1000,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
         <h4 id={`${ids}-title`}>Your own domain</h4>
       </div>
       <p className="sr-only" role="status" data-testid="publish-domains-announce">
-        {announce}
+        {announce.text}
       </p>
       <p className="publish-env-intro">Use an address you own, such as www.yourbusiness.com. {host} adds it to this site, then SiteOrigin Builder shows what to change at your registrar and checks until the website is live there.</p>
       {writable && (

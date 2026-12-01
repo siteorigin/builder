@@ -5045,7 +5045,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await liveDialog.waitFor();
       expect(await liveDialog.innerText()).toContain('This address is set as the website’s Public URL');
       await liveDialog.getByRole('button', { name: 'Remove domain' }).click();
-      await expect.poll(() => page.getByTestId('publish-target').getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
+      const pubBtn = page.getByTestId('publish-target').getByRole('button', { name: 'Publish', exact: true });
+      await expect.poll(() => pubBtn.getAttribute('aria-disabled')).toBe('true');
+      // Even a force-click while Remove is held triggers no publish.
+      await pubBtn.click({ force: true });
+      expect(await publishes()).toBe(0);
       await page.evaluate('window.__releaseRemoves()');
       await expect.poll(() => domain('live.test-studio.org').count()).toBe(0);
       await expect.poll(() => page.evaluate<number>('window.__reads')).toBeGreaterThan(readsBefore);
@@ -5112,6 +5116,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         setup: `${DOMAINS} window.__domains = ${JSON.stringify(TXT_AND_APEX)}; window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is on another site.' });`
       });
       await expect.poll(() => domain('shop.test-studio.org').getByTestId('publish-domain-note').innerText()).toContain('on another site');
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Couldn’t check shop.test-studio.org.');
+      // Checking another row skips shop's TXT follow-up and keeps shop's prior failed result intact.
+      await domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' }).click();
+      await expect.poll(() => domain('www.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Netlify hasn’t seen the record yet.');
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Couldn’t check shop.test-studio.org.');
       // Removing the TXT row shows conditional warnings and clears its refusal note (no orphan note left behind).
       await domain('shop.test-studio.org').getByRole('button', { name: 'Remove shop.test-studio.org' }).click();
       const txtConfirm = page.getByRole('dialog', { name: 'Remove shop.test-studio.org?' });
