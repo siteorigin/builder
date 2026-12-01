@@ -14,6 +14,9 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
+import { websiteForms } from '@engine/website-forms';
+import { publishedState } from '@generator/index';
+import { installComponent, makeInstance } from '@engine/install';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
@@ -99,14 +102,21 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
 
 /**
  * A business site, open in a controller with the fake host; the hosting events it sends are kept. `base` publishes it
- * under a sub-path, and `redirect` keeps an old address working (/old/ to /contact/).
+ * under a sub-path, `redirect` keeps an old address working (/old/ to /contact/), and `form` puts a contact form on
+ * Contact, posting to an endpoint.
  */
-async function site(opts: { node?: boolean; base?: string; redirect?: boolean } = {}) {
+async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
   if (opts.redirect) state = applyOperations(state, [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
+  if (opts.form) {
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    const node = makeInstance(state.components[installComponent(state, 'contact.form')], { provider: 'endpoint', endpoint: 'https://forms.example.com/f/one' });
+    contact.nodes[node.id] = node;
+    contact.rootIds.push(node.id);
+  }
   await (await ProjectSession.create(dir, state)).close();
   return open(dir);
 }
@@ -142,7 +152,7 @@ async function publish(c: InstanceType<typeof Controller>, id: string, mode?: Ho
 const netlifySite = (siteId: string, siteName: string, mode: HostingPublishMode = 'static') => ({ provider: 'netlify' as const, accountId: 'team_books', kind: 'site' as const, siteId, siteName, mode });
 
 /** Connected to the fake host, with a site made and chosen as the project's target: a full site's for a server site. */
-async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean } = {}) {
+async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean; form?: boolean } = {}) {
   const at = await site(opts);
   expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
   const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
@@ -295,6 +305,30 @@ describe('publishing straight to a host', () => {
     expect(stagingLeft()).toEqual([]);
     // Published again to the same target, it is no longer the first publish (#2664).
     expect(await publish(c, 'run-2')).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it('asks for a test inquiry from a form’s page on the first publish, and again only once a form changed (#2657)', async () => {
+    const { c } = await bound({ form: true });
+    const [form] = websiteForms(publishedState(c.snapshot()!.state));
+    expect(form.page).toBe('Contact (/contact/)');
+    const edit = async (endpoint: string) =>
+      expect((await c.apply({ expectedRevision: c.snapshot()!.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'instance.setProp', owner: form.owner, nodeId: form.nodeId, prop: 'endpoint', value: endpoint }] } as never)).ok).toBe(true);
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.formTests).toEqual([form.page]);
+    // The receipt keeps what each form went live with, each by a fingerprint of its place, read back for the next publish.
+    expect(Object.entries(first.receipt.forms)).toEqual([[expect.stringMatching(/^[0-9a-f]{16}$/), expect.stringMatching(/^[0-9a-f]{16}$/)]]);
+    const kept = await c.hostingBinding();
+    expect(kept.ok && kept.binding?.receipt?.forms).toEqual(first.receipt.forms);
+    const same = await publish(c, 'p2');
+    expect(same.ok && same.formTests).toEqual([]);
+    await edit('https://forms.example.com/f/two');
+    const changed = await publish(c, 'p3');
+    expect(changed.ok && changed.formTests).toEqual([form.page]);
+    // The changed form's settings are the next publish's to compare with.
+    expect(changed.ok && changed.receipt.forms).not.toEqual(first.receipt.forms);
+    const again = await publish(c, 'p4');
+    expect(again.ok && again.formTests).toEqual([]);
   });
 
   it('never carries the target or the token into a duplicate, an editable ZIP file, or a copy of the folder made elsewhere', async () => {

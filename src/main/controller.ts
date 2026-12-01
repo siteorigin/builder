@@ -10,7 +10,7 @@ import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, read
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
@@ -25,6 +25,7 @@ import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
+import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
@@ -101,6 +102,7 @@ import {
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
+  HOSTING_RECEIPT_FORMS,
   type HostingCancelResult,
   type HostingConnection,
   type HostingConnectResult,
@@ -8942,7 +8944,12 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
+        // The forms that went live, each by a fingerprint of its settings: those new or changed since the last publish
+        // there (all of them on the first) are the ones to send a test inquiry from (#2657).
+        const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+        const forms = websiteForms(live).map((form) => ({ form: { ...form, key: digest(form.key) }, print: digest(formPrint(form)) }));
+        const formTests = formTestPages(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode, forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
@@ -8984,7 +8991,7 @@ export class Controller {
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
         if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
-        const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
@@ -9755,7 +9762,7 @@ export class Controller {
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
     // Held, the website has neither (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
-    notes.unshift(...(holding ? [] : websiteFormNotes(state)), ...(searchFails ? [searchFails] : []));
+    notes.unshift(...(holding ? [] : withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, opts.deploy?.provider))), ...(searchFails ? [searchFails] : []));
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);

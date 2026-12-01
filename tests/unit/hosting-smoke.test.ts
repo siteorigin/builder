@@ -165,7 +165,7 @@ describe('checking a full site at the host', () => {
   });
 
   it('is kept on a full site’s receipt only, as the app writes it', () => {
-    const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full' };
+    const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', forms: {} };
     const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 502' }] };
     expect(receiptOk({ ...receipt, smoke })).toBe(true);
     expect(receiptOk(receipt)).toBe(true);
@@ -183,7 +183,7 @@ describe('checking a full site at the host', () => {
     const at = site((path) => (path.startsWith('/venue/api/x') ? new Response('', { status: 500 }) : undefined));
     const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [{ ...HELLO, route: long }], signal: new AbortController().signal, fetch: at.fetch, ...fast });
     expect(smoke.checks.find((c) => c.kind === 'endpoint')).toEqual({ kind: 'endpoint', result: 'failed', answer: 'HTTP 500' });
-    expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', smoke })).toBe(true);
+    expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', smoke, forms: {} })).toBe(true);
     expect(smokeMessage(smoke)).toContain('the API endpoint answered HTTP 500');
   });
 });

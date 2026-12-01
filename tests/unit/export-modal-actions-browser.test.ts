@@ -9,6 +9,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { installComponent, makeInstance } from '@engine/install';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
@@ -1633,7 +1634,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   let built: { script: string; styles: string };
   let page: Page;
   let errors: string[];
-  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', kind: 'site', mode: 'static' };
+  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', kind: 'site', mode: 'static', forms: {} };
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(true), chromium.launch({ headless: true })]);
@@ -1754,7 +1755,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.innerText()).toContain('Copied to the clipboard.');
   });
 
-  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [], ...extra });
+  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [], ...extra });
   const settle = async (result: string) => {
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
@@ -1789,7 +1790,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
-    await settle(live({ firstPublish: true, form: 'contact' }));
+    await settle(live({ firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] }));
     const next = page.getByTestId('publish-next');
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Open the live site'),
@@ -1805,6 +1806,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await settle(live({ firstPublish: true, form: null }));
     expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+
+    // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
   it('shows the last receipt kept with the target when the dialog opens', async () => {
@@ -1814,6 +1822,61 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await receipt.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     await receipt.getByRole('button', { name: 'Open live site' }).click();
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
+  });
+
+  /** The business starter with a Lookbook page whose contact form sends to Netlify Forms (#2657). */
+  const netlifyForm = () => {
+    const state = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+    const node = makeInstance(state.components[installComponent(state, 'contact.form')], { provider: 'netlify', formName: 'enquiries' });
+    state.pages.pg_lookbook.nodes[node.id] = node;
+    state.pages.pg_lookbook.rootIds.push(node.id);
+    return state;
+  };
+  const formNotes = () => page.getByTestId('publish-readiness').getByTestId('export-form-note').allInnerTexts();
+
+  it('warns of a Netlify form when the site publishes to another host, with the way to its form service (#2657)', async () => {
+    await open({ state: netlifyForm(), setup: "window.__binding = { ...window.__binding, provider: 'vercel' };" });
+    await expect.poll(formNotes).toEqual([expect.stringContaining('Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on Vercel.')]);
+    const note = page.getByTestId('publish-readiness').getByTestId('export-form-note');
+    expect(await note.getByRole('button', { name: 'Go to form' }).count()).toBe(1);
+    // Files exported go wherever the author puts them: the host's note is Publish to web's alone.
+    await tab('Export files').click();
+    await expect.poll(async () => (await formNotes()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
+  });
+
+  it('says nothing of a Netlify form when the site publishes to Netlify', async () => {
+    await open({ state: netlifyForm() });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
+    expect((await formNotes()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
+  });
+
+  it('asks for a test inquiry from the pages of the forms that went live new or changed (#2657)', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: ['Contact (/contact/)'] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
+    expect(await outcome.getByTestId('publish-form-test').innerText()).toBe('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
+  });
+
+  it('names the form’s page among a first publish’s next steps, and says it once (#2657)', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] })`);
+    const next = page.getByTestId('publish-next');
+    await expect.poll(() => next.innerText()).toContain('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
+    expect(await page.getByTestId('publish-form-test').count()).toBe(0);
+  });
+
+  it('asks for no test inquiry when no form changed', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    expect(await page.getByTestId('publish-form-test').count()).toBe(0);
   });
 
   it('keeps Cancel publish unavailable once the host has the new version, and ends as the publish does', async () => {
