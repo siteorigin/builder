@@ -183,7 +183,7 @@ try {
   await eventually(async () => assert.match(await cf.getByTestId('cloudflare-projects').innerText(), /harbour-lane\.pages\.dev/));
   const cfStatus = (await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare');
   assert.equal(cfStatus.connected, true);
-  assert.equal(cfStatus.method, 'oauth', 'kept as a sign-in, not a token');
+  assert.deepEqual(cfStatus.accounts.map((a) => [a.name, a.method]), [['Harbour Lane', 'oauth']], 'kept as a sign-in, not a token');
 
   step('Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told');
   await cf.getByRole('button', { name: 'Sign out' }).click();
@@ -247,7 +247,7 @@ try {
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Signed in through your browser');
   await nf.getByRole('button', { name: 'Sign out' }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
-  await eventually(async () => assert.equal(await nf.locator('.publish-netlify-status').innerText(), 'Signed out. The sign-in kept on this computer was forgotten, and Netlify revoked it.'));
+  await eventually(async () => assert.equal(await nf.locator('.publish-netlify-status').innerText(), 'Signed out of Sam Browser. The sign-in kept on this computer was forgotten, and Netlify revoked it.'));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth', 'netlify-oauth']);
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'netlify').connected, false, 'forgotten here');
   // Only the two sign-ins the browser came back from were traded, each with the code it brought: the one called off never was.
