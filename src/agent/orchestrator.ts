@@ -120,6 +120,8 @@ export const LIMITS = {
    */
   finalCheckMs: 60_000,
   repeatedFailures: 2,
+  /** How many responses of a question may ask again for a read it already has before it is told to answer (#2858). */
+  repeatedReads: 2,
   providerRetries: 3,
   truncationRetries: 2
 };
@@ -552,6 +554,38 @@ const RESULTS_SHORT = 'If ok is false, fix what error.message names; retry only 
  * What a question hears when its answer names a path through the editor it never located: a chance to link each place
  * it points to, never a reason to take back the guidance (#1949). The first answer stands when nothing is found.
  */
+/**
+ * Reads that show only the site a question is about: the same call at the same revision returns the same result, so a
+ * question that asks again is answered from what it already has (#2858). Not the live preview (inspect_layout), the
+ * last export's measurements (audit_performance), or a validation that measures the preview or reads the project
+ * folder, which can change while the site does not.
+ */
+const SNAPSHOT_READS = new Set(['read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field', 'validate_project']);
+/** The key a question's snapshot read is known by (#2858): its name, its arguments in any key order, and the revision it reads. */
+export function snapshotReadKey(name: string, args: string, revision: number): string | null {
+  if (!SNAPSHOT_READS.has(name)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args || '{}');
+  } catch {
+    return null;
+  }
+  if (name === 'validate_project') {
+    const profile = (parsed as { profile?: unknown } | null)?.profile;
+    if (profile !== undefined && profile !== 'schema' && profile !== 'component') return null;
+  }
+  return `${name}@${revision}:${sortedJson(parsed)}`;
+}
+/** JSON with object keys in order, so two arguments that differ only in key order are the same call. */
+const sortedJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+/** What a question is told when it asks again for a read it already has (#2858). */
+const REPEATED_READ =
+  'Not run again: you already made this exact call, and the site has not changed since, so its result is the one above and would be the same. Do not call it again. Answer the author now from what you have read; where something could not be checked, say so in the answer.';
+/** Sent once a question has asked for reads it already has more than once (#2858). */
+export const ASK_REPEAT_NUDGE =
+  'You keep asking for reads you already have, and the site has not changed. Stop reading: answer the author now, in plain words, from the results above. Where something could not be checked, say so. Calling the same tool again ends the request without an answer.';
+
 const ASK_LOCATE_NUDGE =
   'Your answer points through the editor without having located the places it names, so its labels may not match what the author sees. Where you can, find each place with locate_field and answer again with the paths it returns: the author then gets a button that opens it. Keep the guidance you gave; where a place cannot be found that way, give the same directions in plain words. Answer the author directly, and never mention tools, lookups or what you could not check.';
 
@@ -3102,6 +3136,19 @@ export class Orchestrator {
     let activeMs = 0;
     let lastResume = Date.now();
     const failures = new Map<string, number>();
+    /**
+     * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
+     * the context budget has since cut short or dropped may run again.
+     */
+    const readsDone = new Map<string, { item: CanonicalItem; content: string }>();
+    /** How many responses of a question asked for a read it already had, and whether it was told to answer (#2858). */
+    let repeatedReads = 0;
+    let repeatNudged = false;
+    const readKey = (call: ToolCall): string | null => (ask ? snapshotReadKey(call.name, decodedArguments(call), session.revision) : null);
+    const alreadyRead = (key: string | null): boolean => {
+      const done = key ? readsDone.get(key) : undefined;
+      return !!done && done.item.kind === 'tool_result' && done.item.content === done.content && items.includes(done.item);
+    };
     /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
     const designRefusals = new Map<string, number>();
     /** The run's tokens, and each model turn's as the provider reported them (#977). */
@@ -4543,6 +4590,9 @@ export class Orchestrator {
             const c = done.toolCalls[i];
             if (!OVERLAPPING_TOOLS.has(c.name) || !tools.some((t) => t.name === c.name) || ++n > LIMITS.toolCalls) break;
             if (started.has(c)) continue;
+            // The same read asked for again, here or earlier, is answered from the first when its turn comes (#2858).
+            const key = readKey(c);
+            if (key && (alreadyRead(key) || done.toolCalls.slice(0, i).some((e) => readKey(e) === key))) continue;
             // Nothing is started once the run is stopped or out of time: those calls are never reported. A page check
             // waiting for its slot looks again when it gets one.
             if (signal.aborted || activeMs + Date.now() - lastResume > limitMs) break;
@@ -4556,6 +4606,8 @@ export class Orchestrator {
         // The project as the model planned this response's calls against: as the run left it, before the author saved
         // anything while it waited for an answer (taken again as each question is asked).
         let planned = readState();
+        /** This response asked again for a read the question already had (#2858). */
+        let repeatedNow = false;
         for (const [index, call] of done.toolCalls.entries()) {
           if (signal.aborted) throw new Error('Canceled');
           if (QUESTION_TOOLS.has(call.name)) planned = readState();
@@ -4643,7 +4695,19 @@ export class Orchestrator {
           const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
-          const reached: ResultOutcome = protectedDesign
+          // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
+          // told to answer and asks again.
+          const snapshot = offered && !protectedDesign ? readKey(call) : null;
+          const repeat = alreadyRead(snapshot);
+          if (repeat && repeatNudged) {
+            activity.status = 'error';
+            await stopAtLimit('repeating the same step', 'The AI kept asking for the same information it already had instead of answering. Try asking again, or use a larger model.');
+            return;
+          }
+          if (repeat) repeatedNow = true;
+          const reached: ResultOutcome = repeat
+            ? stamp({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: REPEATED_READ, recoverable: true, author: 'Already read: the same step was asked for again.' } } }, readRevision())
+            : protectedDesign
             ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: false, details: CONTENT_MODE_DETAILS }), readRevision())
             : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
@@ -4750,10 +4814,17 @@ export class Orchestrator {
             inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null, ...(c.scheme === 'dark' ? ['dark'] : [])]) : `?${args}`, Number(c.offset) || 0, outcome.ok, checked);
           }
           this.emitMessage(msg, runId);
-          items.push(resultItem(call, outcome));
+          const item = resultItem(call, outcome);
+          items.push(item);
+          if (snapshot && !repeat && item.kind === 'tool_result') readsDone.set(snapshot, { item, content: item.content });
           if (mutatingCall(call)) msg.text = '';
         }
         endTurn();
+        // Counted by response, so the same read sent twice in one response (as some models do) is no loop of its own.
+        if (repeatedNow && ++repeatedReads >= LIMITS.repeatedReads && !repeatNudged) {
+          repeatNudged = true;
+          items.push({ kind: 'user', text: ASK_REPEAT_NUDGE });
+        }
       }
     } catch (e) {
       const cancelled = signal.aborted || (e as Error).message === 'Canceled';

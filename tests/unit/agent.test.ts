@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
+import { ASK_REPEAT_NUDGE, claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, snapshotReadKey, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
@@ -2476,6 +2476,70 @@ describe('read-only questions (#203)', () => {
       expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', `Reading the performance of ${about.title}`]));
       expect(session.revision, mode).toBe(asked);
     }
+  });
+
+  it('stops a question repeating the same check of an unchanged site long before its budget (#2858)', async () => {
+    let compiles = 0;
+    // A small model that never stops checking: the same call, response after response.
+    const { run, adapter, session } = await setup(
+      Array.from({ length: 40 }, (_, i): Turn => () => [call(`v${i}`, 'validate_project', { profile: 'component' })]),
+      { compileAll: async () => (compiles++, []) }
+    );
+    const asked = session.revision;
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    // Checked once; told twice that it has the result, then told to answer; asking again ends the question.
+    expect(adapter.requests).toHaveLength(4);
+    expect(compiles).toBe(1);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/Not run again: you already made this exact call/);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'failed', summary: 'Stopped after repeating the same step before answering.' });
+    expect(session.revision).toBe(asked);
+  });
+
+  it('answers once told to, after repeating a failing lookup (#2858)', async () => {
+    const lookup = (id: string) => (): ModelEvent[] => [call(id, 'locate_field', { target: { kind: 'site', field: 'nothing' } })];
+    const { run, adapter } = await setup([lookup('l1'), lookup('l2'), lookup('l3'), () => finish('Open Site styles to set the favicon.')]);
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(4);
+    // The lookup itself failed once, with its own error; the repeats are each told it already has that.
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).not.toMatch(/Not run again/);
+    expect((adapter.requests[1].items.at(-1) as { isError?: boolean }).isError).toBe(true);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/Not run again/);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Open Site styles to set the favicon.' });
+  });
+
+  it('runs identical reads in one response once, and reads again once the author changes the site (#2858)', async () => {
+    let compiles = 0;
+    let target!: ReturnType<typeof contactOf>;
+    const { run, adapter, session } = await setup(
+      [
+        () => [calls(['p1', 'validate_project', { profile: 'component' }], ['p2', 'validate_project', { profile: 'component' }], ['r1', 'read_project', {}], ['r2', 'read_project', {}])],
+        async () => {
+          await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
+          return [call('p3', 'validate_project', { profile: 'component' })];
+        },
+        () => finish('No problems.')
+      ],
+      { compileAll: async () => (compiles++, []) }
+    );
+    target = contactOf(session);
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    expect(result?.status).toBe('no-changes');
+    const first = adapter.requests[1].items.slice(-4) as Array<{ callId: string; content: string }>;
+    expect(first.map((r) => r.callId)).toEqual(['p1', 'p2', 'r1', 'r2']);
+    expect(first.map((r) => /Not run again/.test(r.content))).toEqual([false, true, false, true]);
+    // After the author's edit the check is a new one: run, and told the site changed since the question.
+    expect(compiles).toBe(2);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/STALE_REVISION/);
+  });
+
+  it('keys a repeated read by its arguments in any order, and leaves reads that can change at the same revision alone (#2858)', () => {
+    expect(snapshotReadKey('read_page', '{"pageId":"a","nodeId":"b"}', 3)).toBe(snapshotReadKey('read_page', '{"nodeId":"b","pageId":"a"}', 3));
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 4));
+    expect(snapshotReadKey('validate_project', '{}', 1)).not.toBeNull();
+    expect(snapshotReadKey('validate_project', '{"profile":"component"}', 1)).not.toBeNull();
+    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}']]) expect(snapshotReadKey(name, args, 1), name).toBeNull();
   });
 });
 
