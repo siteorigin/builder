@@ -5,6 +5,7 @@
  */
 import type { HandoverPublication, NodeTree, ProjectState } from '@shared/types';
 import { publicationSummary } from '@shared/handover-note';
+import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } from '@shared/hosting';
 import { walkRendered } from '@generator/checks';
 import { redirectHost } from '@generator/host-redirects';
 import { publicUrl } from '@shared/public-url';
@@ -28,6 +29,12 @@ const HOSTS = {
   netlify: 'Netlify',
   vercel: 'Vercel'
 } as const;
+
+/** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
+export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
+
+/** Each kind of target as a sentence names it. */
+const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker' };
 
 /** Text as one line of inline code, with nothing in it that could end the span. */
 const code = (text: string): string => `\`${text.replace(/[`\r\n]+/g, ' ').trim()}\``;
@@ -134,9 +141,11 @@ function grouped(uses: readonly Use[]): string[] {
 
 /**
  * The section for `state`, ending with a blank line, or an empty string when there is nothing to hand over but how to
- * reopen the project. `trees` are the pages and shared header and footer the site shows, each with its name.
+ * reopen the project. `trees` are the pages and shared header and footer the site shows, each with its name. `bound` is
+ * the host the project publishes to, when it has one: a publish there writes that host's own redirect and caching rules,
+ * whatever the Redirects setting names (#2642).
  */
-export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, published: HandoverPublication | null = state.handover?.published ?? null): string {
+export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, bound: HandoverHost | null = null, published: HandoverPublication | null = state.handover?.published ?? null): string {
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
@@ -146,7 +155,11 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   const url = publicUrl(site);
   lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site styles › Site details)'}`);
   lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
-  if (!runsOnNode(site)) lines.push(`- Redirect and caching rules are written for ${HOSTS[redirectHost(site)]}`);
+  if (bound) {
+    const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;
+    lines.push(`- Published to: ${target}${runsOnNode(site) ? '' : ', with that host’s own redirect and caching rules'}`);
+  }
+  if (!runsOnNode(site)) lines.push(`- Redirect and caching rules${bound ? ' in this folder, for a build of its own,' : ''} are written for ${HOSTS[redirectHost(site)]}`);
   if (published) lines.push(`- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`);
   lines.push('');
 

@@ -58,6 +58,7 @@ import { patchPageStructuredData } from '@shared/page-structured-data';
 import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { checkCanonicalUrl } from '@shared/seo';
+import { holdingMode } from '@shared/site-visibility';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
@@ -4196,11 +4197,38 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
   if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
+  // Who can see the site (shared/site-visibility.ts): a holding mode is stored only while on, and the holding page's
+  // text only while it is the author's own. Set before noindex, which says the mode the site is left in.
+  if (op.visibility !== undefined) {
+    if (op.visibility === 'public') delete s.visibility;
+    else s.visibility = op.visibility;
+  }
+  if (op.holdingTitle !== undefined || op.holdingMessage !== undefined) {
+    const page = { ...s.holdingPage };
+    if (op.holdingTitle !== undefined) {
+      const title = op.holdingTitle.replace(/\s+/g, ' ').trim();
+      if (title) page.title = title;
+      else delete page.title;
+    }
+    if (op.holdingMessage !== undefined) {
+      const message = op.holdingMessage.replace(/\r\n?/g, '\n').trim();
+      if (message) page.message = message;
+      else delete page.message;
+    }
+    s.holdingPage = page;
+  }
   // The site-wide Hide from search engines (shared/seo.ts siteNoindex) is stored only while on; pages keep their own.
+  // In a holding mode it is the holding modes' own setting, on unless turned off, so Public's is kept for the return.
   if (op.noindex !== undefined) {
-    if (op.noindex) s.noindex = true;
+    if (holdingMode(s)) {
+      const page = { ...s.holdingPage };
+      if (op.noindex) delete page.noindex;
+      else page.noindex = false;
+      s.holdingPage = page;
+    } else if (op.noindex) s.noindex = true;
     else delete s.noindex;
   }
+  if (s.holdingPage && !Object.keys(s.holdingPage).length) delete s.holdingPage;
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default (llmsTxt below).
   if (op.llmsFull !== undefined) {
     if (op.llmsFull) s.llmsFull = true;

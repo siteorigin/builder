@@ -75,7 +75,7 @@ describe('the README’s handover section', () => {
     expect(text).toContain('invite whoever takes over');
     expect(projectHandover(fresh(), trees(fresh()))).not.toContain('Published at');
     // Given directly, as an export that has just read the project's own target does.
-    expect(projectHandover(fresh(), trees(fresh()), PUBLISHED)).toContain('Published at: Netlify');
+    expect(projectHandover(fresh(), trees(fresh()), null, PUBLISHED)).toContain('Published at: Netlify');
   });
 });
 

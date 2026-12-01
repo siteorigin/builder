@@ -1,0 +1,155 @@
+import { dirname } from 'node:path';
+import { promises as fs } from 'node:fs';
+import { z } from 'zod';
+import type { PublishStatus } from '@shared/api';
+import { VERSION_NAME_MAX } from '@shared/version-review';
+import { changedParts, type WebsitePrint } from './later-edits';
+import { readRegularFile } from './packs/files';
+import { atomicWrite, toJson } from './project/fsutil';
+
+/**
+ * What the project's bound targets were last published with (#2649), kept in its local state
+ * (`.siteorigin/publish-history.json`): what the website was built from, so the editor can say whether the live site
+ * is up to date. One record for the host the project publishes to and one for its Git repository, each only for the
+ * binding it went through, in the folder it went from.
+ */
+export const PUBLISH_HISTORY_FILE = 'publish-history.json';
+
+/** The most the file is read at: far past two prints of a website of thousands of pages. */
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+export type PublishBy = 'host' | 'git';
+
+export interface PublishRecord {
+  bindingId: string;
+  /** The project's folder as it was published from: a copy of the folder has published nothing. */
+  dir: string;
+  publishedAt: string;
+  /** The address the host serves it at, or the Git repository's. */
+  url: string;
+  /** What names this delivery: the host's own deployment ID, or the publication's commit. */
+  delivery: string;
+  /** What the website was built from (websitePrint). */
+  print: WebsitePrint;
+  /** The website's files written by hand (ProjectSession.authoredDigest), or null when they could not be read. */
+  authored: string | null;
+  /**
+   * A later publish began sending and was not heard to finish or to fail, so the target may or may not hold what this
+   * records: set before anything is sent, so a project closed or an app stopped meanwhile still says so.
+   */
+  unconfirmed?: true;
+  /** Its version is not in Saved versions yet: sending the same delivery again lists it. */
+  unlisted?: true;
+}
+
+export type PublishRecords = Partial<Record<PublishBy, PublishRecord>>;
+
+/** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
+export interface PublishTargets {
+  host: (BoundTarget & { label: string; siteName: string; url: string | null }) | null;
+  git: (BoundTarget & { url: string; branch: string }) | null;
+}
+
+interface BoundTarget {
+  bindingId: string;
+  /** The last delivery the binding records, and when: null before its first. */
+  last: { delivery: string; at: string } | null;
+}
+
+const PART = z.object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() }).strict();
+const RECORD = z
+  .object({
+    bindingId: z.string().min(1).max(200),
+    dir: z.string().min(1).max(4096),
+    publishedAt: z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v))),
+    url: z.string().min(1).max(2048),
+    print: z.record(z.string().max(400), PART),
+    authored: z.string().max(64).nullable(),
+    delivery: z.string().min(1).max(256),
+    unconfirmed: z.literal(true).optional(),
+    unlisted: z.literal(true).optional()
+  })
+  .strict();
+
+/** The records kept at `path`: none while there is no file, or when it is not one this app wrote. `unread`: a file there that cannot be read now, never written over. */
+export async function readPublishRecords(path: string): Promise<{ records: PublishRecords; unread?: true }> {
+  let raw: unknown;
+  try {
+    const dir = await fs.lstat(dirname(path)).catch(() => null);
+    if (dir && !dir.isDirectory()) return { records: {}, unread: true };
+    raw = JSON.parse((await readRegularFile(path, MAX_FILE_BYTES)).toString('utf8'));
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code && code !== 'ENOENT' && code !== 'ELOOP' ? { records: {}, unread: true } : { records: {} };
+  }
+  const records: PublishRecords = {};
+  for (const by of ['host', 'git'] as const) {
+    const one = RECORD.safeParse((raw as Partial<Record<PublishBy, unknown>> | null)?.[by]);
+    if (one.success) records[by] = one.data as PublishRecord;
+  }
+  return { records };
+}
+
+/** Write `records` whole at `path`. Resolves with whether it was written. */
+export async function writePublishRecords(path: string, records: PublishRecords): Promise<boolean> {
+  const dir = await fs.lstat(dirname(path)).catch(() => null);
+  if (!dir?.isDirectory()) return false;
+  return atomicWrite(path, toJson(records));
+}
+
+/** A Git repository as the editor names it: its host and path. */
+const repositoryName = (url: string) => {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname.replace(/\/+$/, '').replace(/\.git$/, '')}`;
+  } catch {
+    return url;
+  }
+};
+
+const siteHost = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/** What Versions calls the version of the project that was published (#2649): where it went, at most as long as a name may be. */
+export function publishVersionName(label: string, url: string, by: PublishBy): string {
+  const name = `Published to ${label}, ${by === 'git' ? repositoryName(url) : siteHost(url)}`;
+  return name.length > VERSION_NAME_MAX ? `${name.slice(0, VERSION_NAME_MAX - 1)}…` : name;
+}
+
+/**
+ * Whether the website of the project in `dir` is what its bound target was last published with: of the host and the Git
+ * repository, the one published to most recently, and the host while neither has been. Null with no target.
+ * `authored` is the website's hand-written files now, or null while they are not known.
+ */
+export function publishStatus(targets: PublishTargets, records: PublishRecords, dir: string, print: () => WebsitePrint, authored: string | null): PublishStatus | null {
+  const known = (by: PublishBy) => {
+    const target = targets[by];
+    const kept = records[by];
+    const record = kept && kept.dir === dir && kept.bindingId === target?.bindingId ? kept : null;
+    const last = target?.last ?? null;
+    // The binding knows of a later delivery than the record (which could not be written): nothing to compare with it.
+    const newer = !!last && (!record || (record.delivery !== last.delivery && Date.parse(last.at) > Date.parse(record.publishedAt)));
+    return { record, newer, at: newer ? last!.at : (record?.publishedAt ?? null) };
+  };
+  const timeOf = (by: PublishBy) => Date.parse(known(by).at ?? '1970-01-01T00:00:00Z');
+  // A stable sort: the host comes first while neither has been published to.
+  const by = (['host', 'git'] as const).filter((b) => targets[b]).sort((a, b) => timeOf(b) - timeOf(a))[0];
+  if (!by) return null;
+  const { record, newer, at } = known(by);
+  const differs = (then: PublishRecord) => changedParts(then.print, print()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
+  const state = !at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live';
+  const when = at ? { publishedAt: at } : {};
+  if (by === 'git') {
+    const git = targets.git!;
+    return { state, by, host: 'Git', site: repositoryName(git.url), address: git.url, branch: git.branch, ...when };
+  }
+  const host = targets.host!;
+  // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
+  const url = (newer ? null : record?.url) ?? host.url;
+  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...when };
+}

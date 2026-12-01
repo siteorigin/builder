@@ -47,6 +47,7 @@ import {
   siteUrl,
   SKIPPED_RE,
   Stopped,
+  targetCheckError,
   tokenRefused,
   UPLOAD_MS,
   uploadMs,
@@ -236,6 +237,20 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
   };
 
   const siteOf = (accountId: string, p: PagesProject): HostingSite => ({ id: p.name, name: p.name, accountId, kind: 'pages', url: siteUrl(p.subdomain) });
+
+  /**
+   * Whether `token` reaches the target (provider.ts checkTarget). A Pages project is asked for an upload token, as a
+   * deployment asks: reading the project needs only read access, publishing needs Pages › Edit. The token it gives is
+   * not kept.
+   */
+  async function checkTarget(token: string, target: EnvTarget, signal: AbortSignal): Promise<void> {
+    if (target.kind === 'worker') return workers.checkWorker(token, target, signal);
+    try {
+      await call<unknown>(`${projectPath(target.accountId, target.siteId)}/upload-token`, { auth: token, signal });
+    } catch (e) {
+      throw targetCheckError(e, NEEDS_PAGES('publish to this Pages project'), `Cloudflare has no Pages project named ${target.siteId} in this account. It may have been deleted: choose or create another, then publish again.`);
+    }
+  }
 
   async function verifyToken(token: string, signal?: AbortSignal) {
     return { accounts: (await reachableAccounts(token, signal, true)).map((r) => r.account) };
@@ -493,6 +508,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     deployServer: workers.deployServer,
     readProductionUrl,
     listEnv: workers.listEnv,
-    setEnv: workers.setEnv
+    setEnv: workers.setEnv,
+    checkTarget
   };
 }

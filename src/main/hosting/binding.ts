@@ -126,6 +126,13 @@ const plain = (b: HostingBinding): HostingBinding => ({
  * A file there that is not one the app writes stops the read.
  */
 export async function readDeployBinding(dir: string, owner: DeployOwner): Promise<HostingBinding | null> {
+  const stored = await readStored(dir);
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return null;
+  return plain(stored);
+}
+
+/** The file as stored, owner and all, or null when there is none. A file that is not one the app writes stops the read. */
+async function readStored(dir: string): Promise<Stored | null> {
   // Never through a link out of the project: `.siteorigin` made a link elsewhere is refused.
   const path = deployPath(dir);
   const st = await fs.lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
@@ -139,9 +146,18 @@ export async function readDeployBinding(dir: string, owner: DeployOwner): Promis
     throw damaged();
   }
   if (!bindingOk(parsed) || !ownerOk((parsed as Stored).owner)) throw damaged();
-  const stored = parsed as Stored;
-  if (stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return null;
-  return plain(stored);
+  return parsed as Stored;
+}
+
+/**
+ * The deployment target chosen for this project in another folder (#2654): the folder moved or was renamed, or this is a
+ * copy of it made outside the app. Null when the file names this folder, another project, or nothing. It is never
+ * published to as it is: only once its author confirms it, and it is written again for this folder.
+ */
+export async function readFormerDeployBinding(dir: string, owner: DeployOwner): Promise<{ binding: HostingBinding; dir: string } | null> {
+  const stored = await readStored(dir);
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir === owner.dir) return null;
+  return { binding: plain(stored), dir: stored.owner.dir };
 }
 
 /** Write the project's deployment target, for `owner`, or remove it (null). */

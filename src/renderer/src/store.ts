@@ -2608,6 +2608,8 @@ export interface ConfirmRequest {
   stayLabel?: string;
   /** Shorthand for tone 'danger'. */
   danger?: boolean;
+  /** The confirm button is the expected answer and takes the initial focus, for a question where it risks nothing. */
+  confirmFirst?: boolean;
   /** What is at stake, shown by the icon and the confirm button. 'danger': lost for good, or saved work at risk
    *  (a red button). 'caution': unsaved or recoverable work is lost (an outlined red button). 'neutral' (the
    *  default): nothing is lost. */

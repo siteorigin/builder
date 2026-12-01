@@ -25,7 +25,7 @@ interface Listed {
   sites: HostingSite[];
 }
 
-export function VercelHost({ connection, binding, disabled, refresh, setTarget, hold }: HostPanelProps) {
+export function VercelHost({ connection, binding, mode, disabled, refresh, setTarget, hold }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
@@ -138,7 +138,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const bind = async (site: HostingSite): Promise<string | null> => {
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
-    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static', ...(listed?.accounts.find((a) => a.id === site.accountId)?.name ? { accountName: listed.accounts.find((a) => a.id === site.accountId)!.name } : {}) });
+    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode, ...(listed?.accounts.find((a) => a.id === site.accountId)?.name ? { accountName: listed.accounts.find((a) => a.id === site.accountId)!.name } : {}) });
     return r.ok ? null : r.message;
   };
 
@@ -150,7 +150,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts.find((a) => a.id === wasPublished?.accountId) ?? listed.accounts[0]) : undefined;
   const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished) || a.name.localeCompare(b.name)) : [];
   const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId) ?? (wasPublished && projects.includes(wasPublished) ? wasPublished : undefined);
-  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === 'static';
+  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode;
   const missing = !!listed && !!binding && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
   const typed = name ?? vercelProjectName(siteName);
   const off = disabled || !!work;

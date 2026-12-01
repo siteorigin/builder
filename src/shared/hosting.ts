@@ -330,6 +330,28 @@ export type HostingBindingResult = { ok: true; binding: HostingBinding | null } 
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
 
+/**
+ * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
+ * is a copy of it. Neither target is used until the author confirms it for this folder (adoptPublishing).
+ */
+export interface FormerPublishing {
+  /** The folder a target was chosen in is still there: this project is a copy, and the original still publishes there. */
+  copy: boolean;
+  /** The site it published to straight to a host. */
+  host: { bindingId: string; provider: HostingProviderId; siteName: string } | null;
+  /** The Git repository it published to. */
+  git: { bindingId: string; url: string; branch: string } | null;
+}
+export type FormerPublishingResult = { ok: true; former: FormerPublishing | null } | HostingFailure;
+/** The author's yes to the targets they were shown, for the opening they were shown in. */
+export interface AdoptPublishingRequest {
+  opening: string;
+  copy: boolean;
+  host: string | null;
+  git: string | null;
+}
+export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | HostingFailure;
+
 export type HostingPublishResult =
   | {
       ok: true;
