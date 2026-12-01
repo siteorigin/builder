@@ -2,7 +2,8 @@
  * The carousel helper in a real browser (issue #1918): Tab from one linked slide to the next brings the whole of the
  * focused slide, its focus ring and its caption, into view on a phone, where the next slide only peeks in at the edge
  * and the browser itself would leave it there. Shift+Tab brings the slide before back; a slide already in view, and a
- * click on the edge of one, leave the list where it is.
+ * click on the edge of one, leave the list where it is. With scripting turned off (#2613) the list does not scroll:
+ * the slides wrap into rows, so every focused slide shows whole.
  */
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -40,14 +41,19 @@ const CSS = `*, *::before, *::after { box-sizing: border-box; } body { margin: 0
 .card { display: flex; flex-direction: column; gap: 8px; }
 .picture { display: block; aspect-ratio: 4 / 3; background: #ccc; }`;
 
-async function bundle(): Promise<string> {
+/** The browser bundle, or with `server`, a module that renders the same page's HTML and CSS as the server writes it. */
+async function bundle(server = false): Promise<string> {
   const files = new Map<string, string>([
     ['Carousel.svelte', CAROUSEL_SVELTE],
     ['carousel.js', CAROUSEL_JS],
     ['visitor-text.js', generateVisitorTextJs(createStarterState('business', 'Test Studio', false))],
     ['Harness.svelte', HARNESS]
   ]);
-  const entry = ["import { mount } from 'svelte';", `import Harness from ${JSON.stringify(GEN + 'Harness.svelte')};`, "window.start = (dir) => mount(Harness, { target: document.getElementById('app'), props: { dir } });"].join('\n');
+  const entry = [
+    server ? "import { render } from 'svelte/server';" : "import { mount } from 'svelte';",
+    `import Harness from ${JSON.stringify(GEN + 'Harness.svelte')};`,
+    server ? 'export const page = (dir) => render(Harness, { props: { dir } });' : "window.start = (dir) => mount(Harness, { target: document.getElementById('app'), props: { dir } });"
+  ].join('\n');
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -65,12 +71,13 @@ async function bundle(): Promise<string> {
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: server ? 'server' : 'client', runes: true, css: 'injected' }).js.code : source;
           return { code, moduleType: 'js' };
         }
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    ssr: server ? { noExternal: true } : undefined,
+    build: { write: false, minify: false, ssr: server, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The carousel did not bundle');
@@ -89,8 +96,11 @@ interface Focus {
 describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', () => {
   let browser: Browser;
   let script: string;
+  let serverScript: Promise<string>;
   beforeAll(async () => {
     script = await bundle();
+    serverScript = bundle(true);
+    await serverScript;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
   afterAll(async () => {
@@ -256,4 +266,56 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     expect(await settled(phone)).toMatchObject({ focused: 'Caption 2', at: 0 });
     await phone.close();
   });
+
+  /** The server's page, opened with scripting turned off. */
+  async function scriptless(width: number, dir: string, css = ''): Promise<Page> {
+    const server = (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(await serverScript)}`)) as { page: (dir: string) => { head: string; body: string } };
+    const { head, body } = server.page(dir);
+    const page = await browser.newPage({ viewport: { width, height: 800 }, javaScriptEnabled: false });
+    await page.setContent(`<!doctype html><html lang="en"><head><style>${CSS}${css}</style>${head}</head><body>${body}</body></html>`);
+    return page;
+  }
+
+  /** The focused slide's link, as far as it is inside the list and the window, and whether anything scrolls sideways. */
+  const focusedSlide = (page: Page) =>
+    page.evaluate(() => {
+      const list = document.querySelector('.so-carousel__list')!;
+      const el = document.activeElement as HTMLElement;
+      const l = list.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return {
+        focused: el.querySelector('.caption')?.textContent,
+        whole: r.left >= Math.max(l.left, 0) - 1 && r.right <= Math.min(l.right, innerWidth) + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
+        sideways: list.scrollWidth - list.clientWidth > 1 || document.documentElement.scrollWidth > innerWidth
+      };
+    });
+
+  /** The designs: Foundation's widths, a list made a grid in one row, and slides wider than a phone. */
+  const designs = {
+    'Foundation’s widths': '@media (min-width: 1024px) { .slide { width: calc((100% - 48px) / 3); } }',
+    'a grid in one row': '.track { display: grid; grid-auto-flow: column; grid-auto-columns: 80%; } .slide { width: auto; }',
+    'slides wider than a phone': '.slide { width: 800px; min-width: 500px; }'
+  };
+
+  for (const [design, css] of Object.entries(designs)) {
+    it(`shows each focused slide whole with scripting turned off, ${design}, both ways`, async () => {
+      for (const dir of ['ltr', 'rtl']) {
+        for (const width of [320, 390, 667, 1280]) {
+          const at = `${dir} at ${width}px`;
+          const page = await scriptless(width, dir, css);
+          await page.focus('#before');
+          for (const n of [1, 2, 3]) {
+            await page.keyboard.press('Tab');
+            expect(await focusedSlide(page), at).toEqual({ focused: `Caption ${n}`, whole: true, sideways: false });
+          }
+          for (const n of [2, 1]) {
+            await page.keyboard.press('Shift+Tab');
+            expect(await focusedSlide(page), at).toEqual({ focused: `Caption ${n}`, whole: true, sideways: false });
+          }
+          await page.close();
+        }
+      }
+    });
+  }
 });
+

@@ -1,8 +1,8 @@
 /**
  * The carousel helper (`ElementNode.carousel`), written into every site's runtime folder beside the other helpers. A
  * carousel is plain HTML and CSS first: its list scrolls sideways and stops at each slide by touch, trackpad, scroll
- * bar or keyboard, with or without the page's script, and prints as a stack. The script adds what only it can: the
- * Previous and Next buttons and the count of the slides showing.
+ * bar or keyboard, and prints as a stack. The script adds what only it can: the Previous and Next buttons and the
+ * count of the slides showing. With scripting turned off there is no strip: the slides wrap into rows.
  */
 
 /** Where a carousel is: what it measures on the page, which slides show and where its buttons go. */
@@ -122,10 +122,9 @@ export function reveal(m, slide, target) {
 export const CAROUSEL_SVELTE = String.raw`<script>
 	/**
 	 * A carousel (ElementNode.carousel): a list that scrolls sideways and stops at each slide, by touch, trackpad,
-	 * scroll bar or keyboard, with or without the page's script. Once the script runs it adds Previous and Next
-	 * buttons and says which slides show. The buttons, and the arrow keys, Home and End while the list has focus,
+	 * scroll bar or keyboard. Once the script runs it adds Previous and Next buttons and says which slides show. The buttons, and the arrow keys, Home and End while the list has focus,
 	 * move a slide at a time, at once for a visitor who asks for reduced motion. Tab onto a slide brings all of it into
-	 * view. Printed, the slides stack down the page.
+	 * view. Printed, the slides stack down the page. With scripting turned off, they wrap into rows.
 	 * What it says (the buttons, the count and the list's name when it has none) is in the language of the page.
 	 */
 	import { onMount } from 'svelte';
@@ -352,6 +351,23 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 	}
 	.so-carousel__step:dir(rtl) svg {
 		transform: scaleX(-1);
+	}
+	/* With scripting turned off there are no buttons, and Tab would leave a slide at the edge of a strip mostly out of
+	   view, so the list does not scroll: every slide shows, wrapped into rows at the widths the design gives them. A
+	   slide wider than the list is narrowed to it, and a list the design made a grid fills in rows too. */
+	@media (scripting: none) {
+		:global(:where(.so-carousel__list)) {
+			flex-wrap: wrap !important;
+			grid-auto-flow: row !important;
+			height: auto !important;
+			max-height: none !important;
+			overflow: visible !important;
+			scroll-snap-type: none;
+		}
+		:global(:where(.so-carousel__list) > *) {
+			flex-shrink: 1 !important;
+			min-width: 0 !important;
+		}
 	}
 	/* Printed, every slide shows, one below the other, as wide as the list, and the buttons, which only work on screen,
 	   are left out. The row wraps rather than changing what kind of box the list is, so a list the design hides
