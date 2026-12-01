@@ -130,6 +130,8 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(practiceSentNote([OWN], PREVIEW)).toBe('Only a real test is sent.');
       expect(practiceSentNote([code], PREVIEW)).toBe('Only a send to the site’s own API is sent.');
       expect(practiceSentNote([FORM, code], PREVIEW)).toBe('Only a real test, and a send to the site’s own API, is sent.');
+      // An /api/ address on another site is a service's, practised like any other.
+      expect(practiceSentNote([{ ...code, destination: 'https://forms.example/api/interest' }], PREVIEW)).toBe('Nothing is sent.');
       // A page of the site's own, or no preview origin (Component Studio), sends nothing real.
       expect(practiceSentNote([{ ...code, destination: `${PREVIEW}/contact/` }], PREVIEW)).toBe('Nothing is sent.');
       expect(practiceSentNote([code], null)).toBe('Nothing is sent.');

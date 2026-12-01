@@ -2157,14 +2157,17 @@ function carriesAnswers(submit, url, body) {
  * submitted, keeps its practice send and confirmed live test (#1879). A component previewed on its own in Component
  * Studio is not the website's, and sends nothing real.
  */
-function sendingForm(url, method, body) {
+function sendingForm(url, method, body, beacon = false) {
   const write = method !== 'GET' && method !== 'HEAD';
   const to = destinationOf(url);
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
-  if (write && mode === 'preview' && !window.__siteoriginPreview && ownApi(to)) {
-    const declared = recent && postsForm(recent.form) && Element.prototype.hasAttribute.call(recent.form, 'data-project-endpoint') && postsTo(recent.form) === to;
-    return declared ? recent.form : null;
+  // A beacon has no reply for the page to read, and one from a form is still dropped.
+  if (write && !beacon && mode === 'preview' && !window.__siteoriginPreview && ownApi(to)) {
+    const declares = (form) => postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
+    if (recent) return declares(recent.form) ? recent.form : null;
+    // With no submission just made, a theme form that sends there still owns the send (its code may have waited).
+    return formsOnPage().find(declares) ?? null;
   }
   if (write) {
     if (recent && postsForm(recent.form) && postsHere(recent.form, to)) return recent.form;
@@ -2311,7 +2314,7 @@ XMLHttpRequest.prototype.send = function send(body) {
 if (navigator.sendBeacon) {
   const beacon = navigator.sendBeacon;
   navigator.sendBeacon = function sendBeacon(url, data) {
-    return sendingForm(String(url), 'POST', data) ? true : beacon.call(navigator, url, data);
+    return sendingForm(String(url), 'POST', data, true) ? true : beacon.call(navigator, url, data);
   };
 }
 

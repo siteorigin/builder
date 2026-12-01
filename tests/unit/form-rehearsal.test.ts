@@ -435,7 +435,8 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       ]);
       expect(service.requests[1].body).toContain('ada@example.com');
       // A form sending the same answers to a third-party service is practised: nothing leaves the page.
-      await addCustomForm('third', ENDPOINT, `const r = await fetch('${ENDPOINT}', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`);
+      // A third-party address under /api/ too: only the site's own origin is its server.
+      await addCustomForm('third', `${SERVICE}/api/interest`, `const r = await fetch('${SERVICE}/api/interest', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`);
       await submitCustom('third');
       await expect.poll(() => customResult('third'), { timeout: 5000 }).toBe('200 {"ok":true}');
       expect(service.requests).toHaveLength(3);
@@ -443,6 +444,20 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
         { kind: 'practice', result: 'sending' },
         { kind: 'practice', result: 'success' }
       ]);
+    });
+  }, 30_000);
+
+  it('still practises a theme form’s send to the site’s own API made with no submission just before it, and drops a form’s beacon there (#2828)', async () => {
+    await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
+      await preview();
+      await frame.evaluate(`document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/api/contact" aria-label="Theme" data-project-endpoint></form>')`);
+      // A theme form's code that waited past the submission still sends no real message.
+      expect(await frame.evaluate(`fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`)).toBe('200 {"ok":true}');
+      await addCustomForm('beacon', '/api/interest', `return navigator.sendBeacon('/api/interest', new FormData(form));`);
+      await submitCustom('beacon');
+      await expect.poll(() => customResult('beacon'), { timeout: 5000 }).toBe(true);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(service.requests).toHaveLength(0);
     });
   }, 30_000);
 
