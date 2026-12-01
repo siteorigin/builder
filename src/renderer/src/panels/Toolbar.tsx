@@ -149,6 +149,9 @@ export function Toolbar() {
   const aiInMore = tier === 'overflow' && session === 'hosting';
   const aiOffered = useStore(aiChatOffered);
   const aiOpen = useStore((s) => s.aiOpen);
+  // There, More carries the AI's run mark in its place.
+  const aiRun = useAiRunMark();
+  const moreRun = aiInMore && aiOffered ? aiRun : null;
   // A tier change swaps Zoom and Settings for More (or back), and the canvas covered takes its controls away. A menu
   // open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on Settings or
   // More: at once, or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
@@ -568,9 +571,11 @@ export function Toolbar() {
             {...menu.triggerProps('more')}
             title={covered ? 'More: settings' : `More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}) and settings`}
             aria-label="More"
+            aria-description={moreRun ? `AI: ${moreRun.label}` : undefined}
             onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
           >
             <Ellipsis />
+            {moreRun && <span className={`live${moreRun.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
           </button>
         ) : (
           <button key="settings" className="icon-btn toolbar-settings" title="Settings" aria-label="Settings" onClick={openSettings}>

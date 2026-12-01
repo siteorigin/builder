@@ -348,7 +348,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
       requestAnimationFrame(() => {
         const a = document.activeElement;
         // The AI column's seam goes with the column: its toggle takes focus instead.
-        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? document.querySelector<HTMLElement>('.toolbar .ai-toggle') : null))?.focus();
+        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')) : null))?.focus();
       })
     );
   };
@@ -894,7 +894,8 @@ export function Editor() {
               const now = document.activeElement;
               if (now && now !== document.body && !now.closest('#editor-ai')) return;
               const tab = document.querySelector<HTMLElement>('#editor-dock [role="tab"][aria-selected="true"]');
-              (canFocus(back) ? back : canFocus(tab) ? tab : document.querySelector<HTMLElement>('.toolbar .ai-toggle'))?.focus();
+              // The toggle, or More where the overflow toolbar keeps it (Toolbar).
+              (canFocus(back) ? back : canFocus(tab) ? tab : (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')))?.focus();
             })
           );
         }
