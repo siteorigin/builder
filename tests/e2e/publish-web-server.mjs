@@ -144,6 +144,8 @@ try {
     BUILD + 10000,
     'The second publish'
   );
+  // The record says the publish finished: nothing is left pending for the next one to pick up.
+  assert.equal(JSON.parse(readFileSync(join(served, RECORD), 'utf8')).pending ?? null, null, 'the record has nothing pending');
   const second = digests(served);
   const resent = sentFrom(mark);
   const changed = [...second.keys()].filter((p) => p !== RECORD && first.get(p) !== second.get(p));

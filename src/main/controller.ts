@@ -7362,6 +7362,9 @@ export class Controller {
     this.hostingRun?.closed.abort();
     this.gitPublishRun?.abort();
     for (const b of this.webServerBrowses) b.abort();
+    // What browsing was shown and accepted belongs to the project going away: nothing of it is kept, nor its session.
+    this.webServerBrowseShown.clear();
+    this.webServerBrowseTrust.clear();
   }
 
   /** What a website export says once it was called off: by the author (#1891), or by its project going away. */
@@ -9471,7 +9474,7 @@ export class Controller {
       const target = webServerTarget(server, credential);
       const secrets = [...(await this.hostingSecretValues()), ...credentialSecrets(target)];
       // Called off (another browse, the project closing) while the credential was read: nothing is sent.
-      if (abort.signal.aborted || this.session !== s) return closed;
+      if (abort.signal.aborted || this.closing || this.session !== s) return closed;
       try {
         const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal);
         if (this.session !== s) return closed;
