@@ -84,6 +84,11 @@ npm run signin:dev                             # listens on http://127.0.0.1:878
 Register a separate Netlify OAuth application for local runs, with the redirect URI
 `http://127.0.0.1:8788/callback/netlify`.
 
+Point the app at it with `SITEORIGIN_SIGNIN_URL=http://127.0.0.1:8788 npm run dev`. The app takes an `https` origin, or
+plain `http` only on `localhost` or `127.0.0.1`; an address it can't use turns browser sign-in off rather than falling
+back to another Worker (`src/main/hosting/netlify-oauth.ts`). Browser sign-in to Netlify also stays switched off in code
+(`NETLIFY_OAUTH.enabled`) until it has been checked live.
+
 ## Tests
 
 `tests/unit/signin-worker.test.ts` runs the Worker in Cloudflare's local simulator (workerd, through wrangler) as

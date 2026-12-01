@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { HOSTING_CANCELLED, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -36,8 +36,10 @@ export interface HostingRunView {
   /** Where it was started: the dialog's own is called off when the dialog goes, the toolbar's keeps going. */
   source: 'dialog' | 'toolbar';
   provider: HostingProviderId | null;
-  /** The host, as the banner and the popover name it. */
+  /** The host, as the banner and the popover name it: with the account it publishes with, once its target is read (#2653). */
   host: string;
+  /** The site it publishes to, once its target is read. */
+  site?: string;
   /** Under way, from saving its edits to its result. */
   busy: boolean;
   progress: HostingProgress | null;
@@ -51,11 +53,12 @@ export interface HostingRunView {
 export const publishModeOf = (snapshot: { state: { site: Parameters<typeof runsOnNode>[0] } } | null | undefined): HostingPublishMode | null => (snapshot ? (runsOnNode(snapshot.state.site) ? 'full' : 'static') : null);
 
 /**
- * Whether `binding` can be published to from here the way the website goes out (`mode`): its host available and
- * connected, its token not refused, and the target one chosen for that way, which the host takes it in.
+ * Whether `binding` can be published to from here the way the website goes out (`mode`): its host available, the
+ * account it publishes with still connected (another account of the same host is not it, #2653), its token not
+ * refused, and the target one chosen for that way, which the host takes it in.
  */
 export function targetPublishable(binding: HostingBinding | null, connection: HostingConnection | null | undefined, mode: HostingPublishMode, refused: readonly HostingProviderId[] = []): boolean {
-  return !!binding && !!connection?.available && connection.connected && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
+  return !!binding && !!connection?.available && !!connectedAccount(connection, binding.connectionId) && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
 }
 
 /** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
@@ -104,8 +107,11 @@ export interface RunOptions {
   mode: HostingPublishMode;
   /** The host to name before the target is read. */
   host: string;
-  /** The target, read once the run is held: a binding to publish to, or where the dialog opens instead. */
-  target(): Promise<HostingBinding | RunStop>;
+  /**
+   * The target, read once the run is held: a binding to publish to, with the name of the account it publishes with when
+   * that is known (#2653), or where the dialog opens instead.
+   */
+  target(): Promise<(HostingBinding & { accountName?: string }) | RunStop>;
   /**
    * Asked once the edits are saved, just before the main process is: true to go, or what goes with the request (the
    * Public URL it is built with, #2641); false to end saying nothing, or where the dialog opens instead. `stopped` says
@@ -158,9 +164,10 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
       return { kind: 'gone' };
     }
     if ('stop' in target) return { kind: 'stopped', ...(stopped = target) };
-    const binding = target;
-    const label = HOSTING_PROVIDER_LABELS[binding.provider];
-    patch(j, { provider: binding.provider, host: label });
+    const { accountName, ...binding } = target;
+    // “Client Co’s Cloudflare”: the account it publishes with, said as it publishes (#2653).
+    const label = hostWithAccount(binding.provider, accountName);
+    patch(j, { provider: binding.provider, host: label, site: binding.siteName });
     // What is still being typed is saved first, so what goes live is what is on screen. Called off meanwhile, the main
     // process is never asked for it.
     const started = await afterEditsSettle(

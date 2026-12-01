@@ -317,7 +317,7 @@ describe('Netlify: connecting', () => {
   it('checks the token with the user it belongs to and names every team it reaches', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
+    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', userId: 'user_1', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /user', 'GET /accounts']);
     expect(net.requests.every((r) => r.auth === `Bearer ${TOKEN}`)).toBe(true);
   });

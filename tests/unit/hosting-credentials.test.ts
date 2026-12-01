@@ -104,9 +104,9 @@ describe('the hosting credential store', () => {
     expect(JSON.stringify(await store.list())).not.toMatch(/nfp_|nfo_|cfat_|cfrt_/);
     // Another store on the same file reads what was kept, and hands out each connection's own token.
     const other = again();
-    expect(await other.access(own.id)).toEqual({ ok: true, token: NETLIFY, expiresAt: Infinity });
-    expect(await other.access(client.id, { provider: 'netlify' })).toMatchObject({ ok: true, token: NETLIFY_OAUTH });
-    expect(await other.access(cf.id)).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR });
+    expect(await other.access(own.id)).toEqual({ ok: true, token: NETLIFY, expiresAt: Infinity, method: 'token' });
+    expect(await other.access(client.id, { provider: 'netlify' })).toEqual({ ok: true, token: NETLIFY_OAUTH, expiresAt: Infinity, method: 'oauth' });
+    expect(await other.access(cf.id)).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
     // Never another provider's, nor one that is no connection.
     expect(await other.access(cf.id, { provider: 'netlify' })).toMatchObject({ ok: false, code: 'not-connected' });
     expect(await other.access('hc_000000000000000000000000')).toMatchObject({ ok: false, code: 'not-connected' });
@@ -189,7 +189,7 @@ describe('the hosting credential store', () => {
     // A crash here loses nothing the host has not already been asked with: the file still holds the old pair.
     expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(CF_REFRESH);
     release();
-    const fresh = { ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR };
+    const fresh = { ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' };
     expect(await first).toEqual(fresh);
     expect(await second).toEqual(fresh);
     // The rotated pair is what a restarted app reads.
@@ -232,7 +232,7 @@ describe('the hosting credential store', () => {
     const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
     writes.fail = 1;
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
-    expect(await store.access(cf.id)).toEqual({ ok: true, token: rotated.accessToken, expiresAt: rotated.expiresAt });
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: rotated.accessToken, expiresAt: rotated.expiresAt, method: 'oauth' });
     expect(asked).toEqual([CF_REFRESH]);
     expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
     expect(await again().access(cf.id)).toMatchObject({ ok: true, token: rotated.accessToken });
@@ -322,7 +322,7 @@ describe('the hosting credential store', () => {
     // Signed in again meanwhile, with an expiry far off: the connection is that one, kept under its ID.
     const [replaced, renewed] = await Promise.all([store.connect('cloudflare', 'Studio', { ...cloudflare(T0 + HOUR), refreshToken: 'cfrt_replaced_0a0b0c0d0e0f0a0b' }), store.access(again.id)]);
     expect(replaced.id).toBe(again.id);
-    expect(renewed).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR });
+    expect(renewed).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
     expect(asked).toEqual([]);
   });
 
@@ -352,7 +352,7 @@ describe('the hosting credential store', () => {
     expect(asked).toHaveLength(1);
     answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
     await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe('cfrt_rotated_9z8y7x6w5v4u3t2s'));
-    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR });
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' });
     expect(asked).toHaveLength(1);
   });
 
@@ -428,15 +428,71 @@ describe('the hosting credential store', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
   });
 
-  it('keeps one pasted token per account: a new one for the same account replaces it under the same ID', async () => {
+  it('replaces a pasted token only under the connection named to be replaced, keeping its ID', async () => {
     const { store } = storeWith();
     const first = await store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY });
     const other = await store.connect('netlify', 'Client Co', { kind: 'token', token: VERCEL });
-    const replaced = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-new` });
+    const replaced = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-new` }, { replace: first.id });
     expect(replaced.id).toBe(first.id);
     expect((await store.list()).map((c) => c.id)).toEqual([other.id, first.id]);
     expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY}-new` });
+    expect(await store.access(other.id)).toMatchObject({ token: VERCEL });
     expect(await store.values()).not.toContain(NETLIFY);
+    // One gone meanwhile is never brought back under a new ID.
+    await store.forget(other.id);
+    await expect(store.connect('netlify', 'Client Co', { kind: 'token', token: `${VERCEL}-new` }, { replace: other.id })).rejects.toThrow('no longer connected');
+    expect((await store.list()).map((c) => c.id)).toEqual([first.id]);
+  });
+
+  it('keeps two accounts of one host apart, even under the same name, until one is named to be replaced (#2653)', async () => {
+    const { store } = storeWith();
+    // One person's tokens for their own account and for a client's: the host names both after that person.
+    const own = await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: NETLIFY });
+    const client = await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: VERCEL });
+    expect(client.id).not.toBe(own.id);
+    expect((await store.list()).map((c) => [c.id, c.accountName])).toEqual([
+      [own.id, 'greg@example.com'],
+      [client.id, 'greg@example.com']
+    ]);
+    expect(await store.access(own.id)).toMatchObject({ token: NETLIFY });
+    expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
+    // The same token again is the same connection.
+    expect((await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: VERCEL })).id).toBe(client.id);
+    // Forgetting one leaves the other.
+    await store.forget(own.id);
+    expect((await store.list()).map((c) => c.id)).toEqual([client.id]);
+    expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
+  });
+
+  it('keeps one Netlify sign-in per grant: signing in again to the same grant replaces it under the same ID, and never another user of the same name', async () => {
+    const { file, store, again: reopen } = storeWith();
+    // Digests of a user's ID and the teams the token reaches (controller.ts, hostingKeep).
+    const GREG = 'a'.repeat(64);
+    const NAMESAKE = 'b'.repeat(64);
+    const pasted = await store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY });
+    const first = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH }, { grant: GREG });
+    // Another Netlify user who goes by the same name (a second account of one person's, or a namesake).
+    const namesake = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-namesake` }, { grant: NAMESAKE });
+    // One whose user Netlify did not say is never matched by name either.
+    const unknown = await store.connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-unknown` });
+    expect(new Set([pasted.id, first.id, namesake.id, unknown.id]).size).toBe(4);
+    // Signed in again as the first user, by another name since, after Netlify refused the first token (#2633): the
+    // projects bound to it publish with the new one.
+    const back = await store.connect('netlify', 'Greg P', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-new` }, { grant: GREG });
+    expect(back.id).toBe(first.id);
+    expect((await store.list()).map((c) => c.id)).toEqual([pasted.id, namesake.id, unknown.id, first.id]);
+    expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY_OAUTH}-new`, method: 'oauth' });
+    expect(await store.access(namesake.id)).toMatchObject({ token: `${NETLIFY_OAUTH}-namesake` });
+    expect(await store.access(pasted.id)).toMatchObject({ token: NETLIFY, method: 'token' });
+    expect(await store.values()).not.toContain(NETLIFY_OAUTH);
+    // The user is kept on disk, and read back, through a write of another connection.
+    await store.forget(unknown.id);
+    const kept = await reopen().connect('netlify', 'Greg', { kind: 'netlify-oauth', accessToken: `${NETLIFY_OAUTH}-newer` }, { grant: GREG });
+    expect(kept.id).toBe(first.id);
+    // A pasted token never carries one, nor replaces the sign-in of the user named with it.
+    const another = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-2` }, { grant: GREG });
+    expect([pasted.id, first.id, namesake.id]).not.toContain(another.id);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections.find((c: { id: string }) => c.id === another.id)).not.toHaveProperty('grant');
   });
 
   it('keeps one connection for one sign-in: connecting the same refresh token again replaces it', async () => {

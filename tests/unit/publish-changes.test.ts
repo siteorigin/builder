@@ -11,12 +11,14 @@ import type { ProjectState } from '@shared/types';
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((cb) => cb(payload));
-const BINDING: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null } as unknown as HostingBinding;
-const CONNECTION = { provider: 'netlify', available: true, connected: true, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } };
+const BINDING: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null } as unknown as HostingBinding;
+const CONNECTION = { provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Client Co', method: 'token' }], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } };
 
 /** What the main process answers, set by each test; publishes are held until the test settles them. */
 const host = {
   binding: BINDING as HostingBinding | null,
+  /** The accounts connected to the host (#2653), in place of CONNECTION's one. */
+  accounts: null as null | Array<{ id: string; name: string; method: string }>,
   routes: [] as string[],
   holdEndpoints: false,
   holdBinding: false,
@@ -42,7 +44,7 @@ vi.stubGlobal('window', {
     },
     project: {
       saveLocalState: async () => undefined,
-      hostingStatus: async () => ({ ok: true, connections: [CONNECTION] }),
+      hostingStatus: async () => ({ ok: true, connections: [{ ...CONNECTION, ...(host.accounts ? { accounts: host.accounts, connected: host.accounts.length > 0 } : {}) }] }),
       hostingBinding: () =>
         new Promise((resolve) => {
           const answer = () => resolve({ ok: true, binding: host.binding });
@@ -130,7 +132,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -199,7 +201,8 @@ describe('Publish changes', () => {
     const receipt = { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' };
     host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false, form: null } as never);
     await until(() => !store.getState().hostingRun?.busy);
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Netlify', siteName: 'bookshop' });
+    // Named with the account it publishes with (#2653).
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Client Co’s Netlify', siteName: 'bookshop' });
     expect(store.getState().modal).toBeNull();
   });
 
@@ -274,6 +277,38 @@ describe('Publish changes', () => {
     expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
     open();
     host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    expect(host.publishes).toHaveLength(0);
+  });
+
+  it('names the account and the site it publishes to (#2653)', async () => {
+    // The account the site publishes with is neither the first connected nor the latest.
+    host.accounts = [
+      { id: 'hc_0e0e0e0e0e0e0e0e0e0e0e0e', name: 'Another client', method: 'token' },
+      { id: BINDING.connectionId, name: 'Client Co', method: 'token' },
+      { id: 'hc_0f0f0f0f0f0f0f0f0f0f0f0f', name: 'My own', method: 'token' }
+    ];
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(store.getState().hostingRun).toMatchObject({ busy: true, host: 'Client Co’s Netlify', site: 'bookshop' });
+    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false, form: null } as never);
+    await until(() => !store.getState().hostingRun?.busy);
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', host: 'Client Co’s Netlify', siteName: 'bookshop' });
+  });
+
+  it('asks for a connected account in the dialog, publishing nothing, once the account the site publishes with is disconnected (#2653)', async () => {
+    // Another account of the same host is still connected: it is never published with in this one's place.
+    host.accounts = [{ id: 'hc_0f0f0f0f0f0f0f0f0f0f0f0f', name: 'My own', method: 'token' }];
+    open();
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    // None connected at all: the same.
+    host.accounts = [];
+    open();
     changes.publishChanges();
     await until(() => store.getState().modal !== null);
     expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });

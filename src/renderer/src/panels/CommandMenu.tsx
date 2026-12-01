@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
@@ -12,6 +12,8 @@ import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
+import { editHeaderMenu } from '../lib/edit-header-menu';
+import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -254,6 +256,8 @@ export function CommandMenu() {
         .filter((d) => d.owner === 'project' && (dev || d.kind !== 'code'))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
         .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
+      // The links in the shared header's menu, as Pages' options offer it (lib/edit-header-menu).
+      ...(!snap.readOnly && shellMenus(st, 'header').length ? [{ id: 'header-menu', label: 'Edit header menu…', keywords: 'navigation nav links shared header menu', action: 'Edit the links in the shared header’s menu', group: 'Edit', icon: <PanelTop />, run: () => editHeaderMenu() }] : []),
       { id: 'newcomponent', label: 'Create component…', keywords: 'new component reusable design build ai', action: 'Start a new component, blank or built by AI', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
       { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'Open AI chat', keywords: 'ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
       // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.

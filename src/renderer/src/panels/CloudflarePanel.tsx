@@ -16,6 +16,7 @@ import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
+import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import type { HostPanelProps } from './PublishPanel';
 
 /** Where the author's Cloudflare API tokens are listed and edited. */
@@ -90,11 +91,13 @@ const said = (r: unknown, fallback: string): string => {
   return typeof message === 'string' && message ? message : fallback;
 };
 
-export function CloudflarePanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, refused, setRefused, setWorking }: HostPanelProps) {
+export function CloudflarePanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking }: HostPanelProps) {
   const k = CLOUDFLARE_KINDS[mode];
   const id = useId();
   const tokenRef = useRef<HTMLInputElement>(null);
   const [accounts, setAccounts] = useState<HostingAccount[] | null>(null);
+  // The connection the accounts shown were read with: another's say nothing of the account shown now (#2653).
+  const [listedWith, setListedWith] = useState<string | undefined>(undefined);
   const [sites, setSites] = useState<HostingSite[] | null>(null);
   const [accountId, setAccountId] = useState<string>('');
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -118,7 +121,12 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // A token Cloudflare accepted, before the dialog has read the connection again: connected from here on, so no
   // second token can be sent meanwhile and its projects are read with the token the main process now keeps.
   const [accepted, setAccepted] = useState(false);
-  const connected = connection.connected || accepted;
+  // The connected account the targets are listed, made and chosen with (#2653).
+  const who = useHostAccount(connection, binding);
+  const connectionId = who.account?.id;
+  const connectionNow = useRef(connectionId);
+  connectionNow.current = connectionId;
+  const connected = !!connectionId || accepted;
   const refusedRef = useRef(setRefused);
   refusedRef.current = setRefused;
   const setRefusedNow = useCallback((is: boolean, m?: HostingPublishMode) => refusedRef.current(is, m), []);
@@ -165,6 +173,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     if (connection.connected) setAccepted(false);
   }, [connection.connected]);
 
+  // Whether the last read of the projects came to nothing, so the account it is for is read again once known.
+  const listFailed = useRef(false);
   /** Read the account's Pages projects and Workers, in place of any read still on its way. */
   const list = useCallback(async () => {
     const n = ++lists.current;
@@ -173,10 +183,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setProblem('');
     setRefusedHere(false);
     try {
-      const r = await api.project.hostingListSites('cloudflare');
+      const r = await api.project.hostingListSites('cloudflare', connectionNow.current);
       if (n !== lists.current) return;
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
       if (!r.ok && r.code === 'not-connected') setAccepted(false);
+      listFailed.current = !r.ok;
       if (!r.ok) {
         setProblem(said(r, 'Cloudflare’s sites could not be read.'));
         setRefusedHere(r.code === 'auth-rejected');
@@ -184,29 +195,43 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       }
       rowsWith.current = new Map(r.sites.map((s) => [rowKey(s), r.connectionId]));
       setAccounts(r.accounts);
+      setListedWith(r.connectionId);
       // Read with the token again (after its permissions were changed at Cloudflare, say): a publish of either way may
       // try it again, unless Cloudflare still says the token may not use that way's target's kind in its account (the
       // effect below then holds it).
-      for (const m of HOSTING_PUBLISH_MODES) if (!deniedFor(r.accounts, boundNow.current[m])) setRefusedNow(false, m);
+      // Only for targets that publish with the account listed (#2653): another account's say nothing of them.
+      for (const m of HOSTING_PUBLISH_MODES) if (boundNow.current[m]?.connectionId === r.connectionId && !deniedFor(r.accounts, boundNow.current[m])) setRefusedNow(false, m);
       // Both kinds are kept: the way the website goes out picks which are shown.
       setSites(r.sites.filter((s) => s.kind === 'pages' || s.kind === 'worker'));
     } catch {
-      if (n === lists.current) setProblem('Cloudflare’s sites could not be read.');
+      if (n === lists.current) {
+        listFailed.current = true;
+        setProblem('Cloudflare’s sites could not be read.');
+      }
     } finally {
       if (n === lists.current) setBusy((b) => (b === 'list' ? null : b));
     }
   }, []);
 
-  // Connected: its projects are read. Not connected (or disconnected elsewhere): nothing of the last token's is kept.
+  // Connected: its projects are read, and again for each other account chosen. Not connected (or disconnected
+  // elsewhere): nothing of the last token's is kept, nor another account's once one is chosen (#2653).
+  const readFor = useRef<{ connected: boolean; id: string | undefined }>({ connected: false, id: undefined });
   useEffect(() => {
-    if (connected) void list();
-    else {
+    const was = readFor.current;
+    readFor.current = { connected, id: connectionId };
+    // A token just accepted, now read back as the account it connected, is the same account: read again only when the
+    // read made before it was known could not be answered (with several accounts connected, none is guessed).
+    const switched = was.id !== undefined && was.id !== connectionId;
+    const unread = was.id === undefined && connectionId !== undefined && listFailed.current;
+    if (!connected || switched) {
       lists.current++;
       setAccounts(null);
       setSites(null);
+      setAccountId('');
       setBusy((b) => (b === 'list' ? null : b));
     }
-  }, [connected, list]);
+    if (connected && (!was.connected || switched || unread)) void list();
+  }, [connected, connectionId, list]);
 
   // The account shown: the one chosen here, else the target's, else the only (or first) one the token reaches.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
@@ -218,8 +243,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const denied = !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
   // Nor in an account a target of either way is bound in: a publish of that way waits, rather than build for a refusal
   // Cloudflare already gave, whichever way and host are shown by then.
-  const staticDenied = deniedFor(accounts, bindings.static);
-  const fullDenied = deniedFor(accounts, bindings.full);
+  // Only a target that publishes with the account shown (#2653): another account's token says nothing of it.
+  const withShown = (b: HostingBinding | null) => (b && connectionId && b.connectionId === connectionId && listedWith === connectionId ? b : null);
+  const staticDenied = deniedFor(accounts, withShown(bindings.static));
+  const fullDenied = deniedFor(accounts, withShown(bindings.full));
+  const refused = refusedHost && !!binding && !!connectionId && binding.connectionId === connectionId;
   useEffect(() => {
     if (staticDenied) setRefusedNow(true, 'static');
     if (fullDenied) setRefusedNow(true, 'full');
@@ -248,17 +276,26 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       // Kept by the main process: the dialog reads the connection again whatever became of this panel meanwhile, and a
       // token connected again in place of one a publish found refused lets the site be published to again.
       if (r.ok) {
-        setRefused(false);
+        // Only the account the target publishes with: another account's token clears no refusal of it.
+        if (!r.connectionId) setRefused(false);
+        else for (const m of HOSTING_PUBLISH_MODES) if (bindings[m]?.connectionId === r.connectionId) setRefused(false, m);
         refresh();
       }
       if (n !== acts.current) return;
       if (!r.ok) fail(r, 'Cloudflare could not be connected.');
       else {
-        setAccounts(r.accounts);
+        // Another account's token: shown once the dialog reads it, beside those connected before.
+        const another = !!connectionNow.current && r.connectionId !== connectionNow.current;
+        if (r.connectionId) who.choose(r.connectionId);
+        who.setAdding(false);
+        if (!another) {
+          setAccounts(r.accounts);
+          setListedWith(r.connectionId);
+        }
         setAccepted(true);
         // Already counted as connected (by a token connected meanwhile): its projects are read again with this one, in
         // place of any read made with the other.
-        read = connectedNow.current;
+        read = connectedNow.current && !another;
       }
     } catch {
       if (n === acts.current) setProblem('Cloudflare could not be connected.');
@@ -278,9 +315,16 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setBusy('disconnect');
     setProblem('');
     setRefusedHere(false);
+    // Publish waits until the dialog shows the connections as they are now: the target's account may be the one gone.
+    const release = hold();
+    let reread: Promise<void> | null = null;
     try {
-      const r = await api.project.hostingDisconnect('cloudflare');
-      if (r.ok) refresh();
+      const gone = connectionNow.current;
+      const r = await api.project.hostingDisconnect('cloudflare', gone);
+      if (r.ok) reread = refresh();
+      // Only that account: another still connected is shown next.
+      if (r.ok && gone) who.forget(gone);
+      if (r.ok) who.choose('');
       if (n !== acts.current) return;
       if (!r.ok) setProblem(said(r, 'Cloudflare could not be disconnected.'));
       else {
@@ -294,6 +338,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (n === acts.current) setProblem('Cloudflare could not be disconnected.');
     } finally {
       if (n === acts.current) setBusy(null);
+      void (reread ?? Promise.resolve()).finally(release);
     }
   };
 
@@ -335,7 +380,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     // The kind asked for, whatever the way of publishing is by the time Cloudflare answers.
     const asked = k;
     try {
-      const r = await api.project.hostingCreateSite('cloudflare', account, slug, asked.kind);
+      const r = await api.project.hostingCreateSite('cloudflare', account, slug, asked.kind, connectionNow.current);
       // Chosen later with the connection it was made with.
       if (r.ok) rowsWith.current.set(rowKey(r.site), r.connectionId);
       // Made at Cloudflare: listed while the panel is here, even when a later action means nothing else is said of it.
@@ -364,7 +409,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         <span className="host-panel-title">
           <strong>{k.product}</strong>
           <span className="faint" data-testid="cloudflare-connection">
-            {!connected ? 'Not connected.' : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected.'}
+            {!connected ? 'Not connected.' : who.accounts.length > 1 ? `${connectedAs(who)}.` : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected.'}
           </span>
         </span>
         {connected && (
@@ -374,7 +419,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         )}
       </div>
 
-      {!connected ? (
+      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} />}
+      {!connected || who.adding ? (
         <form className="host-panel-form" onSubmit={(e) => void connect(e)} noValidate aria-labelledby={`${id}-connect`}>
           <p className="host-panel-text" id={`${id}-connect`}>
             Connect a Cloudflare API token to publish this website {mode === 'full' ? 'as a full site to a Cloudflare Worker' : 'to a Cloudflare Pages project'}. Make a token with the <strong>{k.permission}</strong> permission for the account to publish to.{mode === 'static' && (
