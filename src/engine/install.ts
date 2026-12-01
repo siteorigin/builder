@@ -1,4 +1,4 @@
-import type { ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import { isBinding, type ComponentDefinition, type InstanceNode, type ListItem, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
@@ -77,8 +77,28 @@ export function defaultProps(def: ComponentDefinition): Record<string, unknown> 
   return out;
 }
 
+/**
+ * What a new placement stores before any value of its own. A theme's placement starts with a copy of every default,
+ * its sample content. A project component's placement stores only its lists, whose items carry IDs each placement
+ * owns: every other property follows the component's current default until the placement sets its own (#2831).
+ */
+export function startingProps(def: ComponentDefinition): Record<string, unknown> {
+  const all = defaultProps(def);
+  if (def.owner !== 'project') return all;
+  return Object.fromEntries(Object.entries(all).filter(([k]) => def.properties[k].type === 'list'));
+}
+
+/**
+ * Whether a placement's property is one that follows its component's default while it has no value of its own, and
+ * goes back to it on reset: a project component's property other than a list, when the design does not pass it in.
+ */
+export function inheritsDefault(def: ComponentDefinition, prop: string, props: Record<string, unknown>): boolean {
+  if (def.owner !== 'project' || !Object.hasOwn(def.properties, prop) || def.properties[prop].type === 'list') return false;
+  return !isBinding(props[prop]);
+}
+
 export function makeInstance(def: ComponentDefinition, props: Record<string, unknown> = {}, variants?: string | Record<string, string>): InstanceNode {
-  const merged = { ...defaultProps(def), ...clone(props) };
+  const merged = { ...startingProps(def), ...clone(props) };
   const node: InstanceNode = {
     id: newId('n'),
     kind: 'instance',

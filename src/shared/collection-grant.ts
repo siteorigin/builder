@@ -238,6 +238,7 @@ const LAYOUT_OPERATIONS = new Set<EditOperation['type']>([
   'node.setContent',
   'node.setBinding',
   'instance.setProp',
+  'instance.resetProp',
   'instance.setListSource',
   'node.setRepeatSource',
   'instance.listInsert',

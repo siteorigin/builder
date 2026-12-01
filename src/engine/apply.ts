@@ -100,7 +100,7 @@ import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
 import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
-import { carryBusinessDetails, detailTexts, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
+import { carryBusinessDetails, detailTexts, dropDetailKeeps, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
@@ -385,6 +385,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return nodeSetStateAction(state, op);
     case 'instance.setProp':
       return keepingFormKeys(state, op, () => instanceSetProp(state, op, ctx));
+    case 'instance.resetProp':
+      return instanceResetProp(state, op);
     case 'instance.setListSource':
       return instanceSetListSource(state, editableTree(state, op.owner), op);
     case 'node.setRepeatSource':
@@ -3664,6 +3666,23 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
   node.props[op.prop] = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
   releaseKept(node, op.prop);
   settleKeeps(node.props[op.prop]);
+  return {};
+}
+
+/**
+ * Drops a placement's own value for a property, so it shows the component's current default and follows it from then
+ * on (#2831). A list stays the placement's own: its items carry IDs that its styles and edits find them by.
+ */
+function instanceResetProp(state: ProjectState, op: Op<'instance.resetProp'>): OpResult {
+  const { node, def } = instanceTarget(state, op.owner, op.nodeId);
+  const schema = def.properties[op.prop];
+  if (!schema) fail(`"${def.name}" has no property "${op.prop}". Properties: ${Object.keys(def.properties).join(', ')}.`);
+  if (schema.type === 'list') fail(`${schema.label} is a list: a placement keeps its own items. Edit, add or remove them instead.`);
+  refuseBound(state, op.owner, node.props[op.prop], schema.label);
+  if (!Object.hasOwn(node.props, op.prop)) return {};
+  delete node.props[op.prop];
+  releaseKept(node, op.prop);
+  dropDetailKeeps(node, op.prop);
   return {};
 }
 

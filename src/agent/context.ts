@@ -92,8 +92,8 @@ export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT
 }
 
 /**
- * A placement's props as the AI reads them. Every table it shows is included, its definition's own when the
- * placement has none, so its rows can be addressed by ID. `full` keeps other values whole and a table whole
+ * A placement's props as the AI reads them. Every value it shows is included, its definition's default when the
+ * placement has none of its own, so a table's rows can be addressed by ID. `full` keeps other values whole and a table whole
  * unless it is very large; otherwise values are summarized.
  */
 export function agentProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, pages: RichPages, full = false): Record<string, unknown> {
@@ -108,7 +108,11 @@ export function agentProps(def: ComponentDefinition | undefined, props: Record<s
     return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
   for (const [k, v] of Object.entries(props)) out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
-  for (const [k, schema] of Object.entries(schemas)) if (schema.type === 'table' && !Object.hasOwn(props, k)) out[k] = table(schema.default);
+  // A placement without a value of its own shows its component's current default (#2831).
+  for (const [k, schema] of Object.entries(schemas)) {
+    if (Object.hasOwn(props, k) || (schema.type === 'list' && schema.feed)) continue;
+    out[k] = schema.type === 'table' ? table(schema.default) : full ? schema.default : summarizeValue(schema.default, pages, 1);
+  }
   return out;
 }
 

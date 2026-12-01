@@ -328,6 +328,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'node.resetStyles':
         return styleEdit(op, 'styles (reset)');
+      case 'instance.resetProp': {
+        const schema = propSchema(op.owner, op.nodeId, op.prop);
+        return contentEdit(op, `${inSentence(schema?.label ?? op.prop)} (back to the component's default)`);
+      }
       case 'instance.setVariant': {
         const n = nodeIn(after, op.owner, op.nodeId);
         const def = n?.kind === 'instance' ? after.components[n.definitionId] : undefined;

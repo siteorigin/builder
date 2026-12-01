@@ -482,6 +482,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'node.setBinding': 'node',
   'node.setStateAction': 'node',
   'instance.setProp': 'node',
+  'instance.resetProp': 'node',
   // One placement's list, or one loop: the node's own, reading the collection without changing it.
   'instance.setListSource': 'node',
   'node.setRepeatSource': 'node',

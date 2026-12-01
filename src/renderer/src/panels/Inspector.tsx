@@ -138,6 +138,7 @@ import { defaultReach, designContent, designContentOp, forwardedBinding, propDef
 import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-picks';
 import { footerCopyPlan } from '../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
+import { inheritsDefault } from '@engine/install';
 import { detailPlaces, placeNote } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
@@ -555,6 +556,26 @@ function elementKind(node: GraphNode): { name: string; icon: ReactNode } {
  * The Inspector, with one status line that outlives every selection's panel: problems a selection brings are said
  * through it as the selection arrives.
  */
+/**
+ * A project component's property on a placement (#2831): the field, and under it whether the placement shows the
+ * component's default (and follows it when it changes) or a value set here, which Reset gives up.
+ */
+function PropDefaultState({ own, label, reset, children }: { own: boolean; label: string; reset?: () => void; children: ReactNode }) {
+  return (
+    <div className="insp-prop-default">
+      {children}
+      <div className="insp-prop-default-state field-hint" data-default-state={own ? 'own' : 'default'}>
+        <span>{own ? 'Set on this placement.' : 'Uses the component’s default.'}</span>
+        {own && reset && (
+          <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset ${label} to the component’s default`} onClick={reset}>
+            Reset to default
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Inspector() {
   useFocusRecovery();
   return (
@@ -1711,6 +1732,19 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
               // fills itself (a post feed, a news list) has no items of its own to switch from.
               if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
+              // A project component's placement follows the component's default until it sets its own (#2831).
+              const shown = inheritsDefault(def, key, node.props) ? (
+                <PropDefaultState
+                  key={key}
+                  own={Object.hasOwn(node.props, key)}
+                  label={label ?? schema.label}
+                  reset={readOnly ? undefined : () => void applyOps([{ type: 'instance.resetProp', owner, nodeId: node.id, prop: key }], `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`)}
+                >
+                  {field}
+                </PropDefaultState>
+              ) : (
+                field
+              );
               // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
               if (mapPlaceField(key))
                 return (
@@ -1731,10 +1765,10 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                       void claim(key, {}, () => mapPlace(key, text, undefined, true));
                     }}
                   >
-                    {field}
+                    {shown}
                   </div>
                 );
-              return field;
+              return shown;
             }}
           />
         </FieldHome>

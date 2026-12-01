@@ -58,6 +58,7 @@ export const COLLABORATOR_OPERATIONS = [
   'node.setBinding',
   'node.setStateAction',
   'instance.setProp',
+  'instance.resetProp',
   'instance.setListSource',
   'node.setRepeatSource',
   'instance.listInsert',
@@ -119,7 +120,7 @@ function beyondGuestGrant(op: EditOperation): string | null {
     const owner = (op as Partial<Record<typeof key, { kind: string }>>)[key];
     if (owner && !(GUEST_OWNER_KINDS as readonly string[]).includes(owner.kind)) return `Guests edit pages and the shared header and footer, not a ${owner.kind}.`;
   }
-  if (op.type === 'instance.setProp' && isHostOnlyProp(op.prop)) return `Only the host can change "${op.prop}".`;
+  if ((op.type === 'instance.setProp' || op.type === 'instance.resetProp') && isHostOnlyProp(op.prop)) return `Only the host can change "${op.prop}".`;
   // Nor bind one to each entry of a collection loop it is repeated in, which sets it as surely.
   if (op.type === 'node.setBinding' && op.field === 'prop' && op.prop !== undefined && isHostOnlyProp(op.prop)) return `Only the host can change "${op.prop}".`;
   if (op.type === 'node.insert' && op.props) {
