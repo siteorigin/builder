@@ -156,18 +156,19 @@ describe('which requests read and change pinned notes (#2000)', () => {
       'What did the copy editor’s notes ask for?',
       'Summarize the live session notes',
       'Summarize the live-session notes',
-      'Summarize the participant notes',
+      "Read the viewer's notes",
+      'Read the viewer note on Home',
       'Summarize the notes from viewers',
       'Summarize the notes from the collaborators',
       'Summarize the notes from the copy editor',
       'Summarize the notes from the live session',
-      'Summarize the notes from participants'
+      'Summarize the notes from the session'
     ])
       expect(notesAsked(ask).list, ask).toBe(true);
     expect(notesAsked('Resolve the viewer notes')).toEqual({ list: true, resolve: true, pin: false });
     expect(notesAsked('Fix the hero from the collaborator notes, but leave them open')).toEqual({ list: true, resolve: false, pin: false });
     // The roles alone, without notes, ask nothing of them.
-    for (const copy of ['Add a section for viewers of the video', 'Thank the collaborators on the About page', 'Hire a copy editor']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
+    for (const copy of ['Add a section for viewers of the video', 'Thank the collaborators on the About page', 'Hire a copy editor', 'Add the interviewer notes to the podcast page', 'Fix the alignment by moving the notes left forty pixels']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
   });
 
   it('never lets a quoted note decide what the request is offered', () => {

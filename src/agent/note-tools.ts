@@ -68,11 +68,11 @@ const HOW_TO = /\b(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b
 /** Names quoted in a request (a page called “How to Apply”): never what it asks. */
 const QUOTED_NAMES = /“[^”\n]*”/gu;
 /** Who leaves notes: the client, a guest by its live session role (viewer, copy editor, collaborator), a reviewer. */
-const NOTE_AUTHORS = String.raw`(?:client|guest|reviewer|visitor|viewer|collaborator|copy[\s-]?editor|participant)`;
-/** Notes as the Notes popover keeps them: pinned, feedback, review, the live session's or its participants', or open or resolved ones. */
+const NOTE_AUTHORS = String.raw`(?:client|guest|reviewer|visitor|viewer|collaborator|copy[\s-]?editor)`;
+/** Notes as the Notes popover keeps them: pinned, feedback, review, the live session's or its guests', or open or resolved ones. */
 const NOTES_NAMED = new RegExp(
   String.raw`\b(?:pinned|feedback|review|sticky|live[\s-]session|${NOTE_AUTHORS}(?:s['’]?|['’]s)?)\s+notes?\b` +
-    String.raw`|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:${NOTE_AUTHORS}s?|(?:live[\s-])?session)\b)` +
+    String.raw`|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:${NOTE_AUTHORS}s?|(?:live[\s-])?session))\b` +
     String.raw`|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b|\bnotes?\s+ID\b`,
   'iu'
 );
