@@ -2199,9 +2199,21 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
+/** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
+const hostedBuilds = (node: boolean) => `### When a host builds from the repository
+
+Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the endpoints read (declared in \`src/env.js\`) in the host’s settings.' : ''}
+
+- **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
+- **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
+- **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Enter the build command \`npm run build\` (Cloudflare calls it optional, but this website needs it). ${node ? 'Change the deploy command to `npx wrangler deploy --keep-vars`, which keeps the variables set in Cloudflare’s dashboard.' : 'Keep the deploy command, `npx wrangler deploy`.'} There is no output folder to set.
+${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command \`npm run build\`, build output directory \`.svelte-kit/cloudflare\`.'}
+${node ? '' : '\nRules for old addresses are written for one host (see Redirects below): choose the host you import into before publishing.\n'}`;
+
 /** How a README says the static website is published. */
 const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. On GitHub Pages, keep the hidden \`.nojekyll\` file (\`static/.nojekyll\`, \`build/.nojekyll\` after a build) at the top of the folder it publishes (the branch's root or its \`docs/\` folder), above any sub-folder the site lives in: without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.
 
+${hostedBuilds(false)}
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
@@ -2215,7 +2227,7 @@ It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the add
 
 ### Building for Vercel, Netlify or Cloudflare
 
-The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build without the variable is the Node.js server again.
+The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build on your own computer without the variable is the Node.js server again.
 
 \`\`\`sh
 SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/, for Vercel
@@ -2223,8 +2235,9 @@ SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/, for Netlify
 SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudflare Worker with static assets
 \`\`\`
 
-In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). When the host builds the site from its Git repository, set \`SITEORIGIN_ADAPTER\` in its build environment instead, with \`npm run build\` as the build command. A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
+In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
 
+${hostedBuilds(true)}
 `;
 
 /** A README without its handover section (#2134), which is written from the project and so is never the same twice. */
@@ -2339,7 +2352,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
   vercel: {
     notFound: 'Vercel uses it automatically',
     redirects:
-      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there; set the Vercel project’s Output Directory to `build`. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
+      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there: leave the Vercel project’s Output Directory unset. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
     caching: 'For Vercel, the same rule is in the `headers` of `vercel.json`, beside `package.json`, whether or not the site keeps old addresses. Vercel reads that file from the root of what you deploy: when Vercel builds this project, it is already there; when you deploy `build/` by itself, copy `vercel.json` into `build/` after each build (`npm run build` does not); if the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its paths already include the sub-folder).'
   }
 };
