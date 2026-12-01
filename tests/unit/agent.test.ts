@@ -9612,6 +9612,24 @@ describe('deleting a library file the site uses (#2838)', () => {
     expect(hero(env.session.state).image?.assetId).toBe(archive.id);
   });
 
+  it('refuses moving a kept file out of a place it is used, though as many uses are left', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // The hero's use goes, and the About page's sharing image takes it: the same count, but the hero lost it.
+      () => [call('m1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env), { type: 'page.update', pageId: from(env).pageId, socialImage: archive.id }] })],
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'm1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('the author chose to keep “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
   it('keeps the uses while the author answers in their own words', async () => {
     const env = await setup([
       () => remove('d1', env),
