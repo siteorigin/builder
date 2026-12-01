@@ -29,13 +29,17 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, snapshot: { state, dir: window.__dir, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: 280, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(PagesPanel)))));",
+  // Stands in for the import review: the app's own dialog, shown while the store holds the review.
+  `import { Modal } from ${renderer('components/ui')};`,
+  'const Review = () => useStore((s) => s.modal?.kind) === "post-import" ? h(Modal, { title: "Import review", onClose: () => useStore.setState({ modal: null }) }, "Posts") : null;',
+  "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Review)));",
   'window.store = useStore;',
   'window.selectPage = selectPage;'
 ].join('\n');
 
 /**
  * The preload bridge: every call answers nothing, but reading a WordPress export is held until the test answers it
- * (with a choice the author cancelled).
+ * (with a choice the author cancelled, or with a review to show).
  */
 const BRIDGE = `
   window.reads = [];
@@ -44,7 +48,10 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path !== 'project.reviewPostImport') return any('');
       window.reads.push(args);
-      return new Promise((answer) => (window.cancelRead = () => answer({ ok: false })));
+      return new Promise((answer) => {
+        window.cancelRead = () => answer({ ok: false });
+        window.finishRead = () => answer({ ok: true, preview: { id: 'preview-1' } });
+      });
     }
   });
   window.builder = any('');
@@ -74,8 +81,31 @@ const item = (p: Page) => p.getByRole('menuitem', { name: /WordPress|Reading the
 const reads = (p: Page) => p.evaluate<unknown[][]>('window.reads');
 /** The focused menu item's words (the menu itself holds the same words while no item has focus yet). */
 const focusedItem = (p: Page) => p.evaluate<string>(`document.activeElement?.getAttribute('role') === 'menuitem' ? document.activeElement.textContent : ''`);
-const focusedLabel = (p: Page) => p.evaluate<string>(`document.activeElement?.getAttribute('aria-label') ?? ''`);
-const setReadOnly = (p: Page, readOnly: boolean) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${readOnly} } }))`);
+/** Focus is on the options button itself (its menu has the same name). */
+const onButton = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.matches('button.pages-head-options')`);
+const setReadOnly = (p: Page, readOnly: { reason: string; canUnlock: boolean } | null) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${JSON.stringify(readOnly)} } }))`);
+const anyImport = (p: Page) => p.getByText(/Import from WordPress/).count();
+
+interface Head {
+  scroll: number;
+  client: number;
+  right: number;
+  parts: Array<{ left: number; right: number; width: number; clipped: boolean }>;
+  menuNamed: boolean;
+}
+/** Sets the sidebar `w` wide, marked narrow under 250px as the editor does, and measures the Pages header. */
+const MEASURE = `(w) => {
+  const aside = document.getElementById('editor-sidebar');
+  aside.style.width = w + 'px';
+  aside.classList.toggle('narrow', w < 250);
+  const head = document.querySelector('.pages-panel .panel-head');
+  const parts = [...head.children].filter((c) => c.matches('h3, button')).map((c) => {
+    const r = c.getBoundingClientRect();
+    return { left: r.left, right: r.right, width: r.width, clipped: c.scrollWidth > c.clientWidth };
+  });
+  const label = head.querySelector('.pages-head-label');
+  return { scroll: head.scrollWidth, client: head.clientWidth, right: head.getBoundingClientRect().right, parts, menuNamed: label.offsetWidth > 0 };
+}`;
 
 describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -147,43 +177,54 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
       await page.keyboard.press('Enter');
       await expect.poll(() => focusedItem(page)).toMatch(IMPORT);
       await page.keyboard.press('Escape');
-      await expect.poll(() => focusedLabel(page)).toBe('Pages options');
+      await expect.poll(() => onButton(page)).toBe(true);
+      expect(await page.getByRole('menu').count()).toBe(0);
       await page.keyboard.press('Space');
       await expect.poll(() => focusedItem(page)).toMatch(IMPORT);
       await page.keyboard.press('Enter');
       await expect.poll(async () => (await reads(page)).length).toBe(1);
-      await expect.poll(() => focusedLabel(page)).toBe('Pages options');
+      await expect.poll(() => onButton(page)).toBe(true);
+      expect(await page.getByRole('menu').count()).toBe(0);
+    }));
+
+  it('gives way to the review when it was opened again during the read, and the review gives focus back to its button', () =>
+    withPanel(async (page) => {
+      await options(page).click();
+      await item(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(1);
+      await options(page).click();
+      await item(page).waitFor();
+      await page.evaluate('window.finishRead()');
+      const review = page.getByRole('dialog', { name: 'Import review' });
+      await review.waitFor();
+      await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+      // Past the closing menu's own, deferred, return of focus.
+      await page.waitForTimeout(100);
+      expect(await page.evaluate<boolean>(`!!document.activeElement?.closest('[role="dialog"]')`)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => review.count()).toBe(0);
+      await expect.poll(() => onButton(page)).toBe(true);
     }));
 
   it('is not there when the project cannot be imported into', () =>
     withPanel(async (page) => {
       await options(page).click();
-      await setReadOnly(page, true);
+      await setReadOnly(page, { reason: 'Open elsewhere', canUnlock: false });
       await expect.poll(() => page.getByRole('menu').count()).toBe(0);
       expect(await options(page).count()).toBe(0);
-      await setReadOnly(page, false);
+      expect(await anyImport(page)).toBe(0);
+      await setReadOnly(page, null);
       expect(await options(page).count()).toBe(1);
       // A guest in a live session.
       await page.evaluate(`window.store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator', previewRevision: null }, snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' } }))`);
       await expect.poll(() => options(page).count()).toBe(0);
+      expect(await anyImport(page)).toBe(0);
     }));
 
   it('fits the header at the default width and down to the minimum', () =>
     withPanel(async (page) => {
-      for (const width of [420, 280, 260, 257, 256, 250, 249, 233, 226, 225, 220, 200]) {
-        const m = await page.evaluate((w) => {
-          const aside = document.getElementById('editor-sidebar')!;
-          aside.style.width = `${w}px`;
-          // As the editor marks a sidebar under 250px.
-          aside.classList.toggle('narrow', w < 250);
-          const head = document.querySelector('.pages-panel .panel-head')!;
-          const parts = [...head.children].filter((c) => c.matches('h3, button')).map((c) => {
-            const r = c.getBoundingClientRect();
-            return { left: r.left, right: r.right, width: r.width, clipped: c.scrollWidth > c.clientWidth };
-          });
-          const label = head.querySelector<HTMLElement>('.pages-head-label')!;
-          return { scroll: head.scrollWidth, client: head.clientWidth, right: head.getBoundingClientRect().right, parts, menuNamed: label.offsetWidth > 0 };
-        }, width);
+      for (const width of [420, 280, 260, 259, 258, 250, 249, 233, 226, 225, 220, 200]) {
+        const m = await page.evaluate<Head>(`(${MEASURE})(${width})`);
         const at = `at ${width}px: ${JSON.stringify(m)}`;
         expect(m.parts.length, at).toBe(4);
         expect(m.scroll, at).toBeLessThanOrEqual(m.client);

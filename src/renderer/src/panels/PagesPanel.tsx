@@ -1,5 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
@@ -183,6 +184,7 @@ export function PagesPanel() {
   const [importing, setImporting] = useState(false);
   const importHeld = useRef(false);
   const optionsShown = useRef<MenuItem[]>([]);
+  const optionsButton = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -812,6 +814,15 @@ export function PagesPanel() {
   const language = st.site.language;
   // The files a site is imported from are the project's own computer's (#1964).
   const canImport = !snap.readOnly && !guest;
+  /**
+   * A menu opened again during the read holds focus until it is gone, so it goes before the review takes focus, and
+   * the review then gives focus back to the options button.
+   */
+  const closeMenuForReview = () => {
+    const inMenu = !!document.activeElement?.closest('[role="menu"]');
+    flushSync(() => menu.close());
+    if (inMenu) optionsButton.current?.focus();
+  };
   /** Review importing a WordPress export, as Content's import does, once the post being written is saved (#2155). */
   const importPages = async () => {
     const opening = snap.workspaceKey;
@@ -820,12 +831,10 @@ export function PagesPanel() {
     setImporting(true);
     try {
       if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
-      await reviewPostImport('wordpress', null, opening);
+      await reviewPostImport('wordpress', null, opening, closeMenuForReview);
     } finally {
       importHeld.current = false;
       setImporting(false);
-      // Opened again during the read, the options menu would sit over the review.
-      if (getState().modal) menu.close();
     }
   };
   /** The header's options: actions on the pages as a whole. With none to offer, the head has no options button. */
@@ -868,7 +877,7 @@ export function PagesPanel() {
           <Plus aria-hidden="true" /> Add page
         </button>
         {pageOptions.length > 0 && (
-          <button className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
+          <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
             <MoreHorizontal />
           </button>
         )}

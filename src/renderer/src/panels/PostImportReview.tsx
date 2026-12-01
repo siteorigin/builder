@@ -13,9 +13,10 @@ import './ImportReview.css';
 /**
  * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId` of
  * the project open as `opening` would do (null: Posts, made by the import when the project has no collection). Nothing
- * changes until the author imports from the review (PostImportReviewModal).
+ * changes until the author imports from the review (PostImportReviewModal). `beforeShow` runs just before the review
+ * opens, for the caller to put away what would otherwise hold focus over it.
  */
-export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string): Promise<void> {
+export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string, beforeShow?: () => void): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
   const r = await api.project.reviewPostImport(kind, opening, collectionId);
   const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
@@ -30,6 +31,7 @@ export async function reviewPostImport(kind: PostImportKind, collectionId: strin
     toast('The posts were read, but another dialog is open. Choose Import posts again once it is closed.', 'info');
     return;
   }
+  beforeShow?.();
   setState({ modal: { kind: 'post-import', opening, preview: r.preview } });
 }
 

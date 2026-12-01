@@ -13,7 +13,7 @@
   .pages-panel { --pages-pad: 8px; --pages-indent: 14px; display: flex; flex-direction: column; flex: 1; min-height: 0; container: pages / inline-size; }
   .pages-head-add, .pages-head-menu, .pages-head-options { flex: none; color: var(--text-2); }
   /* Add page keeps its name at every width (the rail's own + is right beside it); the shared narrow head would drop it.
-     Menu shows its name while the head has room for both (the 255px step at the end of the rows). The head's gaps and
+     Menu shows its name while the head has room for both (the 258px step at the end of the rows). The head's gaps and
      its buttons' padding are tight, so the title, Menu, Add page and the options button fit at the default width. */
   .pages-panel .panel-head { gap: 2px; }
   .pages-panel .panel-head > .btn, .side-panel.narrow .pages-panel .panel-head > .btn { font-size: 12px; gap: 6px; padding: 0 6px; }
@@ -160,12 +160,12 @@
   .pages-order-note p { margin: 0; overflow-wrap: anywhere; }
   .pages-order-note strong { color: var(--text); font-weight: 600; }
   .pages-order-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-  /* The header (title, Menu, Add page, options) needs about 252px with both names, so at 255px and under Menu is its
+  /* The header (title, Menu, Add page, options) needs about 252px with both names, so at 258px and under Menu is its
      icon alone (its name stays in the label and tooltip) and Add page keeps its name; at 224px and under Add page gives
      up its + to keep it. Below 232px the titles get more room too: a
      tighter indent and a stacked add form. The … keeps its reserved slot, so a title never changes length as the
      pointer reaches it. */
-  @container pages (max-width: 255px) {
+  @container pages (max-width: 258px) {
     .pages-head-label { display: none; }
     .side-panel .pages-panel .panel-head > .pages-head-menu.btn { width: 26px; padding: 0; justify-content: center; }
   }

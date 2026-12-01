@@ -2691,7 +2691,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import', 'item:Posts:WordPress export (.xml)…', 'item:Posts:Folder of Markdown posts…', 'item:Pages:Import from WordPress…', 'item:Pages:Reading the export…'],
+    routes: ['panel:Posts › Import', 'panel:Pages › Pages options', 'item:Posts:WordPress export (.xml)…', 'item:Posts:Folder of Markdown posts…', 'item:Pages:Import from WordPress…', 'item:Pages:Reading the export…'],
     outcome: 'The review says what would come and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [
