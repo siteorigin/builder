@@ -24,6 +24,7 @@ import type { SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
@@ -68,9 +69,11 @@ function Pairs({ label, addLabel, hint, rows, onChange, namePlaceholder, valuePl
         <div className="sd-pair" key={i}>
           <input className="input" aria-label={`${label} ${i + 1} name`} placeholder={namePlaceholder} value={r.name} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
           <input className="input" aria-label={`${label} ${i + 1} value`} placeholder={valuePlaceholder} value={r.value} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
-          <button type="button" className="icon-btn sm" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} title="Remove" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
-            <Trash2 />
-          </button>
+          <Tooltip label="Remove">
+            <button type="button" className="icon-btn sm" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+              <Trash2 />
+            </button>
+          </Tooltip>
         </div>
       ))}
       {hint && (

@@ -1105,7 +1105,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const note = page.getByTestId('export-unexported');
     expect(await note.locator('strong').first().innerText()).toBe('Website changes not exported yet');
     expect(await note.locator('time').getAttribute('dateTime')).toBe(exportedAt);
-    expect(await note.locator('.export-path').getAttribute('title')).toBe('/exports/test-studio-site');
+    // The folder gives way from its start; the app's tooltip, not a native title, shows the whole path (#2973).
+    expect(await note.locator('.export-path').getAttribute('title')).toBeNull();
+    await note.locator('.export-path').hover();
+    await expect.poll(() => page.locator('.tip').innerText()).toBe('/exports/test-studio-site');
     expect(await page.getByTestId('export-unexported-changed').innerText()).toBe('Changed since then: “Home” and the header.');
     expect(await page.getByTestId('export-unexported-removed').innerText()).toBe('Removed since then: “Spring sale”.');
     expect(await note.innerText()).toContain('Export the website again to include them.');
