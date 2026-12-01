@@ -5,13 +5,23 @@
 import { postWorkspace, type PostRef } from './posts';
 
 /**
- * seo: the SEO view, over the canvas whatever it shows (a page, a post's preview), while the sidebar shows its list.
+ * The workspace held in the centre (#2886), its own state apart from the sidebar: whether the sidebar shows, and which
+ * list, never changes it. Opening the SEO or Posts list enters its workspace, another list leaves it, and hiding the
+ * sidebar keeps it (store setState).
+ */
+export type CentreWorkspace = 'seo' | 'posts';
+
+/** The workspace a sidebar list belongs to: SEO's and Posts' own, none for another list. */
+export const workspaceFor = (tab: string | null | undefined): CentreWorkspace | null => (tab === 'seo' || tab === 'posts' ? tab : null);
+
+/**
+ * seo: the SEO view, over the canvas whatever it shows (a page, a post's preview), whether or not the sidebar shows its list.
  * write / preview: the Posts workspace (see postWorkspace). Null while the editor shows its page.
  */
 export type Workspace = 'seo' | 'write' | 'preview' | null;
 
-export function activeWorkspace(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): Workspace {
-  return s.leftTab === 'seo' ? 'seo' : postWorkspace(s);
+export function activeWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): Workspace {
+  return s.workspace === 'seo' ? 'seo' : postWorkspace(s);
 }
 
 /**
@@ -29,7 +39,7 @@ export const stylesShortcutCloses = (s: Parameters<typeof activeWorkspace>[0] & 
 
 /** The sidebar panel showing before the SEO view opened, which leaving it brings back. */
 let panelBeforeSeo: string = 'pages';
-export const rememberPanelBeforeSeo = (from: string | null | undefined) => {
-  if (from && from !== 'seo') panelBeforeSeo = from;
+export const rememberPanelBeforeSeo = (from: string) => {
+  if (from !== 'seo') panelBeforeSeo = from;
 };
 export const panelAfterSeo = () => panelBeforeSeo;

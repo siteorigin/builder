@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
+import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
@@ -143,7 +143,7 @@ function Marked({ text, query }: { text: string; query: string }) {
  */
 function toggleSidebar() {
   const was = useStore.getState().leftTab;
-  setState({ leftTab: was ? null : 'pages' });
+  toggleStoreSidebar();
   if (!was) return;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {

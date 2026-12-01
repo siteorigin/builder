@@ -24,9 +24,9 @@ const spring: PostRef = { collectionId: 'posts', entryId: 'en_spring' };
 const winter: PostRef = { collectionId: 'posts', entryId: 'en_winter' };
 
 describe('the Posts workspace in front of the editor', () => {
-  const base = { leftTab: 'posts', postView: 'write', mode: 'edit', post: spring } as const;
+  const base = { workspace: 'posts', postView: 'write', mode: 'edit', post: spring } as const;
 
-  it('is the writer while the Posts panel shows it, with a post or none chosen, and while a Preview waits for a save', () => {
+  it('is the writer while the Posts workspace is held, with a post or none chosen, and while a Preview waits for a save', () => {
     expect(postWorkspace(base)).toBe('write');
     expect(postWorkspace({ ...base, post: null })).toBe('write');
     // Preview chosen in the toolbar: the writer stays until what was typed is saved.
@@ -34,21 +34,19 @@ describe('the Posts workspace in front of the editor', () => {
     expect(postWorkspace({ ...base, mode: 'preview', post: null })).toBe('write');
   });
 
-  it('is the post’s preview whichever panel the sidebar shows, and nothing once the page is shown', () => {
+  it('is the post’s preview whichever workspace is held, and nothing once the page is shown', () => {
     const previewing = { ...base, postView: 'preview', mode: 'preview' } as const;
     expect(postWorkspace(previewing)).toBe('preview');
-    expect(postWorkspace({ ...previewing, leftTab: null })).toBe('preview');
-    expect(postWorkspace({ ...previewing, leftTab: 'pages' })).toBe('preview');
-    expect(postWorkspace({ ...previewing, leftTab: 'layers' })).toBe('preview');
+    expect(postWorkspace({ ...previewing, workspace: null })).toBe('preview');
     // Preview with no post open is the page's own preview.
     expect(postWorkspace({ ...previewing, post: null })).toBeNull();
-    // Another panel while writing shows the page again.
-    expect(postWorkspace({ ...base, leftTab: 'pages' })).toBeNull();
-    expect(postWorkspace({ ...base, leftTab: null })).toBeNull();
-    expect(postWorkspace({ ...base, leftTab: 'layers', mode: 'preview' })).toBeNull();
+    // The workspace left while writing shows the page again.
+    expect(postWorkspace({ ...base, workspace: null })).toBeNull();
+    expect(postWorkspace({ ...base, workspace: 'seo' })).toBeNull();
+    expect(postWorkspace({ ...base, workspace: null, mode: 'preview' })).toBeNull();
     // Edit chosen during a post's preview: the page is what shows, before the writer comes back.
     expect(postWorkspace({ ...previewing, mode: 'edit' })).toBeNull();
-    expect(postWorkspace({ ...previewing, leftTab: null, mode: 'edit' })).toBeNull();
+    expect(postWorkspace({ ...previewing, workspace: null, mode: 'edit' })).toBeNull();
   });
 });
 

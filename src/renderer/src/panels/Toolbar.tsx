@@ -4,7 +4,7 @@ import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArro
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
-import { api, editRunStatus, openRunThread, projectHistory, setState, setViewport, setZoom, toast, useStore } from '../store';
+import { api, editRunStatus, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
@@ -354,7 +354,7 @@ export function Toolbar() {
           <AppMark size={24} tile={false} />
         </button>
         <div className="toolbar-group">
-          <button className="icon-btn" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={() => setState({ leftTab: leftTab ? null : 'pages' })}>
+          <button className="icon-btn" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={toggleSidebar}>
             <PanelLeft />
           </button>
           <button

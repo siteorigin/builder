@@ -82,7 +82,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
     setState({
       ...(now.templateMode ? { templateMode: null, ...(now.selection?.owner.kind === 'template' ? { selection: null } : {}) } : {}),
       ...(now.postView === 'preview' ? { postView: 'write' as const } : {}),
-      ...(now.leftTab === 'posts' ? { leftTab: 'pages' as const } : {})
+      ...(now.workspace === 'posts' ? { leftTab: 'pages' as const } : {})
     });
   };
   if (note.entryId === undefined) {

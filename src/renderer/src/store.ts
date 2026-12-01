@@ -10,7 +10,7 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
+import { panelAfterSeo, rememberPanelBeforeSeo, workspaceFor, type CentreWorkspace } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
@@ -351,7 +351,13 @@ export interface State {
   previewScheme: PreviewScheme;
   zoom: number | 'fit';
   mode: 'edit' | 'preview';
+  /** The sidebar's list, or null while the sidebar is hidden. */
   leftTab: LeftTab | null;
+  /**
+   * The workspace held in the centre (#2886): the SEO view, or the Posts workspace, apart from whether the sidebar shows.
+   * Kept in step with `leftTab` by every write (see withWorkspace): hiding the sidebar keeps it, another list leaves it.
+   */
+  workspace: CentreWorkspace | null;
   /** What the Layers panel shows for a page: its layers, or the outline of the headings it renders. */
   layersView: 'layers' | 'outline';
   rightTab: RightTab;
@@ -651,6 +657,7 @@ const live = create<State>((set) => ({
   zoom: 'fit',
   mode: 'edit',
   leftTab: 'pages',
+  workspace: null,
   layersView: 'layers',
   rightTab: 'chat',
   frameReady: false,
@@ -786,7 +793,13 @@ if (perfOn) for (const store of [live, overlay] as Array<Pick<StoreApi<unknown>,
  * `getState`, `setState` and `subscribe` are always the store's own, so what code does outside rendering sees every
  * change at once, in a hidden panel too.
  */
-export const useStore = Object.assign(useStoreView, { getState: live.getState, setState: live.setState, subscribe: live.subscribe, getInitialState: live.getInitialState });
+export const useStore = Object.assign(useStoreView, {
+  getState: live.getState,
+  // A write straight to the store keeps the workspace in step with the sidebar's list as setState does.
+  setState: ((partial, replace) => live.setState(typeof partial === 'function' ? (st: State) => withWorkspace(partial(st)) : withWorkspace(partial), replace as false)) as typeof live.setState,
+  subscribe: live.subscribe,
+  getInitialState: live.getInitialState
+});
 
 /** Changes how search results are previewed everywhere at once, and remembers it where storage allows. */
 export function setSerpView(change: Partial<SerpView>) {
@@ -905,18 +918,38 @@ function sendEdit(batch: Parameters<BuilderApi['project']['apply']>[0], opts: Pa
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
   return sendTyped(typed, () => api.project.apply(batch, opts));
 }
+/**
+ * The workspace a write asks for (#2886), from the sidebar list it names before any panel gives way: the SEO or Posts
+ * list enters its workspace, another list leaves it, and a hidden sidebar (null) keeps the one held. A write that names
+ * its workspace says so itself.
+ */
+function withWorkspace<T extends Partial<State>>(p: T): T {
+  if ('workspace' in p || !('leftTab' in p) || !p.leftTab) return p;
+  return { ...p, workspace: workspaceFor(p.leftTab) };
+}
+
+/** The list showing the held workspace's own, else Pages: what showing the sidebar again opens on. */
+export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace ?? 'pages';
+
+/** Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. */
+export function toggleSidebar() {
+  const s = getState();
+  setState({ leftTab: s.leftTab ? null : sidebarList(s) });
+}
+
 export const setState = (p: Partial<State>) => {
+  const before = getState();
+  p = withWorkspace(p);
   if (!p.screen && (p.leftTab || p.dockOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
-    const before = getState();
     if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && (p.dockOpen ?? before.dockOpen)) {
       // Bringing a panel forward in a compact window gives it the other panel's room.
       p = p.dockOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false };
     }
   }
 
-  // The last panel shown besides the SEO view is where leaving the view goes back to.
-  // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
-  if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);
+  // The panel showing as the SEO view opens is where leaving the view goes back to: the writer's list for a writer whose
+  // list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
+  if (p.workspace === 'seo' && (before.workspace !== 'seo' || 'screen' in p)) rememberPanelBeforeSeo('screen' in p ? 'pages' : (before.leftTab ?? (before.workspace === 'posts' ? 'posts' : 'pages')));
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
@@ -925,7 +958,7 @@ export const setState = (p: Partial<State>) => {
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
-  if (getState().leftTab !== 'seo') return;
+  if (getState().workspace !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
 }
 
@@ -972,7 +1005,9 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     // A preview that goes on from the post to another address, or the SEO view choosing another document.
     ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
     ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
-    ('leftTab' in p && p.leftTab !== s.leftTab) ||
+    // Another panel, or another workspace. Hiding or showing a held workspace's list shows nothing else.
+    ('leftTab' in p && p.leftTab !== s.leftTab && !(s.workspace && ('workspace' in p ? p.workspace : s.workspace) === s.workspace && (p.leftTab === null || s.leftTab === null))) ||
+    ('workspace' in p && p.workspace !== s.workspace) ||
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
@@ -997,8 +1032,8 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('pageId' in p && p.pageId !== s.pageId) ||
     // The SEO view's document is what a message is about while the view shows (#700): opening, leaving or changing it is
     // another view too. One it remembers while another panel shows (let go once deleted) is not.
-    ('seoSubject' in p && subject(p.seoSubject) !== subject(s.seoSubject) && ('leftTab' in p ? p.leftTab : s.leftTab) === 'seo') ||
-    ('leftTab' in p && (p.leftTab === 'seo') !== (s.leftTab === 'seo')) ||
+    ('seoSubject' in p && subject(p.seoSubject) !== subject(s.seoSubject) && ('workspace' in p ? p.workspace : s.workspace) === 'seo') ||
+    ('workspace' in p && (p.workspace === 'seo') !== (s.workspace === 'seo')) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
     ('selection' in p && key(p.selection) !== key(s.selection));

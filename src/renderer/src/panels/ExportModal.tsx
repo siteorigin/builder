@@ -515,7 +515,8 @@ function FailedSyncs({ syncs, held, disabled, flat = false }: { syncs: readonly 
     noteContentChoice();
     const choice = contentChoiceCount();
     const start = getState();
-    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.post?.entryId, s.postView]);
+    // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
     const from = view(start);
     // Another page chosen, not one that stands in for a page removed meanwhile.
     const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
