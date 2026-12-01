@@ -85,10 +85,6 @@
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
   .page-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .page-date::before { content: '·'; margin-right: 5px; }
-  /* Listed apart from the section its address belongs to: the icon of Move under, which puts it back. */
-  .page-aside { flex: none; display: grid; place-items: center; width: 14px; height: 20px; color: var(--text-3); }
-  .pages-list .page-row.selected .page-aside { color: var(--text-2); }
-  .pages-list .page-aside svg { width: 12px; height: 12px; color: inherit; }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
   .page-draft.badge,
@@ -136,7 +132,7 @@
   .pages-list .page-row.renaming { box-shadow: none; }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
   .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .page-aside, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
+  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
   .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */
