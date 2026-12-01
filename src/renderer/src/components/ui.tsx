@@ -105,7 +105,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
     if (!el.contains(document.activeElement)) {
       const asked = [...el.querySelectorAll<HTMLElement>('[data-autofocus]')].find(reachable);
       const first = asked ?? tabStops(el, '.modal-body')[0] ?? tabStops(el, '.modal-foot')[0] ?? el;
-      first.focus();
+      // The app puts focus here, not the person: a tooltip over the first control would take the first Escape.
+      quietFocus(first);
       // A control that refused focus leaves it on the dialog itself, never outside it.
       if (!el.contains(document.activeElement)) el.focus();
     }
@@ -145,7 +146,7 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
       // still on a notice it went to from this dialog.
       requestAnimationFrame(() => {
         const at = document.activeElement;
-        if (!at || at === document.body || at.closest('.toast-dismiss')) back?.focus();
+        if (!at || at === document.body || at.closest('.toast-dismiss')) back && quietFocus(back);
       });
     };
   }, [ref]);

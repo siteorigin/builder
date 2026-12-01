@@ -128,6 +128,8 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
 
   it('names what Rotate left and Rotate right do with the app tooltip, not a native title (#2973)', async () => {
     await open(photo());
+    // The dialog's own first focus (on Rotate left) names nothing, so the first Escape is the dialog's.
+    expect(await page.locator('.tip').count()).toBe(0);
     const left = page.getByRole('button', { name: 'Rotate left' });
     expect(await left.getAttribute('title')).toBeNull();
     await left.hover();

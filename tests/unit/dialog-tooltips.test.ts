@@ -29,14 +29,32 @@ const FILES = [
 /** Components whose `title` is a heading or a name, not a DOM attribute. */
 const PROP_TITLES = new Set(['Modal', 'Part', 'FoldHead', 'PageList', 'Dialog']);
 
-/** The JSX opening tags of a source, each with its `title=` attribute if it has one. */
+/**
+ * Every JSX element with a `title=` attribute of its own. Each opening tag is read to its closing `>`, past the braces
+ * and strings of its props, and the scan goes on from the tag's name, so an element inside a prop (a footer's button)
+ * is read as well.
+ */
 function titled(source: string): Array<{ tag: string; line: number }> {
   const found: Array<{ tag: string; line: number }> = [];
-  const open = /<([A-Za-z][\w.]*)((?:[^<>{}"'`]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|"[^"]*"|'[^']*'|`[^`]*`)*)>/g;
-  for (const m of source.matchAll(open)) {
-    // Only the tag's own attributes: what sits inside braces (a nested element's props) is another tag's.
-    if (!/(^|\s)title=/.test(m[2].replace(/\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, '{}'))) continue;
-    found.push({ tag: m[1], line: source.slice(0, m.index).split('\n').length });
+  for (const m of source.matchAll(/<([A-Za-z][\w.]*)(?=[\s/>])/g)) {
+    let i = m.index + m[0].length;
+    let depth = 0;
+    let quote = '';
+    let own = '';
+    for (; i < source.length; i++) {
+      const c = source[i];
+      if (quote) {
+        if (c === '\\' && quote !== '"') i++;
+        else if (c === quote) quote = '';
+        continue;
+      }
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '"' || c === "'" || c === '`') quote = c;
+      else if (c === '>' && depth === 0) break;
+      if (depth === 0 && c !== '}' && c !== '"' && c !== "'" && c !== '`') own += c;
+    }
+    if (/(^|\s)title=/.test(own)) found.push({ tag: m[1], line: source.slice(0, m.index).split('\n').length });
   }
   return found;
 }
@@ -54,6 +72,8 @@ describe('dialog and modal controls', () => {
     expect(titled('<button className="a" title={`Go ${n}`} onClick={() => f({ a: 1 })}>x</button>')).toEqual([{ tag: 'button', line: 1 }]);
     expect(titled('<Modal title="History" icon={<History />} onClose={() => go()}>')).toEqual([{ tag: 'Modal', line: 1 }]);
     expect(titled('<span className="a">title=</span>')).toEqual([]);
-    expect(titled('<Fold open summary={<FoldHead title="Record" />}>')).toEqual([]);
+    expect(titled('<Fold open summary={<FoldHead title="Record" />}>')).toEqual([{ tag: 'FoldHead', line: 1 }]);
+    expect(titled('<Modal onClose={f} footer={<button title="Save">Save</button>}>')).toEqual([{ tag: 'button', line: 1 }]);
+    expect(titled('<a href="https://x.test/?a>b" title={t}>x</a>')).toEqual([{ tag: 'a', line: 1 }]);
   });
 });
