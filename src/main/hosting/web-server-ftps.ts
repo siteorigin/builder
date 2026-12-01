@@ -11,7 +11,7 @@ import { isIP } from 'node:net';
 import { Readable, Writable } from 'node:stream';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
 import { Client, FTPError, FileType } from 'basic-ftp';
-import { ConnectionLost, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector } from './web-server';
+import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector } from './web-server';
 
 const TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 60_000;
@@ -28,7 +28,7 @@ const pemOf = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('bas
 export const connectFtps: WebServerConnector = async (target, signal) => {
   const port = target.port ?? 21;
   const where = `${target.host}:${port}`;
-  const secrets = [target.password];
+  const secrets = credentialSecrets(target);
   let client = new Client(TIMEOUT_MS);
   if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
   // Every step of connecting gives way to cancelling and to a deadline: a TLS handshake the server leaves unfinished

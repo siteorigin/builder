@@ -3,7 +3,8 @@
  * its folder, so a successor sees the accounts and services to take over. It names services and where they are set
  * up, never a key, token or secret value.
  */
-import type { NodeTree, ProjectState } from '@shared/types';
+import type { HandoverPublication, NodeTree, ProjectState } from '@shared/types';
+import { publicationSummary } from '@shared/handover-note';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } from '@shared/hosting';
 import { walkRendered } from '@generator/checks';
 import { redirectHost } from '@generator/host-redirects';
@@ -34,7 +35,7 @@ const HOSTS = {
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
-const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker' };
+const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker', folder: 'folder' };
 
 /** Text as one line of inline code, with nothing in it that could end the span. */
 const code = (text: string): string => `\`${text.replace(/[`\r\n]+/g, ' ').trim()}\``;
@@ -145,7 +146,7 @@ function grouped(uses: readonly Use[]): string[] {
  * the host the project publishes to, when it has one: a publish there writes that host's own redirect and caching rules,
  * whatever the Redirects setting names (#2642).
  */
-export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, bound: HandoverHost | null = null): string {
+export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, bound: HandoverHost | null = null, published: HandoverPublication | null = state.handover?.published ?? null): string {
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
@@ -160,6 +161,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     lines.push(`- Published to: ${target}${runsOnNode(site) ? '' : ', with that host’s own redirect and caching rules'}`);
   }
   if (!runsOnNode(site)) lines.push(`- ${redirectHost(site) === 'apache' ? 'Redirect rules and the not-found page' : 'Redirect and caching rules'}${bound ? ' in this folder, for a build of its own,' : ''} are written for ${HOSTS[redirectHost(site)]}`);
+  if (published) lines.push(`- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`);
   lines.push('');
 
   const { forms, embeds, maps, videos } = reaches(state, trees);

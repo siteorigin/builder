@@ -4,16 +4,14 @@
  * shell's (PublishPanel.tsx). The token is held only while it is being typed: it is cleared as it is sent.
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified } from './HostPanelParts';
-
-/** Where Netlify makes personal access tokens. */
-export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
 
 interface Problem {
   code: HostingErrorCode;
@@ -263,7 +261,13 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     }
   };
 
-  const teamId = teams.some((t) => t.id === team) ? team : teams.some((t) => t.id === binding?.accountId) ? binding!.accountId : (teams[0]?.id ?? '');
+  // Where the handover note says the project was published (#2655): its team is shown, and it leads the sites, or it is
+  // said to be missing.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
+  const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
+  const teamId = teams.some((t) => t.id === team) ? team : teams.some((t) => t.id === binding?.accountId) ? binding!.accountId : wasPublished && teams.some((t) => t.id === wasPublished.accountId) ? wasPublished.accountId : (teams[0]?.id ?? '');
   // The site chosen for the way the website goes out, and with the connection it was listed with: one chosen the other
   // way, or with a connection since removed, is chosen again for this one.
   const bound = binding?.mode === mode && binding.connectionId === connectionId && sameConnection(binding.connectionId, rowsWith.current.get(`${binding.accountId} ${binding.siteId}`)) ? binding.siteId : '';
@@ -291,7 +295,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       setChosen(r.site.id);
       setName('');
       // Made to publish to: chosen at once.
-      const chosen = await setTarget({ provider: 'netlify', accountId: r.site.accountId, kind: 'site', siteId: r.site.id, siteName: r.site.name, mode, ...withConnection(r.connectionId) });
+      const chosen = await setTarget({ provider: 'netlify', accountId: r.site.accountId, kind: 'site', siteId: r.site.id, siteName: r.site.name, mode, ...(teams.find((t) => t.id === r.site.accountId)?.name ? { accountName: teams.find((t) => t.id === r.site.accountId)!.name } : {}), ...withConnection(r.connectionId) });
       if (!mounted.current) return;
       if (!chosen.ok && chosen.code !== 'live-elsewhere') setCreateProblem(`Netlify made ${r.site.name}, but it could not be chosen. Select Use beside it to try again.`);
       else if (chosen.ok) setNote(`Netlify made ${r.site.name}, and this website now publishes to it.`);
@@ -311,7 +315,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode, ...withConnection(rowsWith.current.get(`${picked.accountId} ${picked.id}`)) });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode, ...(teams.find((t) => t.id === picked.accountId)?.name ? { accountName: teams.find((t) => t.id === picked.accountId)!.name } : {}), ...withConnection(rowsWith.current.get(`${picked.accountId} ${picked.id}`)) });
       if (!mounted.current) return;
       // A site serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
       if (!r.ok) setUseProblem(r.code === 'live-elsewhere' ? '' : r.message);
@@ -325,9 +329,14 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
 
   const off = disabled || !!working;
   const teamNames = teams.map((t) => t.name).join(', ');
+  // The site the handover names leads its list.
+  const lead = (a: HostingSite, b: HostingSite) => Number(b.id === wasPublished?.id) - Number(a.id === wasPublished?.id);
 
   // With more than one team, the team chosen shows its sites and takes a new one.
-  const rows = (sites ?? []).filter((s) => teams.length <= 1 || s.accountId === teamId).map((s) => ({ id: s.id, name: s.name, url: s.url }));
+  const rows = (sites ?? [])
+    .filter((s) => teams.length <= 1 || s.accountId === teamId)
+    .sort(lead)
+    .map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s.id === wasPublished?.id ? { note: <span data-testid="netlify-was-published">Where this project was published</span> } : {}) }));
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
       <HostHead mark={<HeadMark provider="netlify" />} title="Netlify" statusTestId="netlify-account" connected={connected && !replacing} status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}>
@@ -414,6 +423,11 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 testId="netlify-sites"
               />
               {useProblem && <HostProblem>{useProblem}</HostProblem>}
+              {publishedHere && !wasPublished && (
+                <p className="host-panel-text" data-testid="netlify-published-missing">
+                  This project was published to {publishedHere.siteName} on Netlify{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the sites this token reaches. You may need to be invited to the account that holds it.
+                </p>
+              )}
               {bound && !sites.some((s) => s.id === bound) && (
                 <p className="field-hint publish-netlify-missing">
                   Netlify no longer lists {binding!.siteName} for this token. Choose another site.

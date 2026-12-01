@@ -23,10 +23,11 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__handover ? { ...window.__project, handover: window.__handover } : window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "let root;",
   "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h(ExportModal)));",
   "show();",
+  "window.__setVisibility = (v) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, visibility: v === 'public' ? undefined : v } } } })));",
   // The dialog closed and opened again.
   "window.__reopen = () => (flushSync(() => root.unmount()), show());"
 ].join('\n');
@@ -77,7 +78,8 @@ const BRIDGE = `
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
     hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
-    hostingPublish: (...a) => answer('publish', a, () => ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
+    hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
+    hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
     reviewEditions: async () => []
   };
@@ -128,7 +130,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project}; if (window.__protect) Object.assign(window.__project.site, { visibility: 'password', baseUrl: 'https://harbour-lane.vercel.app' });</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await (choose ? showVercel() : card().waitFor());
@@ -186,6 +188,34 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.locator('body').innerHTML()).not.toContain(TOKEN);
   });
 
+  it('shows the project the handover names first, marked, in the account that holds it (#2655)', async () => {
+    await open(`${CONNECTED}window.__handover = { schemaVersion: 1, note: '', published: { provider: 'vercel', kind: 'site', siteName: 'harbour-lane', accountName: 'Harbour Team' } };`);
+    const scope = card().getByLabel('Account or team');
+    await scope.waitFor();
+    // Not the first account the token reaches: the team that holds the project the handover names.
+    expect(await scope.inputValue()).toBe('team_harbour');
+    const projects = card().getByLabel('Project', { exact: true });
+    expect(await projects.locator('option').allInnerTexts()).toEqual(['harbour-lane (where this project was published)', 'harbour-docs']);
+    expect(await projects.inputValue()).toBe('prj_harbour');
+    expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
+  });
+
+  it('says a project the handover names may need an invitation when the token does not list it (#2655)', async () => {
+    await open(`${CONNECTED}window.__handover = { schemaVersion: 1, note: 'Hi', published: { provider: 'vercel', kind: 'site', siteName: 'old-shop', accountName: 'Harbour Team' } };`);
+    await card().getByLabel('Account or team').waitFor();
+    const missing = card().getByTestId('vercel-published-missing');
+    expect(await missing.innerText()).toContain('old-shop');
+    expect(await missing.innerText()).toContain('invited to the account that holds it');
+    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+  });
+
+  it('marks nothing and says nothing without a handover (#2655)', async () => {
+    await open(CONNECTED);
+    await card().getByLabel('Account or team').waitFor();
+    expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
+    expect(await card().getByLabel('Project', { exact: true }).locator('option').allInnerTexts()).toEqual(['Choose a project', 'ada-notes']);
+  });
+
   it('keeps a refused token in the field and says why', async () => {
     await open("window.__connectFails = { ok: false, code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };");
     await card().getByLabel('Access token').fill(TOKEN);
@@ -209,7 +239,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await button('Use this project').click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
     // With the connection the projects were listed with.
-    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', connectionId: 'hc_0e0123456789abcdef012345' }]]);
+    expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', accountName: 'Harbour Team', connectionId: 'hc_0e0123456789abcdef012345' }]]);
     await expect.poll(() => button('In use').getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -234,7 +264,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.getByTestId('vercel-missing').count()).toBe(0);
     await card().getByLabel('Project', { exact: true }).selectOption('prj_client');
     await button('Use this project').click();
-    expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', connectionId: CLIENT_ID }]);
+    expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', accountName: 'Client team', connectionId: CLIENT_ID }]);
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Client Co’s Vercel');
     expect(await publish().getAttribute('aria-disabled')).toBeNull();
   });
@@ -332,6 +362,43 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.evaluate("window.__release('list')");
     await card().getByLabel('Account or team').waitFor();
     expect(await focused()).toBe('Disconnect');
+  });
+
+  it('holds a Password protected site’s Publish until Vercel’s protection is confirmed, for the site chosen (#2620)', async () => {
+    await open(CONNECTED + BOUND + "window.__protect = true;");
+    const block = page.getByTestId('publish-host-password');
+    const confirm = block.getByRole('checkbox', { name: 'Vercel’s protection is turned on for harbour-lane, including its live address' });
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
+    expect(await block.innerText()).toContain('Standard Protection leaves the production address open');
+    await publish().click({ force: true });
+    await page.waitForTimeout(500);
+    expect(await calls('publish')).toEqual([]);
+    await confirm.check();
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    await publish().click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(1);
+    expect((await calls('publish'))[0][0]).toMatchObject({ hostProtected: true });
+    // That one put nothing live, so what was confirmed still stands.
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    expect(await confirm.isChecked()).toBe(true);
+    // Once one went live, the next is confirmed afresh.
+    await page.evaluate(`window.__published = { ok: true, receipt: { url: 'https://harbour-lane.vercel.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] }`);
+    await publish().click();
+    await page.getByTestId('publish-outcome').waitFor();
+    await expect.poll(() => confirm.isChecked()).toBe(false);
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    // Nor does it carry past the site being made Public and protected again.
+    await confirm.check();
+    const visibility = (v: string) => page.evaluate(`window.__setVisibility(${JSON.stringify(v)})`);
+    await visibility('public');
+    await expect.poll(() => block.count()).toBe(0);
+    await visibility('password');
+    await expect.poll(() => confirm.isChecked()).toBe(false);
+    // A fresh dialog asks again.
+    await confirm.check();
+    await page.evaluate('window.__reopen()');
+    await showVercel();
+    expect(await confirm.isChecked()).toBe(false);
   });
 
   it('holds Publish back while the project is being chosen', async () => {

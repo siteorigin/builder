@@ -1147,6 +1147,9 @@ function registerIpc() {
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
   handle('project:hostingSetBinding', (target: unknown, options?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)));
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
+  // A web server folder (#2659): its password or key comes from the editor only here, and never goes back.
+  handle('project:hostingSetWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetWebServer(request)));
+  handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.

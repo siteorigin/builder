@@ -157,6 +157,8 @@ interface CallOptions {
   attempts: number;
   once429?: boolean;
   track?: Track;
+  /** Asked before the request is made again (DeployRequest.beforeRetry): throws when it no longer may be. */
+  beforeRetry?: () => void;
 }
 
 /** Milliseconds Vercel asked to be left alone for, from Retry-After or X-RateLimit-Reset (seconds since the epoch). */
@@ -284,6 +286,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     let rateLimited = 0;
     for (;;) {
       attempt++;
+      if (attempt > 1) opts.beforeRetry?.();
       const stopped = () => (opts.signal?.aborted ? new Stopped(opts.deadline?.aborted ? 'deadline' : 'caller') : null);
       const before = stopped();
       if (before) throw before;
@@ -600,7 +603,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       put(artifact.server.dir, artifact.server.links ?? [], (p) => p.startsWith('functions/'));
       put(artifact.config.dir, artifact.config.files, (p) => !p.startsWith('static/'));
       const files = [...at.keys()];
-      return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress, beforeLive: request.beforeLive }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
+      return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress, beforeLive: request.beforeLive, beforeRetry: request.beforeRetry }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
     },
 
     async listEnv(token, target, names, signal) {
@@ -792,7 +795,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         // Each round can make the deployment, which goes live as it is made: the target is still what it was (#2656).
         await request.beforeLive?.();
         try {
-          const made = await call(token, withScope(create, scope), { ...base, method: 'POST', json: body, attempts: 1, once429: true, track });
+          const made = await call(token, withScope(create, scope), { ...base, method: 'POST', json: body, attempts: 1, once429: true, track, beforeRetry: request.beforeRetry });
           deployment = deploymentOf(made);
           if (!deployment) throw unknownOutcome();
         } catch (e) {

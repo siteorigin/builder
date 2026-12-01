@@ -2527,7 +2527,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (ops.some((o) => o.type === 'asset.replace' && o.uses !== undefined)) return toolError('INVALID_ARGUMENT', 'asset.replace does not take uses: it replaces the image wherever it is used. To change one place, set that image value instead.');
       // A Password protected site's password is set by the author alone, in Site visibility (#2618).
       if (ops.some((o) => o.type === 'site.update' && o.password !== undefined))
-        return toolError('INVALID_ARGUMENT', 'site.update does not take password: only the author sets the site’s password, under Site visibility. Turn Password protected on if asked, and tell the user to set the password there.');
+        return toolError('INVALID_ARGUMENT', 'site.update does not take password: only the author sets the site’s password, under Site visibility. Turn Password protected on if asked, and tell the user to see to the password there.');
       // Only the author, having checked a page against its newer versions in other languages, marks it up to date (#2127).
       if (ops.some((o) => o.type === 'page.update' && o.translationUpToDate !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.update does not take translationUpToDate: only the author marks a translation up to date, from its Translation review once they have checked it. Bring the page in line with its other versions instead, or tell the user which ones changed.');

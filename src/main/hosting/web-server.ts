@@ -69,6 +69,20 @@ export class WebServerError extends HostingError {
   }
 }
 
+/**
+ * The folder already holds a website Builder didn't put there (#2659), found before the first upload to it: `found`
+ * names what showed it. Nothing was changed.
+ */
+export class ExistingSiteError extends WebServerError {
+  constructor(
+    message: string,
+    readonly found: string[]
+  ) {
+    super('existing-site', message, 'folder');
+    this.name = 'ExistingSiteError';
+  }
+}
+
 /** A connection that dropped (or was closed under the upload): the next attempt picks up from what is there. */
 export class ConnectionLost extends Error {
   /** The step the upload was at, once known. */
@@ -122,6 +136,19 @@ export interface WebServerUploadRequest {
   onProgress?(progress: WebServerProgress): void;
   /** How many times a dropped connection is opened again within this upload; 1 when not given. */
   reconnects?: number;
+  /**
+   * What the upload does about files in the folder Builder didn't put there (#2659). Before the first upload to a
+   * folder that holds a website (existingSiteFound), it stops with ExistingSiteError unless `replace` says the author
+   * confirmed replacing it. On any upload, the files it would replace that Builder didn't put there (and the folder's
+   * own `.htaccess`) are handed to `backup` first, before anything is changed; a backup that fails stops the upload.
+   * Left out, neither is done.
+   */
+  existingSite?: {
+    /** The project publishing (its ID), written in the record: a record another project wrote is another website. */
+    owner?: string;
+    replace: boolean;
+    backup(files: { path: string; bytes: Buffer }[]): Promise<void>;
+  };
 }
 
 export interface WebServerUploadResult {
@@ -144,6 +171,8 @@ export const PUBLISH_RECORD = '.siteorigin-publish.json';
 export const PUBLISH_RECORD_TEMP = '.siteorigin-publish.json.part';
 /** The record moved aside, on a server that won't rename over a file, while its new one is renamed into place. */
 export const PUBLISH_RECORD_ASIDE = '.siteorigin-publish.json.old';
+/** The largest file of Builder's whose bytes are read back before it is replaced, to see whether it was changed on the server. */
+const CHANGED_CHECK_BYTES = 256 * 1024;
 /** A partly uploaded file is picked up where it stopped from this size on; a smaller one is sent again whole. */
 const RESUME_FROM_BYTES = 64 * 1024;
 
@@ -180,6 +209,11 @@ interface PendingPut extends RecordedFile {
  */
 interface PublishRecord {
   version: 1;
+  /**
+   * The project that published there (#2659), when the upload names one: another project's record is not this one's
+   * to go on, so its files are another website's, asked about and backed up as one.
+   */
+  owner?: string;
   files: Record<string, RecordedFile>;
   pending?: { phase: 'staging' | 'applying'; puts: Record<string, PendingPut> };
   leftovers?: string[];
@@ -231,11 +265,13 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
       if (!pathOk(path) || reserved(path) || !recordedOk(put) || !pathOk(put.temp) || !isTempOf(put.temp, path)) return 'its upload under way is not one Builder writes';
     }
   }
+  if (r.owner !== undefined && !(typeof r.owner === 'string' && r.owner.length > 0 && r.owner.length <= 200)) return 'it names a project that is not one Builder writes';
   if (r.leftovers !== undefined) {
     if (!Array.isArray(r.leftovers) || !r.leftovers.every((t) => pathOk(t) && TEMP_NAME.test(posix.basename(t)))) return 'its left-over files are not ones Builder writes';
   }
   return {
     version: 1,
+    ...(r.owner !== undefined ? { owner: r.owner } : {}),
     files: byPath(r.files),
     ...(r.pending ? { pending: { phase: r.pending.phase, puts: byPath(r.pending.puts) } } : {}),
     ...(r.leftovers?.length ? { leftovers: r.leftovers } : {})
@@ -243,6 +279,78 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
 }
 
 const remoteOf = (folder: string, path: string) => (folder === '.' ? path : posix.join(folder, path));
+
+/** The names at a folder's root that show a website already being served there, as Apache would pick its home page. */
+const SITE_MARKERS = ['index.php', 'wp-config.php', 'index.html'];
+
+/**
+ * What shows that a folder already holds a website Builder didn't put there (#2659), from its root listing: an
+ * `index.php` or `wp-config.php` (an old WordPress site, whose index.php Apache may serve ahead of the new pages), or
+ * an `index.html` Builder didn't upload (not in `owned`). Whether Builder has published there is the caller's to say:
+ * only a record that reads proves it, never a temporary file's name.
+ */
+export function existingSiteFound(root: ReadonlyMap<string, RemoteEntry> | null, owned: Readonly<Record<string, unknown>> = {}): string[] {
+  if (!root) return [];
+  const found: string[] = [];
+  for (const marker of SITE_MARKERS)
+    for (const [name, entry] of root) if (entry.type === 'file' && name.toLowerCase() === marker && !Object.hasOwn(owned, name)) found.push(name);
+  return found;
+}
+
+/** Whether `record` is another project's, with files of its own there: `owner` is the project publishing. */
+const recordOfAnother = (record: PublishRecord, owner: string): boolean => record.owner !== owner && (Object.keys(record.files).length > 0 || !!record.pending);
+
+/** What the author is told of a folder that holds a website already, naming what showed it. */
+export function existingSiteMessage(folder: string, found: readonly string[]): string {
+  // Only rules of its own: an .htaccess Builder didn't write, or one changed on the server since Builder put it there.
+  if (found.length === 1 && found[0].toLowerCase() === '.htaccess')
+    return `The folder ${folder} on the server has an .htaccess that SiteOrigin Builder didn't write, or that was changed there since, so nothing was uploaded. Publishing replaces it, which ends any password protection or other rules it sets (the PHP version, say): Builder backs it up first. Replace it, or publish into a new subfolder.`;
+  const wordpress = found.some((n) => /^(index\.php|wp-config\.php)$/i.test(n));
+  const what = found.includes(PUBLISH_RECORD) ? 'a website published from another SiteOrigin Builder project' : `a website (${found.join(', ')})${wordpress ? ', which looks like a WordPress site' : ''}`;
+  return `The folder ${folder} on the server already holds ${what}, so nothing was uploaded. Publish into a new subfolder to try it first, or replace the site: Builder backs up the files it replaces and the folder’s .htaccess first. Replacing the .htaccess ends any password protection or other rules it set there.`;
+}
+
+/**
+ * Sign in and look at the target folder before anything is built (#2659): throws WebServerError at the step that
+ * fails (an identity to accept, a refused password) and says what shows a website already there that Builder didn't
+ * put there (existingSiteFound). A folder that isn't there yet holds nothing. Changes nothing on the server.
+ */
+export async function inspectWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, owner?: string): Promise<{ found: string[] }> {
+  const folder = normalizeFolder(target.folder);
+  const remote = await connect(target, signal);
+  const onAbort = () => remote.close();
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const root = await remote.list(folder);
+    // The folder's own .htaccess, in whatever case the server spells it: publishing replaces it.
+    const htaccess = [...(root ?? [])].find(([name, e]) => e.type === 'file' && name.toLowerCase() === '.htaccess');
+    // Builder's record in place: the folder is Builder's (the upload reads it, and stops on one it can't), unless
+    // another project wrote it. A record only being written (a temporary name) proves nothing, so the folder is looked
+    // at as it is.
+    if (root?.get(PUBLISH_RECORD)?.type !== 'file') return { found: [...existingSiteFound(root), ...(htaccess ? [htaccess[0]] : [])] };
+    if (owner === undefined) return { found: [] };
+    const bytes = await remote.read(remoteOf(folder, PUBLISH_RECORD));
+    const record = bytes ? parsePublishRecord(bytes) : null;
+    if (!record || typeof record === 'string') return { found: [] };
+    if (recordOfAnother(record, owner)) return { found: [PUBLISH_RECORD] };
+    // Builder's folder: its .htaccess changed on the server since Builder put it there (by size, else by its bytes).
+    if (!htaccess) return { found: [] };
+    const [name, entry] = htaccess;
+    // Builder's as recorded, or as an interrupted upload put it in place (which the upload picks up as its own).
+    const ours = [Object.hasOwn(record.files, name) ? record.files[name] : null, record.pending?.phase === 'applying' && Object.hasOwn(record.pending.puts, name) ? record.pending.puts[name] : null].filter((r): r is RecordedFile => !!r && r.size === entry.size);
+    if (!ours.length) return { found: [name] };
+    // One the server won't hand over is left to the upload, which asks only when it would replace it.
+    const live = await remote.read(remoteOf(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    return { found: !live || ours.some((r) => sha256(live) === r.sha256) ? [] : [name] };
+  } catch (e) {
+    if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
+    if (e instanceof WebServerError) throw e;
+    throw new WebServerError('failed', `The folder ${folder} could not be read on the server: ${reasonOf(e, credentialSecrets(target))}.`, 'folder');
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    remote.close();
+  }
+}
 
 /** The target folder as the server is asked for it: `.` for the home folder, without a trailing slash. */
 export function normalizeFolder(folder: string): string {
@@ -252,10 +360,30 @@ export function normalizeFolder(folder: string): string {
   return n === '' ? '.' : n;
 }
 
-/** What went wrong, in a few words fit to show: never a password, and never a whole reply from the server. */
+/** The values of a target's credential that no message may hold: its password, its passphrase, and its private key (whole, and each line of it, as a message may quote a part). */
+export const credentialSecrets = (target: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>): string[] => [
+  ...[target.password, target.passphrase, target.privateKey].filter((v): v is string => !!v),
+  ...(target.privateKey ? privateKeyLines(target.privateKey) : [])
+];
+
+/**
+ * The lines of a private key that are its secret: the base64 of its body, each long enough to be nothing else. Never
+ * its `-----BEGIN ...-----` and `-----END ...-----` lines or a PEM header (`Proc-Type: ...`), which any page about SSH
+ * may quote.
+ */
+export const privateKeyLines = (key: string): string[] =>
+  key
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => /^[A-Za-z0-9+/=]{16,}$/.test(l));
+
+/** What went wrong, in a few words fit to show: never a password or key, and never a whole reply from the server. */
 export function reasonOf(e: unknown, secrets: readonly (string | undefined)[] = []): string {
-  let text = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').trim();
-  for (const s of secrets) if (s && s.length >= 3) text = text.split(s).join('***');
+  // Taken out before spaces are folded, so a secret spread over lines (a private key) is still found whole.
+  let text = e instanceof Error ? e.message : String(e);
+  for (const s of [...secrets].sort((a, b) => (b?.length ?? 0) - (a?.length ?? 0))) if (s && s.length >= 3) text = text.split(s).join('***');
+  text = text.replace(/\s+/g, ' ').trim();
+  for (const s of secrets) if (s && s.length >= 3) text = text.split(s.replace(/\s+/g, ' ').trim()).join('***');
   if (text.length > 200) text = `${text.slice(0, 199)}…`;
   return text || 'no reason was given';
 }
@@ -282,7 +410,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
   let attemptsLeft = Math.max(0, request.reconnects ?? 1);
   // Whether a file may already have been put in place or deleted, in this attempt or an earlier one; and the files an
   // earlier attempt of this upload put in place, which count as uploaded when a later attempt finds them there.
-  const state = { live: false, placed: new Set<string>(), deleted: 0, kept: new Set<string>() };
+  const state = { live: false, placed: new Set<string>(), deleted: 0, kept: new Set<string>(), backedUp: new Set<string>() };
   for (;;) {
     if (signal.aborted) throw cancelled(state.live);
     say('connect');
@@ -302,7 +430,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     const onAbort = () => remote.close();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
-      return await uploadOnce(remote, folder, files, signal, progress, say, state, target);
+      return await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite);
     } catch (e) {
       if (signal.aborted) throw cancelled(state.live);
       if (e instanceof ConnectionLost && attemptsLeft > 0) {
@@ -314,7 +442,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
         if (state.live && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} Some of the new version may already be on the server: publish again to finish it.`, e.step);
         throw e;
       }
-      const reason = reasonOf(e, [target.password, target.passphrase]);
+      const reason = reasonOf(e, credentialSecrets(target));
       if (e instanceof ConnectionLost) {
         throw new WebServerError(
           state.live ? 'outcome-unknown' : 'failed',
@@ -337,8 +465,9 @@ async function uploadOnce(
   signal: AbortSignal,
   progress: { done: number; total: number },
   say: (step: WebServerStep) => void,
-  state: { live: boolean; placed: Set<string>; deleted: number; kept: Set<string> },
-  target: WebServerTarget
+  state: { live: boolean; placed: Set<string>; deleted: number; kept: Set<string>; backedUp: Set<string> },
+  target: WebServerTarget,
+  existingSite?: WebServerUploadRequest['existingSite']
 ): Promise<WebServerUploadResult> {
   const at = (path: string) => remoteOf(folder, path);
   const fail = (step: WebServerStep, message: string, e?: unknown): never => {
@@ -347,7 +476,7 @@ async function uploadOnce(
       throw e;
     }
     if (e instanceof WebServerError) throw e;
-    throw new WebServerError('failed', e === undefined ? message : `${message}: ${reasonOf(e, [target.password, target.passphrase])}.`, step);
+    throw new WebServerError('failed', e === undefined ? message : `${message}: ${reasonOf(e, credentialSecrets(target))}.`, step);
   };
 
   // The folder: made when it isn't there, and its record read.
@@ -422,6 +551,14 @@ async function uploadOnce(
     if (e instanceof WebServerError) throw e;
     fail('folder', `The folder ${folder} could not be read on the server`, e);
   }
+
+  // Another project's record (#2659): its files are another website's. Asked about first; at the author's word nothing
+  // of it is Builder's to go on, so nothing of it is deleted, and what this upload replaces is backed up.
+  if (existingSite?.owner !== undefined && recordOfAnother(record, existingSite.owner)) {
+    if (!existingSite.replace) throw new ExistingSiteError(existingSiteMessage(folder, [PUBLISH_RECORD]), [PUBLISH_RECORD]);
+    record = { version: 1, files: {} };
+  }
+  const recordOwner = existingSite?.owner;
 
   // What is there now: the folders the build, the record and its upload under way name.
   const owned = byPath<RecordedFile>(record.files);
@@ -503,6 +640,56 @@ async function uploadOnce(
         dir?.delete(posix.basename(aside));
         dir?.set(posix.basename(path), asideEntry);
       }
+    }
+  }
+
+  // A website already there (#2659): before the first upload, the author decides; and whatever Builder is about to
+  // replace that it didn't put there (the old site's pages, its .htaccess) is backed up first, before anything changes.
+  if (existingSite) {
+    const root = await listing('.');
+    const foreign: string[] = [];
+    for (const f of files) {
+      const live = await entryOf(f.path);
+      if (live?.type !== 'file') continue;
+      const was = Object.hasOwn(owned, f.path) ? owned[f.path] : null;
+      if (!was) foreign.push(f.path);
+      // Builder's, and about to be replaced (as the plan below decides: other bytes, or another size there): kept first
+      // when it was changed on the server since Builder put it there (an .htaccess edited in cPanel, say). Its size
+      // tells, else its bytes, read back for a small file; one that can't be read is taken as changed.
+      // An .htaccess is read back even when the build's is unchanged: its rules are the author's to give up.
+      else if ((!(was.sha256 === f.sha256 && live.size === f.size) || f.path === '.htaccess') && (live.size !== was.size || (live.size <= CHANGED_CHECK_BYTES && (await holds(f.path, was.sha256)) !== true))) foreign.push(f.path);
+    }
+    // The folder's own .htaccess, in whatever case the server spells it.
+    for (const [name, entry] of root ?? []) if (entry.type === 'file' && name.toLowerCase() === '.htaccess' && !Object.hasOwn(owned, name) && !foreign.includes(name)) foreign.push(name);
+    // A website there already (#2659): before the first upload, its home page or WordPress files. And on any upload, an
+    // .htaccess Builder didn't write, or changed on the server since, which it would replace: its rules (a password on
+    // a folder, the PHP version) end with it, so the author decides first.
+    const found = !Object.keys(record.files).length && !record.pending ? existingSiteFound(root, owned) : [];
+    // Only when the build puts an .htaccess there: one it leaves alone keeps its rules.
+    const htaccess = files.some((f) => f.path === '.htaccess') ? foreign.find((p) => p.toLowerCase() === '.htaccess') : undefined;
+    if (htaccess && !found.includes(htaccess)) found.push(htaccess);
+    if (found.length && !existingSite.replace) throw new ExistingSiteError(existingSiteMessage(folder, found), found);
+    // Replaced at the author's word, though the build's is the one Builder last put there: sent again, over the edit.
+    if (htaccess) delete owned[htaccess];
+    const toKeep = foreign.filter((p) => !state.backedUp.has(p));
+    if (toKeep.length) {
+      const kept: { path: string; bytes: Buffer }[] = [];
+      for (const path of toKeep) {
+        let bytes: Buffer | null;
+        try {
+          bytes = await remote.read(at(path));
+        } catch (e) {
+          return fail('folder', `${path}, which the upload would replace, could not be read for the backup, so nothing was changed`, e);
+        }
+        if (!bytes) fail('folder', `${path}, which the upload would replace, could not be read for the backup, so nothing was changed`);
+        kept.push({ path, bytes: bytes! });
+      }
+      try {
+        await existingSite.backup(kept);
+      } catch (e) {
+        fail('folder', `The files the upload would replace could not be backed up on this computer, so nothing was changed`, e);
+      }
+      for (const p of toKeep) state.backedUp.add(p);
     }
   }
 
@@ -592,7 +779,7 @@ async function uploadOnce(
   };
   let recordThere = !!(await listing('.'))?.get(PUBLISH_RECORD);
   const writeRecord = async (next: PublishRecord) => {
-    const bytes = Buffer.from(JSON.stringify(next));
+    const bytes = Buffer.from(JSON.stringify(recordOwner !== undefined ? { ...next, owner: recordOwner } : next));
     await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
     await replace(PUBLISH_RECORD_TEMP, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, recordThere);
     recordThere = true;

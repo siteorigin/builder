@@ -388,7 +388,7 @@
   .publish-hosts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
   .publish-hosts[hidden] { display: none; }
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .publish-host-control .segmented.cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .publish-host-control .segmented.cards { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
   @media (max-width: 560px) { .publish-host-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .publish-host { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .publish-host[hidden] { display: none; }
@@ -404,6 +404,14 @@
   .host-plan > .host-plan-link { min-height: 0; }
   .host-plan-link > svg { flex: none; }
   .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
+  /* A Password protected site at a host that checks the password (#2620): the host's steps, and the author's word. */
+  .publish-host-password { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-host-password p { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .publish-host-password p strong { color: var(--text); }
+  .publish-host-password-confirm { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-host-password-confirm input { flex: none; margin: 2px 0 0; }
+  .publish-host-unverified { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--text); text-wrap: pretty; }
+  .publish-host-unverified > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
   .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; row-gap: 2px; }
   /* The site type: Static site or Full site (#2525), both explained, with why one is unavailable under them. */
   .publish-mode { display: flex; flex-direction: column; gap: 8px; }

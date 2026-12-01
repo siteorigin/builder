@@ -103,9 +103,11 @@ export function HostVerified({ children }: { children: ReactNode }) {
 export interface HostSiteRow {
   id: string;
   name: string;
-  url?: string;
+  url?: string | null;
   /** The team or account it is in, said above its rows when the token reaches more than one. */
   group?: string;
+  /** A word about it under its name: where the handover note says the project was published (#2655), say. */
+  note?: ReactNode;
 }
 
 /**
@@ -118,6 +120,7 @@ export function HostSiteList({ headId, title, rows, boundId, onUse, disabled, em
     <li key={s.id} className={s.id === boundId ? 'is-bound' : undefined}>
       <span className="host-panel-site">
         <strong>{s.name}</strong>
+        {s.note && <span className="faint">{s.note}</span>}
         {s.url && (
           <span className="faint">
             <bdi dir="ltr">{s.url}</bdi>
