@@ -276,46 +276,65 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     return page;
   }
 
-  /** The focused slide's link, as far as it is inside the list and the window, and whether anything scrolls sideways. */
+  /** The focused slide's link, whether it shows whole, how the slides are laid out and whether anything scrolls sideways. */
   const focusedSlide = (page: Page) =>
-    page.evaluate(() => {
-      const list = document.querySelector('.so-carousel__list')!;
-      const el = document.activeElement as HTMLElement;
+    page.evaluate(`(() => {
+      const list = document.querySelector('.so-carousel__list');
+      const el = document.activeElement;
       const l = list.getBoundingClientRect();
       const r = el.getBoundingClientRect();
+      const s = getComputedStyle(list);
       return {
         focused: el.querySelector('.caption')?.textContent,
-        whole: r.left >= Math.max(l.left, 0) - 1 && r.right <= Math.min(l.right, innerWidth) + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
-        sideways: list.scrollWidth - list.clientWidth > 1 || document.documentElement.scrollWidth > innerWidth
+        whole: r.left >= Math.max(l.left, 0) - 1 && r.right <= Math.min(l.right, innerWidth) + 1 && r.top >= Math.max(l.top, 0) - 1 && r.bottom <= Math.min(l.bottom, innerHeight) + 1,
+        sideways: list.scrollWidth - list.clientWidth > 1 || document.documentElement.scrollWidth > innerWidth,
+        rows: new Set([...list.children].map((li) => Math.round(li.getBoundingClientRect().top))).size,
+        overflow: s.overflow,
+        direction: s.direction
       };
-    });
+    })()`);
 
-  /** The designs: Foundation's widths, a list made a grid in one row, and slides wider than a phone. */
-  const designs = {
-    'Foundation’s widths': '@media (min-width: 1024px) { .slide { width: calc((100% - 48px) / 3); } }',
-    'a grid in one row': '.track { display: grid; grid-auto-flow: column; grid-auto-columns: 80%; } .slide { width: auto; }',
-    'slides wider than a phone': '.slide { width: 800px; min-width: 500px; }'
-  };
+  /**
+   * The designs: Foundation's widths (three in a row on a desktop), a list made a grid in one row, slides wider than a
+   * phone, and a list held to a height.
+   */
+  const thirds = '@media (min-width: 1024px) { .slide { width: calc((100% - 48px) / 3); } }';
+  const designs = [
+    { design: 'Foundation’s widths', css: thirds, desktopRows: 1 },
+    { design: 'a grid in one row', css: '.track { display: grid; grid-auto-flow: column; grid-auto-columns: 80%; } .slide { width: auto; }', desktopRows: 3 },
+    { design: 'slides wider than a phone', css: '.slide { width: 800px; min-width: 500px; }', desktopRows: 3 },
+    { design: 'a list of a set height', css: `.track { height: 100px; } ${thirds}`, desktopRows: 1 },
+    { design: 'a list of a limited height', css: `.track { max-height: 100px; } ${thirds}`, desktopRows: 1 }
+  ];
 
-  for (const [design, css] of Object.entries(designs)) {
+  for (const { design, css, desktopRows } of designs) {
     it(`shows each focused slide whole with scripting turned off, ${design}, both ways`, async () => {
-      for (const dir of ['ltr', 'rtl']) {
+      for (const direction of ['ltr', 'rtl']) {
         for (const width of [320, 390, 667, 1280]) {
-          const at = `${dir} at ${width}px`;
-          const page = await scriptless(width, dir, css);
+          const at = `${direction} at ${width}px`;
+          const page = await scriptless(width, direction, css);
+          const shows = (n: number) => ({ focused: `Caption ${n}`, whole: true, sideways: false, rows: width === 1280 ? desktopRows : 3, overflow: 'visible', direction });
           await page.focus('#before');
           for (const n of [1, 2, 3]) {
             await page.keyboard.press('Tab');
-            expect(await focusedSlide(page), at).toEqual({ focused: `Caption ${n}`, whole: true, sideways: false });
+            expect(await focusedSlide(page), at).toEqual(shows(n));
           }
           for (const n of [2, 1]) {
             await page.keyboard.press('Shift+Tab');
-            expect(await focusedSlide(page), at).toEqual({ focused: `Caption ${n}`, whole: true, sideways: false });
+            expect(await focusedSlide(page), at).toEqual(shows(n));
           }
           await page.close();
         }
       }
     });
   }
-});
 
+  it('leaves print to its own rules with scripting turned off', async () => {
+    const page = await scriptless(390, 'ltr', '.track { height: 100px; }');
+    const height = () => page.evaluate(`getComputedStyle(document.querySelector('.so-carousel__list')).height`);
+    expect(await height()).not.toBe('100px');
+    await page.emulateMedia({ media: 'print' });
+    expect(await height()).toBe('100px');
+    await page.close();
+  });
+});

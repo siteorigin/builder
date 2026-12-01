@@ -354,8 +354,9 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 	}
 	/* With scripting turned off there are no buttons, and Tab would leave a slide at the edge of a strip mostly out of
 	   view, so the list does not scroll: every slide shows, wrapped into rows at the widths the design gives them. A
-	   slide wider than the list is narrowed to it, and a list the design made a grid fills in rows too. */
-	@media (scripting: none) {
+	   slide wider than the list is narrowed to it, and a list the design made a grid fills in rows too. On screen only:
+	   print has its own rules below. */
+	@media screen and (scripting: none) {
 		:global(:where(.so-carousel__list)) {
 			flex-wrap: wrap !important;
 			grid-auto-flow: row !important;
