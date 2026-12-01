@@ -850,11 +850,15 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const set = (prop: string, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop, value });
     const state = applyOperations(blank, [set('notice', 'Closed for the holidays'), set('noticeEndDate', '2020-01-02')]).state;
     await open(1480, 920, { quiet: true, state });
-    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 expired header notice\b/);
+    // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
+    // not on the line (#2866): the notice is behind the fold.
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(/^\d+ contact details are still from the starter\.$/);
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
     await openChecks(page);
     const box = page.getByTestId('export-notice-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
     const row = box.getByTestId('export-notice-note');
+    expect(await row.count()).toBe(1);
     expect(await row.locator('.export-review-what').innerText()).toBe('Header: the notice “Closed for the holidays” ended on 2020-01-02, but the website still shows it. Update or clear the notice, or change its end date.');
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
@@ -870,7 +874,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       collections: { ...made.collections, catalog: { ...made.collections.catalog, settings: { ...made.collections.catalog.settings, sourceId: 'stock' } } },
       sources: { stock: { schemaVersion: 1, id: 'stock', name: 'Stock API', adapter: 'rest', collectionId: 'catalog', config: { url: 'https://example.com/items' } } }
     } as unknown as ProjectState;
-    await open(1480, 920, { quiet: true, state });
+    // Publishing to a Netlify site whose address is already the Public URL: Publish to web shows what is worth
+    // checking under its target card, and only once there is a target (#2866).
+    state.site.baseUrl = 'https://test-studio.netlify.app';
+    await open(1480, 920, { quiet: true, state, bridge: HOSTING_BRIDGE });
     expect(await page.getByTestId('export-source-sync-review').count()).toBe(0);
     await page.evaluate(`window.__setSyncStatus({ stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' } } })`);
     expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 failed source sync\b/);
@@ -2351,6 +2358,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await panel.getByLabel('Website address').inputValue()).toBe('https://books.example/new-site');
     expect(await panel.getByTestId('web-server-note').innerText()).toContain('subfolder');
     await panel.getByRole('button', { name: 'Cancel' }).click();
+    // The subfolder was tried from behind Change (#2866): the target card holds Publish back, with Cancel in its place,
+    // until the author is done choosing.
+    expect(await publishButton().count()).toBe(0);
+    await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel' }).click();
 
     // Or replaced, backed up first.
     await publishButton().click();
@@ -2623,7 +2634,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ state: unset('https://old.test-studio.org/studio') });
     const note = page.getByTestId('publish-url-mismatch');
     await note.waitFor();
-    expect(await note.innerText()).toContain('https://old.test-studio.org/studio');
+    // The saved address is named as an author reads it, without https:// (#2866).
+    expect(await note.innerText()).toContain('still point to old.test-studio.org/studio');
     expect(await note.innerText()).toContain(LIVE);
     expect(await note.innerText()).toContain('/studio folder');
     expect(await applied()).toEqual([]);
@@ -3510,17 +3522,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('lists every host with its connection, and a host not set up yet says so', async () => {
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
-    await expect.poll(() => page.getByRole('radiogroup', { name: 'Where to publish' }).count()).toBe(1);
-    // Each destination is a card named by the host alone, its connection said on the line under it.
-    const radios = hosts.getByRole('radio');
-    await expect.poll(() => radios.allInnerTexts()).toEqual(['Cloudflare\nNot connected', 'Netlify\nConnected', 'Vercel\nNot connected', 'Web server\nYour own hosting', 'Git\nPush to a branch']);
-    expect(await page.evaluate(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="radio"]')].map((el) => document.getElementById(el.getAttribute('aria-labelledby')).textContent)`)).toEqual(['Cloudflare', 'Netlify', 'Vercel', 'Web server', 'Git']);
+    // Where to publish is one select (#2866), named by its heading and the destination it shows.
+    await expect.poll(() => hosts.getByRole('combobox', { name: /^Where to publish / }).count()).toBe(1);
+    // Each destination is an option named by the host (Cloudflare with its Recommended badge), its connection said at its
+    // end once there is one: Not connected, which every destination is at first, is no longer said on each.
+    const listed = () => page.evaluate(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="option"]')].map((el) => [document.getElementById(el.getAttribute('aria-labelledby')).textContent, el.querySelector('.option-select-status')?.textContent.trim() ?? ''])`);
+    await expect.poll(listed).toEqual([
+      ['Cloudflare Recommended', ''],
+      ['Netlify', 'Connected'],
+      ['Vercel', ''],
+      ['Web server', ''],
+      ['Git repository', '']
+    ]);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
+    expect(await destinationSelect(page).locator('.option-select-status').innerText()).toBe('Connected');
     await chooseDestination(page, 'Vercel');
-    // A host not set up yet says so, on its card and to the reader of its panel.
+    // A host not set up yet says so: the select claims no connection for it, and its panel tells its reader.
     expect(await destinationOption(page, 'Vercel').getAttribute('aria-selected')).toBe('true');
+    expect(await destinationSelect(page).locator('.option-select-status').count()).toBe(0);
     expect(await page.getByTestId('vercel-account').textContent()).toBe('Not connected');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
   });
@@ -3534,15 +3555,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await host.getAttribute('data-host')).toBe('cloudflare');
     expect(await destinationOption(page, 'Cloudflare').getAttribute('aria-selected')).toBe('true');
     const expected = [
-      { name: 'Cloudflare', line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.', plans: 'https://www.cloudflare.com/plans/developer-platform/', signUp: 'https://dash.cloudflare.com/sign-up' },
-      { name: 'Netlify', line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.', plans: 'https://www.netlify.com/pricing/', signUp: 'https://app.netlify.com/signup' },
-      { name: 'Vercel', line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.', plans: 'https://vercel.com/pricing', signUp: 'https://vercel.com/signup' }
+      { name: 'Cloudflare', line: 'Puts your website online for free. Business sites are allowed, with unlimited visitors.', plans: 'https://www.cloudflare.com/plans/developer-platform/', signUp: 'https://dash.cloudflare.com/sign-up' },
+      { name: 'Netlify', line: 'Puts your website online, free up to a monthly allowance. Each publish uses part of it, and if it runs out every site on the account pauses until the next billing month.', plans: 'https://www.netlify.com/pricing/', signUp: 'https://app.netlify.com/signup' },
+      { name: 'Vercel', line: 'Puts your website online. The free plan is for personal, non-commercial sites: business sites need a paid plan.', plans: 'https://vercel.com/pricing', signUp: 'https://vercel.com/signup' }
     ];
     for (const { name, line, plans, signUp } of expected) {
       await chooseDestination(page, name);
       await expect.poll(() => plan.innerText()).toContain(line);
       expect(await plan.count()).toBe(1);
-      expect((await plan.innerText()).includes('Recommended for static sites')).toBe(name === 'Cloudflare');
+      // The recommendation is the Cloudflare option's badge (#2866), on its option and on the select while it is shown.
+      expect((await destinationOption(page, name).locator('.option-select-badge').allTextContents()).map((t) => t.trim())).toEqual(name === 'Cloudflare' ? ['Recommended'] : []);
+      expect((await destinationSelect(page).locator('.option-select-badge').allTextContents()).map((t) => t.trim())).toEqual(name === 'Cloudflare' ? ['Recommended'] : []);
       await page.evaluate('window.__calls = []');
       await plan.getByRole('button', { name: `See ${name}’s plans` }).click();
       // The free account is offered in the host's own controls, with its connect step, and neither link connects anything.
@@ -3608,11 +3631,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await icon.getAttribute('aria-hidden')).toBe('true');
       const box = (await icon.boundingBox())!;
       expect([box.width, box.height]).toEqual([16, 16]);
-      // The panel's own mark, drawn from the same path.
-      const mark = page.getByTestId('publish-host').locator(`svg[data-host-mark="${provider}"]`);
-      expect(await mark.count()).toBe(1);
-      expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS[provider]);
+      // The select above the panel draws the mark (#2866): the panel doesn't draw it again.
+      expect(await page.getByTestId('publish-host').locator('svg[data-host-mark]').count()).toBe(0);
     }
+    // The target card's mark, for the host it publishes to, is drawn from the same path.
+    await page.context().close();
+    await open();
+    const mark = page.getByTestId('publish-target').locator('svg[data-host-mark="netlify"]');
+    expect(await mark.count()).toBe(1);
+    expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.netlify);
   });
   describe('Cloudflare (#2499)', () => {
     const host = () => page.getByTestId('host-panel-cloudflare');
