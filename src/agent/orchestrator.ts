@@ -75,7 +75,8 @@ import { changedComponents, introducedReusability, reusabilityNudge } from './re
 import { modelInfo } from './models';
 import { hasBrief, withBrief } from './brief';
 import { asksAboutTasks, ticksOff, hasOpenTasks, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks, withTasks } from './task-tools';
-import { MAX_REPLAYED_ANSWER, readRecipient, turnModelText, type Recipient } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, PROVIDER_LABELS, readRecipient, turnModelText, type Recipient } from '@shared/turn-model';
+import { checkLocalBaseURL } from '@shared/local';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
 import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguages } from '@shared/shell-languages';
@@ -734,10 +735,48 @@ const ASK_NO_IMAGE_VISION =
   "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description. Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows. An image's description is a private note: never suggest it as alt text (start from altSuggestion).";
 
 /**
+ * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, a compatible server on
+ * this computer (a loopback address, which the local adapter checks before sending), or one on another machine.
+ */
+export function askDestination(to: { provider: ProviderId; localServer?: string | null }): string {
+  if (to.provider !== 'local') return `Builder sends this request to ${PROVIDER_LABELS[to.provider]}, a hosted AI provider, over the internet, as chosen in Settings > AI assistant: the model is not on this computer.`;
+  const check = to.localServer ? checkLocalBaseURL(to.localServer, true) : null;
+  if (!check?.ok) return 'Builder sends this request to the compatible server chosen in Settings > AI assistant, and which machine that server is on is not known here: say so rather than guess.';
+  const host = new URL(check.url).host;
+  return check.remote
+    ? `Builder sends this request to a compatible server on another machine, ${host}, as chosen in Settings > AI assistant (Allow a server on another machine is on): the model is not on this computer, and the request crosses the network to that machine.`
+    : `Builder sends this request to a compatible server on this computer, at the loopback address ${host}, as chosen in Settings > AI assistant: the model runs on the computer running SiteOrigin Builder (in a live session, the host's).`;
+}
+
+/**
+ * What a question hears about what Builder sends the model and where (#2910), so a question about it is answered rather
+ * than checked: it describes Builder's request, not every connection the computer makes.
+ */
+function aiDataGuidance(destination: string): string {
+  return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} With each request Builder sends the author's message and the recent conversation, the editor context (the open page's ID and title, anything selected, the preview width and a project summary such as the pages with their titles and addresses), the text of text files attached in chat (Markdown, plain text, CSV, TSV or JSON), and what your reads return, such as a page's text and structure; the project brief and a summary of open to-dos may be included. For pictures and other library files it sends only their details by ID (name, alt text, description, size), never the image itself. This is what Builder sends to the model, not an audit of every connection the computer makes: checking a page loads it in the preview, where the site's own code and embeds may contact other websites, and a connected external source is fetched from its own service. Never say nothing leaves the computer.`;
+}
+
+/** The same, in the fewest words, for a grammar-constrained local model's question. */
+function aiDataShort(destination: string): string {
+  return `Answer questions about the AI from here, without checks: ${destination} Builder sends the message, recent conversation, editor context (open page ID and title, selection, project summary), attached text files' text, what your reads return (page text and structure), and maybe the brief and open to-dos; for pictures only their details by ID, never the image. That is Builder's request, not every connection: the previewed site's own code and connected sources can reach other websites.`;
+}
+
+/**
+ * What a question hears about exports and what stays private (#2910), from the Export files tab (ExportModal.tsx) and
+ * main/export.ts: without it, a model calls an export the live site and tells the author to delete drafts.
+ */
+const EXPORTS_GUIDANCE =
+  "Exports, drafts and private notes (answer from this): Publish your website, Export files offers two exports, each saved as a folder or a .zip on this computer. Website files, ready to upload (Node.js server, ready to run, for a full site) is the public website: it leaves out draft pages and draft entries, the library files only drafts use, and the author's private project brief and to-do list. Exporting it changes no live website: visitors see it only once its files are uploaded to a host, or the site is published with Publish to web. Editable project is the project itself, to edit in SiteOrigin Builder or as source code: by default it keeps the drafts (their documents in `siteorigin/pages/` and `siteorigin/collections/`), with library files only drafts use moved to `siteorigin/draft-assets/` so its build leaves them out, and it leaves out the brief and to-do list unless the author ticks Include the project brief (or the to-do list) in the editable project, which is off each time and lets anyone with the copy read them. Its Published content only switch, for a handoff, leaves out the drafts, unused library files and the originals of cropped images, and removes where photos were taken. So to keep draft-only pictures off the public website, keep the drafts as drafts and export Website files or publish: there is no need to delete unpublished posts or pages. The brief and to-do list are never part of the website.";
+
+/** The same, in the fewest words, for a grammar-constrained local model's question. */
+const EXPORTS_SHORT =
+  "Exports (Publish your website, Export files) are saved on this computer and change no live site until uploaded or published with Publish to web. Website files, ready to upload is the public website: no drafts, no library files only drafts use, no brief or to-do list. Editable project keeps drafts by default (draft-only library files in `siteorigin/draft-assets/`, left out of its build), and the brief and to-do list only when Include the project brief (or to-do list) is ticked; Published content only leaves out drafts, unused library files and cropped images' originals. To keep draft pictures off the website, keep them as drafts and export Website files: never delete drafts for it.";
+
+/**
  * The instructions for a read-only question, for every model: what it can read, and how to point at a field. A
  * grammar-constrained local model reads about each tool beside its signature, so its version does not tour them.
  */
-function askPrompt(state: ProjectState, constrained = false): string {
+function askPrompt(state: ProjectState, constrained: boolean, destination: string): string {
   // A question about taking a notice down may be answered before any field is located, so the instructions say it.
   const header = headerDefinition(state)?.properties ?? {};
   const noticeEnd = Object.hasOwn(header, 'notice') && Object.hasOwn(header, 'noticeEndDate')
@@ -747,7 +786,7 @@ function askPrompt(state: ProjectState, constrained = false): string {
   const sources = hasSources(state);
   if (constrained)
     return `You answer an author's questions about their website in SiteOrigin Builder, a website editor. This question is read-only: nothing you do changes the site. The page they are viewing, anything they selected and a project summary are in <editor_context>.
-- Read the actual content before you answer, and quote site text exactly as the tools return it.
+- For a question about the site's content, read the actual content before you answer, and quote site text exactly as the tools return it.
 - When they ask where to change or find something, call locate_field for each place you point to (a component's field by owner and node ID from read_page, a table cell by row ID as itemId and column ID as field; a site setting, color, page setting or entry field by kind), and give the path it returns exactly, joined with →. Never make up editor labels; what you can't locate, describe in plain words. Never name a tool to the author.
 - Asked to check the site or a page, run validate_project for its problems and inspect_layout on each page and width in question, and say what you checked.
 - Asked to change something, say this question cannot, and tell them where to change it or that they can switch the message box to Edit and ask again.
@@ -758,11 +797,13 @@ function askPrompt(state: ProjectState, constrained = false): string {
 - ${SHARING_SHORT}${sources ? `\n- ${SOURCES_SHORT}` : ''}
 - ${CODE_FILES_SHORT}
 - ${LEAVING_GUIDANCE}
+- ${aiDataShort(destination)}
+- ${EXPORTS_SHORT}
 Answer in a few plain sentences, without headings.`;
   return `You answer an author's questions about their website inside SiteOrigin Builder, a desktop website editor. This is a read-only question: you can read the site but not change it, and nothing you do changes it. The page the author is viewing, anything they selected and a project summary are in <editor_context>.
 - read_page shows a page's sections with their content and IDs; inspect_element shows one element with its component's property labels; read_project lists the pages, and with sections ["catalogue"] the theme's components; audit_seo says what keeps the site, or one page, from being found and shared (titles, descriptions, sharing images, links between pages); audit_performance says what the last website export measured of how fast each page loads.
 - When the author asks you to check the site or a page, check it rather than reading through its content: validate_project lists problems in the site's pages and settings (links to pages or sections that are missing, forms that send nowhere; profile "component" also builds every component), and inspect_layout measures one page in the live preview at phone, tablet or desktop width (overflow, cut-off text, small tap targets, contrast, images, runtime errors). Run inspect_layout on each page and width the author names (the home page at phone width when they name none), then say which pages and widths you checked. Neither opens links to other websites.
-- Read the actual content before you answer, and quote text from the site exactly as written in the tool results.
+- For a question about the site's content, read the actual content before you answer, and quote text from the site exactly as written in the tool results.
 - When the author asks where to change something, or where something is set, call locate_field for each place you point to: a placed component's content field (the owner and component node ID from read_page, the property, for a list item its itemId and field, and for a table cell its row ID as itemId and column ID as field), a site setting or color in Site styles, a page's own setting (title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Give the path it returns exactly as written, joined with →. Never make up editor labels from property names or IDs; where a place can't be located, say how to get there in plain words. The chat shows a button that opens each place you locate. Never mention tool names or lookups to the author.
 - If the author asks you to change something, say that this question cannot change the site, and either tell them where to change it themselves or that they can switch the message box to Edit and ask again.
 - request_clarification asks the author one short question, only when the question is genuinely ambiguous.
@@ -772,6 +813,8 @@ Answer in a few plain sentences, without headings.`;
 - ${SHARING_GUIDANCE}${sources ? `\n- ${SOURCES_GUIDANCE}` : ''}
 - ${CODE_FILES_GUIDANCE}
 - ${LEAVING_GUIDANCE}
+- ${aiDataGuidance(destination)}
+- ${EXPORTS_GUIDANCE}
 Answer in a few plain sentences, without headings. The site is ${JSON.stringify(state.site.name)}.`;
 }
 
@@ -1193,8 +1236,8 @@ function blockGuidance(run: RunTools): string {
 export const CONTENT_MODE_GUIDANCE =
   '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is. A link can point somewhere else but not be taken away, words and pictures can be replaced but not cleared, and a post takes only categories and tags the site already has. Any tool named above that you are not offered now is unavailable in Content mode: change words, pictures and links with apply_operations (node.setContent, instance.setProp with itemId and field for one item of a list, page.update for a page’s title and search details) or update_selected_props where it is offered, and posts with upsert_collection_entry where it is offered.';
 
-function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
-  return systemSplit(state, run, constrained, brief, mentioned).text;
+function systemPrompt(state: ProjectState, run: RunTools, destination: string, constrained = false, brief = true, mentioned = false): string {
+  return systemSplit(state, run, destination, constrained, brief, mentioned).text;
 }
 
 /**
@@ -1203,8 +1246,8 @@ function systemPrompt(state: ProjectState, run: RunTools, constrained = false, b
  * and the to-do list, which a step of the run can change. A provider's cache keeps the first part apart, so a font or a
  * collection the run adds leaves it cached.
  */
-function systemSplit(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
-  const stable = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+function systemSplit(state: ProjectState, run: RunTools, destination: string, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
+  const stable = instructions(state, run, constrained, destination) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
   const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };
 }
@@ -1275,9 +1318,9 @@ function editorGuidance(run: RunTools): string {
 }
 
 /** The instructions for a run, by what it may do and the model it goes to. */
-function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
+function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
@@ -1335,8 +1378,8 @@ const RESTORE_VERSION_GUIDANCE =
 const OPEN_PAGE_GUIDANCE =
   '\n\nWhen the author asks to go to, open, show or switch to a page, call open_page with its ID, route or title, and confirm in one short sentence that it is open. That is not a change to the site. If no page matches, say so; if more than one could, ask which one. Never call open_page for a request that only asks to change a page: an edit leaves the editor where it is. Never say a page was opened unless open_page succeeded.';
 
-function modeInstructions(state: ProjectState, run: RunTools, constrained: boolean): string {
-  if (run.mode === 'ask') return askPrompt(state, constrained);
+function modeInstructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
+  if (run.mode === 'ask') return askPrompt(state, constrained, destination);
   if (run.mode === 'source') return sourcePrompt(!!run.code, constrained);
   if (run.mode === 'entry') return entryPrompt(constrained, contentModeOn(state));
   if (run.mode === 'layout') return (run.focused ? layoutPrompt(constrained) : basePrompt(state, run, constrained)) + layoutGuidance(run);
@@ -2534,6 +2577,8 @@ export class Orchestrator {
     // The turn names the model it goes to, fixed now: Settings may choose another model for the next message while
     // this one runs, and the transcript keeps saying which model each turn was for.
     msg.model = { provider: ad.provider, id: ad.model, label, ...(ad.auto ? { auto: true } : {}), ...(server ? { localServer: server } : {}) };
+    // Where this request goes, for a question about it (#2910): fixed for the run, as the recipient is.
+    const destination = askDestination({ provider: ad.provider, localServer: server });
     this.emitMessage(msg, runId);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
@@ -4044,7 +4089,7 @@ export class Orchestrator {
      */
     const narrowTools = () => {
       if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
       const before = size(runTools());
       onlyFocused = true;
       if (size(runTools()) < before) return true;
@@ -4124,7 +4169,7 @@ export class Orchestrator {
         // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
         // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
         let { tools, stableTools } = wireTools(current);
-        let { text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned);
+        let { text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
@@ -4172,7 +4217,7 @@ export class Orchestrator {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -4194,7 +4239,7 @@ export class Orchestrator {
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }

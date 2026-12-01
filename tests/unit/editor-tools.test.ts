@@ -358,6 +358,67 @@ describe('A question about leaving Builder hears that a published website keeps 
   });
 });
 
+describe('A question about the AI or exports hears where the request goes and what each export holds (#2910)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  type To = { provider: 'openai' | 'anthropic' | 'local'; localServer?: string };
+  const systemFor = async (to: To, mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
+    const session = await sessionFor();
+    let fake: FakeAdapter | undefined;
+    const { adapter, run } = runner(session, [() => finish('Here is how it works.')], {
+      adapter: async () => ({ adapter: fake!, model: 'same-model', provider: to.provider, ...(to.localServer ? { localServer: to.localServer } : {}) })
+    });
+    fake = adapter;
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run(mode === 'ask' ? 'Explain what page information you receive and whether this configured endpoint is on this machine' : 'Add a heading', { mode });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  const exportFacts = (system: string) => {
+    expect(system).toMatch(/Website files, ready to upload(?: \(Node\.js server, ready to run, for a full site\))? is the public website: (it leaves out draft pages and draft entries|no drafts)/);
+    expect(system).toMatch(/library files only drafts use/);
+    expect(system).toMatch(/(the library files only drafts use, and the author's private project brief and to-do list|no library files only drafts use, no brief or to-do list)/);
+    expect(system).toMatch(/change(s)? no live (web)?site/);
+    expect(system).toMatch(/Editable project (is the project itself[^.]*: by default it )?keeps (the )?drafts/);
+    expect(system).toContain('`siteorigin/draft-assets/`');
+    expect(system).toMatch(/Include the project brief \(or (the )?to-do list\)/);
+    expect(system).toMatch(/Published content only[^.]*leaves out (the )?drafts, unused library files/);
+    expect(system).not.toMatch(/delete (your |the )?(unpublished|draft) (posts|pages) to keep/i);
+    expect(system).not.toMatch(/the live version of your site/i);
+  };
+
+  it.each([
+    ['a hosted OpenAI question', { provider: 'openai' } as To, native, /sends this request to OpenAI, a hosted AI provider, over the internet[^.]*: the model is not on this computer/],
+    ['a hosted Anthropic question', { provider: 'anthropic' } as To, native, /sends this request to Anthropic, a hosted AI provider/],
+    ['a loopback local question', { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, native, /compatible server on this computer, at the loopback address 127\.0\.0\.1:8080/],
+    ['a constrained loopback local question', { provider: 'local', localServer: 'http://localhost:11434/v1' } as To, constrained, /compatible server on this computer, at the loopback address localhost:11434/],
+    ['a remote compatible server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, native, /compatible server on another machine, 10\.0\.0\.5:8080[^.]*: the model is not on this computer/],
+    ['a constrained remote server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, constrained, /compatible server on another machine, 10\.0\.0\.5:8080/],
+    ['a local question whose server is unknown', { provider: 'local' } as To, native, /which machine that server is on is not known here/]
+  ] as const)('tells %s where the request goes, what it carries and what each export holds', async (_name, to, capabilities, where) => {
+    const system = await systemFor(to, 'ask', capabilities);
+    expect(system).toMatch(where);
+    // Only the one destination: a hosted run never hears it is on this computer, a loopback one never that it is not.
+    expect(system.match(/Builder sends this request to/g)).toHaveLength(1);
+    if (to.provider !== 'local') expect(system).not.toMatch(/on this computer, at the loopback address/);
+    expect(system).toMatch(/without (running )?checks/);
+    expect(system).toMatch(/text files'? (attached in chat|text)/);
+    expect(system).toMatch(/for pictures[^.]*only their details by ID[^.]*never the image/i);
+    expect(system).toMatch(/not (an audit of )?every connection/);
+    exportFacts(system);
+  });
+
+  it.each([
+    ['an edit', native],
+    ["a constrained local model's edit", constrained]
+  ] as const)('keeps %s free of it', async (_name, capabilities) => {
+    const system = await systemFor({ provider: 'local', localServer: 'http://127.0.0.1:8080/v1' }, 'edit', capabilities);
+    expect(system).not.toContain('Builder sends this request to');
+    expect(system).not.toContain('Website files, ready to upload');
+  });
+});
+
 describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
