@@ -738,7 +738,7 @@ describe('posts in an AI turn', () => {
     for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   });
-  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog()) {
+  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog(), codeEnabled?: boolean) {
     const dir = mkdtempSync(join(tmpdir(), 'so-posts-turn-'));
     dirs.push(dir);
     const session = await ProjectSession.create(dir, start);
@@ -752,7 +752,8 @@ describe('posts in an AI turn', () => {
       emit: (e) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
-      onBusyChange: (b) => (busy = b)
+      onBusyChange: (b) => (busy = b),
+      ...(codeEnabled !== undefined ? { codeEnabled: async () => codeEnabled } : {})
     });
     const home = session.state.site.homePageId;
     const send = async (text: string, extra: Partial<ChatContext> = {}, answers: Array<string | { assetId: string }> = []) => {
@@ -820,33 +821,54 @@ describe('posts in an AI turn', () => {
     await env.session.close();
   });
 
+  /** Native and grammar-constrained models, each with Developer mode off (#2816). */
+  const MODELS = [{}, { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000, maxOutputTokens: 2000 }];
+
   it('tells a question that a filtered, oldest-first list of posts is built in, with no code or Developer mode (#2816)', async () => {
-    const env = await setup([() => finish('Answered.')]);
-    await env.send('How can I make an issue page that automatically lists published posts tagged issue-12, oldest first? Explain supported options without editing.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
-    const system = env.adapter.requests[0].system;
-    expect(system).toMatch(/read-only question/);
-    expect(system).toMatch(/keeps itself up to date from posts or another collection is built in and needs no code or Developer mode/);
-    expect(system).toMatch(/choosing A collection for where it shows its items from/);
-    expect(system).toMatch(/filters \(a category or tag, a date, any field\), Order by \(a field such as the date\) with Direction Ascending for oldest first or Descending for newest first/);
-    expect(system).toMatch(/Drafts are always left out/);
-    expect(system).toMatch(/A collection loop repeats its elements for each entry chosen the same way/);
-    expect(system).toMatch(/ready-made blog list and grid sections choose only a category or tag and how many/);
-    await env.session.close();
+    for (const caps of MODELS) {
+      const env = await setup([() => finish('Answered.')], caps, blog(), false);
+      await env.send('How can I make an issue page that automatically lists published posts tagged issue-12, oldest first? Explain supported options without editing.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+      const system = env.adapter.requests[0].system;
+      const label = caps.toolCalling ?? 'native';
+      expect(system, label).toMatch(/read-only/);
+      expect(system, label).toMatch(/keeps itself up to date from posts or another collection is built in and works with Developer mode off, without code/);
+      expect(system, label).toMatch(/choose A collection for where the Inspector shows its items from/);
+      expect(system, label).toMatch(/add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector/);
+      expect(system, label).toMatch(/\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/);
+      expect(system, label).toMatch(/Drafts are always left out/);
+      expect(system, label).toMatch(/on the published website, the next time it is published/);
+      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, category or tag and how many, newest first/);
+      expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      await env.session.close();
+    }
   });
 
   it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
-    const env = await setup([
-      (req) => {
-        expect(req.system).toMatch(/one post/);
-        expect(req.system).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or any field, sorted oldest or newest first, drafts left out\), is built in and needs no code or Developer mode/);
-        expect(req.system).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code/);
-        expect(req.tools.map((t) => t.name)).not.toContain('connect_collection_list');
-        return [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })];
-      },
-      (req) => (expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections'])), finish('Allowed.'))
-    ]);
-    await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
-    expect(env.events.flatMap((e) => e.message?.questions ?? []).length).toBeGreaterThan(0);
+    for (const caps of MODELS) {
+      const label = caps.toolCalling ?? 'native';
+      const env = await setup([
+        (req) => {
+          expect(req.system, label).toMatch(/one post/);
+          expect(req.system, label).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or any field, sorted oldest or newest first, drafts left out\), is built in and works with Developer mode off, without code/);
+          expect(req.system, label).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code/);
+          expect(req.tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+          return [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })];
+        },
+        (req) => (expect(req.tools.map((t) => t.name), label).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections'])), finish('Allowed.'))
+      ], caps, blog(), false);
+      await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
+      expect(env.adapter.requests, label).toHaveLength(2);
+      expect(env.events.some((e) => e.message?.questions?.length), label).toBe(true);
+      await env.session.close();
+    }
+  });
+
+  it('tells a page or site run that connects lists how to filter and sort one oldest first (#2816)', async () => {
+    const env = await setup([() => finish('Answered.')], {}, blog(), false);
+    await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const req = env.adapter.requests[0];
+    expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), connect a placed list or a collection loop with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
     await env.session.close();
   });
 
