@@ -3040,6 +3040,8 @@ export class Orchestrator {
     let finalText = '';
     let truncations = 0;
     let nudged = false;
+    /** The pages the completeness nudge named as stubs: only those has the model been told it may leave as they are. */
+    const stubsNamed = new Set<string>();
     /** Whether a question looked up any place in the editor, found or not (#1949). */
     let lookedUp = false;
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
@@ -4292,11 +4294,14 @@ export class Orchestrator {
             const rejected = [...macros.drafts.keys()];
             const absent = missing();
             if ((stubs.length || links.missing.length || rejected.length || absent.length) && !nudged) {
+              for (const s of stubs) stubsNamed.add(s.pageId);
               resumeForNudge(completenessNudge(stubs, links.missing, current.tools.some((t) => t.name === 'upsert_page_with_sections'), rejected, absent, authority.kind === 'page' ? authority.label : undefined));
               continue outer;
             }
+            // The nudge lets the model leave a page that is already what was asked for, so a new page it named that holds an
+            // opening section with something in it, for a request that built nothing out, stands as the model left it (#2822).
             const unfinished = [
-              ...stubs.map((s) => `${s.title} still has ${s.sections ? 'only an opening section' : 'no sections'}.`),
+              ...stubs.filter((s) => !(s.mayStand && stubsNamed.has(s.pageId))).map((s) => `${s.title} still has ${s.sections ? 'only an opening section' : 'no sections'}.`),
               ...links.missing.map((r) => `Links to ${r} do not go anywhere yet.`),
               ...links.deferred.map(leftWaiting),
               ...rejected.map((r) => `The page ${r} was not built.`),

@@ -10,6 +10,11 @@ export interface StubPage {
   title: string;
   route: string;
   sections: number;
+  /**
+   * A page this run created with an opening section that says something, for a request that asked for no page to be
+   * built out. Once the nudge has named it and the model left it, it is taken as the page the user asked for (#2822).
+   */
+  mayStand: boolean;
 }
 
 /** The user asked for an empty page, so an empty page is the right result. */
@@ -79,6 +84,18 @@ function isStub(state: ProjectState, page: PageDoc): boolean {
   return state.components[node.definitionId]?.category === 'hero';
 }
 
+/** Whether a value holds any text: a string with something in it, at any depth. */
+const hasText = (value: unknown): boolean =>
+  typeof value === 'string' ? value.trim().length > 0 : Array.isArray(value) ? value.some(hasText) : !!value && typeof value === 'object' && Object.values(value).some(hasText);
+
+/** A page down to one opening section with text of its own: a notice, not the definition's sample copied in. */
+const saysSomething = (state: ProjectState, page: PageDoc): boolean => {
+  const node = page.rootIds.length === 1 ? page.nodes[page.rootIds[0]] : undefined;
+  if (node?.kind !== 'instance') return false;
+  const schema = state.components[node.definitionId]?.properties ?? {};
+  return Object.entries(node.props).some(([name, value]) => hasText(value) && JSON.stringify(value) !== JSON.stringify(schema[name]?.default));
+};
+
 /** Whether the request names the page, by its title or the last part of its address. */
 export const named = (request: string, page: PageDoc): boolean => {
   const words = [page.title, page.route.split('/').filter(Boolean).at(-1) ?? ''].filter((w) => w.length > 2);
@@ -100,7 +117,7 @@ export function findStubPages(before: ProjectState, after: ProjectState, request
     const page = after.pages[id];
     if (!page || !isStub(after, page) || wantedBlank(page)) continue;
     const created = !Object.hasOwn(before.pages, id);
-    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length });
+    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length, mayStand: created && !build && saysSomething(after, page) });
   }
   return out;
 }
