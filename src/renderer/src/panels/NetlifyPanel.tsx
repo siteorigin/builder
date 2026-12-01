@@ -111,7 +111,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
-      rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
+      // A site made here that the list does not have yet keeps the connection it was made with.
+      rowsWith.current = new Map([...made.current.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, rowsWith.current.get(`${s.accountId} ${s.id}`)]), ...r.sites.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, r.connectionId])].filter((e): e is [string, string] => !!e[1]));
       setUser(r.user ?? '');
       setTeams(r.accounts);
       const listed = r.sites.filter((s) => s.kind === 'site');
