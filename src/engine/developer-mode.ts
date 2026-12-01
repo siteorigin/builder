@@ -79,8 +79,8 @@ export function developerModeCheck(state: ProjectState, ops: EditOperation[], ct
 /** Markdown emphasis an answer may wrap a word in. */
 const EMPHASIS = String.raw`(?:\*\*|_)?`;
 /**
- * One word of a short list after "no" or "neither" ("custom code,"): never a word that starts a new clause or subject
- * ("so a plugin or Developer mode is required" says it is needed), so the negation stays with the list it opens.
+ * One word of a short list after "no", "neither" or "without" ("custom code,"): never a word that starts a new clause or
+ * subject ("so a plugin or Developer mode is required" says it is needed), so the negation stays with the list it opens.
  */
 const LISTED_WORD = String.raw`(?!(?:so|but|because|since|then|which|that|a|an|the|this|it|you|they|is|are|was|be)\b)${EMPHASIS}[\w'’-]+${EMPHASIS},?\s+`;
 
@@ -88,11 +88,12 @@ const LISTED_WORD = String.raw`(?!(?:so|but|because|since|then|which|that|a|an|t
  * An answer that says what was asked needs Developer mode, as the assistant is told to say it: with it off, the turn
  * offers Settings at its switch (#1329). One that only mentions it ("built with Developer mode off") offers nothing,
  * and neither does one that says it is not needed, Developer mode alone or last in a short list ("No code or Developer
- * mode is needed", "Neither code nor Developer mode is required"; #2856). The lookahead keeps the lookbehind to the
- * places Developer mode starts, so a long answer is read in linear time.
+ * mode is needed", "Neither code nor Developer mode is required"; #2856; "Without custom code or Developer mode
+ * required"; #2846). The lookahead keeps the lookbehind to the places Developer mode starts, so a long answer is read
+ * in linear time.
  */
 export const SAYS_DEVELOPER_MODE = new RegExp(
   String.raw`(?<!(?:\bnot|n['’]t|\bnever)\s+)\b(?:needs?|requires?|required|needed)\s+${EMPHASIS}Developer mode\b` +
-    String.raw`|\b(?=Developer mode)(?<!\b(?:no|neither)${EMPHASIS}\s+(?:(?:${LISTED_WORD}){1,5}${EMPHASIS}(?:or|nor)${EMPHASIS}\s+)?${EMPHASIS})Developer mode${EMPHASIS}\s+(?:is\s+)?(?:required|needed)\b`,
+    String.raw`|\b(?=Developer mode)(?<!\b(?:no|neither|without)${EMPHASIS}\s+(?:(?:${LISTED_WORD}){1,5}${EMPHASIS}(?:or|nor)${EMPHASIS}\s+)?${EMPHASIS})Developer mode${EMPHASIS}\s+(?:is\s+)?(?:required|needed)\b`,
   'i'
 );
