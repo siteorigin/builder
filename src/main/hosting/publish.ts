@@ -375,10 +375,18 @@ export interface DeployBuiltOptions {
   unchanged?: { kind: HostingTargetKind; last(): Promise<{ digest: string; deployId: string } | null> };
   /** Publish anyway (#2651): sent whatever the host serves, as a new deployment (DeployRequest.force). */
   force?: boolean;
+  /**
+   * Asked once the files are listed and searched, before beforeUpload, for the token to upload with in place of
+   * `token`: a sign-in that would expire during the upload, the polling and the cleanup is renewed first (#2629). A
+   * failure stops it before anything is sent.
+   */
+  uploadToken?(): Promise<{ ok: true; token: string; secrets: readonly string[] } | HostingFailure>;
+  /** Handed to the adapter (DeployRequest.beforeLive): asked just before the request that can put the deployment live. */
+  beforeLive?(): Promise<void>;
 }
 
 /** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
-export type DeployBuiltResult = { ok: true; outcome: DeployOutcome; files: number; digest: string } | { ok: true; upToDate: true; files: number; digest: string } | (HostingFailure & { mayBeLive?: true });
+export type DeployBuiltResult = { ok: true; outcome: DeployOutcome; files: number; digest: string } | { ok: true; upToDate: true; files: number; digest: string } | (HostingFailure & { deployId?: string; mayBeLive?: true });
 
 /**
  * List, search and upload the website built in `opts.root`, and wait until the provider confirms the deployment.
@@ -411,11 +419,24 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   const deployServer = opts.adapter.deployServer?.bind(opts.adapter);
   if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a full site, so nothing was published.' };
   if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a full site from the app yet, so nothing was published.' };
+  let token = opts.token;
+  if (opts.uploadToken) {
+    const fresh = await opts.uploadToken();
+    // Called off while it waited: that is what is said, whatever the renewal answered.
+    if (opts.signal.aborted) return cancelled;
+    if (!fresh.ok) return { ...fresh, message: redact(fresh.message) };
+    // A token renewed now was issued after the files were searched, so it cannot be in them: it is kept out of what is said.
+    token = fresh.token;
+    // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
+    for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
+  }
   const digest = deployDigest(artifact ? { artifact } : { files }, opts.packaging ?? '');
-  // Asked before anything is sent: on Netlify, before the deployment is made, which counts even with no file to upload.
-  const upToDate = opts.unchanged && !opts.force ? await stillLive(opts, opts.unchanged, digest) : false;
+  // Asked before anything is sent, with the token the upload would go with: on Netlify, before the deployment is made,
+  // which counts even with no file to upload.
+  const upToDate = opts.unchanged && !opts.force ? await stillLive(opts, opts.unchanged, digest, token) : false;
   if (opts.signal.aborted) return cancelled;
-  // Asked after every wait, whether it is sent or not: what is said of a target changed meanwhile is never said of it.
+  // Asked after any renewal, and after every wait whether it is sent or not, so the project, its target and its owner
+  // are checked last, just before anything is sent: what is said of a target changed meanwhile is never said of it.
   const stop = await opts.beforeUpload?.();
   if (stop) return stop;
   if (opts.signal.aborted) return cancelled;
@@ -430,16 +451,18 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     siteId: opts.siteId,
     signal: opts.signal,
     ...(opts.force ? { force: true as const } : {}),
+    ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }
   };
   try {
-    outcome = artifact && deployServer && opts.server ? await deployServer(opts.token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(opts.token, { ...request, files });
+    outcome = artifact && deployServer && opts.server ? await deployServer(token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(token, { ...request, files });
   } catch (e) {
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
-      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
+      // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
+      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
       return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
@@ -455,9 +478,10 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
 
 /**
  * Whether the last publish to the target built the website `digest` names and the host still serves the deployment it
- * made. Anything that leaves it unclear (no adapter method, no answer in time, a refusal) is no: the website is sent.
+ * made, wholly (AdapterLiveDeployment.whole). Anything that leaves it unclear (no answer in time, a refusal) is no: the
+ * website is sent.
  */
-async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<DeployBuiltOptions['unchanged']>, digest: string): Promise<boolean> {
+async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<DeployBuiltOptions['unchanged']>, digest: string, token: string): Promise<boolean> {
   const ask = opts.adapter.liveDeployment?.bind(opts.adapter);
   if (!ask) return false;
   const last = await unchanged.last().catch(() => null);
@@ -468,8 +492,8 @@ async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<Deploy
   const stopped = new Promise<null>((resolve) => (stop = () => resolve(null)));
   signal.addEventListener('abort', stop, { once: true });
   try {
-    const live = await Promise.race([Promise.resolve().then(() => ask(opts.token, { accountId: opts.accountId, kind: unchanged.kind, siteId: opts.siteId }, signal)), stopped]);
-    return !signal.aborted && typeof live === 'string' && live === last.deployId;
+    const live = await Promise.race([Promise.resolve().then(() => ask(token, { accountId: opts.accountId, kind: unchanged.kind, siteId: opts.siteId }, signal)), stopped]);
+    return !signal.aborted && !!live && typeof live === 'object' && live.deployId === last.deployId && live.whole !== false;
   } catch {
     return false;
   } finally {

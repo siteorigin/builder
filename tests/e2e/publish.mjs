@@ -29,7 +29,7 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [] });
+    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [], live: {} });
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
@@ -45,6 +45,8 @@ try {
         sites.push(made);
         return made;
       },
+      // What each site serves: nothing until a publish, then the last one (#2656).
+      liveDeployment: async (_token, { siteId }) => host.live[siteId] ?? null,
       // Each upload is held until the test lets it finish or it is called off, which the host answers definitely.
       deployFiles: async (_token, { siteId, files, signal, onProgress }) => {
         host.files = files.length;
@@ -56,12 +58,14 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
+        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       },
       // A full site: the build of Netlify's own SvelteKit adapter, its server code among it.
       deployServer: async (_token, { siteId, kind, artifact }) => {
         host.server = { kind, provider: artifact.provider, entries: artifact.server.entries.length, serverFiles: artifact.server.files.length, assets: artifact.assets.files.map((f) => f.path) };
         host.deploys++;
+        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       }
     });
@@ -71,6 +75,7 @@ try {
       verifyToken: async () => ({ accounts: [account] }),
       listSites: async () => ({ accounts: [account], sites: [] }),
       createSite: async () => ({ ...sites[0], kind: 'pages' }),
+      liveDeployment: async () => null,
       deployFiles: async () => {
         throw new hook.HostingError('failed', 'Not in this test.');
       }
@@ -204,7 +209,8 @@ try {
   await dialog.waitFor({ state: 'hidden' });
 
   step('Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why');
-  await publishButton.click();
+  // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
+  await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   // Connected again: the steps below publish to Netlify.
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
@@ -273,7 +279,8 @@ try {
   writeFileSync(join(projectDir, 'src/env-names.json'), JSON.stringify(['HOST_KEY', 'LOCAL_KEY', 'MISSING_A', 'MISSING_B']));
   const DOTENV = 'LOCAL_KEY=from-this-computer-42\n';
   writeFileSync(join(projectDir, '.env'), DOTENV);
-  await publishButton.click();
+  // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
+  await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
   // Chosen with Netlify's own controls, for the full site (#2526): a Netlify site takes either way.

@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { HostingError, type DeployRequest, type HostingProviderAdapter, type HostingServerBuilder, type ServerDeployRequest } from '../../../src/main/hosting/provider';
-import { hostingDomainName, type HostingCapabilities, type HostingDnsRecord, type HostingDomain, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { hostingDomainName, type HostingCapabilities, type HostingDnsRecord, type HostingDomain, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 
 /** The token the fake host accepts. */
 export const FAKE_HOST_TOKEN = 'nfp_7Hq2Lx9Vb4Nc6Md8Kf1Jg3Ps5Rt';
@@ -95,13 +95,41 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     if (!site) throw new HostingError('not-found', 'The host has no such site.');
     return site;
   };
+  /** What each target serves now, by `accountId/kind/siteId` (#2656): a deployment the host confirmed, or one a test put there. */
+  const live = new Map<string, HostingLiveDeployment>();
+  /** Put `deployId` live at the target of `request`, as the host does once it confirms a deployment. */
+  const goLive = (request: { accountId: string; siteId: string }, site: HostingSite, deployId: string) =>
+    live.set(targetKey({ accountId: request.accountId, kind: site.kind, siteId: request.siteId }), { deployId, deployedAt: new Date().toISOString(), url: site.url });
+  /** What a test sets on the host for #2656, kept apart so the adapter's methods need not read the host itself. */
+  const liveReads: string[] = [];
+  const hooks: { duringLive: null | ((key: string) => Promise<void>); afterLive: null | ((deployId: string) => Promise<void>) } = { duringLive: null, afterLive: null };
   const host = {
     sites,
     deploys,
     servers,
     variables,
     domains,
+    live,
     targetKey,
+    /** Each target the host was asked what it serves, in order. */
+    liveReads,
+    /** Runs as the host is asked what a target serves: a test fails it, or changes what is live, here. */
+    get duringLive() {
+      return hooks.duringLive;
+    },
+    set duringLive(f: null | ((key: string) => Promise<void>)) {
+      hooks.duringLive = f;
+    },
+    /**
+     * Put a deployment made somewhere else live at the site with ID `siteId` (another publish, or a rollback at the
+     * host), in place of what it served: returns its ID.
+     */
+    deployElsewhere(siteId: string, deployId = `elsewhere_${live.size + 1}`, deployedAt = '2026-11-20T09:30:00.000Z'): string {
+      const site = sites.find((s) => s.id === siteId);
+      if (!site) throw new Error(`The fake host has no site ${siteId}.`);
+      live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId }), { deployId, deployedAt, url: site.url });
+      return deployId;
+    },
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
     envSets: [] as string[],
@@ -111,12 +139,6 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     duringCheck: null as null | ((signal: AbortSignal) => Promise<void>),
     /** Runs as an upload starts, before any file is read: a test holds or fails the upload here. */
     duringUpload: null as null | ((request: DeployRequest | ServerDeployRequest) => Promise<void>),
-    /** The deployment each target serves, by targetKey: the last one handed to it, unless a test puts another there. */
-    live: new Map<string, string | null>(),
-    /** How many times the host was asked which deployment a target serves. */
-    liveAsked: 0,
-    /** Runs as the host is asked which deployment a target serves: a test fails or holds the answer here. */
-    duringLive: null as null | ((signal?: AbortSignal) => Promise<void>),
     /** Runs as a variable is set or listed, before the host keeps it: a test fails or holds it here. */
     duringEnv: null as null | ((call: { name: string | null; value: string | null; signal?: AbortSignal }) => Promise<void>),
     /**
@@ -134,6 +156,13 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
       else if (!next.reason) throw new Error('A failed domain says why.');
       Object.assign(d, next);
       if (!next.reason) delete d.reason;
+    },
+    /** Runs once a deployment is live at the host, before the host answers: a test loses the answer here (#2656). */
+    get afterLive() {
+      return hooks.afterLive;
+    },
+    set afterLive(f: null | ((deployId: string) => Promise<void>)) {
+      hooks.afterLive = f;
     },
     adapter: {
       id: provider,
@@ -167,17 +196,20 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         const site = targetOf(request, null);
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
-        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true } : {}) });
+        await request.beforeLive?.();
+        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}) });
         const deployId = `dpl_${deploys.length + servers.length}`;
-        host.live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId: site.id }), deployId);
+        goLive(request, site, deployId);
+        await hooks.afterLive?.(deployId);
         return { deployId, url: site.url! };
       },
-      async liveDeployment(token, target, signal) {
+      async liveDeployment(token, target) {
         authorized(token);
-        host.liveAsked++;
-        await host.duringLive?.(signal);
+        const key = targetKey(target);
+        liveReads.push(key);
         targetOf(target, target.kind);
-        return host.live.get(targetKey(target)) ?? null;
+        await hooks.duringLive?.(key);
+        return live.get(key) ?? null;
       }
     } as HostingProviderAdapter
   };
@@ -193,6 +225,7 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
       const assets = await read(artifact.assets.files, request.signal, tick);
       const server = await read(artifact.server.files, request.signal, tick);
       const config = await read(artifact.config.files, request.signal, tick);
+      await request.beforeLive?.();
       servers.push({
         token,
         accountId: request.accountId,
@@ -204,7 +237,8 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         config: { dir: artifact.config.dir, files: config }
       });
       const deployId = `dpl_${deploys.length + servers.length}`;
-      host.live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId: site.id }), deployId);
+      goLive(request, site, deployId);
+      await hooks.afterLive?.(deployId);
       return { deployId, url: site.url! };
     };
     host.adapter.listEnv = async (token, target, names, signal) => {

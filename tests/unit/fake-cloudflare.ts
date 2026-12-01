@@ -47,8 +47,6 @@ export type FakeWorkerDomain = {
 export interface FakeProject {
   name: string;
   subdomain: string;
-  /** The deployment the project serves, when a test puts one there (a rollback): else its latest. */
-  canonical?: string | null;
 }
 
 /** One moment of a Pages custom domain, as Cloudflare reports it. */
@@ -110,6 +108,8 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     /** Assets kept, by key: their bytes and type. */
     assets: new Map<string, { bytes: Buffer; contentType: string }>(),
     deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[] }[],
+    /** A project's deployment rolled back to, by its name, in place of its last (#2656). */
+    canonical: new Map<string, string>(),
     /** The stages each deployment is said to be at, the first as it is made and one more each time it is asked after. */
     stages: [{ name: 'deploy', status: 'success' }] as { name: string; status: string }[],
     environment: 'production',
@@ -203,12 +203,20 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     const got = items.slice((p - 1) * per, p * per);
     return envelope(got, { page: p, per_page: per, count: got.length, total_count: items.length, ...(withPages ? { total_pages: Math.max(1, Math.ceil(items.length / per)) } : {}) });
   };
-  /** The deployment a project serves: the one a test put there, or its latest. */
-  const canonical = (p: FakeProject) => {
-    const id = p.canonical !== undefined ? p.canonical : (cf.deployments.filter((d) => d.project === p.name).at(-1)?.id ?? null);
-    return id ? { id, environment: 'production', latest_stage: { name: 'deploy', status: 'success' } } : null;
+  const project = (p: FakeProject) => {
+    // The deployment the project serves (#2656): its last one, unless a test rolled it back to another.
+    const last = cf.canonical.get(p.name) ?? cf.deployments.filter((d) => d.project === p.name).at(-1)?.id ?? null;
+    return {
+      id: `id-${p.name}`,
+      name: p.name,
+      subdomain: p.subdomain,
+      domains: [p.subdomain, `www.${p.name}.example`],
+      production_branch: 'main',
+      source: null,
+      created_on: '2026-11-01T00:00:00Z',
+      canonical_deployment: last && { id: last, environment: 'production', created_on: '2026-11-20T09:30:00Z', latest_stage: { name: 'deploy', status: 'success' } }
+    };
   };
-  const project = (p: FakeProject) => ({ id: `id-${p.name}`, name: p.name, subdomain: p.subdomain, domains: [p.subdomain, `www.${p.name}.example`], production_branch: 'main', source: null, created_on: '2026-11-01T00:00:00Z', canonical_deployment: canonical(p) });
   const polled = new Map<string, number>();
   const deployment = (id: string, stage: number) => ({
     id,

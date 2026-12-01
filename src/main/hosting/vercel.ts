@@ -26,7 +26,7 @@
  * word that it called the deployment off, makes it definite; anything short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, HostingUnreachable, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
@@ -518,6 +518,52 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       }
     },
 
+    async liveDeployment(token, target, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.projectGone);
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const project = encodeURIComponent(target.siteId);
+        const got = await api(token, withScope(`/v9/projects/${project}`, scope), signal);
+        // A paused project serves its visitors an error, whatever deployment it points at: not wholly the site (#2651).
+        const paused = isRecord(got) && got.paused === true;
+        // What visitors reach is what the project's production domains point at: a rollback in Vercel's dashboard
+        // points them at an earlier deployment, so each is asked, and they must agree.
+        const domains = (await pages(token, withScope(`/v9/projects/${project}/domains?production=true&redirects=false`, scope), 'domains', signal))
+          .flatMap((d) => (isRecord(d) && str(d.name) && !d.redirect && !d.gitBranch && d.verified !== false ? [(d.name as string).toLowerCase()] : []))
+          .filter((d) => !!domainUrl(d));
+        const ids = new Set<string>();
+        for (const domain of domains) {
+          let alias: unknown;
+          try {
+            alias = await api(token, withScope(`/v4/aliases/${encodeURIComponent(domain)}?projectId=${project}`, scope), signal);
+          } catch (e) {
+            // A domain not pointed at any deployment yet serves nothing of the project's.
+            if (e instanceof VercelHttpError && e.status === 404) continue;
+            throw e;
+          }
+          const id = isRecord(alias) ? (str(alias.deploymentId) ?? (isRecord(alias.deployment) ? str(alias.deployment.id) : null)) : null;
+          if (!id) throw new HostingError('failed', MESSAGES.unreadable);
+          ids.add(id);
+        }
+        // No domain it could ask about (a wildcard domain alone, or none yet): the project's production deployment.
+        if (!ids.size) {
+          const production = isRecord(got) && isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
+          const id = production ? str(production.id) : null;
+          if (!id) return null;
+          ids.add(id);
+          // Its address is one of its own aliases, never a domain found pointing nowhere.
+          domains.splice(0, domains.length, ...(Array.isArray(production!.alias) ? production!.alias.filter((d): d is string => typeof d === 'string' && !!domainUrl(d)) : []));
+        }
+        if (ids.size > 1) throw new HostingError('failed', 'The project’s domains at Vercel point at different deployments, so which one is live could not be told. Point them at one in the project’s settings at Vercel, then try again.');
+        const [deployId] = ids;
+        const d = await api(token, withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope), signal);
+        const created = isRecord(d) ? (typeof d.ready === 'number' ? d.ready : typeof d.createdAt === 'number' ? d.createdAt : null) : null;
+        return { deployId, deployedAt: created !== null && Number.isFinite(created) ? new Date(created).toISOString() : null, url: productionUrl(domains, null), ...(paused ? { whole: false as const } : {}) };
+      } catch (e) {
+        throw failure(e, token);
+      }
+    },
+
     async checkTarget(token, target, signal) {
       try {
         const scope = await scopeOf(token, target.accountId, signal, undefined, 1);
@@ -554,21 +600,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       put(artifact.server.dir, artifact.server.links ?? [], (p) => p.startsWith('functions/'));
       put(artifact.config.dir, artifact.config.files, (p) => !p.startsWith('static/'));
       const files = [...at.keys()];
-      return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
-    },
-
-    async liveDeployment(token, target, signal) {
-      // The deployment the project's production target points at, which a rollback at Vercel points elsewhere: asked once.
-      try {
-        const scope = await scopeOf(token, target.accountId, signal);
-        const got = await api(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), signal, { attempts: 1 });
-        // A paused project serves its visitors an error, whatever deployment it points at: not the site published.
-        if (!isRecord(got) || got.paused === true) return null;
-        const production = isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
-        return production && str(production.id) ? (production.id as string) : null;
-      } catch (e) {
-        throw failure(e, token);
-      }
+      return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress, beforeLive: request.beforeLive }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
     },
 
     async listEnv(token, target, names, signal) {
@@ -757,6 +789,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       for (let round = 1; !deployment; round++) {
         const track: Track = { sent: false };
         let missing: string[] | null = null;
+        // Each round can make the deployment, which goes live as it is made: the target is still what it was (#2656).
+        await request.beforeLive?.();
         try {
           const made = await call(token, withScope(create, scope), { ...base, method: 'POST', json: body, attempts: 1, once429: true, track });
           deployment = deploymentOf(made);
@@ -778,7 +812,10 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       request.onProgress?.(total, total);
 
       // 3. Follow it until it is ready and its production domains point at it.
-      return await follow(token, scope, project.name, deployment!, base, caller, how.full);
+      const made = deployment!;
+      return await follow(token, scope, project.name, made, base, caller, how.full).catch((e: unknown) => {
+        throw withDeployment(e, made.id);
+      });
     } finally {
       clearTimeout(timer);
     }

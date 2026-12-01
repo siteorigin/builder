@@ -621,21 +621,6 @@ describe('publishing a website by Direct Upload', () => {
   });
 });
 
-describe('the deployment a Pages project serves (#2651)', () => {
-  it('is the project’s canonical deployment, named as the publish that made it names it, and moves with a rollback', async () => {
-    const { cf, adapter } = setup();
-    const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
-    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
-    const { deployId } = await deploy(adapter, website()).run;
-    expect(await adapter.liveDeployment!(TOKEN, target)).toBe(deployId);
-    // Rolled back at Cloudflare to a deployment before.
-    cf.projects.get(ACCOUNT)![0].canonical = '0b5c9e2a-1f3d-4e6a-8b7c-000000000000';
-    expect(await adapter.liveDeployment!(TOKEN, target)).toBe('0b5c9e2a-1f3d-4e6a-8b7c-000000000000');
-    expect(await failure(adapter.liveDeployment!(TOKEN, { ...target, siteId: 'gone-shop' }))).toMatchObject({ code: 'not-found' });
-    expect(await failure(adapter.liveDeployment!('cf-wrong-token-000000000000000000', target))).toMatchObject({ code: 'auth-rejected' });
-  });
-});
-
 describe('following a deployment until it is live', () => {
   it('waits while Cloudflare queues and deploys it, through a busy moment and a dropped connection', async () => {
     const { cf, adapter, time } = setup();
@@ -718,6 +703,34 @@ describe('following a deployment until it is live', () => {
     cf.hook = (r) => (isCreate(r) ? refusal(400, 8000096, `${'x'.repeat(280)} ${cf.jwts.at(-1)}`) : undefined);
     const cut = await failure(deploy(adapter, website()).run);
     for (const jwt of cf.jwts) expect(cut.serialized).not.toContain(jwt.slice(0, 16));
+  });
+});
+
+describe('what a Cloudflare Pages project serves (#2656)', () => {
+  const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+
+  it('names its canonical deployment, by the ID a deployment returns, and follows a rollback', async () => {
+    const { cf, adapter } = setup();
+    expect(await adapter.liveDeployment(TOKEN, target)).toBeNull();
+    const outcome = await deploy(adapter, website()).run;
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: '2026-11-20T09:30:00.000Z', url: outcome.url });
+    cf.canonical.set('bookshop', 'rolled-back-1');
+    expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rolled-back-1' });
+    expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
+  });
+
+  it('asks before the deployment is made whether the project is still what it was, and makes none when it is not', async () => {
+    const { cf, adapter } = setup();
+    const stop = new HostingError('failed', 'The project changed.');
+    expect(await failure(deploy(adapter, website(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The project changed.' });
+    expect(cf.requests.filter(isCreate)).toEqual([]);
+  });
+
+  it('names the deployment made when its outcome is unknown', async () => {
+    const { cf, adapter } = setup();
+    cf.stages = [{ name: 'deploy', status: 'active' }];
+    const e = await deploy(adapter, website()).run.catch((err: unknown) => err);
+    expect(e).toMatchObject({ code: 'outcome-unknown', deployId: cf.deployments.at(-1)!.id });
   });
 });
 

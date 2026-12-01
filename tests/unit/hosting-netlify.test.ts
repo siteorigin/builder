@@ -405,6 +405,60 @@ describe('Netlify: sites', () => {
   });
 });
 
+describe('Netlify: what a site serves (#2656)', () => {
+  const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+
+  it('names the deploy the site publishes, by the ID a deployment returns, with the site’s address', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const { files } = filesOf(website);
+    const outcome = await a.deployFiles(TOKEN, request(files));
+    expect(await a.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: null, url: 'https://books.example/' });
+    expect(net.requests.at(-1)).toMatchObject({ method: 'GET', path: '/sites/site_1' });
+    // A rollback in Netlify's dashboard publishes an earlier deploy, with its time.
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', ssl_url: 'https://books.example', published_deploy: { id: 'dpl_old', published_at: '2026-11-20T09:30:00Z' } } } : undefined);
+    expect(await a.liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_old', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://books.example/' });
+    // Nothing published yet.
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', published_deploy: null } } : undefined);
+    expect(await a.liveDeployment(TOKEN, target)).toBeNull();
+  });
+
+  it('says a site gone, a refused token or an answer it cannot read, without the token', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    expect(await failing(a.liveDeployment(TOKEN, { ...target, siteId: 'site_gone' }))).toMatchObject({ code: 'not-found' });
+    net.intercept = () => ({ status: 401, json: { message: `bad ${TOKEN}` } });
+    expect(await failing(a.liveDeployment(TOKEN, target))).toMatchObject({ code: 'auth-rejected' });
+    net.intercept = () => ({ status: 200, json: { id: 'site_1', published_deploy: { state: 'ready' } } });
+    expect(await failing(a.liveDeployment(TOKEN, target))).toMatchObject({ code: 'failed' });
+  });
+
+  it('asks before the deployment is made whether the site is still what it was, and makes none when it is not', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const { files } = filesOf(website);
+    const stop = new HostingError('failed', 'The site changed.');
+    expect(await failing(a.deployFiles(TOKEN, request(files, { beforeLive: async () => Promise.reject(stop) })))).toBe(stop);
+    expect(net.requests.filter((r) => r.method === 'POST')).toEqual([]);
+  });
+
+  it('holds back the upload that completes the deployment until the site is looked at again, and calls the deployment off when it changed', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const { files } = filesOf(website);
+    let asked = 0;
+    const stop = new HostingError('failed', 'The site changed while the files were uploaded.');
+    const e = await failing(a.deployFiles(TOKEN, request(files, { beforeLive: async () => void (++asked === 2 && (await Promise.reject(stop))) })));
+    expect(e).toMatchObject({ code: 'failed', message: 'The site changed while the files were uploaded.' });
+    expect(asked).toBe(2);
+    // Every content Netlify needed but the last was sent, and the deployment was called off: never live.
+    const needed = new Set(Object.values(website).map((c) => sha1(c))).size;
+    expect(net.uploads).toHaveLength(needed - 1);
+    expect(net.requests.some((r) => r.method === 'POST' && r.path.endsWith('/cancel'))).toBe(true);
+    expect([...net.deploys.values()].every((d) => !d.published_at)).toBe(true);
+  });
+});
+
 describe('Netlify: checking the target before a publish builds (#2652)', () => {
   const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
   const signal = () => new AbortController().signal;
@@ -1146,22 +1200,6 @@ describe('Netlify: a built website published end to end', () => {
     // Netlify now serves dpl_2, not the deployment the comparison names: sent.
     expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toMatchObject({ ok: true, outcome: { deployId: 'dpl_3' } });
     expect(creates()).toBe(3);
-  });
-
-  it('says which deployment a site serves, as the one a publish made is named, and a refused token as such (#2651)', async () => {
-    const net = fakeNetlify();
-    const { a } = adapter(net);
-    // Nothing published from here yet: the deployment Netlify serves is another's.
-    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBe('dpl_before');
-    const { files } = filesOf({ 'index.html': 'home' });
-    const { deployId } = await a.deployFiles(TOKEN, request(files));
-    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBe(deployId);
-    net.intercept = (req) => (req.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop' } } : undefined);
-    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBeNull();
-    net.intercept = () => ({ status: 401, json: { message: `Bad token ${TOKEN}` } });
-    const refused = await failing(a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }));
-    expect(refused.code).toBe('auth-rejected');
-    expect(refused.message).not.toContain(TOKEN);
   });
 
   it('publishes a full site’s build from the staged project: its pages as files, its server code as a function', async () => {

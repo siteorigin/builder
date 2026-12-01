@@ -2354,6 +2354,12 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
     redirects:
       'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there: leave the Vercel project’s Output Directory unset. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
     caching: 'For Vercel, the same rule is in the `headers` of `vercel.json`, beside `package.json`, whether or not the site keeps old addresses. Vercel reads that file from the root of what you deploy: when Vercel builds this project, it is already there; when you deploy `build/` by itself, copy `vercel.json` into `build/` after each build (`npm run build` does not); if the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its paths already include the sub-folder).'
+  },
+  apache: {
+    notFound: 'Apache and LiteSpeed (the usual cPanel hosting) show it through `.htaccess`, which sets it as the 404 error document,',
+    redirects:
+      'The rules are in `static/.htaccess`, written for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document. The build copies the file to `build/.htaccess`: upload it with the rest of `build/` into the folder the website is served from (usually `public_html`, or the sub-folder the site is in, since its addresses already include the sub-folder). Its name starts with a dot, so FTP programs and cPanel’s File Manager hide it unless you turn on hidden files. If the folder already has an `.htaccess`, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old `index.php` there (left by a WordPress site, say): Apache serves it ahead of `index.html`. A rule `.htaccess` can’t hold (an escaped slash or a quote in its address) is left out, and the export names it. For rules written for another host, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
+    caching: 'SiteOrigin Builder writes no caching rule for Apache and LiteSpeed: give `_app/immutable/` (with the sub-folder in front when the site is in one) that header with mod_headers, in the host’s own settings or a `.htaccess` of its own in that folder.'
   }
 };
 
@@ -2395,13 +2401,13 @@ ${README_HOSTS[host].redirects}
 
 ### Caching
 
-The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. \`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching} Other hosts read neither file: give \`_app/immutable/\` (with the sub-folder in front when the site is in one) that header in the host's own settings. Every other file keeps the host's own caching, since its address stays the same when it changes.
+The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. ${host === 'apache' ? `Browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching}` : `\`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching} Other hosts read neither file: give \`_app/immutable/\` (with the sub-folder in front when the site is in one) that header in the host's own settings.`} Every other file keeps the host's own caching, since its address stays the same when it changes.
 
 `}## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
-- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and \`_redirects\`'}.${node ? '' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above).'}
+- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node || host === 'apache' ? '' : ' and \`_redirects\`'}.${node ? '' : host === 'apache' ? ' It always holds \`.htaccess\`, the not-found page and redirect rules Apache and LiteSpeed read (see Redirects above).' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above).'}
 - \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
 
 Files generated by SiteOrigin Builder start with a comment. If you edit them by hand, SiteOrigin Builder keeps your version and asks before regenerating them.
@@ -3365,7 +3371,23 @@ export function notFoundHostNote(base: string, host: RedirectHost, sections: str
   const under = sections.map((route) => `${base}${route.replace(/\/$/, '')}/…`).join(', ');
   const language = sections.length ? ` At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.` : '';
   const root = base ? rootPlacementNote(base, host, rootFiles) : '';
-  return `${note}${language}${root ? ` ${root}` : ''}`;
+  const cpanel = host === 'apache' ? ` ${cpanelNote(base)}` : '';
+  return `${note}${language}${root ? ` ${root}` : ''}${cpanel}`;
+}
+
+/**
+ * How a website whose rules are written for Apache goes onto cPanel hosting (#2643): its files into the document root
+ * (or the site's sub-folder there), .htaccess with them, and nothing left that Apache serves ahead of its home page.
+ */
+function cpanelNote(base: string): string {
+  let folder = base;
+  try {
+    folder = decodeURI(base);
+  } catch {
+    // An address that is not valid UTF-8 is shown as it is written.
+  }
+  const into = base ? `the ${folder.slice(1)} folder of the domain’s document root (public_html${folder}/ for the account’s main domain)` : 'the domain’s document root, usually public_html';
+  return `On cPanel hosting, upload the website’s files (what is inside the exported folder or ZIP file, not the folder itself) into ${into}. Its .htaccess is hidden: in cPanel’s File Manager, turn on Show Hidden Files (under Settings) so it goes too. If that folder already has an .htaccess, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old index.php there (left by a WordPress site, say), since Apache serves it ahead of index.html. Keep the .well-known and cgi-bin folders, which the host uses.`;
 }
 
 /** The files at the top of a built website that are read only at the root of what the host publishes, or of the domain (#2291). */
@@ -3382,7 +3404,8 @@ export function rootOnlyFiles(out: string): string[] {
  * already name the sub-path, so they work once moved or merged there.
  */
 function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
-  const rules = files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
+  // Apache reads .htaccess in the folder the website is in, so it needs no moving.
+  const rules = host === 'apache' ? [] : files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
   const parts: string[] = [];
   const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
   if (host === 'vercel' && rules.length)
@@ -3401,6 +3424,7 @@ function notFoundPlacementNote(base: string, host: RedirectHost): string {
   const path = notFoundPath(base);
   const page = `Addresses your site does not have show its not-found page, ${NOT_FOUND_FILE}.`;
   const errorDocument = `set the 404 error document to ${path} (on Apache: ErrorDocument 404 ${path})`;
+  if (host === 'apache') return `${page} The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 ${path}).`;
   const named = host === 'netlify' ? 'Netlify' : host === 'vercel' ? 'Vercel' : null;
   // The hosts find 404.html on their own only at the root they publish: under a sub-path, the author has to point them at it.
   if (base) {

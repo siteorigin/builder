@@ -24,7 +24,7 @@
  */
 import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, type HostingAccount, type HostingDomain, type HostingSite } from '@shared/hosting';
-import { HostingError, HostingUnreachable, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
@@ -567,6 +567,22 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
     },
 
+    async liveDeployment(token, target, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      try {
+        const site = await api(token, `/sites/${encodeURIComponent(target.siteId)}`, signal);
+        if (!isRecord(site)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
+        // The deploy the site serves: a rollback in Netlify's dashboard publishes an earlier one, and this names it.
+        const live = isRecord(site.published_deploy) ? site.published_deploy : null;
+        if (!live) return null;
+        if (!str(live.id)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
+        const at = [live.published_at, live.updated_at, live.created_at].find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined;
+        return { deployId: live.id as string, deployedAt: at ? new Date(at).toISOString() : null, url: httpsUrl(site.ssl_url) ?? httpsUrl(site.url) };
+      } catch (e) {
+        throw failure(e);
+      }
+    },
+
     async checkTarget(token, target, signal) {
       let site: unknown;
       try {
@@ -601,17 +617,6 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
       const { artifact: _artifact, kind: _kind, ...rest } = request;
       return deploy(token, { ...rest, files: payload.files }, payload.functions);
-    },
-
-    async liveDeployment(token, target, signal) {
-      // The deploy the site serves (its published deploy), as the deploy made by a publish is named: asked once.
-      try {
-        const site = await api(token, `/sites/${encodeURIComponent(target.siteId)}`, signal, { attempts: 1 });
-        const live = isRecord(site) && isRecord(site.published_deploy) ? site.published_deploy : null;
-        return live && str(live.id) ? (live.id as string) : null;
-      } catch (e) {
-        throw failure(e);
-      }
     },
 
     async listEnv(token, target, names, signal) {
@@ -866,6 +871,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       const withFunctions = functions.length
         ? { functions: Object.fromEntries(functions.map((fn) => [fn.name, fn.sha256])), functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config])) }
         : {};
+      // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it
+      // was (#2656).
+      await request.beforeLive?.();
       const track: Track = { sent: false, ambiguous: false };
       let deployment: Deploy | null;
       try {
@@ -886,7 +894,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         throw unknownOutcome();
       }
       if (!deployment) throw unknownOutcome();
-      return await follow(token, request, functions, deployment, base);
+      const made = deployment;
+      return await follow(token, request, functions, made, base).catch((e: unknown) => {
+        throw withDeployment(e, made.id);
+      });
     } finally {
       clearTimeout(timer);
     }
@@ -949,6 +960,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       request.onProgress?.(done, total);
       let failed: unknown = null;
       let next = 0;
+      /** Held back until the site is looked at again: the upload that completes the deployment. */
+      const last = request.beforeLive ? (queue.pop() ?? null) : null;
       const worker = async () => {
         while (failed === null && !base.signal.aborted && next < queue.length) {
           const item = queue[next++]!;
@@ -985,6 +998,20 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
       if (failed !== null) throw failed;
       if (base.signal.aborted && !confirmed(current)) throw new Stopped(stoppedBy(base.signal));
+      // The last upload Netlify needs puts the deployment live: the site is still what it was before it is sent (#2656).
+      if (last) {
+        try {
+          await request.beforeLive?.();
+        } catch (e) {
+          // Never sent: the deployment cannot go live, and is called off at Netlify.
+          await settle(token, siteId, deployId, e, true, null).catch(() => undefined);
+          throw new Final(e instanceof HostingError && e.code === 'cancelled' ? 'cancelled' : 'failed', e instanceof Error ? e.message : 'The site changed at Netlify, so nothing was published.');
+        }
+        queue.push(last);
+        await worker();
+        if (failed !== null) throw failed;
+        if (base.signal.aborted && !confirmed(current)) throw new Stopped(stoppedBy(base.signal));
+      }
 
       // 4. Wait until it is ready, and is what the site serves.
       while (current.state !== 'ready') {

@@ -82,6 +82,51 @@ describe('checking a full site at the host', () => {
     expect(smokeMessage(failed)).toContain('/venue/ answered with another page instead of the holding page');
   });
 
+  it('expects HTTP 503 with Retry-After and the holding page at every address of a site in Maintenance whose host sends it (#2617)', async () => {
+    const unavailable = () => new Response('<!doctype html><section class="so-holding svelte-1x2y3z">', { status: 503, headers: { 'content-type': 'text/html', 'retry-after': '3600' } });
+    const held = holdingState(publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'maintenance' }]).state));
+    const at = site(() => unavailable());
+    const smoke = await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [HELLO], unavailable: true, signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    // The endpoint answers 503 like every address, so it is not asked.
+    expect(smoke).toEqual({
+      status: 'passed',
+      checks: [
+        { kind: 'page', result: 'passed', path: '/venue/' },
+        { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+        { kind: 'redirect', result: 'skipped' },
+        { kind: 'endpoint', result: 'skipped' }
+      ]
+    });
+    expect(at.requests).toHaveLength(2);
+    // The holding page answered 200 at Home and 404 elsewhere tells search engines nothing: both fail.
+    const ok = site((path) => (path === '/venue/' ? new Response('<!doctype html><section class="so-holding">', { status: 200, headers: { 'content-type': 'text/html' } }) : new Response('', { status: 404 })));
+    const failed = await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: ok.fetch, ...fast });
+    expect(failed.checks.slice(0, 2)).toEqual([
+      { kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 200' },
+      { kind: 'not-found', result: 'failed', path: expect.any(String), answer: 'HTTP 404' }
+    ]);
+    expect(smokeMessage(failed, true)).toContain('/venue/ answered HTTP 200 instead of HTTP 503 with Retry-After and the holding page; an address the site does not have answered HTTP 404 instead of HTTP 503 with Retry-After and the holding page');
+    // A host's own 503 without Retry-After, or without the holding page, is no Maintenance answer either.
+    const bare = site((path) => (path === '/venue/' ? new Response('<section class="so-holding">', { status: 503 }) : new Response('Service Unavailable', { status: 503, headers: { 'retry-after': '120', 'content-type': 'text/html' } })));
+    const wrong = await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: bare.fetch, ...fast });
+    expect(wrong.checks.slice(0, 2).map((c) => c.answer)).toEqual(['HTTP 503 without Retry-After', 'HTTP 503 without the holding page']);
+    // Coming soon, or a host that cannot send it, keeps the holding page's 200 and the not-found page's 404.
+    const soon = holdingState(publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'coming-soon' }]).state));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: soon, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: ok.fetch, ...fast })).status).toBe('passed');
+    expect((await smokeCheck({ url: 'https://harbour.vercel.app/', live: held, endpoints: [], signal: new AbortController().signal, fetch: ok.fetch, ...fast })).status).toBe('passed');
+    // A 503 that is no page, or names the class only in another attribute, is not the holding page.
+    const text = site(() => new Response('<p data-class="so-holding">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/plain' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: text.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without a page');
+    const attr = site(() => new Response('<p data-class="so-holding">', { status: 503, headers: { 'retry-after': 'Wed, 02 Dec 2026 07:28:00 GMT', 'content-type': 'text/html' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: attr.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without the holding page');
+    const lookalike = site(() => new Response('<p class="x-so-holding-other">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/plain; note="text/html"' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: lookalike.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without a page');
+    const near = site(() => new Response('<p class="x-so-holding-other">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/html; charset=utf-8' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: near.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without the holding page');
+    const loose = site(() => new Response('<section class="so-holding">', { status: 503, headers: { 'retry-after': '2026-12-02', 'content-type': 'text/html' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: loose.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without Retry-After');
+  });
+
   it('asks again while a fresh deployment is not reachable yet, within its budget', async () => {
     const at = site((path, n) => (path === '/venue/' && n < 3 ? new Response('', { status: n === 1 ? 404 : 503 }) : undefined));
     const smoke = await smokeCheck({ url: 'https://harbour.workers.dev/', live: live(), endpoints: [], signal: new AbortController().signal, fetch: at.fetch, budgetMs: 5_000, backoffMs: [1] });
@@ -169,8 +214,11 @@ describe('checking a full site at the host', () => {
     const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 502' }] };
     expect(receiptOk({ ...receipt, smoke })).toBe(true);
     expect(receiptOk(receipt)).toBe(true);
-    // The digest of what it uploaded (#2651): a SHA-256 in lowercase hex, and nothing else.
-    for (const digest of [undefined, '', 'A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, 42]) expect(receiptOk({ ...receipt, digest })).toBe(false);
+    // The digest of what it uploaded (#2651): a SHA-256 in lowercase hex, and nothing else; or none, as Check what's
+    // live records a publish (#2656).
+    for (const digest of ['', 'A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, 42, null]) expect(receiptOk({ ...receipt, digest })).toBe(false);
+    const { digest: _digest, ...undigested } = receipt;
+    expect(receiptOk(undigested)).toBe(true);
     expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);

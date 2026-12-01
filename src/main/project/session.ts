@@ -64,7 +64,7 @@ import { isAppCodePath } from '@shared/code-workspace';
 import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, sideChanges, stepChanges, type DocVersions } from './turn-review';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
-import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
 import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } from './run-files';
@@ -130,13 +130,15 @@ const OBSOLETE_DISCOVERY_REASON = 'This file for AI agents was edited outside Si
 const publishesWords = (path: string) => isDiscoveryPath(path) || isRssPath(path);
 const OBSOLETE_FEED_REASON = 'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
 /** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
-const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE;
+const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE || path === HTACCESS_FILE;
 const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
 const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
 /** vercel.json, once the site's host is no longer Vercel: it holds Vercel's caching rule as well as any redirects. */
 const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website is no longer published on Vercel, so Vercel would still follow its rules if the site went back there, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** .htaccess, once the site's host is no longer Apache: it holds the not-found page as well as any redirects (#2643). */
+const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website is no longer published on Apache, so another host would serve it as a public file, and Apache would still follow its rules if the site went back there. Restore it to remove it (your version is kept as a copy), or rename it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
@@ -3737,7 +3739,7 @@ export class ProjectSession extends EventEmitter {
         // or moved away.
         nextFiles[path] = prev[path] ?? inflight[path];
         // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
       }
     }
     await this.writeManifest(nextFiles);

@@ -206,7 +206,7 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
   }
 }
 /** The File menu's commands that open or act on a project of this computer's: a guest leaves the session first. */
-export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'publish', 'export', 'join-live']);
+export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'publish', 'publish-changes', 'export', 'join-live']);
 
 /**
  * The project revision a page the canvas starts loading now will show. Locally the editor's own: its preview serves

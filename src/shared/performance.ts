@@ -402,7 +402,7 @@ export function unmeasuredPage(route: string, title: string, detail: string): Pa
 }
 
 /** The hosts' names, as the report says them. */
-export const HOST_NAMES: Readonly<Record<RedirectHost, string>> = { cloudflare: 'Cloudflare Pages', netlify: 'Netlify', vercel: 'Vercel' };
+export const HOST_NAMES: Readonly<Record<RedirectHost, string>> = { cloudflare: 'Cloudflare Pages', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache' };
 
 /** The rule the report suggests for the website's hashed files. */
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
@@ -415,7 +415,7 @@ export function cacheFinding(cache: CachePolicy): PerformanceFinding | null {
     return {
       code: 'PERF_CACHE_NO_RULE',
       severity: 'info',
-      message: `No caching rule the website sets covers its hashed scripts and styles (/_app/immutable/)${cache.path ? `, such as ${cache.path}` : ''}, so ${host} uses its default for them, which has browsers check each one again on every visit. ${advice} ${cache.host === 'vercel' ? 'Vercel reads it from vercel.json.' : `${host} reads it from a _headers file in the project's static folder.`}`
+      message: `No caching rule the website sets covers its hashed scripts and styles (/_app/immutable/)${cache.path ? `, such as ${cache.path}` : ''}, so ${host} uses its default for them, which has browsers check each one again on every visit. ${advice} ${cache.host === 'vercel' ? 'Vercel reads it from vercel.json.' : cache.host === 'apache' ? 'Apache and LiteSpeed take it from a mod_headers rule, set in the host’s own settings or a .htaccess file.' : `${host} reads it from a _headers file in the project's static folder.`}`
     };
   if (cache.status === 'short')
     return { code: 'PERF_CACHE_SHORT', severity: 'info', message: `${cache.file} gives the website's hashed scripts and styles "Cache-Control: ${cache.value}", which keeps them for less than a year. ${advice}` };

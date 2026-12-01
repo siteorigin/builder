@@ -15,6 +15,7 @@ import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
 import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
+import { newPageAt } from '@shared/page-tree';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@engine/apply';
 import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RICH_CHARS, normalizeProp } from '@engine/values';
@@ -1922,7 +1923,14 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
         x.page.after = after;
         list.splice(list.indexOf(after) + 1, 0, x.page.pageId);
         after = x.page.pageId;
-      } else list.push(x.page.pageId);
+      } else {
+        // Named to follow no page, it is listed as the engine lists it (#2693): at the end of the section of the page
+        // above its address, of those here and those made before it, so the pages named after it land where planned.
+        const made = list.filter((id) => !state.pages[id]).map((id) => ({ id, route: routeOf(id) }));
+        const at = newPageAt([...Object.values(state.pages), ...made], list, x.page.route);
+        if (at >= 0) list.splice(at, 0, x.page.pageId);
+        else list.push(x.page.pageId);
+      }
       out.push(x.page);
       for (const child of [...(children.get(x.p.key) ?? [])].reverse()) stack.push(child);
     }

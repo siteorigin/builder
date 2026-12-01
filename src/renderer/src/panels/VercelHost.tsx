@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import type { HostingAccount, HostingSite } from '@shared/hosting';
+import { sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
@@ -39,6 +39,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const [name, setName] = useState<string | null>(null);
   // Each listing's number: an answer to one asked before a later one, or before disconnecting, is dropped.
   const reads = useRef(0);
+  /** The connection each site shown was listed or made with, by account and site: the one it publishes with once chosen. */
+  const rowsWith = useRef(new Map<string, string>());
   const working = useRef(false);
   // False once this panel goes (another host chosen, the dialog closed, another project): nothing more is asked.
   const mounted = useRef(true);
@@ -58,7 +60,10 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     const r = await api.project.hostingListSites('vercel').catch(() => null);
     if (n !== reads.current || !mounted.current) return;
     setLoading(false);
-    if (r?.ok) setListed({ accounts: r.accounts, sites: r.sites });
+    if (r?.ok) {
+      rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
+      setListed({ accounts: r.accounts, sites: r.sites });
+    }
     else setProblem({ at: 'list', message: r?.message || 'Your Vercel projects could not be listed.' });
   }, []);
 
@@ -138,14 +143,16 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const bind = async (site: HostingSite): Promise<string | null> => {
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
-    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode });
-    return r.ok ? null : r.message;
+    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode, ...withConnection(rowsWith.current.get(`${site.accountId} ${site.id}`)) });
+    // A project serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+    return r.ok || r.code === 'live-elsewhere' ? null : r.message;
   };
 
   const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts[0]) : undefined;
   const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId);
-  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode;
+  // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
+  const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${project.accountId} ${project.id}`));
   const missing = !!listed && !!binding && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
   const typed = name ?? vercelProjectName(siteName);
   const off = disabled || !!work;
@@ -157,6 +164,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     void run('create', async () => {
       const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site');
       if (!r.ok) return r.message;
+      rowsWith.current.set(`${r.site.accountId} ${r.site.id}`, r.connectionId);
       if (mounted.current) {
         // Listed and picked whether or not it can be chosen, so choosing it again needs no second project. A listing
         // still on its way may have been read before it was made, so it is dropped.

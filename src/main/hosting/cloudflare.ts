@@ -25,7 +25,7 @@
  */
 import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -299,22 +299,6 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return siteOf(o.accountId, project);
   }
 
-  /**
-   * The deployment the target serves now: a Pages project's canonical deployment (its production one, which a rollback
-   * at Cloudflare changes), or a Worker's (cloudflare-workers.ts). Asked once.
-   */
-  async function liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
-    if (target.kind === 'worker') return workers.liveDeployment(token, target, signal);
-    if (target.kind !== 'pages') return null;
-    try {
-      const { result } = await call<unknown>(projectPath(target.accountId, target.siteId), { auth: token, signal });
-      const live = isObject(result) ? deploymentOf(result.canonical_deployment) : null;
-      return live?.id ?? null;
-    } catch (e) {
-      throw hostingErrorOf(e, 'read Cloudflare Pages projects', 'Cloudflare has no such Pages project in this account.');
-    }
-  }
-
   async function deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome> {
     const { signal, files } = request;
     const total = files.length;
@@ -472,6 +456,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
+    // The deployment goes live as it is made: the project is still what it was (#2656).
+    await request.beforeLive?.();
 
     let deployment: PagesDeployment | null;
     try {
@@ -485,7 +471,16 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     }
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     progress(total);
+    try {
+      return await follow(token, path, project, deployment, signal);
+    } catch (e) {
+      throw withDeployment(e, deployment.id);
+    }
+  }
 
+  /** A deployment Cloudflare made, followed until it says it is live, or that it is not. */
+  async function follow(token: string, path: string, project: PagesProject, made: PagesDeployment, signal: AbortSignal): Promise<DeployOutcome> {
+    let deployment = made;
     // 5. Followed until Cloudflare says it is live, or that it is not.
     const deadline = now() + DEPLOY_WAIT_MS;
     let wait = POLL_MS;
@@ -522,6 +517,30 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return { deployId: deployment.id, url };
   }
 
+  /**
+   * The deployment a Pages project serves (#2656): its canonical deployment, which a rollback in Cloudflare's dashboard
+   * moves to the earlier one; a Worker's is its own (cloudflare-workers.ts).
+   */
+  async function liveDeployment(token: string, target: { accountId: string; kind: HostingTargetKind; siteId: string }, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
+    if (target.kind === 'worker') return workers.liveDeployment(token, target.accountId, target.siteId, signal);
+    if (target.kind !== 'pages') throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
+    const notFound = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another.';
+    let raw: unknown;
+    try {
+      raw = (await retried<unknown>(projectPath(target.accountId, target.siteId), { auth: token, signal })).result;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Pages projects', notFound);
+    }
+    const project = projectOf(raw);
+    if (!project || project.name !== target.siteId || !isObject(raw)) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+    if (raw.canonical_deployment === null || raw.canonical_deployment === undefined) return null;
+    const d = deploymentOf(raw.canonical_deployment);
+    if (!d) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+    const c = raw.canonical_deployment as Record<string, unknown>;
+    const at = [c.modified_on, c.created_on].find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined;
+    return { deployId: d.id, deployedAt: at ? new Date(at).toISOString() : null, url: siteUrl(project.subdomain) };
+  }
+
   return {
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
@@ -532,6 +551,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     verifyToken,
     listSites,
     createSite,
+    liveDeployment,
     deployFiles,
     deployServer: workers.deployServer,
     readProductionUrl,
@@ -542,7 +562,6 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
     listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
     getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
-    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal),
-    liveDeployment
+    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal)
   };
 }
