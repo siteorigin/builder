@@ -176,18 +176,18 @@ export function findEntry(state: ProjectState, entryId: string): { collection: C
  */
 export function orderedEntries(collection: Collection): EntryDoc[] {
   const all = Object.values(collection.entries);
-  // Each entry's date and ID read once, and compared as they are: a sort compares each entry many times over. A
-  // damaged entry (written by hand) is compared as it always was.
+  // Each entry's date and ID read once and normalised so missing or non-string dates sort deterministically. A
+  // damaged non-object entry (written by hand) is compared as it always was.
   const byDate = all.every((e) => e && typeof e === 'object')
     ? all
-        .map((entry) => ({ entry, at: entry.publishedAt, id: entry.id }))
+        .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', id: typeof entry.id === 'string' ? entry.id : '' }))
         .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map((k) => k.entry)
     : all.sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const order = collection.settings.entryOrder;
   if (!Array.isArray(order)) return byDate;
-  // Each entry once, where the order first lists it (a hand-edited order may repeat one).
-  const listed = [...new Set(order)].filter((id) => Object.hasOwn(collection.entries, id)).map((id) => collection.entries[id]);
+  // Each entry once, where the order first lists it (a hand-edited order may repeat or drop entries).
+  const listed = [...new Set(order)].filter((id): id is string => typeof id === 'string' && Object.hasOwn(collection.entries, id)).map((id) => collection.entries[id]);
   const seen = new Set(listed);
   return [...listed, ...byDate.filter((e) => !seen.has(e))];
 }

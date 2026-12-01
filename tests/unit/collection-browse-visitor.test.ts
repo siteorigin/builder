@@ -719,4 +719,38 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.close();
     }
   });
+
+  it('keeps saved entryOrder on the initial page, under active filters in Default order, and after clearing (#2835)', async () => {
+    const reordered = applyOperations(site(), [
+      {
+        type: 'entry.reorder',
+        collectionId: 'homes',
+        entryIds: ['en_cliff', 'en_dune', 'en_harbour', 'en_cafe', 'en_orchard', 'en_reef', 'en_quay']
+      }
+    ]).state;
+    const files = generateProject(publishedState(reordered));
+    const [orderedSsr, orderedChunks] = await Promise.all([serverRender(files), bundle(files)]);
+    const { page, problems, loads } = await open({ built: { ssr: orderedSsr, chunks: orderedChunks } });
+    try {
+      // Initial first page renders cards in saved entryOrder (not newest-first date or ID order).
+      await expect(titles(page)).resolves.toEqual(['Cliff Cottage', 'Dune House', 'Harbour Loft']);
+      expect(loads()).toBe(0);
+
+      // Active filter with Sort left on Default order loads the browse index and preserves entryOrder across pages.
+      const search = page.getByRole('search', { name: 'Browse Homes' });
+      await search.getByRole('group', { name: 'Region' }).getByRole('checkbox', { name: 'North Coast' }).check();
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      await expect(titles(page)).resolves.toEqual(['Cliff Cottage', 'Dune House', 'Café Corner']);
+      await page.getByRole('button', { name: /Show more/ }).click();
+      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage', 'Dune House', 'Café Corner', 'Reef View']);
+      expect(loads()).toBe(1);
+
+      // Clearing all controls returns to the static first page in entryOrder.
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage', 'Dune House', 'Harbour Loft']);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });

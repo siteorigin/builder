@@ -16,7 +16,7 @@ import { generateLayout, generateProject, pageFile, publishedState, resolveInsta
 import { pageLinks } from '@generator/archive';
 import { GenerationCache } from '@generator/cache';
 import { archivePages } from '@shared/archives';
-import { entryQuery, entryRows, termsNamed } from '@shared/entry-feed';
+import { entryQuery, entryRows, publishedEntries, termsNamed } from '@shared/entry-feed';
 import { withheldRoutes } from '../../src/main/export';
 import { upsertToolSchema } from '@agent/macros';
 import { retrieveExamples } from '@agent/examples';
@@ -54,14 +54,14 @@ const post = (entryId: string, title: string, publishedAt: string, extra: Record
   ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, draft: false, body: [`${title}.`], ...extra }) as EditOperation;
 
 /**
- * A studio blog: five published posts across two categories (one with a picture, one backdated before the rest), a
- * newer draft, and the editorial order set the other way round from the dates.
+ * A studio blog: five published posts across two categories (one with a picture, one backdated before the rest) and a
+ * newer draft, with no manual entry order so default chronology applies.
  */
 function blog(): ProjectState {
   const start = createStarterState('business', 'Riverside Studio', false);
   start.site.language = 'en-GB';
   start.assets.assets[PHOTO.id] = PHOTO;
-  let s = run(
+  return run(
     start,
     { type: 'site.update', baseUrl: 'https://example.com' },
     {
@@ -76,10 +76,6 @@ function blog(): ProjectState {
     post('en_first', 'Hello', '2026-01-05', { terms: { categories: ['news'] } }),
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret plans', publishedAt: '2026-05-01', body: ['Not yet.'], terms: { categories: ['events'] } } as EditOperation
   );
-  // An editorial order oldest first: feeds and archives still go newest first by date.
-  s = structuredClone(s);
-  s.collections.posts.settings.entryOrder = ['en_first', 'en_wheel', 'en_open', 'en_glaze', 'en_kiln', 'en_secret'];
-  return s;
 }
 
 /** A feed placed on Home, with its node ID. */
@@ -99,7 +95,7 @@ const titles = (rows: Array<Record<string, unknown>>) => rows.map((r) => r.title
 const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svelte`;
 
 describe('a blog feed on a page', () => {
-  it('lists the newest published posts, whatever their editorial order, and never a draft', () => {
+  it('lists the newest published posts when no entry order is set, and never a draft', () => {
     const { s, home, nodeId } = onHome(blog(), 'blog.grid');
     expect(titles(items(s, home, nodeId))).toEqual(['New kiln', 'Glaze night', 'Open studio']);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
@@ -639,7 +635,12 @@ describe('after the review', () => {
     const projects = run(fresh, { type: 'collection.create', collectionId: 'projects' } as EditOperation);
     for (const id of ['blog.featured', 'blog.grid', 'blog.list']) expect(JSON.stringify(upsertToolSchema(projects))).toContain(`"${id}"`);
     // What it holds, its pages and address, and every grouping with its terms (#679).
-    expect(projectSummary(blog(), 1).collections).toEqual([
+    const orderedBlog = run(blog(), {
+      type: 'entry.reorder',
+      collectionId: 'posts',
+      entryIds: ['en_first', 'en_wheel', 'en_open', 'en_glaze', 'en_kiln', 'en_secret']
+    } as EditOperation);
+    expect(projectSummary(orderedBlog, 1).collections).toEqual([
       {
         id: 'posts',
         name: 'Posts',
@@ -650,7 +651,7 @@ describe('after the review', () => {
         rssContent: 'summary',
         entries: 6,
         published: 5,
-        // The editorial order blog() sets (#1953).
+        // Manual editorial order reported in project summary (#1953).
         order: 'manual',
         entryType: 'BlogPosting',
         taxonomies: { categories: { label: 'Categories', terms: { news: 'News', craft: 'Craft', events: 'Events' } }, tags: { label: 'Tags', terms: { glaze: 'Glaze' } } }
@@ -863,5 +864,133 @@ describe('after the last review', () => {
     const encoded = `https://example.com${encodeURI('/ブログ/')}`;
     expect(files.get('static/sitemap.xml')).toContain(`<loc>${encoded}</loc>`);
     expect(files.get('src/routes/ブログ/+page.svelte')).toContain(`<link rel="canonical" href={"${encoded}"} />`);
+  });
+});
+
+describe('manual entry order (#2835)', () => {
+  /** Six same-day structured objects whose ascending IDs differ from their saved editorial order. */
+  function objects(): ProjectState {
+    const start = createStarterState('business', 'Studio Objects', false);
+    const s = run(
+      start,
+      {
+        type: 'collection.create',
+        collectionId: 'objects',
+        name: 'Objects',
+        kind: 'structured',
+        route: '/objects/',
+        pageSize: 3,
+        taxonomies: { categories: { label: 'Categories', terms: { ceramic: { label: 'Ceramic' }, paper: { label: 'Paper' } } } },
+        browse: { search: true, filters: ['terms.categories'], sort: ['title'] }
+      } as EditOperation,
+      // Ascending ID order is en_10oak, en_20elan, en_30blue, en_40tall, en_50quiet, en_60paper.
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_30blue', title: 'Blue bowl', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_40tall', title: 'Tall vessel', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_60paper', title: 'Paper moon', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_20elan', title: 'Élan study', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_10oak', title: 'Oak line', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_50quiet', title: 'Quiet frame', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_00draft', title: 'Hidden draft', publishedAt: '2026-05-02', draft: true, terms: { categories: ['ceramic'] } } as EditOperation
+    );
+    return run(s, {
+      type: 'entry.reorder',
+      collectionId: 'objects',
+      entryIds: ['en_30blue', 'en_40tall', 'en_60paper', 'en_00draft', 'en_20elan', 'en_10oak', 'en_50quiet']
+    } as EditOperation);
+  }
+
+  const cardTitles = (source: string) => [...source.matchAll(/class="so-archive__title"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
+
+  it('keeps saved entryOrder in publishedEntries, entry feeds, archive pages, and term archives, and falls back to newest first when cleared', () => {
+    const s = objects();
+    expect(publishedEntries(s, s.collections.objects).map((e) => e.id)).toEqual(['en_30blue', 'en_40tall', 'en_60paper', 'en_20elan', 'en_10oak', 'en_50quiet']);
+
+    // Entry feeds (and filtered feeds with a count) preserve entryOrder, skipping drafts.
+    expect(titles(entryRows(s, { collection: 'objects', category: '', tag: '' }) as never)).toEqual(['Blue bowl', 'Tall vessel', 'Paper moon', 'Élan study', 'Oak line', 'Quiet frame']);
+    expect(titles(entryRows(s, { collection: 'objects', category: 'ceramic', tag: '', count: 2 }) as never)).toEqual(['Blue bowl', 'Tall vessel']);
+
+    // Index pages and category archives preserve entryOrder across page boundaries.
+    const indexPages = archivePages(publishedState(s)).filter((p) => p.collectionId === 'objects' && !p.term);
+    expect(indexPages.map((p) => [p.route, p.entryIds])).toEqual([
+      ['/objects/', ['en_30blue', 'en_40tall', 'en_60paper']],
+      ['/objects/page/2/', ['en_20elan', 'en_10oak', 'en_50quiet']]
+    ]);
+    const ceramicPages = archivePages(publishedState(s)).filter((p) => p.collectionId === 'objects' && p.term?.id === 'ceramic');
+    expect(ceramicPages.map((p) => [p.route, p.entryIds])).toEqual([['/objects/category/ceramic/', ['en_30blue', 'en_40tall', 'en_10oak']]]);
+
+    // Generated archive markup renders cards in entryOrder.
+    const files = generateProject(publishedState(s));
+    expect(cardTitles(files.get(route('/objects/'))!)).toEqual(['Blue bowl', 'Tall vessel', 'Paper moon']);
+    expect(cardTitles(files.get(route('/objects/page/2/'))!)).toEqual(['Élan study', 'Oak line', 'Quiet frame']);
+    expect(cardTitles(files.get(route('/objects/category/ceramic/'))!)).toEqual(['Blue bowl', 'Tall vessel', 'Oak line']);
+
+    // Clearing entryOrder restores newest-first by publishedAt with ascending ID tie-breaking.
+    const reset = run(
+      s,
+      { type: 'entry.reorder', collectionId: 'objects', entryIds: null } as EditOperation,
+      { type: 'entry.update', collectionId: 'objects', entryId: 'en_50quiet', publishedAt: '2026-05-10' } as EditOperation
+    );
+    expect(publishedEntries(reset, reset.collections.objects).map((e) => e.id)).toEqual(['en_50quiet', 'en_10oak', 'en_20elan', 'en_30blue', 'en_40tall', 'en_60paper']);
+    expect(cardTitles(generateProject(publishedState(reset)).get(route('/objects/'))!)).toEqual(['Quiet frame', 'Oak line', 'Élan study']);
+  });
+
+  it('updates cached archive pages, browse index, and feeds when entry.reorder moves entries across pages', () => {
+    const cleanCache = new GenerationCache();
+    const previewCache = new GenerationCache();
+    let { s, home } = onHome(objects(), 'blog.grid', { collection: 'objects', count: 3 });
+    generateProject(publishedState(s), {}, cleanCache);
+    generateProject(s, { instrument: true }, previewCache);
+
+    // Move Quiet frame and Oak line from page 2 to the front of page 1.
+    s = run(s, {
+      type: 'entry.reorder',
+      collectionId: 'objects',
+      entryIds: ['en_50quiet', 'en_10oak', 'en_30blue', 'en_40tall', 'en_60paper', 'en_20elan', 'en_00draft']
+    } as EditOperation);
+
+    for (const [label, state, opts, cache] of [
+      ['clean', publishedState(s), {}, cleanCache],
+      ['instrumented', s, { instrument: true }, previewCache]
+    ] as const) {
+      const warm = generateProject(state, opts, cache);
+      const cold = generateProject(state, opts);
+      expect([...warm.keys()].sort(), label).toEqual([...cold.keys()].sort());
+      for (const [f, content] of cold) expect(warm.get(f), `${label}:${f}`).toBe(content);
+      expect(cardTitles(warm.get(route('/objects/'))!), label).toEqual(['Quiet frame', 'Oak line', 'Blue bowl']);
+      expect(cardTitles(warm.get(route('/objects/page/2/'))!), label).toEqual(['Tall vessel', 'Paper moon', 'Élan study']);
+      const homeSource = warm.get(pageFile(state.pages[home]))!;
+      expect(homeSource.indexOf('"Quiet frame"'), label).toBeLessThan(homeSource.indexOf('"Oak line"'));
+      expect(homeSource.indexOf('"Oak line"'), label).toBeLessThan(homeSource.indexOf('"Blue bowl"'));
+    }
+  });
+
+  it('handles partial, empty, duplicate, and stale entryOrder alongside missing or non-string publication dates and route conflicts', () => {
+    const base = run(
+      createStarterState('business', 'Studio Objects', false),
+      { type: 'page.create', pageId: 'pg_taken', title: 'Taken', route: '/objects/taken/' } as EditOperation,
+      { type: 'collection.create', collectionId: 'objects', name: 'Objects', kind: 'structured', route: '/objects/' } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_pin01', title: 'Pinned', publishedAt: '2026-01-01', draft: false } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_new01', title: 'Newer', publishedAt: '2026-04-01', draft: false } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_none1', title: 'No date', publishedAt: '2026-02-01', draft: false } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_none2', title: 'Numeric date', publishedAt: '2026-02-01', draft: false } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_draft', title: 'Draft', publishedAt: '2026-05-01', draft: true } as EditOperation
+    );
+    const damaged = structuredClone(base);
+    // Simulate hand-edited missing and non-string dates, plus an entry colliding with an existing page route.
+    delete (damaged.collections.objects.entries.en_none1 as unknown as Record<string, unknown>).publishedAt;
+    (damaged.collections.objects.entries.en_none2 as unknown as Record<string, unknown>).publishedAt = 20260301;
+    damaged.collections.objects.entries.en_taken = { ...structuredClone(damaged.collections.objects.entries.en_pin01), id: 'en_taken', slug: 'taken', title: 'Colliding' };
+    // Reinsert keys with damaged dates first to catch non-transitive comparator dependence on insertion order.
+    const e = damaged.collections.objects.entries;
+    damaged.collections.objects.entries = { en_none1: e.en_none1, en_none2: e.en_none2, en_pin01: e.en_pin01, en_new01: e.en_new01, en_draft: e.en_draft, en_taken: e.en_taken };
+
+    damaged.collections.objects.settings.entryOrder = ['en_pin01', 'en_stale', 'en_draft', 'en_taken', 'en_pin01'];
+    expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_pin01', 'en_new01', 'en_none1', 'en_none2']);
+
+    // Empty entryOrder and absent entryOrder both fall back deterministically to date desc, ID asc.
+    damaged.collections.objects.settings.entryOrder = [];
+    expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none1', 'en_none2']);
+    delete damaged.collections.objects.settings.entryOrder;
+    expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none1', 'en_none2']);
   });
 });

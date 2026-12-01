@@ -17,7 +17,7 @@ import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, generateProject, publishedState } from '@generator/index';
-import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex } from '@generator/collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex, buildLayoutBrowseIndex, generateBrowseIndex } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
 import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
@@ -580,5 +580,31 @@ describe('a structured collection with a reference and facts on its cards (#2228
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('orders ready-made and custom archive browse indexes by entryOrder when set, and by date when unset (#2835)', () => {
+    const base = homes(FULL);
+    // Without entryOrder: newest first by publishedAt.
+    expect(buildBrowseIndex(base, 'homes').map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
+
+    const manual = ['en_cliff', 'en_dune', 'en_draft', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
+    const ordered = run(base, { type: 'entry.reorder', collectionId: 'homes', entryIds: manual } as EditOperation);
+    const expected = ['en_cliff', 'en_dune', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
+    expect(buildBrowseIndex(ordered, 'homes').map((r) => r.id)).toEqual(expected);
+
+    const js = generateBrowseIndex(ordered, 'homes');
+    const serializedIds = [...js.matchAll(/"id":"(en_[^"]+)"/g)].map((m) => m[1]);
+    expect(serializedIds).toEqual(expected);
+
+    // Custom archive layout browse index follows the same entryOrder.
+    const designed = run(ordered, { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
+    expect(buildLayoutBrowseIndex(designed, 'homes').map((r) => r.id)).toEqual(expected);
+    const layoutJs = generateBrowseIndex(designed, 'homes');
+    expect(layoutJs.indexOf('"id":"en_cliff"')).toBeLessThan(layoutJs.indexOf('"id":"en_dune"'));
+    expect(layoutJs.indexOf('"id":"en_dune"')).toBeLessThan(layoutJs.indexOf('"id":"en_cafe"'));
+
+    // Resetting entryOrder goes back to newest first.
+    const reset = run(ordered, { type: 'entry.reorder', collectionId: 'homes', entryIds: null } as EditOperation);
+    expect(buildBrowseIndex(reset, 'homes').map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
   });
 });

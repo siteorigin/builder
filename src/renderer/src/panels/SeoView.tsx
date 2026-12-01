@@ -764,12 +764,13 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const hidden = !!term && archiveNoindex(state, { collectionId, term });
   const termKind = term?.taxonomy === 'tags' ? 'tag' : term?.taxonomy === 'categories' ? 'category' : 'term';
   const titleFrom = !term ? `The collection’s name, “${name}”, and the site’s. Rename the collection to change it.` : `The ${termKind}’s name, “${termLabel}”, and the site’s. Rename the ${termKind} to change it.`;
+  const orderNote = Array.isArray(collection.settings.entryOrder) && collection.settings.entryOrder.length > 0 ? 'in collection order' : 'newest first';
   return (
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
           <p className="seo-note">
-            {!term ? `The website writes this page from ${name}: it lists its published entries, newest first.` : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, newest first.`}
+            {!term ? `The website writes this page from ${name}: it lists its published entries, ${orderNote}.` : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, ${orderNote}.`}
             {archive && archive.pages > 1 ? ` Its ${archive.pages} pages say the same, each at its own address.` : ''}
           </p>
           {(findings.length > 0 || noAddress) && (

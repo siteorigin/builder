@@ -3325,6 +3325,7 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           <ComputedRows label={schema.label} rows={[]} opens="" rule="" empty={{ text: 'Which entries show here depends on the entry the layout is shown for. Choose an entry to preview the layout on, and they are listed here.' }} />
         </div>
       );
+    const ordered = Array.isArray(collection?.settings.entryOrder) && collection.settings.entryOrder.length > 0;
     return (
       <div className="field computed-list" data-list={name}>
         <ComputedRows
@@ -3334,7 +3335,7 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           single={single}
           // Said only of a collection that exists: with none, the box below says what is wrong. With nothing to show,
           // only where it fills from: the box names the filter.
-          source={!collection ? undefined : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the newest published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, newest first.`}
+          source={!collection ? undefined : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`}
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
           rule={`Drafts are left out${inLayout ? ', and so is the entry whose page shows the list' : ''}.`}
           empty={empty}

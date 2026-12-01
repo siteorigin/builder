@@ -1,6 +1,7 @@
 /**
- * Entry feeds: computed lists that show a collection's published entries (blog posts, case studies), newest first by
- * publication date, worked out each time the site is generated. A placement chooses what it shows through its own
+ * Entry feeds: computed lists that show a collection's published entries (blog posts, case studies), in the
+ * collection's editorial order when set or newest first by publication date, worked out each time the site is
+ * generated. A placement chooses what it shows through its own
  * properties, read by name: `collection` (a collection's ID; empty for the one whose entry's page it is on, else the
  * blog, else the first), `category` and `tag` (a term of the collection's `categories` or `tags`, by ID or label;
  * empty for every entry) and `count` (how many at most). On an entry's page it leaves that entry out, so a "Related
@@ -173,26 +174,18 @@ export function hasTerm(entry: EntryDoc, taxonomy: string, termId: string): bool
   return Array.isArray(ids) && ids.includes(termId);
 }
 
-/** Newest first by publication date; entries of the same day by ID, which nothing about them changes, so they never trade places on their own. */
-export function byPublication(a: EntryDoc, b: EntryDoc): number {
-  const da = typeof a.publishedAt === 'string' ? a.publishedAt : '';
-  const db = typeof b.publishedAt === 'string' ? b.publishedAt : '';
-  if (da !== db) return da < db ? 1 : -1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
 /**
- * The published entries of `collection` the website has a page for, newest first: drafts, and entries at an address
- * the site cannot have, are left out.
+ * The published entries of `collection` the website has a page for, in the collection's order (`entryOrder` when set,
+ * otherwise newest first by publication date with stable ID tie-breaking): drafts, and entries at an address the site
+ * cannot have, are left out.
  */
 export function publishedEntries(state: ProjectState, collection: Collection): EntryDoc[] {
   return siteEntries(state)
     .filter((e) => e.collection.settings.id === collection.settings?.id && !isDraftEntry(e.entry))
-    .map((e) => e.entry)
-    .sort(byPublication);
+    .map((e) => e.entry);
 }
 
-/** The entries an entry feed lists, newest first, at most `max` (the list's own limit) and the query's `count`. */
+/** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
 export function listedEntries(state: ProjectState, query: EntryQuery, place: Pick<FeedPlace, 'entry'> = {}, max?: number): { collection?: Collection; entries: EntryDoc[] } {
   const limit = Math.min(max ?? Infinity, query.count ?? Infinity);
   const collection = feedCollection(state, query, place);
