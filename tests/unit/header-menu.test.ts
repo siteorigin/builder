@@ -350,10 +350,11 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     name: keyof typeof sites,
     size: { width: number; height: number },
     scripts: 'now' | 'late' | 'off',
-    body: (page: Page, start: () => Promise<void>, context: BrowserContext) => Promise<void>
+    body: (page: Page, start: () => Promise<void>, context: BrowserContext) => Promise<void>,
+    touch = true
   ) {
     // Reduced motion turns off the theme's smooth scrolling, so a scroll has finished when it is measured.
-    const context = await browser.newContext({ viewport: size, reducedMotion: 'reduce', hasTouch: true, javaScriptEnabled: scripts !== 'off' });
+    const context = await browser.newContext({ viewport: size, reducedMotion: 'reduce', hasTouch: touch, javaScriptEnabled: scripts !== 'off' });
     context.setDefaultTimeout(10_000);
     try {
       const page = await context.newPage();
@@ -878,6 +879,83 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       expect(await menuOpen(page), 'still closed once the toggle is reported').toBe(false);
       expect((await focus(page))?.inHeader).toBe(false);
     });
+  }, 60_000);
+
+  /**
+   * Each menu link's mark as drawn: its fill's opacity (an 8% or 6% mix of its own colour), whether its menu item
+   * draws a rule under it, and the border drawn over its own box (forced colours).
+   */
+  const MARKS = `Object.fromEntries([...document.querySelectorAll('.so-header__nav .so-header__link')].map((a) => {
+    const bg = getComputedStyle(a).backgroundColor;
+    const alpha = bg === 'transparent' ? 0 : +(bg.match(/[\\d.]+(?=\\))/)?.[0] ?? 1);
+    const after = getComputedStyle(a, '::after');
+    const rule = getComputedStyle(a.closest('li'), '::after');
+    return [a.textContent.trim(), { current: a.getAttribute('aria-current') === 'page', fill: Math.round(alpha * 100), underline: rule.content !== 'none' && rule.borderBottomStyle !== 'none', border: after.content !== 'none' && after.borderTopStyle === 'solid' ? after.borderTopWidth : null }];
+  }))`;
+  type Mark = { current: boolean; fill: number; underline: boolean; border: string | null };
+  const marks = (page: Page) => page.evaluate(MARKS) as Promise<Record<string, Mark>>;
+
+  it.runIf(engineName === 'chromium')('marks the current page with one fill in the row, its submenu and the phone menu, kept under the pointer (#2881)', async () => {
+    await withSite(
+      'subs',
+      { width: 1280, height: 800 },
+      'now',
+      async (page) => {
+        expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
+        expect(await page.evaluate("matchMedia('(hover: hover)').matches")).toBe(true);
+        const row = await marks(page);
+        // Home and History (under About) are both this page; About holds it, and its submenu is folded away.
+        expect(row.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
+        expect(row.History).toMatchObject({ current: true, fill: 8 });
+        expect(row.About).toEqual({ current: false, fill: 8, underline: false, border: null });
+        expect(row.Services).toEqual({ current: false, fill: 0, underline: false, border: null });
+        // Under the pointer, another link takes a lighter fill and the current one keeps its own.
+        await page.locator('.so-header__item > .so-header__link', { hasText: 'Services' }).hover();
+        await page.evaluate(SETTLED);
+        expect((await marks(page)).Services.fill).toBe(6);
+        await page.locator('.so-header__item > .so-header__link', { hasText: 'Home' }).hover();
+        await page.evaluate(SETTLED);
+        expect((await marks(page)).Home.fill).toBe(8);
+        // In the open submenu, the current page is marked the same way, under the pointer too.
+        await page.locator('.so-header__sub-toggle').first().click();
+        const history = page.locator('.so-header__sub a', { hasText: 'History' });
+        await expect.poll(() => history.isVisible()).toBe(true);
+        await history.hover();
+        await page.evaluate(SETTLED);
+        expect((await marks(page)).History).toEqual({ current: true, fill: 8, underline: false, border: null });
+      },
+      false
+    );
+    await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => menuOpen(page)).toBe(true);
+      await page.locator('.so-header__sub-toggle').first().tap();
+      await expect.poll(() => page.locator('.so-header__sub a', { hasText: 'History' }).isVisible()).toBe(true);
+      const phone = await marks(page);
+      expect(phone.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
+      expect(phone.History).toEqual({ current: true, fill: 8, underline: false, border: null });
+      // The phone menu shows the page itself under its section, so the section is not filled as well.
+      expect(phone.About).toMatchObject({ current: false, fill: 0 });
+    });
+  }, 60_000);
+
+  it.runIf(engineName === 'chromium')('outlines the current page in forced colours, in the row and the phone menu (#2881)', async () => {
+    for (const width of [1280, 390]) {
+      await withSite('subs', { width, height: 844 }, 'now', async (page) => {
+        await page.emulateMedia({ forcedColors: 'active' });
+        await page.evaluate(SETTLED);
+        if (width < 768) {
+          await page.locator('.so-header__toggle').tap();
+          await expect.poll(() => menuOpen(page)).toBe(true);
+        }
+        const forced = await marks(page);
+        expect(forced.Home.border, `${width}px`).toBe('1px');
+        expect(forced.History.border, `${width}px`).toBe('1px');
+        expect(forced.Services.border, `${width}px`).toBeNull();
+        // The section holding the page is outlined only where its submenu folds away.
+        expect(forced.About.border, `${width}px`).toBe(width < 768 ? null : '1px');
+      });
+    }
   }, 60_000);
 
   it('scrolls a long menu on its own on a short landscape screen, and closing it leaves the page where it was', async () => {
