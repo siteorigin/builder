@@ -6,24 +6,28 @@
   .modal:has(> .modal-body > .export-dialog) { width: min(600px, calc(100vw - 48px)); }
   /* The title glyph names the dialog quietly; accent is for selection, focus and the primary action. */
   .modal:has(> .modal-body > .export-dialog) > .modal-head > svg { color: var(--text-2); }
-  /* A short window keeps both choices in view: the intro goes, and the cards sit side by side where there is width. */
+  /* A short window keeps the task in view: the intro goes, and the export cards sit side by side where there is width. */
   @media (max-height: 720px) {
     .export-intro { display: none; }
   }
   @media (max-height: 720px) and (min-width: 880px) {
     .modal:has(> .modal-body > .export-dialog) { width: min(800px, calc(100vw - 48px)); }
-    .modal-foot > .export-choice .export-card { padding: 12px; gap: 10px; }
-    .modal-foot > .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
-    .modal-foot > .export-choice > .export-choice-head { grid-column: 1 / -1; }
-    .modal-foot > .export-choice > :is(.export-why, .export-private-notes, .export-content-mode) { grid-column: 1 / -1; }
+    /* Scoped to the dialog so they outrank the choice's own rules below, which would otherwise stack the cards. */
+    .export-dialog .export-choice .export-card { padding: 12px; gap: 10px; }
+    .export-dialog .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
+    .export-dialog .export-choice > :is(.export-choice-head, .export-why) { grid-column: 1 / -1; }
+    /* The editable project's options run under both cards, so they wrap to a line or two and the cards stay in reach
+       however far the body scrolls: the project's card stands on its own beside the website's, on the website card's
+       row below any line saying why one can't start. */
+    .export-dialog .export-choice > .export-source-group { display: contents; }
+    .export-dialog .export-source-group > .export-card { grid-column: 2; border-radius: var(--r-md); box-shadow: var(--card-ring); }
+    .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { background: var(--raised); box-shadow: var(--card-ring-hover); }
+    .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
+    .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
+    .export-dialog .export-source-group > .export-source-options { grid-column: 1 / -1; padding: 2px 2px 0; border-top: 0; }
   }
-  /* The two exports lead the footer, on a row of their own, so they stay in view while the body scrolls. They keep the
-     dialog's own surface, which their card states are drawn for. */
-  .modal:has(> .modal-body > .export-dialog) > .modal-foot { flex-wrap: wrap; row-gap: 10px; }
-  .modal:has(> .modal-foot > .export-choice) > .modal-foot { background: var(--panel); }
-  .modal-foot > .export-choice { flex: 1 0 100%; min-width: 0; }
-  /* The body keeps a strip of its own to scroll in. Where the header, that strip and the exports don't all fit (zoomed
-     in, or under a tall stack of notices), the whole dialog scrolls too, so every control stays within reach. */
+  /* The body is the one strip that scrolls. Where
+     the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
   .modal:has(> .modal-body > .export-dialog) { overflow-y: auto; }
   .modal:has(> .modal-body > .export-dialog) > :is(.modal-head, .modal-foot) { flex: none; }
   .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; }
@@ -110,14 +114,25 @@
   /* The choice: its heading and the format it applies to, then the two exports, each starting on click. */
   .export-choice { display: flex; flex-direction: column; gap: 8px; }
   /* The author's own notes (#2194), asked for beside the editable project they would travel with. */
-  .export-private-notes { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0; font-size: 12px; line-height: 1.45; cursor: pointer; }
+  .export-private-notes { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 12px; line-height: 1.45; cursor: pointer; }
   .export-private-notes > input { flex: none; margin-top: 1px; }
   .export-private-notes-hint { color: var(--text-3); }
   /* Content mode (#2403), beside the editable project it travels with. */
-  .export-content-mode { padding: 2px 2px 0; }
-  .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .export-content-mode { display: flex; flex-direction: column; gap: 8px; padding: 0; }
+  .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
   .export-choice-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .export-format { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+  .export-format { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--text); }
+  .export-format-hint { flex: 1 0 100%; font-size: 12px; color: var(--text-2); }
+  /* The editable project and what applies to it alone, in one card: the card that starts it, then its options under a
+     hairline. */
+  .export-source-group { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
+  .export-source-group > .export-card { border-radius: var(--r-md) var(--r-md) 0 0; box-shadow: none; }
+  .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { box-shadow: none; background: var(--hover); }
+  .export-choice .export-source-group > .export-card[aria-disabled='true'], .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: none; }
+  /* The replace question, among the destinations it was asked from. */
+  .publish-replace:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .export-source-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
+  .export-source-options h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .export-format-control { display: inline-flex; min-width: 0; margin: 0; padding: 0; border: 0; }
   /* Why a card can't start, directly above the cards (#2752): one compact row, its fix at the end. */
   .export-why { align-items: center; padding: 5px 8px 5px 10px; font-size: 12.5px; }
@@ -164,7 +179,7 @@
   .export-pages-all li span { color: var(--text-3); }
 
   /* The job: always mounted so its start is announced, and in view while the body scrolls. */
-  .export-progress { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 14px -10px rgb(28 39 66 / 0.45); font-size: 13px; }
+  .export-progress { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 14px -10px rgb(28 39 66 / 0.45); font-size: 13px; }
   :where(:root[data-appearance='dark']) { .export-progress { box-shadow: inset 0 0 0 1px var(--border-strong), 0 8px 16px -8px rgb(0 0 0 / 0.6); } }
   /* While a job runs, scrolling to a focused control keeps it clear of the banner (WCAG 2.4.11). */
   .modal-body:has(.export-progress:not(.is-idle)) { scroll-padding-top: 76px; }
@@ -264,13 +279,13 @@
   .export-note-since > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--green); }
   :is(.export-pages-toggle, .export-review-toggle, .export-inline-toggle, .export-details-toggle, .export-note-toggle, .export-blocker-toggle)[aria-expanded='true'] > svg { transform: rotate(90deg); }
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
-  .client-review, .git-publish { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .client-review-title, .git-publish-title { margin: 0; font-size: 13px; font-weight: 600; }
-  .client-review-toggle, .git-publish-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
-  .client-review-toggle[aria-expanded='true'] > svg, .git-publish-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
-  .client-review-body, .git-publish-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-  .client-review-body[hidden], .git-publish-body[hidden] { display: none; }
-  .client-review-intro, .git-publish-intro { margin: 0; color: var(--text-2); text-wrap: pretty; }
+  .client-review { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .client-review-title { margin: 0; font-size: 13px; font-weight: 600; }
+  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
+  .client-review-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
+  .client-review-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+  .client-review-body[hidden] { display: none; }
+  .client-review-intro { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .client-review-pages { margin: 0; padding: 0; border: 0; min-width: 0; }
   .client-review-pages legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
   .client-review-pages ul { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; border-radius: var(--r-sm); background: var(--panel-2); }
@@ -286,8 +301,8 @@
   .client-review-custom { width: 72px; }
   .client-review-round { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .client-review-note { margin: 2px 0 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
-  .client-review-actions, .git-publish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .client-review-hint, .git-publish-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .client-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .client-review-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
   .client-review-path { overflow-wrap: anywhere; color: var(--text-2); }
   .client-review-editions h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text); }
   .client-review-editions > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -296,35 +311,76 @@
   .client-review-editions > ul > li > .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
   .client-review-editions > ul > li > .grow > :is(span, time), .client-review-editions code { color: var(--text-2); }
   .client-review-editions code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
-  .client-review-empty, .git-publish-empty { margin: 0; color: var(--text-2); }
+  .client-review-empty { margin: 0; color: var(--text-2); }
   .client-review-missing { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-weight: 400; }
   .client-review-missing li { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
   .client-review-missing li > svg, .scope-note .client-review-missing li > svg { flex: none; width: 12px; height: 12px; margin-top: 2px; align-self: flex-start; color: var(--red-ink); }
-  /* Publishing to a Git repository (#2289): folded like client review, its connection named or its form to connect. */
-  .git-publish-binding { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .git-publish-binding dt { color: var(--text-2); }
-  .git-publish-binding dd { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .git-publish-binding dd > svg { flex: none; color: var(--text-2); }
-  .git-publish-binding code { font-family: var(--mono); font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
-  .git-publish-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .git-publish-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
-  .git-publish-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--red); overflow-wrap: anywhere; }
-  .git-publish-problem > svg { flex: none; margin-top: 2px; }
 
-  /* The Publish dialog's tabs (#2497): what stops the website or should be seen to first, shared by both, above them;
-     each tab's own content below. The tab bar runs the dialog's full width, as Settings' does. */
-  .publish-readiness { display: flex; flex-direction: column; gap: 12px; }
+  /* The Publish dialog's tabs (#2497): what stops the website, and one folded line of what to check before it goes out,
+     shared by both, above them; each tab's own content below. The tab bar runs the dialog's full width. */
+  .publish-readiness { display: flex; flex-direction: column; gap: 10px; }
+  .publish-readiness:empty { display: none; }
   .export-dialog > .tabs { margin: 0 -18px; flex: none; }
   .export-dialog > .tabs .tab[aria-disabled='true'] { color: var(--text-3); cursor: default; }
   .publish-tab-panel[hidden] { display: none; }
-  .export-files-panel, .publish-panel { display: flex; flex-direction: column; gap: 12px; }
+  .export-files-panel, .publish-panel { display: flex; flex-direction: column; gap: 14px; }
 
-  /* Publish to web: the site the project publishes to and its Publish button, then the hosts. */
-  .publish-target { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
-  .publish-target-head { display: flex; align-items: flex-start; gap: 12px; }
+  /* Before you publish: one row that says what there is to check, opening to each check with its way to fix it. It
+     informs and never stops a publish, so it is calm: a neutral card, amber only in its glyph when visitors are
+     affected. */
+  .publish-checks { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .publish-checks-toggle { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px 10px 12px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .publish-checks-toggle[aria-expanded='true'] { border-radius: var(--r-md) var(--r-md) 0 0; }
+  .publish-checks-toggle:hover:not(:disabled) { background: var(--hover); }
+  .publish-checks-mark { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--text-2); }
+  .publish-checks.is-advisory .publish-checks-toggle:not(:disabled) .publish-checks-mark { color: var(--amber); }
+  .publish-checks-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; line-height: 1.4; }
+  .publish-checks-text strong { font-size: 13px; font-weight: 600; }
+  #publish-checks-line { display: flex; flex-direction: column; gap: 1px; }
+  #publish-checks-line[hidden] { display: none; }
+  /* What matters most, in full ink; the rest counted on a quieter line. */
+  .publish-checks-lead { font-size: 12.5px; color: var(--text); text-wrap: pretty; }
+  .publish-checks-also { font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  .publish-checks-go { display: inline-flex; align-items: center; gap: 2px; flex: none; align-self: center; margin-left: 8px; height: 26px; padding: 0 6px 0 10px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); font-size: 12.5px; font-weight: 500; color: var(--text); }
+  .publish-checks-go svg { color: var(--text-2); }
+  .publish-checks-toggle:disabled { cursor: default; }
+  .publish-checks-toggle:disabled :is(strong, span, svg) { color: var(--disabled-ink); }
+  .publish-checks:has(> .publish-checks-toggle:disabled) { background: var(--disabled-fill); }
+  .publish-checks-toggle[aria-expanded='true'] .publish-checks-go svg { transform: rotate(90deg); }
+  .publish-checks-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .publish-checks-body[hidden] { display: none; }
+  /* Inside the fold the checks are one list: each kind under a small label, its rows divided by hairlines, the way to
+     each fix at the row's end. No card within the card. */
+  .export-review.is-flat { border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  .export-review.is-flat .export-review-head { padding: 0 0 2px; background: none; font-size: 12px; }
+  .export-review.is-flat .export-review-head > svg { display: none; }
+  .export-review.is-flat .export-review-head strong { color: var(--text-2); font-weight: 600; }
+  .export-review.is-flat .export-review-list { padding: 0; }
+  .export-review.is-flat .export-review-list > li { padding: 8px 0; }
+  .export-review.is-flat .export-review-list > li:last-child { padding-bottom: 0; }
+  .export-review.is-flat .export-review-list > li + li { border-top: 1px solid var(--border); }
+  .export-review.is-flat .export-review-what { font-size: 12.5px; color: var(--text); }
+  .export-review.is-flat .export-review-row[hidden] { display: none; }
+  .export-review.is-flat .export-samples-list { margin-top: 0; padding: 0; border-left: 0; }
+  .export-review.is-flat .export-samples-list > li:first-child { border-top: 0; padding-top: 0; }
+  .export-review.is-flat .export-samples-list > li { padding: 8px 0; border-top: 1px solid var(--border); }
+  .export-review.is-flat .export-samples-list > li:last-child { padding-bottom: 0; }
+  .export-review.is-flat .export-samples-list .export-review-what { color: var(--text); }
+  .publish-checks-body > .export-health { justify-content: space-between; padding: 10px 0 0; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--text); }
+  .publish-checks-body > .export-visitors + .export-health, .publish-checks-body > .export-health:first-child { border-top: 0; padding-top: 0; }
+  .publish-checks-body > .export-visitors ~ .export-health { border-top: 1px solid var(--border); padding-top: 10px; }
+
+  /* Publish to web, top to bottom: what the website publishes to with Publish (once chosen), where to publish (the
+     destinations as radio cards, the chosen one's controls attached beneath them in the same card), then the site type. */
+  .publish-panel h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+  .publish-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring, 0 0 0 1px var(--border-strong)), var(--shadow-sm); }
+  .publish-target-head { display: flex; align-items: center; gap: 10px; }
+  .publish-target-head > .host-panel-mark { align-self: flex-start; margin-top: 1px; }
   .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+  .publish-target-text > strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
   .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
-  .publish-target-head > .publish-go { flex: none; }
+  .publish-target-head > :is(.publish-go, .publish-change) { flex: none; }
+  .publish-target .publish-receipt { padding-left: 30px; }
   /* A full site's variables on its host (#2526): each with where it is set, and setting it there. */
   .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .publish-env h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
@@ -382,17 +438,25 @@
     .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }
     .publish-domain-records td::before { content: attr(data-label); display: block; font-weight: 600; color: var(--text-2); }
   }
-  .publish-hosts { display: flex; flex-direction: column; gap: 8px; }
-  .publish-hosts-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-  .publish-hosts-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+
+  /* Where to publish: one card holding the choice and the chosen destination's controls, so they read as one. */
+  .publish-hosts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
+  .publish-hosts[hidden] { display: none; }
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .publish-host-control .segmented.cards { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  @media (max-width: 560px) { .publish-host-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .publish-host { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .publish-host[hidden] { display: none; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
-  /* The shown host's free plan (#2663), above its controls, and the links to its plans and to a free account. */
-  .host-plan { margin: 0 0 8px; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  /* The shown host's free plan (#2663), above its controls, with the link to its plans. Recommended is a neutral tag:
+     accent is for selection, focus and the primary action. */
+  .host-plan { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
   .host-plan > span { margin-inline-end: 6px; }
-  .host-plan-recommended { display: block; margin-bottom: 2px; font-weight: 600; color: var(--accent-text); }
+  .host-plan-recommended { display: flex; width: fit-content; align-items: center; height: 20px; margin-bottom: 4px; padding: 0 7px; border-radius: var(--r-sm); background: var(--active); font-size: 11.5px; font-weight: 600; color: var(--text); vertical-align: 1px; }
   .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+  /* Inline in its sentence (WCAG 2.5.8's inline exception), so the line keeps its own height. */
+  .host-plan > .host-plan-link { min-height: 0; }
   .host-plan-link > svg { flex: none; }
   .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
   /* A Password protected site at a host that checks the password (#2620): the host's steps, and the author's word. */
@@ -403,25 +467,39 @@
   .publish-host-password-confirm input { flex: none; margin: 2px 0 0; }
   .publish-host-unverified { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--text); text-wrap: pretty; }
   .publish-host-unverified > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
-  .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 2px; }
-  /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
+  .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; row-gap: 2px; }
+  /* The site type: Static site or Full site (#2525), both explained, with why one is unavailable under them. */
+  .publish-mode { display: flex; flex-direction: column; gap: 8px; }
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .publish-mode-control > .field { margin: 0; }
-  .publish-mode .field-hint { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; }
+  .publish-mode-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .publish-mode-hint { display: flex; flex-direction: column; gap: 4px; margin: 0; text-wrap: pretty; }
   .publish-mode-reason { color: var(--text-2); }
-  /* A host's own controls (#2499): its mark and connection, then its account and sites. The mark is drawn in the
-     text's colour, so it follows the appearance. */
+
+  /* Every destination's controls share one layout (HostPanelParts.tsx): its head, then the token form or its sites,
+     then a status line. They sit flat in the Where to publish card. */
   .host-mark { flex: none; display: block; }
   .publish-host-control .host-mark { color: currentColor; }
-  .host-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
-  .host-panel-head { display: flex; align-items: center; gap: 10px; }
-  .host-panel-mark { color: var(--text); }
-  .host-panel-title { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
-  .host-panel-title strong { color: var(--text); font-size: 13px; }
-  .host-panel-text { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .host-panel { display: flex; flex-direction: column; gap: 12px; }
+  .host-panel-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  .host-panel-mark { flex: none; width: 20px; height: 20px; color: var(--text); }
+  .host-panel-title { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .host-panel-title strong { font-size: 13px; font-weight: 600; color: var(--text); }
+  .host-panel-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
+  .host-panel-state > svg { width: 13px; height: 13px; flex: none; color: var(--green); }
+  .host-panel-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+  .host-panel-text p { margin: 0 0 6px; }
   .host-panel-text strong { color: var(--text); font-weight: 600; }
-  .host-panel-form, .host-panel-create { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-  .host-panel-fields { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .host-panel-form, .host-panel-create { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+  .host-panel-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .host-panel-form .field, .host-panel-create .field { margin: 0; }
+  .host-panel-row { display: flex; align-items: center; gap: 8px; }
+  .host-panel-row > .input, .host-panel-row > .select, .host-panel-row > .host-panel-affix { flex: 1; min-width: 0; }
+  .host-panel-row > .btn { flex: none; }
+  .host-panel-affix { position: relative; display: flex; align-items: center; }
+  .host-panel-affix > .input { flex: 1; min-width: 0; padding-right: 92px; }
+  .host-panel-suffix { position: absolute; right: 10px; font-size: 12.5px; color: var(--text-2); pointer-events: none; }
+  .host-panel-more { font-size: 12.5px; color: var(--text-2); }
+  .host-panel-more > :not(summary) { margin-top: 6px; padding-left: 18px; }
   .host-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .host-panel-account { max-width: 320px; }
   /* The accounts connected to a host (#2653): which one its controls list sites for, and Connect another account. */
@@ -431,59 +509,74 @@
   .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
   .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
   .host-accounts-signin > svg { flex: none; margin-top: 2px; }
-  .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .host-panel-list { display: flex; flex-direction: column; gap: 6px; }
+  .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
   .host-panel-list-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
-  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); max-height: 200px; overflow-y: auto; }
-  .host-panel-sites > li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; }
+  .host-panel-list-head .btn-ghost { margin-right: -6px; }
+  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border-strong); max-height: 200px; overflow-y: auto; }
+  .host-panel-sites > li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; }
   .host-panel-sites > li + li { border-top: 1px solid var(--border); }
-  .host-panel-sites > li.is-bound { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .host-panel-sites > li.is-bound { background: var(--accent-soft); }
+  .host-panel-groups { display: flex; flex-direction: column; gap: 8px; }
+  .host-panel-group { display: flex; flex-direction: column; gap: 4px; }
+  .host-panel-group-name { font-size: 12px; font-weight: 600; color: var(--text-2); }
   .host-panel-site { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
   .host-panel-site strong { color: var(--text); font-weight: 600; }
-  .host-panel-chosen { font-size: 12px; font-weight: 600; color: var(--accent-text); }
-  .host-panel-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red); overflow-wrap: anywhere; }
-  .host-panel-problem > svg { flex: none; margin-top: 2px; }
+  /* The chosen row's mark: words and a check on the row's own fill, never drawn like the Use button beside the others. */
+  .host-panel-chosen { display: inline-flex; align-items: center; gap: 5px; height: 26px; font-size: 12px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
+  .host-panel-chosen > svg { width: 14px; height: 14px; flex: none; }
+  .host-panel-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red-ink, var(--red)); overflow-wrap: anywhere; }
+  .host-panel-problem > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+  .host-panel-verified { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--green-soft); font-size: 12.5px; color: var(--text); }
+  .host-panel-verified > svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--green); }
+  .host-panel-failure { display: flex; flex-direction: column; gap: 8px; }
   .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
   .host-panel-status:empty { display: none; }
   /* Signing in through the browser (#2636): the card's first way to connect, then waiting for the browser with Cancel. */
   .host-sign-in { display: flex; flex-direction: column; gap: 6px; }
   .host-sign-in-hint { font-size: 12px; color: var(--text-2); }
   .host-sign-in-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--text-2); }
-  /* Netlify's controls (#2500): who is connected, the token, the site chosen and a new one. */
-  .publish-netlify { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .publish-netlify-head { display: flex; align-items: center; gap: 10px; color: var(--text); }
-  .publish-netlify-who { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .publish-netlify-who h4 { margin: 0; font-size: 13px; font-weight: 600; }
-  .publish-netlify-who span { font-size: 12px; color: var(--text-2); }
-  .publish-netlify-form, .publish-netlify-failure { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-  .publish-netlify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .publish-netlify-row > .input, .publish-netlify-row > .select { flex: 1; min-width: 160px; }
-  .publish-netlify-suffix { font-size: 12px; color: var(--text-2); }
-  .publish-netlify-subhead { font-size: 12.5px; color: var(--text); }
-  .publish-netlify-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
-  .publish-netlify-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red); overflow-wrap: anywhere; }
-  .publish-netlify-problem > svg { flex: none; margin-top: 2px; }
   .publish-netlify-missing { margin: 0; }
-  .publish-netlify-status { font-size: 12px; color: var(--text-2); }
-  .publish-netlify-status:empty { display: none; }
-  .publish-outcome { padding: 10px 12px; }
+  /* A Git repository as a destination (#2289): the connection named, or its form to connect. */
+  .git-publish-body { display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+  .git-publish-body[hidden] { display: none; }
+  .git-publish-empty { margin: 0; color: var(--text-2); }
+  .git-publish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .git-publish-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .git-publish-binding { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
+  .git-publish-binding dt { color: var(--text-2); }
+  .git-publish-binding dd { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .git-publish-binding dd > svg { flex: none; color: var(--text-2); }
+  .git-publish-binding code { font-family: var(--mono); font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
+  .git-publish-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .git-publish-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+
+  /* What a publish came to. */
+  .publish-outcome { padding: 12px 14px; border-radius: var(--r-md); }
   .publish-outcome > svg { margin-top: 2px; }
   .scope-note.shared.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
   .scope-note.danger.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent); }
+  .scope-note.site.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 24%, transparent); }
+  .scope-note.site .publish-more { border-top-color: color-mix(in srgb, var(--amber) 24%, transparent); }
   .publish-problem { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; }
   /* The live address, whole and selectable, and the two things to do with it. */
   .publish-receipt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .publish-receipt-title { color: var(--text); }
+  .publish-receipt-title { font-size: 13.5px; color: var(--text); }
   .publish-receipt-url { user-select: text; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--text); }
   .publish-receipt-line { font-size: 12px; color: var(--text-2); }
-  .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .publish-receipt.is-quiet .publish-receipt-actions { margin-top: 4px; }
   /* Nothing sent (#2651): why, then Publish anyway beneath it. */
   .publish-up-to-date { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; padding-left: 0; text-indent: 0; }
   .publish-receipt-copied { font-size: 12px; }
-  /* What the publish says about the website, bulleted as an export's notes are, and a first publish's next steps. */
+  /* What the publish says about the website and a first publish's next steps, folded under the receipt. */
+  .publish-more { margin-top: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent); font-size: 12.5px; }
+  .publish-more > :not(summary) { margin-top: 8px; }
   .publish-notes { display: flex; flex-direction: column; gap: 2px; }
   .publish-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
   .publish-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
-  .publish-next { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--text-2); }
+  .publish-next { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
+  .publish-notes + .publish-next { padding-top: 8px; border-top: 1px solid var(--border); }
   .publish-next > strong, .publish-next li strong { color: var(--text); }
   .publish-next ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 }
