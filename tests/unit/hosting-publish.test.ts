@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
-import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
+import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
@@ -65,6 +65,7 @@ const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { deployBuilt, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
+const { hostRulesStop } = await import('../../src/main/export');
 const { fakeCloudflare } = await import('./fake-cloudflare');
 type HostingProgress = import('@shared/hosting').HostingProgress;
 type HostingPublishMode = import('@shared/hosting').HostingPublishMode;
@@ -601,12 +602,59 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(existsSync(join(r.path!, 'vercel.json'))).toBe(false);
   });
 
-  it('stops a publish to Vercel whose rules a vercel.json of the author’s own would take the place of, uploading nothing', async () => {
+  it('publishes to Vercel with its rules beside a vercel.json of the author’s own, which stays theirs (#2642)', async () => {
     const own = '{ "cleanUrls": false }\n';
     const { c, dir, host } = await boundTo('vercel', 'cloudflare', (d) => writeFileSync(join(d, 'vercel.json'), own));
-    expect(await publish(c, 'p')).toMatchObject({ ok: false, message: expect.stringContaining('has its own vercel.json beside package.json, which would take the place of the redirect rules SiteOrigin Builder writes for Vercel') });
-    expect(host.deploys).toEqual([]);
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(JSON.parse(delivered(host, 'vercel.json') ?? 'null').redirects).toEqual([
+      { source: '/old/', destination: '/contact/', statusCode: 301 },
+      { source: '/old', destination: '/contact/', statusCode: 301 },
+      { source: '/brochure.pdf', destination: '/about/', statusCode: 301 }
+    ]);
     expect(readFileSync(join(dir, 'vercel.json'), 'utf8')).toBe(own);
+  });
+
+  it('stops a publish to Vercel whose rules a static/vercel.json of the author’s own would take the place of, uploading nothing', async () => {
+    const { c, host } = await boundTo('vercel', 'cloudflare', (d) => {
+      mkdirSync(join(d, 'static'), { recursive: true });
+      writeFileSync(join(d, 'static/vercel.json'), '{ "redirects": [] }\n');
+    });
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, message: 'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.' });
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('stops a publish to Netlify whose rules a static/_redirects of the author’s own would take the place of, uploading nothing', async () => {
+    const { c, host } = await boundTo('netlify', 'vercel', (d) => {
+      mkdirSync(join(d, 'static'), { recursive: true });
+      writeFileSync(join(d, 'static/_redirects'), '/old/ /elsewhere/ 302\n');
+    });
+    const r = await publish(c, 'p');
+    // The project's own conflict stops it first, as it stops every export.
+    expect(r).toMatchObject({ ok: false, message: 'Resolve file conflicts before exporting.' });
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('reads the staged _redirects as the app’s only when it is listed as generated, or waits to be with its own bytes', async () => {
+    const project = temp('staged');
+    const live = onHost(applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state, 'netlify');
+    mkdirSync(join(project, 'static'), { recursive: true });
+    mkdirSync(join(project, 'siteorigin'), { recursive: true });
+    const rules = generateHostRedirects(live)!;
+    writeFileSync(join(project, 'static/_redirects'), rules);
+    const listed = (manifest: object) => writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify(manifest));
+    const hash = createHash('sha256').update(rules).digest('hex');
+    listed({ files: {} });
+    expect(await hostRulesStop(project, live)).toBe('The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Builder writes for Netlify, so nothing was published. Delete or rename it, then publish again.');
+    listed({ files: {}, pending: { 'static/_redirects': 'f'.repeat(64) } });
+    expect(await hostRulesStop(project, live)).toMatch(/has its own static\/_redirects/);
+    listed({ files: {}, pending: { 'static/_redirects': hash } });
+    expect(await hostRulesStop(project, live)).toBeNull();
+    listed({ files: { 'static/_redirects': hash } });
+    expect(await hostRulesStop(project, live)).toBeNull();
+    // Vercel's go with the website, and a site keeping no old address needs none.
+    listed({ files: {} });
+    expect(await hostRulesStop(project, onHost(live, 'vercel'))).toBeNull();
+    expect(await hostRulesStop(project, onHost(createStarterState('business', 'Bookshop', false), 'netlify'))).toBeNull();
   });
 
   it('drops the vercel.json the setting asks for when the site is published to another host', async () => {

@@ -82,7 +82,8 @@ function useBoundHost(): HostingProviderId | null {
           const provider = r?.ok === true ? r.binding?.provider : undefined;
           if (live && n === reads) setBound(isHostingProvider(provider) ? provider : null);
         })
-        .catch(() => undefined);
+        // A read that fails names no host: never the one an earlier read found.
+        .catch(() => void (live && n === reads && setBound(null)));
     };
     read();
     window.addEventListener(HOSTING_TARGET_EVENT, read);

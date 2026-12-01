@@ -1974,6 +1974,17 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
  */
 export async function deliverVercelConfig(project: string, out: string, live: ProjectState, publishing = false): Promise<string | null> {
   if (redirectHost(live.site) !== 'vercel') return null;
+  // A publish straight to Vercel (#2642) uploads only the built website: its rules go there as the site makes them,
+  // whatever lies beside package.json (an author's own vercel.json configures their project, and is never uploaded).
+  if (publishing) {
+    const made = generateVercelConfig(live);
+    if (made === null) return null;
+    const there = join(out, VERCEL_CONFIG_FILE);
+    if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, made)) return null;
+    if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
+    await fs.writeFile(there, made);
+    return null;
+  }
   // leaveOutDrafts lists in the manifest exactly the generated files the staged copy has.
   let manifest: { files?: Record<string, string> } = {};
   try {
@@ -1986,35 +1997,31 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   const there = join(out, VERCEL_CONFIG_FILE);
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
   if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, config.toString('utf8'))) return null;
-  // A publish to Vercel writes Vercel's rules whatever the Redirects setting names (#2642): only the file can go.
-  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, ${publishing ? 'then publish again' : 'or choose another host in Site settings under Redirects, then export again'}.`;
+  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
   await fs.writeFile(there, config);
   return null;
 }
 
 /**
- * Why the redirect rules a publish straight to a host needs (#2642) are not in the staged project at `project`, or null
- * when they are: `live` is the site with that host's rules (onHost). A file of the author's own at the rules' path is
- * never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or not
- * at all: the publish stops instead of going out without them. A vercel.json that only tunes caching gives way to the
- * author's own, as it does in an export.
+ * Why the `_redirects` a publish straight to Cloudflare Pages or Netlify needs (#2642) is not in the staged project at
+ * `project`, or null when it is: `live` is the site with that host's rules (onHost). A file of the author's own there
+ * is never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or
+ * not at all: the publish stops instead of going out without them. Vercel's go with the website (deliverVercelConfig).
  */
 export async function hostRulesStop(project: string, live: ProjectState): Promise<string | null> {
-  let manifest: { files?: Record<string, string> } = {};
+  const host = redirectHost(live.site);
+  if (host === 'vercel' || generateHostRedirects(live) === null) return null;
+  let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
   try {
     manifest = JSON.parse((await readExportText(join(project, MANIFEST_PATH))) ?? '{}');
   } catch {
-    // Read as listing nothing: every rule file the site needs is then missing.
+    // Read as listing nothing: the rules are then the author's.
   }
-  const ours = (path: string) => Object.hasOwn(manifest.files ?? {}, path) && isPlainFile(join(project, path));
-  const host = redirectHost(live.site);
-  const named = host === 'netlify' ? 'Netlify' : host === 'vercel' ? 'Vercel' : 'Cloudflare Pages';
-  if (host !== 'vercel' && generateHostRedirects(live) !== null && !ours(HOST_REDIRECTS_FILE))
-    return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${named}, so nothing was published. Delete or rename it, then publish again.`;
-  const vercel = generateVercelConfig(live);
-  if (vercel !== null && !yieldsToOwnFile(VERCEL_CONFIG_FILE, vercel) && !ours(VERCEL_CONFIG_FILE))
-    return `The project has its own ${VERCEL_CONFIG_FILE} beside package.json, which would take the place of the redirect rules SiteOrigin Builder writes for Vercel, so nothing was published. Delete or rename it, then publish again.`;
-  return null;
+  const staged = isPlainFile(join(project, HOST_REDIRECTS_FILE)) ? await readExportText(join(project, HOST_REDIRECTS_FILE)) : null;
+  // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
+  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, HOST_REDIRECTS_FILE) || (Object.hasOwn(manifest.pending ?? {}, HOST_REDIRECTS_FILE) && manifest.pending![HOST_REDIRECTS_FILE] === sha(staged)));
+  if (ours) return null;
+  return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'}, so nothing was published. Delete or rename it, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */

@@ -8290,9 +8290,11 @@ export class Controller {
   private async handoverHost(s: ProjectSession): Promise<HandoverHost | null> {
     const bound = await readDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
     if (!bound) return null;
-    // The file can be edited by hand: a site name that is a token never goes into the README (hostingBinding).
-    if (holdsSecretValue(bound.siteName, await this.hostingCredentials.values())) return null;
-    return { provider: bound.provider, kind: bound.kind, siteName: bound.siteName };
+    // The file can be edited by hand: a site name that is a token, or one that can't be checked, never goes into the
+    // README (hostingBinding); the host is still named.
+    const tokens = await this.hostingCredentials.values().catch(() => null);
+    const named = tokens !== null && !holdsSecretValue(bound.siteName, tokens);
+    return { provider: bound.provider, kind: bound.kind, ...(named ? { siteName: bound.siteName } : {}) };
   }
 
   /** What went wrong at a provider, said without any of `secrets`. */
@@ -9084,7 +9086,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.deploy ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.deploy?.mode === 'static' ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -9103,9 +9105,9 @@ export class Controller {
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
     const draftStop = draftLinksStop(state) ?? publishedChanged(state, shown);
     if (draftStop) return { ok: false, ...draftStop };
-    // What visitors get: the published pages and the old addresses that lead to them, with the rules of the host a
-    // publish goes straight to (#2642), as the snapshot wrote its files.
-    const live = onHost(publishedState(state), opts.deploy?.provider);
+    // What visitors get: the published pages and the old addresses that lead to them, with the rules of the host a static
+    // site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
+    const live = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).

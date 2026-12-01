@@ -29,8 +29,8 @@ const HOSTS = {
   vercel: 'Vercel'
 } as const;
 
-/** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and name there. */
-export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind' | 'siteName'>;
+/** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
+export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
 const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker' };
@@ -155,7 +155,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site styles › Site details)'}`);
   lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
   if (bound) {
-    const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}`;
+    const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;
     lines.push(`- Published to: ${target}${runsOnNode(site) ? '' : ', with that host’s own redirect and caching rules'}`);
   }
   if (!runsOnNode(site)) lines.push(`- Redirect and caching rules${bound ? ' in this folder, for a build of its own,' : ''} are written for ${HOSTS[redirectHost(site)]}`);
