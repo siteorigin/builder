@@ -8,7 +8,8 @@
 import type { Collection, ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, isEntryBinding } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
-import { fieldFitProblem, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
+import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
+import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
@@ -122,6 +123,15 @@ export function queryTermSlots(state: ProjectState, collectionId: string, taxono
   return out;
 }
 
+/** What is wrong with a list source's empty-state message (#2870), or null: it is text, one line's worth, or left out. */
+function emptyProblem(raw: unknown): string | null {
+  const empty = raw && typeof raw === 'object' ? (raw as { empty?: unknown }).empty : undefined;
+  if (empty === undefined) return null;
+  if (typeof empty !== 'string') return 'a message for when nothing matches that is not text.';
+  if (empty.length > TEXT_LIMITS.listEmpty) return `a message for when nothing matches that is too long: ${tooLongMessage(empty.length, TEXT_LIMITS.listEmpty)}`;
+  return null;
+}
+
 /** What is wrong with one list property's connection to a collection, or null. */
 export function connectionProblem(state: ProjectState, owner: OwnerRef, node: InstanceNode, prop: string, raw: unknown): string | null {
   const def = own(state.components, node.definitionId);
@@ -132,6 +142,8 @@ export function connectionProblem(state: ProjectState, owner: OwnerRef, node: In
   if (isBinding(own(node.props, prop))) return `connects “${schema.label}” to a collection while it is passed down from the design around it. Unbind it first.`;
   const browse = raw && typeof raw === 'object' ? (raw as { browse?: unknown }).browse : undefined;
   if (browse !== undefined && browse !== true) return `connects “${schema.label}” with visitor browsing that is not on: leave it out to turn it off.`;
+  const empty = emptyProblem(raw);
+  if (empty) return `connects “${schema.label}” with ${empty}`;
   const connection = normalizeConnection(raw);
   if (!connection) return `connects “${schema.label}” to a collection in a form that cannot be read: a query, and which entry field fills each item field.`;
   const query = queryProblem(state, owner, connection.query);
@@ -188,8 +200,9 @@ export function loopProblem(state: ProjectState, owner: OwnerRef, tree: NodeTree
     if (owner.kind === 'archive' && list.$archive === true && Object.hasOwn(list, 'browse') && Object.keys(list).length === 2)
       return "has visitor browsing of its own, but it repeats the index page's entries, which visitors browse by the collection's browse setting. Leave it out.";
     if (owner.kind !== 'archive' || list.$archive !== true || Object.keys(list).length !== 1) return "repeats the entries of the archive page it is on, which only a collection's archive layout has.";
-  } else if (Object.keys(list).some((k) => k !== '$query' && k !== 'browse')) return 'repeats a collection by a query together with something else; repeat one of them.';
+  } else if (Object.keys(list).some((k) => k !== '$query' && k !== 'browse' && k !== 'empty')) return 'repeats a collection by a query together with something else; repeat one of them.';
   else if (Object.hasOwn(list, 'browse') && list.browse !== true) return 'has visitor browsing that is not on: leave it out to turn it off.';
+  else if (emptyProblem(list)) return `has ${emptyProblem(list)}`;
   else {
     const problem = queryProblem(state, owner, list.$query);
     if (problem) return problem;
@@ -384,8 +397,11 @@ export function formDestinationProblems(state: ProjectState): SourceProblem[] {
 // Edits
 // ---------------------------------------------------------------------------
 
+/** An empty-state message as a source keeps it: trimmed, and left out when blank (a non-text one is kept for loopProblem to refuse). */
+const emptyOf = (raw: unknown): { empty?: unknown } => (raw === undefined ? {} : typeof raw === 'string' ? (listEmptyMessage(raw) ? { empty: listEmptyMessage(raw) } : {}) : { empty: raw });
+
 /** instance.setListSource: connect a placed section's list property to a collection, or disconnect it (`null`). */
-export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; prop: string; source: { query: Record<string, unknown>; fields: Record<string, string>; browse?: true } | null }): Record<string, never> {
+export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; prop: string; source: { query: Record<string, unknown>; fields: Record<string, string>; browse?: true; empty?: string } | null }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
   if (node.kind !== 'instance') fail(`${displayName(state, node)} is not a placed section, so it has no list to connect.`);
   if (op.source === null) {
@@ -418,13 +434,13 @@ export function loopNode(state: ProjectState, owner: OwnerRef, source: { query?:
 }
 
 /** node.setRepeatSource: which entries a collection loop repeats. Its rows' elements keep what they show. */
-export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true } | { $archive: true } }): Record<string, never> {
+export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true; empty?: string } | { $archive: true } }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
   if (node.kind !== 'repeat' || !isCollectionLoop(node)) fail(`${displayName(state, node)} is not a collection loop. A component's list repeats one of its properties.`);
   const list =
     '$archive' in op.source
       ? ({ $archive: true } as const)
-      : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}) };
+      : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}), ...emptyOf(op.source.empty) };
   const was = node.list;
   node.list = list;
   const problem = loopProblem(state, op.owner, tree, node);

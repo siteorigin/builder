@@ -114,6 +114,7 @@ import { propBindingSchema } from '@shared/bindings';
 import { feedLimit, isArticleDate, pageArticle } from '@shared/articles';
 import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedRowFields, feedRows, type EntryQuery } from '@shared/entry-feed';
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
+import { listEmptyMessage } from '@shared/collection-rows';
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import type { EntryNeighbours } from '@shared/entry-fields';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows, type OnDay } from './collection-loops';
@@ -1610,6 +1611,67 @@ function bandCss(global = false): string {
   ].join('\n');
 }
 
+/**
+ * A collection loop's empty-state message (#2870): only a query's loop has one, the trimmed text it keeps, or undefined
+ * when it has none.
+ */
+function loopEmptyMessage(node: GraphNode): string | undefined {
+  if (node.kind !== 'repeat' || !isCollectionLoop(node)) return undefined;
+  const list = node.list as { $query?: unknown; empty?: unknown };
+  return Object.hasOwn(list, '$query') ? listEmptyMessage(list.empty) : undefined;
+}
+
+/** Tags whose content is text and phrasing only, where an empty-state message is a span rather than a paragraph. */
+const PHRASING_HOSTS = new Set(['p', 'span', 'a', 'button', 'label', 'strong', 'em', 'small', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'figcaption', 'legend', 'summary', 'caption']);
+
+/**
+ * A collection list's empty-state message where `nodeId` renders (#2870), as the element it is rendered in can hold
+ * it: a list item inside a bulleted or numbered list, a span inside text, else a paragraph. Plain text, escaped as any
+ * text expression. The rendered parent is the nearest element above, past any repeat; inside a component's slot it is
+ * unknown, and a paragraph.
+ */
+function emptyMessage(ctx: EmitCtx, nodeId: string, text: string): string {
+  const parents = (ctx.parents ??= parentMap(ctx.tree));
+  let at = parents.get(nodeId);
+  for (let hops = 0; at !== undefined && ctx.tree.nodes[at]?.kind === 'repeat' && hops < 200; hops++) at = parents.get(at);
+  const parent = at !== undefined ? ctx.tree.nodes[at] : undefined;
+  const tag = parent?.kind === 'element' || parent?.kind === 'text' ? (parent as { tag?: unknown }).tag : undefined;
+  const el = tag === 'ul' || tag === 'ol' ? 'li' : typeof tag === 'string' && PHRASING_HOSTS.has(tag) ? 'span' : 'p';
+  return `${pad(ctx)}<${el} class="${LIST_EMPTY_CLASS}">{${js(text)}}</${el}>`;
+}
+
+/**
+ * A placed section's connected list's empty-state message, just after the placement (#2870): its component's own
+ * markup holds the list, so the message follows it, in the site's container when the placement is one of the page's
+ * sections. `when`: the condition it shows under, for a list picked on the visitor's date.
+ */
+function placementEmptyMessage(ctx: EmitCtx, nodeId: string, text: string, when?: string): string {
+  const p = pad(ctx);
+  const section = !ctx.def && Array.isArray(ctx.tree.rootIds) && ctx.tree.rootIds.includes(nodeId);
+  const message = section ? `${p}<div class="so-container">\n${p}\t<p class="${LIST_EMPTY_CLASS}">{${js(text)}}</p>\n${p}</div>` : emptyMessage(ctx, nodeId, text);
+  return when ? `${p}{#if ${when}}\n${indentBlock(message)}\n${p}{/if}` : message;
+}
+
+/** The class of a collection list's empty-state message (#2870). */
+export const LIST_EMPTY_CLASS = 'so-collection-empty';
+
+/** Whether a tree holds a collection loop with an empty-state message (#2870). */
+const saysWhenEmpty = (tree: NodeTree | undefined) => Object.values(tree?.nodes ?? {}).some((n) => !!n && loopEmptyMessage(n) !== undefined);
+
+/** Whether any page, layout, shared header or footer, or design has a collection loop that says when it finds nothing. */
+function usesListEmpty(state: ProjectState): boolean {
+  return treeOwners(state).some((t) => saysWhenEmpty(t.tree)) || sortedDefs(state).some((d) => d.kind === 'managed' && saysWhenEmpty(d.tree));
+}
+
+/**
+ * A collection loop's empty-state message across the whole of its rows' grid or flex row, so it never sits in one
+ * cell. Its look is otherwise the theme's (zero specificity). `global` for a component's own <style> block.
+ */
+function listEmptyCss(global = false): string {
+  const g = (sel: string) => (global ? `:global(${sel})` : sel);
+  return [`/* A collection list's message for when it finds nothing. */`, `${g(`:where(.${LIST_EMPTY_CLASS})`)} { grid-column: 1 / -1; flex: 1 1 100%; }`].join('\n');
+}
+
 /** Whether a tree holds a decorative divider shape the generator draws. */
 const drawsBand = (tree: NodeTree | undefined) => Object.values(tree?.nodes ?? {}).some((n) => n?.kind === 'divider' && (n.shape === 'angle' || n.shape === 'wave' || n.shape === 'icon'));
 
@@ -1658,6 +1720,7 @@ export function generateComponentsCss(state: ProjectState): string {
   if (sortedDefs(state).some((def) => def.kind === 'managed' && repeatFilters(def).length)) parts.push(filterCss());
   // Asked as one answer, so a change to a page's content makes this file again only when the answer changes.
   if (derived(state, 'dividerShapes', usesDividerShapes)) parts.push(bandCss());
+  if (derived(state, 'listEmpty', usesListEmpty)) parts.push(listEmptyCss());
   for (const def of sortedDefs(state)) {
     if (def.kind !== 'managed' || !def.tree) continue;
     // A design's pictures are named in its own .svelte file (see designFileCss), never here.
@@ -3075,7 +3138,10 @@ function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, prese
   const kept = present === 'print' ? !!panel && !panel.choice : present && (!!panel || !!ctx.widgets?.overlays.has(node.id));
   if (node.when && !kept) parts.push(conditionExpr(ctx, node.when, false));
   if (node.unless && !kept) parts.push(conditionExpr(ctx, node.unless, true));
-  if (node.kind === 'repeat' && isCollectionLoop(node)) {
+  // A loop that says when it finds nothing is always there to say it.
+  if (node.kind === 'repeat' && isCollectionLoop(node) && loopEmptyMessage(node) !== undefined) {
+    // Nothing to add.
+  } else if (node.kind === 'repeat' && isCollectionLoop(node)) {
     const loop = ctx.loops?.get(node.id);
     // One picked on the visitor's date shows while it lists any row that day.
     if (loop?.today && loop.rows.length) {
@@ -3732,7 +3798,13 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       ctx.repeats = ctx.repeats.slice(0, -1);
       if (listSchema) ctx.lists = ctx.lists.slice(0, -1);
       if (isCollectionLoop(node)) ctx.inLoop! -= 1;
-      return `${p}{#each ${list} ?? [] as ${v} (${v}.id)}\n${children}\n${p}{/each}`;
+      // A query's loop that finds nothing says so in its rows' place, if the author gave it words (#2870). One that
+      // visitors browse is only ever empty on a date it lists nothing, never because of what a visitor searched for:
+      // the controls say that themselves.
+      const empty = loopEmptyMessage(node);
+      const none = empty === undefined || (slot && browsed && !loop!.today) ? '' : emptyMessage(ctx, node.id, empty);
+      const otherwise = none ? `${p}{:else}\n${slot && browsed ? `${p}\t{#if so_rows_${slot.n}.length === 0}\n${indentBlock(indentBlock(none))}\n${p}\t{/if}` : indentBlock(none)}\n` : '';
+      return `${p}{#each ${list} ?? [] as ${v} (${v}.id)}\n${children}\n${otherwise}${p}{/each}`;
     }
     case 'slot': {
       const local = slotLocal(ctx.state, ctx.def, node.slot);
@@ -3944,6 +4016,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const pageClasses = ctx.def || (code && Object.hasOwn(def.properties, 'class')) ? [] : detachedClasses(node);
   /** The key each property is passed under: a design's file takes its names as the design renamed them (propKey). */
   const keyed: ComponentDefinition = design ? { ...def, kind: 'managed' } : def;
+  /** The empty-state messages of its connected lists that show no entry, each with when it shows, if not always. */
+  const empties: Array<{ text: string; when?: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
     const raw = Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default;
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
@@ -3954,6 +4028,14 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const listing = connectedList(ctx.state, def, node, propName, ctx.rctx, { onDay: true });
     const connected = listing?.items;
     const items = connected ? js(resolveValue(ownItems(schema), connected, rctx)) : '';
+    // What the list says beside the placement while it shows no entry (#2870): only ever on a day it lists none, for
+    // one picked on the visitor's date.
+    if (listing?.empty !== undefined) {
+      if (listing.today) {
+        useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
+        empties.push({ text: listing.empty, when: `soPickOnDay(${js(listing.today.dates)}, ${js(listing.today.sel)}, ${dayExpr(listing.today)}).length === 0` });
+      } else if (!listing.items.length) empties.push({ text: listing.empty });
+    }
     let expr = connected
       ? listing!.today
         ? onDayRows(ctx, items, listing!.today)
@@ -4160,7 +4242,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     slotContent = snippets.join('\n');
   }
   const open = `${p}<${name}\n${attrs.map((a) => `${p}\t${a}`).join('\n')}\n${p}`;
-  let markup = [...beside, slotContent ? `${open}>\n${slotContent}\n${p}</${name}>` : `${open}/>`].join('\n');
+  let markup = [...beside, slotContent ? `${open}>\n${slotContent}\n${p}</${name}>` : `${open}/>`, ...empties.map((e) => placementEmptyMessage(ctx, node.id, e.text, e.when))].join('\n');
   if (ctx.instrument && def.kind === 'code') {
     const c = ctx.def ? '{__so}' : attrJs(ctx.ctxExpr);
     // Which item of which repeated part each item class names, so the canvas picks one card (see codeItemMarks).
@@ -4687,7 +4769,7 @@ export function generateStandaloneComponent(state: ProjectState, def: ComponentD
   const body = generateManagedComponent(state, def, { instrument: false }, { appear });
   // A category filter's hiding and print rules, and the decorative dividers' layout, come along, as the site's own
   // stylesheet has them only for designs.
-  const css = [emitRules(definitionRules(state, def, true)), repeatFilters(def).length ? filterCss(true) : '', drawsBand(def.tree) ? bandCss(true) : ''].filter(Boolean).join('\n');
+  const css = [emitRules(definitionRules(state, def, true)), repeatFilters(def).length ? filterCss(true) : '', drawsBand(def.tree) ? bandCss(true) : '', saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''].filter(Boolean).join('\n');
   return css ? `${body}\n<style>\n${indentBlock(css)}\n</style>\n` : body;
 }
 

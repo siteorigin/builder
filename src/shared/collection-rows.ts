@@ -135,16 +135,26 @@ export function connectedItems(state: Pick<ProjectState, 'site' | 'pages' | 'ass
 /** A connection read into its canonical form, or null when it is none: a query that is no query, or a map that is not text to text. */
 export function normalizeConnection(raw: unknown): ListConnection | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { query, fields, browse } = raw as { query?: unknown; fields?: unknown; browse?: unknown };
+  const { query, fields, browse, empty } = raw as { query?: unknown; fields?: unknown; browse?: unknown; empty?: unknown };
   const q = normalizeCollectionQuery(query);
   if (!q || !fields || typeof fields !== 'object' || Array.isArray(fields)) return null;
   // Visitor browsing is on or left out: anything else is damage.
   if (browse !== undefined && browse !== true) return null;
+  if (empty !== undefined && typeof empty !== 'string') return null;
+  const message = listEmptyMessage(empty);
   const map: Record<string, string> = {};
   for (const k of Object.keys(fields).sort()) {
     const v = (fields as Record<string, unknown>)[k];
     if (typeof v !== 'string') return null;
     if (v) map[k] = v;
   }
-  return { query: q, fields: map, ...(browse === true ? { browse: true as const } : {}) };
+  return { query: q, fields: map, ...(browse === true ? { browse: true as const } : {}), ...(message ? { empty: message } : {}) };
+}
+
+/**
+ * A collection list's empty-state message as it is kept (#2870): its text trimmed, or undefined when there is none
+ * (blank, or not text), which leaves the list showing nothing while its query finds nothing.
+ */
+export function listEmptyMessage(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
