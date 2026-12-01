@@ -5,9 +5,9 @@
  * The checks read the compiler's own syntax tree, never the raw text: prose such as "Our process" is
  * never mistaken for code, and an import split over several lines is still an import.
  *
- * Code the assistant writes is held to a stricter policy (`strict`): no network, no Node.js, no dynamic
- * loading, no global-object escapes and no remote or embedded content, in the component itself or in any
- * project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
+ * Code the assistant writes is held to a stricter policy (`strict`): no network (but for fetch of a fixed address
+ * under the site's own /api/), no Node.js, no dynamic loading, no global-object escapes and no remote or embedded
+ * content, in the component itself or in any project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
 import { parse as parseSvelte } from 'svelte/compiler';
@@ -143,6 +143,13 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
 
 /** Network access the assistant's code may not reach, as globals or as properties (window.fetch). */
 const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'importScripts', 'WebTransport', 'RTCPeerConnection', 'serviceWorker']);
+/**
+ * The one network request the assistant's code may make (#2830): `fetch` called by name with an address that spells out
+ * a path to the site's own API endpoints (src/routes/api/…), the same origin as the page: segments of letters, numbers,
+ * dots, hyphens and underscores (none of them `.` or `..`), with a plain query and nothing encoded, so the path cannot
+ * climb out of /api/ or be read as another host.
+ */
+const SITE_API_PATH = /^\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?(?:\?[A-Za-z0-9._~%&=+-]*)?$/;
 /** Constructors that load remote resources or run other scripts. */
 const LOADERS = new Set(['Image', 'Audio', 'Worker', 'SharedWorker']);
 /** Node.js names: server-side rendering runs in Node, so these must never appear in the assistant's code. */
@@ -769,7 +776,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
           ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label');
         if (notRef) break;
         if (strict) {
-          if (NETWORK.has(name)) forbid('network requests', n);
+          // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
+          const api = name === 'fetch' && parent?.type === 'CallExpression' && key === 'callee' ? literalText((parent.arguments as Node[])[0]) : null;
+          if (api !== null && SITE_API_PATH.test(api)) {
+            if (deferred === 0) add('error', `fetch('${api}') would run while the page is rendered on the server, where it cannot reach /api/. Call it in an event handler, onMount or $effect.`, n);
+          } else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);
           // window.innerWidth is fine; passing window itself around (const w = window) hides what it reaches.

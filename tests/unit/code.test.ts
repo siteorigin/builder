@@ -62,6 +62,76 @@ describe('strict policy for AI-written code', () => {
   });
 });
 
+describe('strict policy lets the assistant call the site’s own /api/ endpoints (#2830)', () => {
+  const messages = async (body: string, markup = '<p>x</p>') =>
+    (await checkSvelteSource(`<script>\n\timport { onMount } from 'svelte';\n${body}\n</script>\n${markup}\n`, { strict: true })).filter((p) => p.severity === 'error').map((p) => p.message);
+  const inHandler = (call: string) => messages(`\tasync function send() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={send}>Send</button>');
+
+  it('allows fetch of a literal same-origin /api/ path in code that runs in the browser', async () => {
+    const form = `<script>\n\tlet email = $state('');\n\tlet status = $state('');\n\tasync function submit(e) {\n\t\te.preventDefault();\n\t\tconst res = await fetch('/api/interest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });\n\t\tconst data = await res.json();\n\t\tstatus = res.ok ? 'Thanks!' : (data.error ?? 'Something went wrong');\n\t}\n</script>\n<form onsubmit={submit}>\n\t<input type="email" bind:value={email} />\n\t<button type="submit">Send</button>\n\t{#if status}<p role="status">{status}</p>{/if}\n</form>\n`;
+    expect((await checkSvelteSource(form, { strict: true })).filter((p) => p.severity === 'error')).toEqual([]);
+    expect(await inHandler(`fetch('/api/interest')`)).toEqual([]);
+    expect(await inHandler('fetch(`/api/interest`)')).toEqual([]);
+    expect(await inHandler(`fetch("/api/leads/new?source=home&page=2")`)).toEqual([]);
+    expect(await inHandler(`fetch('/api/items/42/')`)).toEqual([]);
+    expect(await messages(`\tonMount(() => { fetch('/api/views', { method: 'POST' }); });`)).toEqual([]);
+  });
+
+  it('still refuses remote, protocol-relative, other and computed addresses', async () => {
+    for (const call of [
+      `fetch('https://example.com/api/interest')`,
+      `fetch('http://localhost:5173/api/interest')`,
+      `fetch('//example.com/api/interest')`,
+      `fetch('/x')`,
+      `fetch('/api')`,
+      `fetch('/api/')`,
+      `fetch('/apix/interest')`,
+      `fetch('api/interest')`,
+      `fetch('/api/../admin')`,
+      `fetch('/api/./x')`,
+      `fetch('/api//example.com')`,
+      `fetch('/api/%2e%2e/x')`,
+      `fetch('/api\\\\..\\\\x')`,
+      `fetch('/api/x#y')`,
+      'fetch(`/api/${"interest"}`)',
+      `fetch('/api/' + 'interest')`,
+      `fetch(new Request('/api/interest'))`,
+      `fetch()`,
+      `window.fetch('/api/interest')`,
+      `self.fetch('/api/interest')`,
+      `(0, fetch)('/api/interest')`,
+      `fetch.call(null, '/api/interest')`
+    ])
+      expect(await inHandler(call), call).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tconst url = '/api/interest';\n\tonMount(() => { fetch(url); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tconst f = fetch;\n\tonMount(() => { f('/api/interest'); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+  });
+
+  it('still refuses every other network primitive, even aimed at /api/', async () => {
+    for (const body of [
+      `navigator.sendBeacon('/api/views', '');`,
+      `new XMLHttpRequest().open('POST', '/api/interest');`,
+      `new WebSocket('/api/live');`,
+      `new EventSource('/api/live');`
+    ])
+      expect(await messages(`\tonMount(() => { ${body} });`), body).toContainEqual(expect.stringMatching(/may not use network requests/));
+  });
+
+  it('refuses a call made while the page renders on the server', async () => {
+    const top = await messages(`\tconst res = fetch('/api/interest');`);
+    expect(top).toHaveLength(1);
+    expect(top[0]).toMatch(/\/api\//);
+    expect(top[0]).toMatch(/onMount|event handler/);
+  });
+
+  it('lets a component that calls /api/ be imported by other strict code', async () => {
+    const DIR = 'src/lib/siteorigin/custom';
+    const sender = `<script>\n\tasync function go() { await fetch('/api/interest', { method: 'POST' }); }\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
+    const page = `<script>\n\timport Sender from './Sender.svelte';\n</script>\n<Sender />\n`;
+    expect((await checkSvelteSource(page, { strict: true, resolve: (p) => ({ [`${DIR}/Sender.svelte`]: sender })[p] })).filter((p) => p.severity === 'error')).toEqual([]);
+  });
+});
+
 describe('syntax-tree code checks', () => {
   const errors = async (src: string, strict = false) => (await checkSvelteSource(src, { strict })).filter((p) => p.severity === 'error');
 
