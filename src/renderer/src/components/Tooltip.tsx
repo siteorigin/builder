@@ -186,11 +186,18 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
     if (silent && shownRef.current) me.close();
   }, [silent, me]);
 
+  // Its last words went while it was open (a seam collapsed under the keyboard's focus): it stays closed when words come back.
+  // Radix already holds it shut (its open is `shownNow && !empty`), so this ends the app's own open state directly.
+  useEffect(() => {
+    if (shownNow && empty) setShown(false);
+  }, [shownNow, empty]);
+
   const change = (next: boolean) => {
     const byFocus = focusing.current;
     focusing.current = false;
     const el = trigger.current;
     if (next) {
+      // A control with nothing to say (a seam that is hidden) shows no empty bubble.
       if (empty) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;

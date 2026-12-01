@@ -132,6 +132,20 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect(await hoverTip(page, page.getByLabel('Preview width in pixels'))).toEqual({ name: 'Preview width, from 240 to 2560 px', keys: [], state: null });
   });
 
+  it('leaves Escape to the width field: it takes a typed width back instead of closing a hint over it', async () => {
+    await open(1440);
+    const field = page.getByLabel('Preview width in pixels');
+    const before = await field.inputValue();
+    // From the keyboard the hint shows with focus; typing ends it, so the next Escape is the field's.
+    await page.keyboard.press('Tab');
+    await field.focus();
+    await page.locator('.tip').waitFor();
+    await field.fill('900');
+    expect(await page.locator('.tip').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => field.inputValue()).toBe(before);
+  });
+
   it.each([1440, 640])('leaves no native title on a toolbar control at %ipx, and names the More menu when the window is narrow', async (width) => {
     await open(width);
     expect(await toolbar().locator('[title]').count()).toBe(0);

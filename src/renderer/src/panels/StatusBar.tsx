@@ -296,7 +296,7 @@ export function StatusBar() {
       {/* The shown project's pinned notes and tasks (#770, #2962), just before Project health. */}
       <NotesControl />
       {/* Each severity keeps its own glyph and words, so both can be picked out at a glance; red rests only on problems. */}
-      <Tooltip side="top" label="Project health" state="Check this project for problems">
+      <Tooltip side="top" label="Project health" state="Open Project health to check this project for problems">
         <button ref={problemsRef} className={`problems${errors ? ' error' : warnings ? ' warn' : ''}`} onClick={openHealth}>
           {errors > 0 && (
             <span className="tally error">

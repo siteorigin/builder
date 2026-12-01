@@ -132,7 +132,8 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
   useEffect(() => {
     openMenus.count++;
     const first = box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current?.querySelector<HTMLElement>('button, input, select');
-    first?.focus({ preventScroll: true });
+    // Where the popover puts focus, not where the person moved: its first control's tooltip has nothing new to say.
+    if (first) quietFocus(first, { preventScroll: true });
     lastPress.key = false;
     const key = () => (lastPress.key = true);
     const pointer = () => (lastPress.key = false);

@@ -7,7 +7,7 @@ import { projectDisplayName } from '@shared/project-name';
 import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
-import { Tooltip } from '../components/Tooltip';
+import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
@@ -630,6 +630,8 @@ export function Toolbar() {
                   aria-invalid={widthError > 0 || undefined}
                   aria-describedby={widthError > 0 ? 'width-error' : undefined}
                   onChange={(e) => {
+                    // Typing a width ends the hint: Escape, from here, takes the draft back (it is not the tooltip's).
+                    dismissTooltip();
                     reported.current = null;
                     setWidthError(0);
                     setWidthDraft(e.target.value);

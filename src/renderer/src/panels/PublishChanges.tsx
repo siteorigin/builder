@@ -73,11 +73,12 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
     label === 'Publishing…'
       ? 'Show the publish under way'
       : label === 'Published'
-        ? `Your website on ${site} is up to date. Show where it is published`
+        ? `Your website on ${site} is up to date. Show where it is published (${keys('⌘E')} opens the Publish dialog)`
         : changes
           ? `Publish your changes to ${site}. ${keys('⌘E')} opens the Publish dialog`
           : 'Publish your website';
-  const shortcut = label === 'Publishing…' ? undefined : label !== 'Published' && changes ? 'publishChanges' : 'publish';
+  // The key of what the button does: Published only shows the site's state, and ⌘E (named in its words) opens another dialog.
+  const shortcut = label === 'Publishing…' || label === 'Published' ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
     setState({ publishOpen: false });

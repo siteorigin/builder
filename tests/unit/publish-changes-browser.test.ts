@@ -152,7 +152,12 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await button().getAttribute('aria-expanded')).toBe('true');
     // Its popover is open, so the tooltip stays away; the button still says what it does.
     expect(await button().getAttribute('title')).toBeNull();
-    expect(await button().getAttribute('aria-description')).toBe('Show the publish under way');
+    expect(await button().getAttribute('aria-description')).toBe('Website changes not published yet. Show the publish under way');
+    await page.mouse.move(2, 2, { steps: 4 });
+    const box = (await button().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.waitForTimeout(800);
+    expect(await page.locator('.tip').count()).toBe(0);
     expect(await popover().getAttribute('aria-labelledby')).toBeTruthy();
     expect(await popover().getByRole('heading').innerText()).toBe('Publishing to test-studio.netlify.app');
     // Publish settings is there while it runs, too; closing the popover never calls the publish off.
@@ -368,6 +373,8 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
   it('is Published once nothing is left to send, opening the popover without publishing until the next edit (#2898)', async () => {
     await load({ ...BOUND, state: 'live', hostTarget: { ...TARGET, state: 'live' } });
     expect((await button().innerText()).trim()).toBe('Published');
+    // Its press shows the site's state, not the Publish dialog ⌘E opens: no keycap, and the words say which key does.
+    expect(await hoverTip(page, button())).toMatchObject({ name: null, keys: [], state: expect.stringContaining('⌘E opens the Publish dialog') });
     expect(await button().getAttribute('class')).toContain('is-published');
     expect(await button().getAttribute('class')).not.toContain('btn-primary');
     expect(await button().locator('.export-unexported-dot').count()).toBe(0);

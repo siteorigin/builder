@@ -99,10 +99,10 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
   it('names Project health by what it opens, above the bar, with no native title', async () => {
     const health = page.locator('.status-bar .problems');
     expect(await page.locator('.status-bar [title]').count()).toBe(0);
-    expect(await hoverTip(page, health)).toEqual({ name: 'Project health', keys: [], state: 'Check this project for problems' });
-    expect(await health.getAttribute('aria-description')).toBe('Check this project for problems');
-    // The bar is the window's last row, as in the editor: its tooltips open above it.
-    await page.addStyleTag({ content: '.status-bar { position: fixed; bottom: 0; left: 0; right: 0; }' });
+    expect(await hoverTip(page, health)).toEqual({ name: 'Project health', keys: [], state: 'Open Project health to check this project for problems' });
+    expect(await health.getAttribute('aria-description')).toBe('Open Project health to check this project for problems');
+    // Room on both sides: the tooltip opens above the bar because it asks to, not because it has nowhere else to go.
+    await page.addStyleTag({ content: '.status-bar { position: fixed; top: 300px; left: 0; right: 0; }' });
     await hoverTipOpen(page, health, async () => expect(await page.locator('.tip').getAttribute('data-side')).toBe('top'));
   });
 
