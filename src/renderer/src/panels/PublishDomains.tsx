@@ -22,6 +22,14 @@ export const DOMAIN_CHECK_DELAYS_MS = [10_000, 20_000, 40_000, 60_000] as const;
 
 let removeAskSeq = 0;
 
+// Track in-flight removals by scope across dialog close/reopen so a reopened Publish dialog waits and refreshes on settle.
+const activeRemovals = new Map<string, Set<string>>();
+const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
+const hasActiveRemoval = (key: string) => (activeRemovals.get(key)?.size ?? 0) > 0;
+function notifyRemovals(key: string, succeeded: boolean) {
+  removalListeners.get(key)?.forEach((fn) => fn(succeeded));
+}
+
 /** What the section is given beyond the host's state: the dialog's opening, and how it may change the Public URL. */
 export interface PublishDomainsProps {
   /** The project the dialog was opened on: nothing read for another is shown. */
@@ -251,12 +259,12 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
               ? { at: completedAt, seq, text: `Couldn’t check ${d.name}.`, failed: true }
               : { at: completedAt, seq, text: checkSummary(d, providerNow.current, hostNow.current, wwwInstead(d, list), writableNow.current) };
           }
-          // Preserve a skipped sibling TXT row's prior result during another row's manual check so an old failure isn't overwritten.
+          // Preserve a skipped sibling TXT row's prior failed result during another row's manual check.
           setChecks((prev) => {
             const nextChecks: Record<string, DomainCheckResult> = {};
             for (const d of list) {
               const skippedTxt = !!manualName && d.name !== manualName && waitsForTxt(d) && !checkedTxt.has(d.name);
-              nextChecks[d.name] = skippedTxt && prev[d.name] ? prev[d.name] : computed[d.name];
+              nextChecks[d.name] = skippedTxt && prev[d.name]?.failed ? prev[d.name] : computed[d.name];
             }
             return nextChecks;
           });
@@ -308,12 +316,31 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     step.current = 0;
     checkingNow.current = null;
     mutatingNow.current = false;
-    if (removingNow.current) {
-      removingNow.current = false;
-      onRemovingChangeRef.current?.(false);
+    const pendingRemoval = key ? [...(activeRemovals.get(key) ?? [])][0] ?? null : null;
+    removingNow.current = !!pendingRemoval;
+    setRemoving(pendingRemoval);
+    onRemovingChangeRef.current?.(!!pendingRemoval);
+    const onSettle = (succeeded: boolean) => {
+      if (scope.current !== key) return;
+      const next = [...(activeRemovals.get(key) ?? [])][0] ?? null;
+      removingNow.current = !!next;
+      setRemoving(next);
+      if (succeeded) onRemovedRef.current?.();
+      onRemovingChangeRef.current?.(!!next);
+      if (!next && !mutatingNow.current) void read(null, true);
+    };
+    if (key) {
+      let set = removalListeners.get(key);
+      if (!set) removalListeners.set(key, (set = new Set()));
+      set.add(onSettle);
+      void read(null, true);
     }
-    if (key) void read(null, true);
     return () => {
+      if (key) {
+        const set = removalListeners.get(key);
+        set?.delete(onSettle);
+        if (set && set.size === 0) removalListeners.delete(key);
+      }
       reads.current++;
       epoch.current++;
       mutatingOp.current++;
@@ -359,7 +386,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     async (name: string): Promise<boolean> => {
       const at = scope.current;
       const e = epoch.current;
-      if (!at || mutatingNow.current || busyNow.current || !writableNow.current) return false;
+      if (!at || mutatingNow.current || hasActiveRemoval(at) || busyNow.current || !writableNow.current) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const op = ++mutatingOp.current;
       mutatingNow.current = true;
@@ -402,11 +429,14 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     async (name: string): Promise<boolean> => {
       const at = scope.current;
       const e = epoch.current;
-      if (!at || mutatingNow.current || busyNow.current || !writableNow.current) return false;
+      if (!at || mutatingNow.current || hasActiveRemoval(at) || busyNow.current || !writableNow.current) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const op = ++mutatingOp.current;
       mutatingNow.current = true;
       removingNow.current = true;
+      let inFlight = activeRemovals.get(at);
+      if (!inFlight) activeRemovals.set(at, (inFlight = new Set()));
+      inFlight.add(name);
       onRemovingChangeRef.current?.(true);
       setRemoving(name);
       setRemoveErrors(({ [name]: _gone, ...rest }) => rest);
@@ -415,8 +445,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       reads.current++;
       stop();
       interruptCheck('Stopped while removing a domain.');
+      let removedOk = false;
       try {
         const r: HostingRemoveDomainResult = await api.project.hostingRemoveDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
+        removedOk = r.ok;
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [name]: _gone, ...rest }) => rest);
@@ -436,6 +468,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         }
         return r.ok;
       } finally {
+        const set = activeRemovals.get(at);
+        set?.delete(name);
+        if (set && set.size === 0) activeRemovals.delete(at);
         if (op === mutatingOp.current && scope.current === at && e === epoch.current) {
           mutatingNow.current = false;
           removingNow.current = false;
@@ -443,6 +478,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           setRemoving(null);
           // Reconcile with what the host actually has now, and restart the timer if anything is still waiting.
           void read(null, true);
+        } else {
+          notifyRemovals(at, removedOk);
         }
       }
     },

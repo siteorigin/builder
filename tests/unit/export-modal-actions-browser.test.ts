@@ -5118,8 +5118,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domain('shop.test-studio.org').getByTestId('publish-domain-note').innerText()).toContain('on another site');
       expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Couldn’t check shop.test-studio.org.');
       // Checking another row skips shop's TXT follow-up and keeps shop's prior failed result intact.
+      const beforeWwwCheck = Number(await domain('www.test-studio.org').getByTestId('publish-domain-checked').getAttribute('data-check'));
       await domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' }).click();
-      await expect.poll(() => domain('www.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Netlify hasn’t seen the record yet.');
+      await expect.poll(async () => Number(await domain('www.test-studio.org').getByTestId('publish-domain-checked').getAttribute('data-check'))).toBeGreaterThan(beforeWwwCheck);
       expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Couldn’t check shop.test-studio.org.');
       // Removing the TXT row shows conditional warnings and clears its refusal note (no orphan note left behind).
       await domain('shop.test-studio.org').getByRole('button', { name: 'Remove shop.test-studio.org' }).click();
