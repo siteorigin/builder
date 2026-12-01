@@ -13,9 +13,10 @@ import type { Diagnostic, EditorDestination } from './api';
  * Whether the whole site asks search engines not to list it (SiteDoc.noindex, Site visibility): every page, entry and
  * archive says noindex, and the sitemap and the files for AI agents are left out. Each document's own setting is kept.
  * It is the whole site's (Public's) setting: the holding website a held site delivers carries the holding modes' own
- * (generator/holding.ts holdingState, shared/site-visibility.ts visibilityNoindex).
+ * (generator/holding.ts holdingState, shared/site-visibility.ts visibilityNoindex). A Password protected site (#2618),
+ * delivered whole, says the setting it shares with them: on unless the author turned it off (holdingPage.noindex).
  */
-export const siteNoindex = (site: Pick<SiteDoc, 'noindex'> | undefined): boolean => site?.noindex === true;
+export const siteNoindex = (site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean => (site?.visibility === 'password' ? site.holdingPage?.noindex !== false : site?.noindex === true);
 
 /** A document of the website that has metadata of its own: a page, or a collection entry. */
 export type SeoSubject = { kind: 'page'; pageId: string } | { kind: 'entry'; collectionId: string; entryId: string };

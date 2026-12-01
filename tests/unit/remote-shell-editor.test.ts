@@ -903,6 +903,13 @@ describe('the host’s AI (#769)', () => {
     expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers', 'panel:posts', 'panel:seo']);
   });
 
+  it('offers Edit header menu… only to a guest who can edit it now (#2719)', () => {
+    expect(session.guestCommand('header-menu', 'collaborator', true)).toBe(true);
+    expect(session.guestCommand('header-menu', 'collaborator', false)).toBe(false);
+    expect(session.guestCommand('header-menu', 'viewer', false)).toBe(false);
+    expect(session.guestCommand('header-menu', 'copy-editor', false)).toBe(false);
+  });
+
   it('takes a guest from Project health only where its role reaches (#1853)', () => {
     const footer = { kind: 'shell', id: 'footer' };
     const page = { kind: 'page', id: home };

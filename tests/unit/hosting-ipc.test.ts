@@ -14,7 +14,7 @@ const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
 const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
 
 describe('the hosting IPC', () => {
-  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingProductionUrl', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv', 'publishingFormer', 'publishingAdopt'])(
+  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingSignIn', 'hostingSignInCancel', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingProductionUrl', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv', 'publishingFormer', 'publishingAdopt'])(
     'project.%s invokes its own channel, which the main process hands to the controller',
     (method) => {
       expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);

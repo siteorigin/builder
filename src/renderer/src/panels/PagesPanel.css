@@ -11,13 +11,12 @@
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
   .pages-panel { --pages-pad: 8px; --pages-indent: 14px; display: flex; flex-direction: column; flex: 1; min-height: 0; container: pages / inline-size; }
-  .pages-head-add, .pages-head-menu, .pages-head-options { flex: none; color: var(--text-2); }
+  .pages-head-add, .pages-head-options { flex: none; color: var(--text-2); }
   /* Add page keeps its name at every width (the rail's own + is right beside it); the shared narrow head would drop it.
-     Menu shows its name while the head has room for both (the 258px step at the end of the rows). The head's gaps and
-     its buttons' padding are tight, so the title, Menu, Add page and the options button fit at the default width. */
+     The head's gaps and its buttons' padding are tight, so it fits down to the sidebar's minimum. */
   .pages-panel .panel-head { gap: 2px; }
   .pages-panel .panel-head > .btn, .side-panel.narrow .pages-panel .panel-head > .btn { font-size: 12px; gap: 6px; padding: 0 6px; }
-  .pages-head-add:hover:not(:disabled), .pages-head-menu:hover { color: var(--text); }
+  .pages-head-add:hover:not(:disabled) { color: var(--text); }
   .pages-head-add[aria-expanded='true'] { color: var(--accent-text); }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
   .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible { outline-offset: -2px; }
@@ -86,10 +85,6 @@
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
   .page-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .page-date::before { content: '·'; margin-right: 5px; }
-  /* Listed apart from the section its address belongs to: the icon of Move under, which puts it back. */
-  .page-aside { flex: none; display: grid; place-items: center; width: 14px; height: 20px; color: var(--text-3); }
-  .pages-list .page-row.selected .page-aside { color: var(--text-2); }
-  .pages-list .page-aside svg { width: 12px; height: 12px; color: inherit; }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
   .page-draft.badge,
@@ -137,7 +132,7 @@
   .pages-list .page-row.renaming { box-shadow: none; }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
   .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .page-aside, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
+  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
   .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */
@@ -168,18 +163,8 @@
   .pages-order-note p { margin: 0; overflow-wrap: anywhere; }
   .pages-order-note strong { color: var(--text); font-weight: 600; }
   .pages-order-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-  /* The header (title, Menu, Add page, options) needs about 252px with both names, so at 258px and under Menu is its
-     icon alone (its name stays in the label and tooltip) and Add page keeps its name; at 224px and under Add page gives
-     up its + to keep it. Below 232px the titles get more room too: a
-     tighter indent and a stacked add form. The … keeps its reserved slot, so a title never changes length as the
-     pointer reaches it. */
-  @container pages (max-width: 258px) {
-    .pages-head-label { display: none; }
-    .side-panel .pages-panel .panel-head > .pages-head-menu.btn { width: 26px; padding: 0; justify-content: center; }
-  }
-  @container pages (max-width: 224px) {
-    .pages-head-add svg { display: none; }
-  }
+  /* Below 232px the titles get more room: a tighter indent and a stacked add form. The … keeps its reserved slot, so
+     a title never changes length as the pointer reaches it. */
   @container pages (max-width: 232px) {
     .pages-panel .pages-list { --pages-pad: 6px; --pages-indent: 12px; padding-inline: 4px; }
     .pages-add-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }

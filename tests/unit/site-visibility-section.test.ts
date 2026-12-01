@@ -35,11 +35,11 @@ describe('Site visibility', () => {
     const open = shown({});
     expect(open).toContain('Who can see the site');
     expect(open).toContain('id="site-visibility-mode"');
-    expect(radios(open)).toEqual([['Public', 'true'], ['Coming soon', 'false'], ['Maintenance', 'false']]);
+    expect(radios(open)).toEqual([['Public', 'true'], ['Coming soon', 'false'], ['Maintenance', 'false'], ['Password protected', 'false']]);
     expect(open).toContain('Visitors see the whole website.');
     expect(open).not.toContain('data-testid="site-holding-page"');
     const held = shown({ visibility: 'maintenance', holdingPage: { title: 'Back on Monday' } });
-    expect(radios(held)).toEqual([['Public', 'false'], ['Coming soon', 'false'], ['Maintenance', 'true']]);
+    expect(radios(held)).toEqual([['Public', 'false'], ['Coming soon', 'false'], ['Maintenance', 'true'], ['Password protected', 'false']]);
     expect(held).toContain('data-testid="site-holding-page"');
     expect(held).toMatch(/id="site-holding-title"[^>]*value="Back on Monday"|value="Back on Monday"[^>]*id="site-holding-title"/);
     // The message left to the default shows it as its placeholder.
@@ -69,6 +69,28 @@ describe('Site visibility', () => {
     expect(control(shown({ holdingPage: { noindex: false } }))).toContain('aria-checked="false"');
     expect(control(shown({ noindex: true, holdingPage: { noindex: false } }))).toContain('aria-checked="true"');
     expect(shown({ visibility: 'coming-soon' })).toContain('Search engines are asked not to list the holding page.');
+  });
+
+  it('while Password protected, takes the password, says where it is checked, and keeps the lock page’s text (#2618)', () => {
+    expect(siteVisibilityScope(site({ visibility: 'password' }))).toBe('Password protected');
+    const html = shown({ visibility: 'password' });
+    expect(html).toContain('Visitors see a lock page at every address until they enter the password, then the whole website.');
+    expect(html).toContain('Lock page');
+    expect(html).toContain('data-testid="site-password"');
+    expect(html).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/);
+    expect(html).toContain('No password is set yet: the site can’t be exported until one is.');
+    expect(html).toContain('placeholder="This site is private"');
+    // A static site is told it can't check a password, in the words #2362 gives it.
+    expect(html.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1]).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+    const set = shown({ visibility: 'password', deployTarget: 'node', password: { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } });
+    expect(set).toContain('A password is set. Enter a new one to change it.');
+    expect(set).not.toContain('AAAAAAAAAAAAAAAAAAAAAA');
+    expect(set).toContain('asks for the password before it sends any page, file or API endpoint');
+    // Hidden from search engines by default, with the setting the holding modes share.
+    const control = (h: string) => h.match(/<[^>]*id="site-noindex"[^>]*>/)![0];
+    expect(control(html)).toContain('aria-checked="true"');
+    expect(control(shown({ visibility: 'password', holdingPage: { noindex: false } }))).toContain('aria-checked="false"');
+    expect(html).toContain('Search engines are asked not to list any page of the site. On by default while it is password protected.');
   });
 
   it('shows the site’s setting in its switch', () => {

@@ -109,7 +109,14 @@ try {
   assert.match(await panel.innerText(), /Zone › Zone › Read and Zone › DNS › Edit/);
   const mark0 = await desktopCursor(app);
   await panel.getByRole('button', { name: 'Create an API token' }).click();
-  await eventually(async () => assert.deepEqual((await desktopIntents(app, mark0)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://dash.cloudflare.com/profile/api-tokens']));
+  // The token page with every permission publishing needs filled in (#2632).
+  await eventually(async () => {
+    const opened = (await desktopIntents(app, mark0)).filter((x) => x.kind === 'open-external').map((x) => x.target);
+    assert.equal(opened.length, 1);
+    const url = new URL(opened[0]);
+    assert.equal(`${url.origin}${url.pathname}`, 'https://dash.cloudflare.com/profile/api-tokens');
+    assert.deepEqual(JSON.parse(url.searchParams.get('permissionGroupKeys')).map((p) => `${p.key}:${p.type}`), ['account_settings:read', 'user_details:read', 'page:edit', 'workers_scripts:edit', 'workers_routes:edit', 'zone:read', 'dns:edit']);
+  });
 
   step('a token Cloudflare refuses says so, and the one it accepts connects');
   const field = panel.getByLabel('API token', { exact: true });

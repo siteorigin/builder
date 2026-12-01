@@ -18,7 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
-import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -168,8 +168,11 @@ export function publicationState(state: ProjectState): ProjectState {
   const same = (a: object, b: object) => JSON.stringify({ ...a, custom: undefined }) === JSON.stringify({ ...b, custom: undefined });
   // The addresses earlier exports delivered that the site keeps working only by its record (see shared/published) are
   // the publication's redirects, since it carries no record; which ones the author dropped is the project's.
-  const { droppedAddresses: _dropped, ...shownSite } = live.site;
+  // Nor the password's hash (#2618), kept for the next time the site is protected: a public repository would let anyone
+  // guess at it.
+  const { droppedAddresses: _dropped, password: _password, ...shownSite } = live.site;
   void _dropped;
+  void _password;
   const redirects = [...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)), ...keptPublishedAddresses(live)];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
   // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
@@ -490,6 +493,9 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   // of (#2616): it waits until the site is Public again.
   const held = holdingMode(state.site);
   if (held) return stop(`${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`);
+  // Password protected (#2618): a host that builds the source would put the whole website live with no password.
+  const locked = passwordDeliveryStop(state.site, 'git');
+  if (locked) return stop(locked);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);

@@ -57,6 +57,7 @@ import {
   type CloudflareOptions
 } from './cloudflare-api';
 import { cloudflareDomains } from './cloudflare-domains';
+import { CLOUDFLARE_OAUTH, createCloudflareOAuth } from './cloudflare-oauth';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
@@ -562,6 +563,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
     listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
     getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
-    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal)
+    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal),
+    // Signing in through the browser, and renewing and revoking a sign-in (cloudflare-oauth.ts, #2632): each only
+    // where the configuration has a client, and signing in only where it is switched on.
+    ...createCloudflareOAuth(opts.oauth ?? CLOUDFLARE_OAUTH, { fetch: opts.fetch, now: opts.now })
   };
 }

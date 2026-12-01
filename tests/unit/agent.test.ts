@@ -351,6 +351,20 @@ describe('agent orchestrator', () => {
     expect(homeOf(session.state)).toEqual(homeOf(before));
   });
 
+  it('turns Password protected on but never sets the site’s password, which is the author’s alone (#2618)', async () => {
+    const record = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' };
+    const { session, run, adapter } = await setup([
+      () => [call('p1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', visibility: 'password', password: record }] })],
+      () => [call('p2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', visibility: 'password' }] })],
+      () => finish('Turned on Password protected. Set the password under Site visibility.')
+    ]);
+    const { result } = await run('Password protect the site with the password hunter2');
+    expect(result?.status).toBe('completed');
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toMatch(/does not take password: only the author sets the site’s password/);
+    expect(session.state.site.visibility).toBe('password');
+    expect(session.state.site.password).toBeUndefined();
+  });
+
   it('denies source access outside project code components and unknown tools (A12)', async () => {
     const { session, run, adapter } = await setup([
       () => [call('x1', 'apply_source_patch', { definitionId: 'foundation.hero.split', expectedRevision: 0, expectedHash: 'x', scope: { kind: 'site' }, source: '<script>alert(1)</script>' })],

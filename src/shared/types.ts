@@ -1323,9 +1323,15 @@ export interface SiteDoc {
   /**
    * Who can see the site (Site visibility, src/shared/site-visibility.ts): absent while it is Public. In Coming soon or
    * Maintenance the exported and published website holds only the holding page (src/generator/holding.ts), at Home and
-   * at every missing address; the project and the editor keep the whole site.
+   * at every missing address; the project and the editor keep the whole site. Password protected (#2618) delivers the
+   * whole website behind the password its server checks (src/main/password-gate.ts).
    */
-  visibility?: 'coming-soon' | 'maintenance';
+  visibility?: 'coming-soon' | 'maintenance' | 'password';
+  /**
+   * The password a Password protected site asks for, kept only as a salted PBKDF2-SHA256 hash (SitePassword). Set from
+   * Site visibility alone, never by the AI, and kept while the site is Public for the next time it is protected.
+   */
+  password?: { iterations: number; salt: string; hash: string };
   /**
    * The holding page both holding modes show: its title and message (each absent while it is the mode's default), and
    * `noindex: false` once the author lets search engines list the site while it is held (on by default). Kept while the

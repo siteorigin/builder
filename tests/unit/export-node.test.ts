@@ -134,6 +134,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
+const { hashSitePassword } = await import('@shared/site-visibility');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
 const dirs: string[] = [];
@@ -159,12 +160,13 @@ afterEach(async () => {
 });
 
 /** A business site, built as `target`, open in a controller whose page checks fetch each page and the endpoint. */
-async function site(target: 'static' | 'node', opts: { base?: string; endpoint?: boolean; vercel?: boolean; draft?: boolean; lock?: string; manifest?: string; visibility?: 'coming-soon' | 'maintenance' } = {}) {
+async function site(target: 'static' | 'node', opts: { base?: string; endpoint?: boolean; vercel?: boolean; draft?: boolean; lock?: string; manifest?: string; visibility?: 'coming-soon' | 'maintenance' | 'password'; password?: string } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Harbour Lane', false);
   if (opts.base) state.site.baseUrl = `https://harbour.example${opts.base}`;
   state = applyOperations(state, [{ type: 'site.update', deployTarget: target, ...(opts.vercel ? { redirectHost: 'vercel' as const } : {}) }, ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])]).state;
   if (opts.visibility) state = applyOperations(state, [{ type: 'site.update', visibility: opts.visibility }]).state;
+  if (opts.password) state = applyOperations(state, [{ type: 'site.update', password: await hashSitePassword(opts.password) }]).state;
   if (opts.draft) state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' }, { type: 'page.update', pageId: 'pg_staff001', draft: true }]).state;
   await (await ProjectSession.create(dir, state)).close();
   if (opts.manifest) writeFileSync(join(dir, 'package.json'), opts.manifest);
@@ -184,11 +186,13 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
   const asked: string[] = [];
   const answers: unknown[] = [];
-  c.pageCheck = async (url, _signal, _until, status): Promise<PageCheck> => {
+  c.pageCheck = async (url, _signal, _until, status, cookie): Promise<PageCheck> => {
     asked.push(url);
     const at = new URL(url);
-    answers.push(await (await fetch(`${at.origin}${opts.base ?? ''}/api/hello?name=check`)).json().catch(() => null));
-    const res = await fetch(url);
+    // Opened with the cookie it is given, as the app's hidden window sets it (a Password protected site's session).
+    const headers: Record<string, string> = cookie ? { cookie: `${cookie.name}=${cookie.value}` } : {};
+    answers.push(await (await fetch(`${at.origin}${opts.base ?? ''}/api/hello?name=check`, { headers })).json().catch(() => null));
+    const res = await fetch(url, { headers });
     return (status === undefined ? res.ok : res.status === status) ? { status: 'working' } : { status: 'error-page', heading: `Error ${res.status}`, cause: 'Not found', logged: [] };
   };
   return { c, dir, asked, answers };
@@ -304,6 +308,81 @@ describe('a Node.js server in Maintenance (#2617)', () => {
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
     expect(asked.map((u) => new URL(u).pathname)).toEqual(['/harbour/']);
     expect(existsSync(join(dest, 'adapter-node-site.js'))).toBe(false);
+  });
+});
+
+describe('a Node.js server that is Password protected (#2618)', () => {
+  it('asks every visitor for the password, as checked before it is delivered, its pages opened behind it', async () => {
+    env.handoff = true;
+    const { c, asked } = await site('node', { base: '/harbour', endpoint: true, visibility: 'password', password: 'harbour-pass' });
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('as a Node.js server') });
+    // The whole website was opened, each page as a visitor who gave the password.
+    expect(asked.length).toBeGreaterThan(1);
+    expect(readFileSync(join(dest, 'adapter-node.js'), 'utf8')).toContain('Password protected is on');
+    const settings = readFileSync(join(dest, 'siteorigin-password.json'), 'utf8');
+    expect(settings).not.toContain('harbour-pass');
+    // Its README and the export say where the password comes from and how to change it.
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('## Password');
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('To change the password, set a new one in SiteOrigin Builder and export the site again');
+    expect(r.hosting).toContain('siteorigin-password.json');
+    const { serveBuilt } = await import('../../src/runtime/serve-built');
+    const { url, server } = await serveBuilt(dest);
+    try {
+      for (const path of ['/harbour/', '/harbour/contact/', '/harbour/api/hello', '/harbour/nowhere/']) expect([path, (await fetch(url + path)).status]).toEqual([path, 401]);
+      const unlocked = await fetch(`${url}/harbour/_siteorigin/unlock`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'next=%2Fharbour%2Fcontact%2F&password=harbour-pass' });
+      expect([unlocked.status, unlocked.headers.get('location')]).toEqual([303, '/harbour/contact/']);
+      const cookie = unlocked.headers.get('set-cookie')!.split(';')[0];
+      expect((await fetch(`${url}/harbour/contact/`, { headers: { cookie } })).status).toBe(200);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('stops, delivering nothing, while no password is set, or built as a static website', async () => {
+    env.handoff = true;
+    const unset = await site('node', { visibility: 'password' });
+    const dest = join(temp('out'), 'server');
+    expect(await unset.c.buildStaticTo(dest)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
+    expect(existsSync(dest)).toBe(false);
+    for (const ctl of controllers.splice(0)) await ctl.close();
+    const plain = await site('static', { visibility: 'password', password: 'harbour-pass' });
+    const files = join(temp('out'), 'site');
+    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: expect.stringContaining('a static website is plain files, so it can’t check a password, and it wasn’t exported') });
+    expect(existsSync(files)).toBe(false);
+  });
+
+  it('stops, delivering nothing, when its server still sends a page without the password, even with no browser to open it', async () => {
+    env.handoff = 'bypass';
+    const { c } = await site('node', { base: '/harbour', visibility: 'password', password: 'harbour-pass' });
+    c.pageCheck = null;
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: false, message: 'Password protected is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.' });
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('never updates in place a folder whose server asks no password, which may still be sending its pages', async () => {
+    env.handoff = true;
+    const { c } = await site('node', { base: '/harbour' });
+    const dest = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds a website that doesn’t ask for the password') });
+    expect(existsSync(join(dest, 'siteorigin-password.json'))).toBe(false);
+    // A new folder takes it; once it holds a protected server, that folder is updated in place.
+    const fresh = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(fresh)).toMatchObject({ ok: true });
+    expect(await c.buildStaticTo(fresh)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+  });
+
+  it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
+    const { c } = await site('node', { base: '/harbour', visibility: 'password', password: 'harbour-pass' });
+    const dest = join(temp('out'), 'server');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
+    expect(existsSync(dest)).toBe(false);
   });
 });
 

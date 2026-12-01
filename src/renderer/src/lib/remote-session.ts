@@ -161,6 +161,7 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
   if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteRightTabs(role).has('chat');
+  if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
   if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
   return GUEST_COMMANDS.has(id);
 }
