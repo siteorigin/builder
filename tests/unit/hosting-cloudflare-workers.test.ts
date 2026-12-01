@@ -410,6 +410,31 @@ describe('publishing a full site to a Worker', () => {
   });
 });
 
+describe('what a Worker serves (#2656)', () => {
+  const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+
+  it('names the deployment taking its traffic, by the ID a publish returns, and a rollback as a deployment of its own', async () => {
+    const { cf, adapter } = await withWorker();
+    // Made with a placeholder: live, at no address yet.
+    const placeholder = await adapter.liveDeployment(TOKEN, target);
+    expect(placeholder).toMatchObject({ deployId: expect.any(String), url: null });
+    const outcome = await deploy(adapter).run;
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: expect.any(String), url: outcome.url });
+    // A rollback at Cloudflare: an earlier version, in a new deployment.
+    const worker = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    worker.deployments.unshift({ id: 'rollback-1', created_on: '2099-01-01T00:00:00.000Z', source: 'dash', strategy: 'percentage', versions: [{ version_id: worker.versions[0].id, percentage: 100 }] });
+    expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rollback-1', deployedAt: '2099-01-01T00:00:00.000Z' });
+    expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
+  });
+
+  it('asks before the new version is uploaded whether the Worker is still what it was, and uploads none when it is not', async () => {
+    const { cf, adapter } = await withWorker();
+    const stop = new HostingError('failed', 'The Worker changed.');
+    expect(await failure(deploy(adapter, build(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The Worker changed.' });
+    expect(cf.requests.filter(isScriptPut)).toEqual([]);
+  });
+});
+
 describe('a Worker’s workers.dev address', () => {
   it('is never turned on by a publish that fails or is called off, and is turned on by one that goes live', async () => {
     const { cf, adapter } = await withWorker();

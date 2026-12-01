@@ -1143,9 +1143,11 @@ function registerIpc() {
   handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
   handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
   handle('project:hostingBinding', () => controller.hostingBinding());
-  handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
+  handle('project:hostingSetBinding', (target: unknown, options?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
+  // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
+  handle('project:hostingCheckLive', (bindingId: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)));
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));

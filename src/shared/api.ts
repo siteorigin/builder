@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2426,7 +2426,7 @@ export interface BuilderApi {
     /** The open project's deployment target and its last receipt, or null when it has none here. */
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
-    hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    hostingSetBinding(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
     /**
      * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
      * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,
@@ -2436,6 +2436,11 @@ export interface BuilderApi {
     hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
+    /**
+     * What the project's target serves now (#2656), as its host says: after an upload whose outcome was unknown, that
+     * publish is recorded as the target's receipt when the host serves it, so publishing again never repeats it blindly.
+     */
+    hostingCheckLive(bindingId: string): Promise<HostingCheckLiveResult>;
     /**
      * The variables the open project's endpoints read, and whether each is set on its full site's target (`bindingId`)
      * and in its .env (#2522). Never a value.

@@ -22,7 +22,7 @@ try {
     (_electron, { token }) => {
       const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
       if (!hook) throw new Error('an automated run has the hosting test hook');
-      const host = (globalThis.__fakeCloudflare = { held: false, deploys: 0, files: 0, release: null, tokens: [], made: [], deployedTo: [] });
+      const host = (globalThis.__fakeCloudflare = { held: false, deploys: 0, files: 0, release: null, tokens: [], made: [], deployedTo: [], live: {} });
       const accounts = [
         { id: '0123456789abcdef0123456789abcdef', name: 'Harbour Lane' },
         { id: 'fedcba9876543210fedcba9876543210', name: 'Agency' }
@@ -48,6 +48,8 @@ try {
           host.made.push(`${accountId}/${name}`);
           return site;
         },
+        // What each project serves: nothing until a publish, then the last one (#2656).
+        liveDeployment: async (_t, { accountId, siteId }) => host.live[`${accountId}/${siteId}`] ?? null,
         // Each upload is held until the test lets it finish.
         deployFiles: async (t, { accountId, siteId, files, onProgress }) => {
           check(t);
@@ -60,7 +62,9 @@ try {
           }).finally(() => (host.held = false));
           onProgress?.(files.length, files.length);
           host.deploys++;
-          return { deployId: `cf-dep-${host.deploys}`, url: sites.find((s) => s.accountId === accountId && s.id === siteId).url };
+          const url = sites.find((s) => s.accountId === accountId && s.id === siteId).url;
+          host.live[`${accountId}/${siteId}`] = { deployId: `cf-dep-${host.deploys}`, deployedAt: new Date().toISOString(), url };
+          return { deployId: `cf-dep-${host.deploys}`, url };
         }
       });
     },

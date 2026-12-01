@@ -138,7 +138,8 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
     const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static' });
-    return r.ok ? null : r.message;
+    // A project serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+    return r.ok || r.code === 'live-elsewhere' ? null : r.message;
   };
 
   const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts[0]) : undefined;

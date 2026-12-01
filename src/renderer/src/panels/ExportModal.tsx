@@ -1055,12 +1055,14 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
-  const publishNow = () => {
+  const publishNow = (replaceLive?: string) => {
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
     const asked = mode;
     void hosting.publish({
+      // The deployment live at the site that the author confirmed replacing (#2656).
+      ...(replaceLive ? { replaceLive } : {}),
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
       // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.

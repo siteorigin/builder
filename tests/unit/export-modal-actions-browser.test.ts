@@ -350,9 +350,10 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
     : key === 'hostingListSites' ? async () => window.__listAnswer ?? { ok: true, user: 'Sam Example', accounts: window.__teams, sites: window.__sites }
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
-    : key === 'hostingSetBinding' ? (target) => new Promise((resolve) => { window.__calls.push(['bind', target]); window.__settleBind = () => resolve({ ok: true, binding: (window.__binding = { id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }) }); })
+    : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__binding = { id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
+    : key === 'hostingCheckLive' ? async (id) => (window.__calls.push(['checkLive', id]), window.__checkLive)
     : key === 'staticExportEndpoints' ? async () => {
         // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
         if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
@@ -1814,6 +1815,66 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.innerText()).toContain('may or may not have the new version');
   });
 
+  it('asks before replacing a live site changed at the host, and publishes over that deployment once the author confirms (#2656)', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const live = { deployId: 'dpl_rollback', deployedAt: '2026-11-21T08:05:00.000Z', url: 'https://test-studio.netlify.app/' };
+    const message = 'test-studio has changed at the host since this project last published it: it now serves a version at https://test-studio.netlify.app/, last deployed 2026-11-21 at 08:05 UTC, that wasn’t published from here, from another publish or a rollback at the host. Publishing will replace it.';
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'live-changed', message: ${JSON.stringify(message)}, siteName: 'test-studio', live: ${JSON.stringify(live)}, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('replace');
+    expect(await outcome.getAttribute('role')).toBe('alert');
+    expect(await outcome.innerText()).toContain(message);
+    // What it serves can be opened first.
+    await outcome.getByRole('button', { name: 'Open live site' }).click();
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', live.url]]);
+    // Kept as it is: nothing more is asked.
+    await outcome.getByRole('button', { name: 'Keep live site' }).click();
+    await expect.poll(() => outcome.count()).toBe(0);
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+
+    // Asked again, and replaced: the publish names the one deployment the author agreed to replace.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'live-changed', message: ${JSON.stringify(message)}, siteName: 'test-studio', live: ${JSON.stringify(live)}, warnings: [] })`);
+    await page.getByTestId('publish-outcome').getByRole('button', { name: 'Replace live site' }).click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(3);
+    expect(await lastPublish()).toMatchObject({ bindingId: 'hb_0123456789abcdef01234567', mode: 'static', replaceLive: 'dpl_rollback' });
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+  });
+
+  it('checks what is live after an upload whose outcome was unknown, and says what it found (#2656)', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'outcome-unknown', message: 'Publishing stopped during the upload, so the host may or may not have the new version.', warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('outcome-unknown');
+    // The host could not say: said, and Check what's live stays to try again.
+    await page.evaluate(`window.__checkLive = { ok: false, code: 'failed', message: 'The host did not say what the site serves now, so nothing was changed. Try again.' }`);
+    await outcome.getByRole('button', { name: 'Check what’s live' }).click();
+    await expect.poll(() => page.getByTestId('publish-outcome').innerText()).toContain('did not say what the site serves now');
+    // Something else is live: said, with the way to open it.
+    await page.evaluate(`window.__checkLive = { ok: true, status: 'other', message: 'test-studio now serves a version that Netlify didn’t name as this publish.', live: { deployId: 'dpl_ci', deployedAt: null, url: 'https://test-studio.netlify.app/' }, binding: window.__binding }`);
+    await page.getByTestId('publish-outcome').getByRole('button', { name: 'Check what’s live' }).click();
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('checked-other');
+    await page.getByTestId('publish-outcome').getByRole('button', { name: 'Open live site' }).click();
+    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['open', 'https://test-studio.netlify.app/']);
+    // Checked again after a publish whose outcome was unknown, it went live after all.
+    await page.evaluate(`window.__settlePublish = null`);
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'outcome-unknown', message: 'Publishing stopped during the upload, so the host may or may not have the new version.', warnings: [] })`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('outcome-unknown');
+    await page.evaluate(`window.__checkLive = { ok: true, status: 'recorded', message: 'The publish went live on Netlify after all. It is recorded as the last publish, so there is no need to publish again.', live: { deployId: 'dpl_2', deployedAt: null, url: ${JSON.stringify(RECEIPT.url)} }, binding: { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} } }`);
+    await outcome.getByRole('button', { name: 'Check what’s live' }).click();
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('checked-recorded');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'checkLive')).toEqual([['checkLive', 'hb_0123456789abcdef01234567'], ['checkLive', 'hb_0123456789abcdef01234567'], ['checkLive', 'hb_0123456789abcdef01234567']]);
+    expect(await page.getByTestId('publish-outcome').innerText()).toContain('no need to publish again');
+  });
+
   it('says a publish that went live but failed its check at the host is live, with its receipt and why', async () => {
     await open({ setup: STEPS });
     await publishButton().click();
@@ -2315,6 +2376,35 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The host stays in view, and the focus goes to the token field.
     await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('asks before choosing a site that serves something this project did not put there, and chooses it once confirmed (#2656)', async () => {
+    await open();
+    await netlify().getByLabel('Site', { exact: true }).selectOption('site-2');
+    await netlify().getByRole('button', { name: 'Use this site' }).click();
+    const live = { deployId: 'dpl_theirs', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://other-site.netlify.app/' };
+    const message = 'other-site already has a live site at https://other-site.netlify.app/, last deployed 2026-11-20 at 09:30 UTC, which wasn’t published from this project. Publishing from here will replace it.';
+    await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
+    const ask = page.getByTestId('publish-replace-target');
+    await expect.poll(() => ask.innerText()).toContain(message);
+    expect(await ask.getAttribute('role')).toBe('alert');
+    // Asked once, above the hosts: the host's own controls do not say it again as a problem.
+    expect(await netlify().innerText()).not.toContain('already has a live site');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
+    // Kept as it is: nothing more is asked.
+    await ask.getByRole('button', { name: 'Keep current site' }).click();
+    await expect.poll(() => ask.count()).toBe(0);
+    expect(await calls('bind')).toHaveLength(1);
+
+    // Asked again, and confirmed: chosen, replacing the one deployment the author was shown.
+    await netlify().getByRole('button', { name: 'Use this site' }).click();
+    await page.evaluate(`window.__settleBind({ ok: false, code: 'live-elsewhere', message: ${JSON.stringify(message)}, siteName: 'other-site', live: ${JSON.stringify(live)} })`);
+    await page.getByTestId('publish-replace-target').getByRole('button', { name: 'Use and replace live site' }).click();
+    await expect.poll(() => calls('bind')).toHaveLength(3);
+    expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' }, { replaceLive: 'dpl_theirs' }]);
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify');
+    expect(await page.getByTestId('publish-replace-target').count()).toBe(0);
   });
 
   it('holds Publish while another site is being chosen', async () => {

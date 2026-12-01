@@ -75,7 +75,7 @@ describe('the hosting credential store', () => {
 });
 
 describe('the project’s deployment target', () => {
-  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
+  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null, replaces: null };
   const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
@@ -102,6 +102,10 @@ describe('the project’s deployment target', () => {
     const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static' };
     await writeDeployBinding(dir, owner, pages);
     expect(await readDeployBinding(dir, owner)).toEqual(pages);
+    // With the deployment the author agreed to replace as they chose it (#2656).
+    const replacing: HostingBinding = { ...pages, replaces: 'dpl_theirs' };
+    await writeDeployBinding(dir, owner, replacing);
+    expect(await readDeployBinding(dir, owner)).toEqual(replacing);
   });
 
   it('reads as none for another project or folder: a copy made outside the app never publishes over the original', async () => {
@@ -118,6 +122,8 @@ describe('the project’s deployment target', () => {
       { ...binding, id: 'rb_0123456789abcdef01234567' },
       { ...binding, provider: 'heroku' },
       { ...binding, siteName: 'two\nlines' },
+      { ...binding, replaces: '' },
+      { ...binding, replaces: 7 },
       { ...binding, receipt: receiptOf({ url: 'http://bookshop.example/' }) },
       { ...binding, receipt: receiptOf({ url: 'https://user:pass@bookshop.example/' }) },
       { ...binding, receipt: receiptOf({ revision: -1 }) },

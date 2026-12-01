@@ -187,7 +187,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     setMade('');
     try {
       const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
-      if (n === acts.current && workspace() === at && !r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
+      // A project serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+      if (n === acts.current && workspace() === at && !r.ok && r.code !== 'live-elsewhere') setProblem(said(r, 'The Pages project could not be chosen.'));
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be chosen.');
     } finally {

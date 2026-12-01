@@ -130,6 +130,7 @@ const HOST_ONLY_METHODS = [
   'project.hostingSetBinding',
   'project.hostingPublish',
   'project.hostingCancel',
+  'project.hostingCheckLive',
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',

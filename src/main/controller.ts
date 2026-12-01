@@ -63,7 +63,7 @@ import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type Gi
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
-import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
+import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
@@ -73,6 +73,7 @@ import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
+  HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDER_KINDS,
   HOSTING_PUBLISH_MODES,
   hostingCan,
@@ -93,6 +94,9 @@ import {
   type HostingBindingResult,
   type HostingProductionUrlResult,
   type HostingCancelResult,
+  type HostingCheckLiveResult,
+  type HostingLiveDeployment,
+  type HostingLiveFailure,
   type HostingConnection,
   type HostingConnectResult,
   type HostingFailure,
@@ -8275,6 +8279,20 @@ export class Controller {
     const owner = this.deployOwner(s);
     return [...this.hostingEnvWrites].some((w) => w.owner.projectId === owner.projectId && w.owner.dir === owner.dir);
   }
+  /**
+   * Targets made from this app since it started (#2656), by provider, account, kind and ID: the project they were made
+   * from, and what the target served just after it was made (a Cloudflare Worker's placeholder, or nothing). Chosen for
+   * that project while it still serves just that, it asks nothing; anything deployed to it since is asked about.
+   */
+  private hostingMade = new Map<string, { projectId: string; deployId: string | null }>();
+  /**
+   * The publish whose upload ended with its outcome unknown (#2656), by the site it went to (whichever way it is chosen
+   * for since): the deployment the host
+   * named for it (when it named one), the revision and state it was built from, the deployment live before it, and
+   * whether Check what's live has looked since. Check records it when the target serves that deployment; no publish
+   * starts there until it has looked, and one after goes over that deployment without asking.
+   */
+  private hostingUnknown = new Map<string, { owner: DeployOwner; deployId: string | null; revision: number; before: string | null; live: ProjectState; checked: boolean; mode: HostingPublishMode }>();
   /** Connecting and disconnecting go one after another, so a token checked is the token kept. */
   private hostingQueue: Promise<unknown> = Promise.resolve();
 
@@ -8392,6 +8410,61 @@ export class Controller {
     });
   }
 
+  /** Everything a binding names that is kept or shown, for a search for the user's tokens in it. */
+  private static bindingText(b: HostingBinding): string {
+    const smoke = b.receipt?.smoke?.checks.flatMap((c) => [c.path ?? '', c.answer ?? '']) ?? [];
+    return [b.accountId, b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', ...smoke].join('\n');
+  }
+
+  /** A target's key among those made from this app. */
+  private static targetKey(t: { provider: HostingProviderId; accountId: string; kind: HostingTargetKind; siteId: string }): string {
+    return JSON.stringify([t.provider, t.accountId, t.kind, t.siteId]);
+  }
+
+  /**
+   * What `target` serves now, as its host says (#2656), with only what is safe to keep and show: a deployment name with
+   * none of `secrets` in it, a time, and a public HTTPS address (without a query or fragment). A failure when the host
+   * could not say: nothing is published, or chosen, over a deployment that could not be seen.
+   */
+  private async hostingLive(adapter: HostingProviderAdapter, token: string, target: EnvTarget, secrets: readonly string[], signal?: AbortSignal): Promise<{ ok: true; live: HostingLiveDeployment | null } | HostingFailure> {
+    const unread: HostingFailure = { ok: false, code: 'failed', message: 'The host did not say what the site serves now, so nothing was changed. Try again.' };
+    if (typeof adapter.liveDeployment !== 'function') return unread;
+    let got: HostingLiveDeployment | null;
+    try {
+      got = await adapter.liveDeployment(token, target, signal);
+    } catch (e) {
+      const failed = this.hostingFailed(e, secrets);
+      return failed.code === 'failed' && !(e instanceof HostingError) ? unread : failed;
+    }
+    if (got === null) return { ok: true, live: null };
+    if (!got || typeof got !== 'object' || !opaqueOk(got.deployId)) return unread;
+    const at = typeof got.deployedAt === 'string' && got.deployedAt.length <= 40 && !Number.isNaN(Date.parse(got.deployedAt)) ? new Date(got.deployedAt).toISOString() : null;
+    let url: string | null = null;
+    if (typeof got.url === 'string') {
+      try {
+        const u = new URL(got.url);
+        u.search = '';
+        u.hash = '';
+        url = publicHttpsUrl(u.href) ? u.href : null;
+      } catch {
+        url = null;
+      }
+    }
+    if (holdsSecretValue(`${got.deployId}\n${url ?? ''}`, secrets)) return unread;
+    return { ok: true, live: { deployId: got.deployId, deployedAt: at, url } };
+  }
+
+  /** The author asked about a target serving a deployment this project did not put there (#2656), in the app's words. */
+  private static liveAsked(code: HostingLiveFailure['code'], siteName: string, live: HostingLiveDeployment): HostingLiveFailure {
+    const where = live.url ? ` at ${live.url}` : '';
+    const when = live.deployedAt ? `, last deployed ${live.deployedAt.slice(0, 10)} at ${live.deployedAt.slice(11, 16)} UTC` : '';
+    const message =
+      code === 'live-elsewhere'
+        ? `${siteName} already has a live site${where}${when}, which wasn’t published from this project. Publishing from here will replace it.`
+        : `${siteName} has changed at the host since this project last published it: it now serves a version${where}${when} that wasn’t published from here, from another publish or a rollback at the host. Publishing will replace it.`;
+    return { ok: false, code, message, siteName, live };
+  }
+
   /** The adapter and saved token for `provider`, or why there is none. */
   private async hostingAccess(provider: unknown): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string } | HostingFailure> {
     if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
@@ -8436,9 +8509,18 @@ export class Controller {
     const k = kind === undefined && HOSTING_PROVIDER_KINDS[p].length === 1 ? HOSTING_PROVIDER_KINDS[p][0] : kind;
     if (!isHostingTargetKind(k) || !HOSTING_PROVIDER_KINDS[p].includes(k)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
     if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${HOSTING_KIND_LABELS[k].toLowerCase()} at this host yet.` };
+    // The project it is made from, as it was asked: one opened meanwhile is not given it.
+    const asking = this.session;
     try {
       const site = this.shownSite(p, await access.adapter.createSite(access.token, siteName ? { accountId, name: siteName, kind: k } : { accountId, kind: k }), [access.token]);
       if (!site || site.kind !== k) return { ok: false, code: 'failed', message: 'The host made the site, but its reply could not be read. Choose it from the host’s sites.' };
+      // What it serves as it is made (a Worker's placeholder) is the app's own: choosing it asks nothing while it still
+      // serves just that (#2656). Not known, it is asked about as any site is.
+      const made = asking;
+      if (made && this.session === made) {
+        const read = await this.hostingLive(access.adapter, access.token, { accountId: site.accountId, kind: site.kind, siteId: site.id }, [access.token]);
+        if (!('code' in read)) this.hostingMade.set(Controller.targetKey({ provider: p, accountId: site.accountId, kind: site.kind, siteId: site.id }), { projectId: made.state.manifest.projectId, deployId: read.live?.deployId ?? null });
+      }
       return { ok: true, site };
     } catch (e) {
       return this.hostingFailed(e, [access.token]);
@@ -8446,13 +8528,13 @@ export class Controller {
   }
 
   /** Where the open project publishes to straight to a host, and the last receipt: null when it has no target here. */
-  async hostingBinding(): Promise<HostingBindingResult> {
+  async hostingBinding(): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
     const s = this.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
     try {
       const binding = await readDeployBinding(s.dir, this.deployOwner(s));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
-      if (binding && holdsSecretValue([binding.accountId, binding.siteId, binding.siteName, binding.receipt?.url ?? '', binding.receipt?.deployId ?? ''].join('\n'), await this.hostingCredentials.values()))
+      if (binding && holdsSecretValue(Controller.bindingText(binding), await this.hostingCredentials.values()))
         return { ok: false, code: 'failed', message: 'Where this project publishes to holds an API token, so it was not used. Choose its site again.' };
       return { ok: true, binding };
     } catch (e) {
@@ -8515,8 +8597,10 @@ export class Controller {
    * afresh, under a new binding, so a publish under way never records onto it and a full site never goes to a target
    * the author chose for a static one.
    */
-  async hostingSetBinding(target: unknown): Promise<HostingBindingResult> {
+  async hostingSetBinding(target: unknown, options?: unknown): Promise<HostingBindingResult> {
     const s = this.session;
+    const o = (options && typeof options === 'object' ? options : {}) as { replaceLive?: unknown };
+    if (o.replaceLive !== undefined && !opaqueOk(o.replaceLive)) return { ok: false, code: 'invalid', message: 'That is not a deployment at the host.' };
     const blocked = await this.remoteBlocked(s);
     if (blocked || !s) return blocked as HostingFailure;
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
@@ -8535,6 +8619,33 @@ export class Controller {
     }
     if (t && holdsSecretValue(`${t.accountId}\n${t.siteId}\n${t.siteName}`, tokens)) return { ok: false, code: 'invalid', message: 'The site’s name or ID holds an API token. Choose the site from the host’s list.' };
     const owner = this.deployOwner(s);
+    // The same target as now, the same way: kept as it is, and asked about at the next publish, if it changed.
+    const sameAs = (b: HostingBinding | null): boolean => !!b && !!t && b.provider === t.provider && b.accountId === t.accountId && b.kind === t.kind && b.siteId === t.siteId && b.mode === t.mode;
+    /** What a new target serves, which the author agreed to replace (or is this project's own): null when nothing. */
+    let replaces: string | null = null;
+    /** Whether what it serves was asked of its host: a target chosen again as it is asks nothing. */
+    let looked = false;
+    if (t) {
+      const before = await readDeployBinding(s.dir, owner).catch(() => null);
+      if (!sameAs(before)) {
+        looked = true;
+        // What it serves now, asked of its host before it is chosen (#2656): a site that holds something this project
+        // did not put there is chosen only once the author agrees to replace it.
+        const access = await this.hostingAccess(t.provider);
+        if ('ok' in access) return access;
+        const read = await this.hostingLive(access.adapter, access.token, { accountId: t.accountId!, kind: t.kind!, siteId: t.siteId! }, tokens);
+        if ('code' in read) return read;
+        if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+        const live = read.live;
+        // Its own: what this project last published there (the same site, chosen again the other way), or agreed to
+        // replace as it chose it, or what the site was made with from this app.
+        const here = before && before.provider === t.provider && before.accountId === t.accountId && before.kind === t.kind && before.siteId === t.siteId ? before : null;
+        const made = this.hostingMade.get(Controller.targetKey({ provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId! }));
+        const own = !live || (!!here && (live.deployId === here.receipt?.deployId || (!here.receipt && live.deployId === here.replaces))) || (made?.projectId === owner.projectId && made.deployId === live.deployId);
+        if (!own && o.replaceLive !== live.deployId) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
+        replaces = live?.deployId ?? null;
+      }
+    }
     let next: HostingBinding | null = null;
     let failed = false;
     let busy = false;
@@ -8543,10 +8654,14 @@ export class Controller {
       if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
       const old = await readDeployBinding(s.dir, owner).catch(() => null);
       if (t) {
-        const same = old && old.provider === t.provider && old.accountId === t.accountId && old.kind === t.kind && old.siteId === t.siteId && old.mode === t.mode;
+        const same = old && sameAs(old) ? old : null;
+        // Changed meanwhile from the target it was chosen again as, so never looked at: chosen again, it is asked about.
+        if (!same && !looked) return void (busy = true);
         // A receipt edited by hand to name a token is not kept, nor sent.
-        const receipt = same && old.receipt && holdsSecretValue(`${old.receipt.url}\n${old.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
-        next = same ? { ...old, siteName: t.siteName!, receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
+        const receipt = same?.receipt && holdsSecretValue(`${same.receipt.url}\n${same.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
+        next = same
+          ? { ...same, siteName: t.siteName!, receipt, replaces: same.replaces !== null && holdsSecretValue(same.replaces, tokens) ? null : same.replaces }
+          : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null, replaces };
       }
       await writeDeployBinding(s.dir, owner, next);
     }).catch(() => ((failed = true), false));
@@ -8577,6 +8692,7 @@ export class Controller {
     const mode = r.mode;
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
+    if (r.replaceLive !== undefined && !opaqueOk(r.replaceLive)) return fail('invalid', 'That is not a deployment at the host.');
     const published = r.published as string[] | undefined;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
@@ -8629,6 +8745,32 @@ export class Controller {
       const bound = binding;
       // The same target, by its binding and by what it names: an ID kept with another site (edited by hand) is not it.
       const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound);
+      // What the target may serve as it is published over (#2656): what this project last published there, what the
+      // author agreed to replace (as they chose it, or just now), and a publish of its own whose outcome was unknown.
+      // Anything else live there is asked about first, before the build and again just before it can go live.
+      const pending = this.hostingUnknown.get(`${owner.projectId}:${Controller.targetKey(bound)}`);
+      const unknownHere = pending && pending.owner.projectId === owner.projectId && pending.owner.dir === owner.dir ? pending : undefined;
+      // What the author agreed to replace as they chose the target counts only until this project first publishes there.
+      const expected = new Set([bound.receipt ? bound.receipt.deployId : bound.replaces, r.replaceLive as string | undefined, unknownHere?.deployId].filter((v): v is string => typeof v === 'string'));
+      const target: EnvTarget = { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId };
+      /**
+       * `observed`: the deployment the target served when it was last looked at. `stop`: what else it served just before
+       * the upload or the deployment, which the author is asked about.
+       */
+      const seen: { observed: string | null; stop: HostingLiveFailure | null } = { observed: null, stop: null };
+      const liveGuard = async (): Promise<HostingFailure | HostingLiveFailure | null> => {
+        const read = await this.hostingLive(access.adapter, access.token, target, secretValues, signal);
+        if (signal.aborted) return { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
+        if ('code' in read) return read;
+        seen.observed = read.live?.deployId ?? null;
+        return !read.live || expected.has(read.live.deployId) ? null : Controller.liveAsked('live-changed', bound.siteName, read.live);
+      };
+      // The last publish here ended with its outcome unknown, and nobody has looked since: it may be live, so it is
+      // looked at first, never repeated blindly.
+      if (unknownHere && !unknownHere.checked) return fail('outcome-unknown', 'The last publish stopped during its upload, so the host may already have it. Check what’s live before publishing again.');
+      const first = await liveGuard();
+      if (first) return 'live' in first ? { ...first, siteName: redact(first.siteName), message: redact(first.message), warnings: [] } : fail(first.code, first.message);
+      if (signal.aborted || this.session !== s) return stopped();
       const job: SiteExportJob = {
         signal,
         stage: (stage) => {
@@ -8662,15 +8804,35 @@ export class Controller {
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
             if (!sameTarget(await readDeployBinding(s.dir, owner).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            // Still serving what it served before the build: one published or rolled back meanwhile is asked about.
+            const changed = await liveGuard();
+            if (changed) {
+              if ('live' in changed) seen.stop = changed;
+              return { ok: false, code: 'failed', message: changed.message };
+            }
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
+          },
+          // Asked by the adapter again just before the request that can put it live, once the files are up.
+          beforeLive: async () => {
+            const changed = await liveGuard();
+            if (!changed) return;
+            if ('live' in changed) seen.stop = changed;
+            throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
           }
         });
         if (!d.ok) {
-          outcome.result = fail(d.code, d.message, { warnings: clean(notes).map((n) => n.message) });
+          const warnings = clean(notes).map((n) => n.message);
+          if (seen.stop) outcome.result = { ...seen.stop, siteName: redact(seen.stop.siteName), message: redact(seen.stop.message), warnings };
+          else {
+            // Kept until Check what's live finds it, or a publish goes over it: the host may have it (#2656).
+            if (d.code === 'outcome-unknown') this.hostingUnknown.set(`${owner.projectId}:${Controller.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
+            outcome.result = fail(d.code, d.message, { warnings });
+          }
           return { ok: false, message: '', warnings: [] };
         }
+        this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
         let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
@@ -8742,13 +8904,94 @@ export class Controller {
       await this.writeFence(s)(async () => {
         const now = await readDeployBinding(s.dir, owner);
         if (!now || !same(now)) return;
-        await writeDeployBinding(s.dir, owner, { ...now, receipt });
+        // A receipt of its own now: what was agreed to as the target was chosen is spent.
+        await writeDeployBinding(s.dir, owner, { ...now, receipt, replaces: null });
         wrote = true;
       });
     } catch {
       return false;
     }
     return wrote;
+  }
+
+  /**
+   * What the open project's target serves now (#2656), for the target the author confirmed (`bindingId`): after an
+   * upload whose outcome was unknown, the deployment the host named for it is recorded as the target's receipt once the
+   * target serves it, so publishing again never repeats a publish that went live. Anything else it serves is said, and
+   * a publish over it asks first. Not while a publish is under way.
+   */
+  hostingCheckLive(bindingId: unknown): Promise<HostingCheckLiveResult> {
+    return timed('controller.hostingCheckLive', () => this.hostingCheckLiveNow(bindingId), (r) => ({ ok: r?.ok ?? false, ...(r?.ok ? { status: r.status } : r ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingCheckLiveNow(bindingId: unknown): Promise<HostingCheckLiveResult> {
+    const s = this.session;
+    if (!s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
+    if (this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then check the site.' };
+    const owner = this.deployOwner(s);
+    let binding: HostingBinding | null;
+    try {
+      binding = await readDeployBinding(s.dir, owner);
+    } catch (e) {
+      return { ok: false, code: 'failed', message: (e as Error).message };
+    }
+    if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    const access = await this.hostingAccess(binding.provider);
+    if ('ok' in access) return access;
+    let tokens: string[];
+    try {
+      tokens = await this.hostingCredentials.values();
+    } catch (e) {
+      return { ok: false, code: 'failed', message: (e as Error).message };
+    }
+    // The file can be edited by hand: a target naming a token is never used, nor sent to the editor.
+    if (holdsSecretValue(Controller.bindingText(binding), [access.token, ...tokens])) return { ok: false, code: 'failed', message: 'Where this project publishes to holds an API token, so it was not used. Choose its site again.' };
+    const lookedFor = this.hostingUnknown.get(`${owner.projectId}:${Controller.targetKey(binding)}`);
+    const read = await this.hostingLive(access.adapter, access.token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, [access.token, ...tokens]);
+    if ('code' in read) return read;
+    if (this.session !== s || this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then check the site.' };
+    const live = read.live;
+    const bound = binding;
+    // The publish whose outcome was unknown as the host was asked: one that began and ended unknown since is not what
+    // this answer looked at.
+    const pending = this.hostingUnknown.get(`${owner.projectId}:${Controller.targetKey(bound)}`);
+    if (pending !== lookedFor) return { ok: false, code: 'busy', message: 'Another publish ended meanwhile. Check what’s live again.' };
+    const unknown = pending && pending.owner.projectId === owner.projectId && pending.owner.dir === owner.dir ? pending : undefined;
+    const label = HOSTING_PROVIDER_LABELS[bound.provider];
+    // Looked at: a publish may start again, and goes over that publish's own deployment without asking.
+    if (unknown) unknown.checked = true;
+    if (!live) return { ok: true, status: 'none', message: `${bound.siteName} has nothing live at ${label}. Publish to put the website there.`, live: null, binding: bound };
+    // The publish whose outcome was unknown went live after all: recorded as it would have been, once its address is known.
+    const url = live.url ?? bound.receipt?.url ?? null;
+    if (unknown?.deployId && live.deployId === unknown.deployId && unknown.mode === bound.mode && url) {
+      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, ...(bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
+      const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
+      if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
+      this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
+      // The addresses visitors now reach are the project's published ones, as a publish that was answered records them.
+      const said: string[] = [];
+      await this.notePublished(s, unknown.live, (...m) => void said.push(...m.map((x) => redactSecrets(x, [access.token, ...tokens]))));
+      return { ok: true, status: 'recorded', message: [`The publish went live on ${label} after all. It is recorded as the last publish, so there is no need to publish again.`, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null } };
+    }
+    if (live.deployId === bound.receipt?.deployId || live.deployId === bound.replaces || (unknown && live.deployId === unknown.before))
+      return {
+        ok: true,
+        status: 'unchanged',
+        message: unknown ? `${label} still serves the version from before that publish, so it hasn’t gone live. The host may still be finishing it: check again in a minute, or publish again.` : `${label} serves the last version published from this project.`,
+        live,
+        binding: bound
+      };
+    const asked = Controller.liveAsked('live-changed', bound.siteName, live);
+    const where = live.url ? ` at ${live.url}` : '';
+    return {
+      ok: true,
+      status: 'other',
+      message: unknown ? `${bound.siteName} now serves a version${where} that ${label} didn’t name as this publish. It may be that publish, or one from somewhere else: open the site to check. Publishing again will ask before replacing it.` : asked.message,
+      live,
+      binding: bound
+    };
   }
 
   /**
