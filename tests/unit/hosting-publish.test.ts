@@ -165,7 +165,7 @@ describe('connecting to a hosting provider', () => {
       ok: true,
       connections: [
         { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } },
-        { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } },
+        { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
         { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } }
       ]
     });
@@ -176,7 +176,7 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingListSites('netlify')).toMatchObject({ ok: false, code: 'not-connected' });
 
     const connected = await c.hostingConnect('netlify', ` ${TOKEN} `);
-    const netlifyCaps = { targets: { site: { modes: ['static', 'full'], env: true } } };
+    const netlifyCaps = { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } };
     expect(connected).toEqual({ ok: true, connection: { provider: 'netlify', available: true, connected: true, capabilities: netlifyCaps }, accounts: [{ id: 'team_books', name: 'Bookshop team' }] });
     expect(host.verified).toEqual([TOKEN]);
     // A token the provider refuses is said without itself, and the one kept stays.
@@ -233,12 +233,12 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     // The app builds a full site with the host's own adapter (#2524): Vercel takes it and its variables (#2527).
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }]) });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
   });
 
   it('has Netlify’s own adapter, which takes a full site and its variables when the app can build one', async () => {
@@ -246,12 +246,12 @@ describe('connecting to a hosting provider', () => {
     const netlify = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
     expect(c.hostingProviders.netlify?.id).toBe('netlify');
     // The app builds a full site with the host's own adapter (#2524): Netlify takes it and its variables.
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: false } } });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
   });
 });
 
@@ -524,9 +524,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
   /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
-  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false } } };
+  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false } } };
   /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
-  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } };
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -869,19 +869,48 @@ describe('publishing a full site (#2522, #2524)', () => {
   it('offers a full site only where the host’s adapter and the app can take one', async () => {
     const { c, host } = await site({ node: true });
     const caps = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: unknown }> }).connections.find((x) => x.provider === 'netlify')!.capabilities;
-    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
     // An adapter claiming more than it has: no deployServer, no full site; no listEnv or setEnv, no variables.
     c.hostingProviders = { netlify: { ...host.adapter, deployServer: undefined } };
-    expect(await caps()).toEqual({ targets: { site: { modes: ['static'], env: false } } });
+    expect(await caps()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true } } });
     c.hostingProviders = { netlify: { ...host.adapter, setEnv: undefined } };
-    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: false } } });
+    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: false, domains: true } } });
     // Kinds or ways the provider's targets cannot take are never offered, whatever the adapter claims.
-    c.hostingProviders = { netlify: { ...host.adapter, capabilities: { targets: { site: { modes: ['full', 'static'], env: true }, worker: { modes: ['full'], env: true } } } } };
-    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true } } });
+    c.hostingProviders = { netlify: { ...host.adapter, capabilities: { targets: { site: { modes: ['full', 'static'], env: true, domains: true }, worker: { modes: ['full'], env: true, domains: true } } } } };
+    expect(await caps()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
     // No builder for a full site yet: static only.
     c.hostingProviders = { netlify: host.adapter };
     c.hostingServerBuilder = null;
-    expect(await caps()).toEqual({ targets: { site: { modes: ['static'], env: false } } });
+    expect(await caps()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: true } } });
+  });
+
+  it('offers the author’s own domains only where the adapter claims them and has every domain method (#2644)', async () => {
+    const { c, host } = await site();
+    const caps = async () => ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: { targets: { site?: { domains: boolean } } } }> }).connections.find((x) => x.provider === 'netlify')!.capabilities.targets.site?.domains;
+    expect(await caps()).toBe(true);
+    // A static site's target takes them as well as a full site's.
+    c.hostingProviders = { netlify: { ...host.adapter, capabilities: STATIC_ONLY_CAPABILITIES } };
+    expect(await caps()).toBe(true);
+    // Not claimed, or claimed without one of the four methods: none.
+    c.hostingProviders = { netlify: { ...host.adapter, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } } };
+    expect(await caps()).toBe(false);
+    for (const m of ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const) {
+      c.hostingProviders = { netlify: { ...host.adapter, [m]: undefined } };
+      expect(await caps(), m).toBe(false);
+    }
+    // A claim that is not `true` is no claim, and a method that is not a function is none.
+    c.hostingProviders = { netlify: { ...host.adapter, capabilities: { targets: { site: { modes: ['static'], env: false, domains: 'yes' as unknown as boolean } } } } };
+    expect(await caps()).toBe(false);
+    c.hostingProviders = { netlify: { ...host.adapter, getDomain: {} as never } };
+    expect(await caps()).toBe(false);
+  });
+
+  it('offers domains on each kind of target by its own claim', async () => {
+    const { c } = await site();
+    const cf = fakeHost({ provider: 'cloudflare', capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: false } } } });
+    c.hostingProviders = { cloudflare: cf.adapter };
+    const targets = ((await c.hostingStatus()) as { connections: Array<{ provider: string; capabilities: { targets: Record<string, { domains: boolean }> } }> }).connections.find((x) => x.provider === 'cloudflare')!.capabilities.targets;
+    expect([targets.pages?.domains, targets.worker?.domains]).toEqual([true, false]);
   });
 
   it('refuses a full site the website, the target or the host cannot take, with a clear message, before anything is built', async () => {
@@ -1019,7 +1048,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(cf.deploys).toEqual([]);
 
     // An adapter that takes Pages projects alone: the Worker is refused before anything is built or sent.
-    c.hostingProviders = { cloudflare: { ...cf.adapter, capabilities: { targets: { pages: { modes: ['static'], env: false } } } } };
+    c.hostingProviders = { cloudflare: { ...cf.adapter, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } } };
     const builds = (c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length;
     expect(await publish(c, 'cf2')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('a full site in a worker') });
     expect((c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length).toBe(builds);
@@ -1212,7 +1241,7 @@ describe('a full site’s variables on its host (#2522)', () => {
 
     const { c, host, binding } = await withVariables();
     // An adapter without the methods, and one with them that does not claim variables: neither is asked.
-    for (const adapter of [{ ...host.adapter, listEnv: undefined }, { ...host.adapter, capabilities: { targets: { site: { modes: ['static', 'full'], env: false } } } }] as const) {
+    for (const adapter of [{ ...host.adapter, listEnv: undefined }, { ...host.adapter, capabilities: { targets: { site: { modes: ['static', 'full'], env: false, domains: true } } } }] as const) {
       c.hostingProviders = { netlify: adapter as typeof host.adapter };
       expect(await c.hostingEnv(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
       expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' })).toMatchObject({ ok: false, code: 'unsupported-target' });

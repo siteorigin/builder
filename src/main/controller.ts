@@ -994,6 +994,9 @@ type LandingFailure = { stale?: boolean; rejected?: boolean };
 
 /** Each kind of library file, as "it is not …" names it. */
 const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
+/** What an adapter has to have for a target to take the author's own domains (hosting/provider.ts). */
+const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
+
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -8294,7 +8297,8 @@ export class Controller {
   /**
    * What the app can publish to at `provider`, by kind of target: what its adapter claims, less what the provider's
    * targets cannot take (a full site in a Pages project), a full site its adapter has no deployServer for or the app no
-   * builder for yet, and variables it has no listEnv and setEnv for. Variables are a full site's alone.
+   * builder for yet, variables it has no listEnv and setEnv for, and domains it has not all four domain methods for
+   * (#2644). Variables are a full site's alone; domains are any target's.
    */
   private hostingCapabilities(provider: HostingProviderId): HostingCapabilities {
     const adapter = this.hostingProviders[provider];
@@ -8306,7 +8310,11 @@ export class Controller {
       if (!c || !Array.isArray(c.modes)) continue;
       const modes = HOSTING_PUBLISH_MODES.filter((m) => c.modes.includes(m) && HOSTING_KIND_MODES[kind].includes(m) && (m === 'static' || (typeof adapter.deployServer === 'function' && !!this.hostingServerBuilder)));
       if (!modes.length) continue;
-      targets[kind] = { modes, env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function' };
+      targets[kind] = {
+        modes,
+        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function',
+        domains: c.domains === true && DOMAIN_METHODS.every((m) => typeof adapter[m] === 'function')
+      };
     }
     return { targets };
   }

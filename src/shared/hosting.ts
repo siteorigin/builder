@@ -84,16 +84,100 @@ export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
 };
 
 /**
- * What the app can do at a provider, by kind of target: the ways of publishing it can take there, and whether it can
- * read and set the environment variables a full site's endpoints read. A kind it lists nothing for is one it cannot
- * publish to; a provider the app has no adapter for lists none.
+ * What the app can do at a provider, by kind of target: the ways of publishing it can take there, whether it can
+ * read and set the environment variables a full site's endpoints read, and whether it can attach the author's own
+ * domains to the target (#2644): where it cannot, the editor links to the provider's own domain settings
+ * (HOSTING_DOMAIN_SETTINGS) instead. A kind it lists nothing for is one it cannot publish to; a provider the app has no
+ * adapter for lists none.
  */
 export interface HostingCapabilities {
-  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean }>>;
+  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean }>>;
 }
 
 /** Whether `caps` lets a target of `kind` take `mode`. */
 export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => !!caps?.targets[kind]?.modes.includes(mode);
+
+/** Where each provider's own domain settings are, for a target the app cannot attach domains to itself. */
+export const HOSTING_DOMAIN_SETTINGS: Record<HostingProviderId, string> = {
+  vercel: 'https://vercel.com/dashboard/domains',
+  netlify: 'https://app.netlify.com/',
+  cloudflare: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages'
+};
+
+/**
+ * Where an author's own domain is on its way to serving the site (#2644): `waiting-dns`, the host has it but the
+ * records it needs are not in place yet (or, with `needsManagedDns`, the domain's DNS is not at the host yet);
+ * `verifying`, the host is checking them; `issuing-certificate`, it is securing HTTPS; `live`, the site is served there
+ * over HTTPS; `failed`, the host gave up, and says why.
+ */
+export type HostingDomainStatus = 'waiting-dns' | 'verifying' | 'issuing-certificate' | 'live' | 'failed';
+export const HOSTING_DOMAIN_STATUSES: readonly HostingDomainStatus[] = ['waiting-dns', 'verifying', 'issuing-certificate', 'live', 'failed'];
+
+/**
+ * A DNS record the author adds where the domain's DNS is kept. `ALIAS` is a CNAME at the bare domain, which registrars
+ * call ALIAS, ANAME or a flattened CNAME.
+ */
+export type HostingDnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'ALIAS' | 'TXT';
+export const HOSTING_DNS_RECORD_TYPES: readonly HostingDnsRecordType[] = ['A', 'AAAA', 'CNAME', 'ALIAS', 'TXT'];
+
+export interface HostingDnsRecord {
+  type: HostingDnsRecordType;
+  /** The record's full name, without a trailing dot (`www.example.com`, `_netlify-challenge.example.com`). */
+  name: string;
+  /** Exactly what the record holds: an address, a host name, or a TXT record's text. */
+  value: string;
+  /** Records any one of which does instead of this one, where the DNS host has no record of its type (an A record for an ALIAS). */
+  or?: HostingDnsRecord[];
+}
+
+/** One of the author's own domains on a target, as the host reports it. */
+export interface HostingDomain {
+  /** The domain, in lower case and ASCII (an internationalized name in its `xn--` form): an apex or a subdomain. */
+  name: string;
+  status: HostingDomainStatus;
+  /** Why the host gave up: only a `failed` domain has one. */
+  reason?: string;
+  /**
+   * The records still needed for it to go live, every one of them (each `or` stands in for its own record alone): an
+   * ownership check the host asks for first (a TXT record) among them. None once they are in place, or while the host
+   * is handling them itself.
+   */
+  records: HostingDnsRecord[];
+  /**
+   * The host can take the domain only once its DNS is managed there (an apex on a Cloudflare Pages project), and it is
+   * not yet: the author moves its DNS in the host's own dashboard, or uses a subdomain where the host takes one on
+   * outside DNS. The app never moves it. A host that will not take the domain at all until then refuses it instead
+   * (`managed-dns-required`), as a Cloudflare Worker does a subdomain too.
+   */
+  needsManagedDns: boolean;
+}
+
+const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/**
+ * `input` as a domain an author can attach to a target, or null when it is not one: trimmed, in lower case, an
+ * internationalized name in its ASCII (`xn--`) form, without a trailing dot. An address with a scheme, path, port or
+ * credentials, a wildcard, an IP address, or a single label is refused. Whether it is an apex is the host's to say:
+ * the name alone cannot tell (`example.co.uk`).
+ */
+export function hostingDomainName(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const raw = input.trim();
+  // Control characters are refused rather than dropped, as the URL parser would; the length is checked on the ASCII form.
+  if (!raw || raw.length > 1024 || /[\s\x00-\x1f\x7f/\\:@?#*%[\]]/.test(raw)) return null;
+  let name: string;
+  try {
+    // Lower case, the ASCII form of an internationalized name, and its other full stops (`。`) as `.`.
+    name = new URL(`http://${raw}`).hostname.replace(/\.$/, '');
+  } catch {
+    return null;
+  }
+  if (name.length > 253) return null;
+  const labels = name.split('.');
+  if (labels.length < 2 || !labels.every((l) => DOMAIN_LABEL.test(l))) return null;
+  // A top-level label is never all digits: that is an IPv4 address (or a shorthand the URL parser expanded into one).
+  return /^\d+$/.test(labels[labels.length - 1]) ? null : name;
+}
 
 /** A provider's account or team, which owns sites. */
 export interface HostingAccount {
@@ -206,8 +290,12 @@ export type HostingErrorCode =
   | 'auth-rejected'
   /** The project has no deployment target. */
   | 'not-bound'
-  /** The site, account or deployment is not at the provider. */
+  /** The site, account, deployment or domain is not at the provider. */
   | 'not-found'
+  /** The domain is already attached to another target, at this provider or under another account. */
+  | 'domain-in-use'
+  /** The host takes the domain only once its DNS is managed there (#2644): the app never moves it. */
+  | 'managed-dns-required'
   /** The website, the host or the target cannot take the way of publishing asked for (a full site to a static host). */
   | 'unsupported-target'
   /** A publish is under way. */
