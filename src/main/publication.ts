@@ -18,7 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
-import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -490,6 +490,9 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   // of (#2616): it waits until the site is Public again.
   const held = holdingMode(state.site);
   if (held) return stop(`${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`);
+  // Password protected (#2618): a host that builds the source would put the whole website live with no password.
+  const locked = passwordDeliveryStop(state.site, 'git');
+  if (locked) return stop(locked);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);

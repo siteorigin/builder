@@ -8191,6 +8191,9 @@ export class Controller {
       return remoteFailed(e);
     }
     if (!tip) return { ok: false, code: 'not-prepared', message: 'Prepare the publication first, then push it.' };
+    // Password protected (#2618): one prepared before the site was protected would still put it live with no password.
+    const locked = passwordDeliveryStop(s.state.site, 'git');
+    if (locked) return { ok: false, code: 'failed', message: locked };
     const commit = opts.commit ?? tip;
     if (commit !== tip) return { ok: false, code: 'conflict', message: 'That is not the publication last prepared, so it was not pushed. Prepare the publication again, then push it.', actual: tip };
     const { binding } = state;
@@ -9196,6 +9199,9 @@ export class Controller {
       }
       if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
+      // Password protected (#2618): no host checks the password yet, so nothing is built or sent to one.
+      const locked = passwordDeliveryStop(s.state.site, 'host', HOSTING_PROVIDER_LABELS[binding.provider]);
+      if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
       run.provider = binding.provider;

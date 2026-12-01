@@ -1,0 +1,296 @@
+/**
+ * Password protected on a Node.js server (#2618, main/password-gate.ts): the lock page drawn from the built not-found
+ * page, the check in front of everything adapter-node sends (through `node index.js` and `handler.js` alike), the
+ * signed session, and what the export and the host's smoke check expect of it.
+ */
+import { pbkdf2Sync } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import { hashSitePassword, isSitePassword, LOCK_PAGE_CLASS, passwordDeliveryStop, passwordHostNote, holdingStatus, sitePassword, visibilityNoindex, type SitePassword } from '@shared/site-visibility';
+import { siteNoindex } from '@shared/seo';
+import { NODE_SITE_MODULE } from '../../src/main/maintenance';
+import { firstScriptFile, isLockHtml, lockAnswerProblem, lockPageHtml, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, sessionValue, unlockedAddress, UNLOCK_PATH } from '../../src/main/password-gate';
+import { serveBuilt } from '../../src/runtime/serve-built';
+import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
+
+const dirs: string[] = [];
+const servers: Server[] = [];
+const origin = process.env.ORIGIN;
+type Globals = { __siteServerStarted?: boolean; __siteServerAnswered?: string[] };
+afterEach(async () => {
+  for (const s of servers.splice(0)) {
+    s.closeAllConnections();
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  if (origin === undefined) delete process.env.ORIGIN;
+  else process.env.ORIGIN = origin;
+  delete (globalThis as Globals).__siteServerStarted;
+  delete (globalThis as Globals).__siteServerAnswered;
+});
+const temp = () => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'so-password-')));
+  dirs.push(d);
+  return d;
+};
+const put = (file: string, text: string) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+
+const PASSWORD = 'open sesame';
+/** A record for PASSWORD, made as the section makes one (hashSitePassword), with a fixed salt. */
+const record = (): Promise<SitePassword> => hashSitePassword(PASSWORD, new Uint8Array(16).fill(7));
+
+/**
+ * The built not-found page of a site under /shop: its stylesheets, a font, its icon, SvelteKit's scripts, a style
+ * of a page's own that would hide a form, a canonical link, and the site's header with its menu.
+ */
+const NOT_FOUND = `<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8" />
+<link href="/shop/_app/immutable/assets/inter.abc.woff2" rel="preload" as="font" type="font/woff2" crossorigin>
+<link href="/shop/_app/immutable/entry/start.abc.js" rel="modulepreload">
+<script>document.documentElement.classList.add("so-js");</script>
+<link rel="icon" href="/shop/favicon.svg" type="image/svg+xml"/>
+<link rel="canonical" href="https://shop.example/shop/">
+<link rel="manifest" href="/shop/manifest.webmanifest"/>
+<style>form { display: none !important }</style>
+<title>Page not found · Shop</title>
+<link href="/shop/_app/immutable/assets/0.abc.css" rel="stylesheet">
+</head>
+<body><div style="display: contents"><header class="so-header"><a href="/shop/about/">About us</a></header><p>Not here.</p>
+<script>{ __sveltekit_abc = { base: "/shop" }; import("/shop/_app/immutable/entry/start.abc.js"); }</script></div></body>
+</html>`;
+
+/** The site's files under /shop: the theme's stylesheet and the font it loads, scripts, a brochure, the logo. */
+function siteFiles(root: string) {
+  put(join(root, '_app/immutable/assets/0.abc.css'), '@font-face{src:url(./inter.abc.woff2)} .so-container{width:100%}');
+  put(join(root, '_app/immutable/assets/inter.abc.woff2'), 'font');
+  put(join(root, '_app/immutable/entry/start.abc.js'), 'export const secret = "About us";');
+  put(join(root, '_app/immutable/nodes/3.abc.js'), 'export const page = "Our private plans";');
+  put(join(root, 'favicon.svg'), '<svg/>');
+  put(join(root, 'uploads/logo.png'), 'png');
+  put(join(root, 'files/brochure.pdf'), 'pdf'.repeat(100));
+  put(join(root, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+}
+
+/** A project state the lock page is drawn from: the site's name, the lock page's text and its logo. */
+const state = (site: Record<string, unknown> = {}): ProjectState =>
+  ({
+    site: { name: 'Shop', language: 'fr', pageOrder: [], identity: { logo: 'logo' }, shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } }, visibility: 'password', ...site },
+    pages: {},
+    components: {},
+    collections: {},
+    assets: { assets: { logo: { id: 'logo', kind: 'image', file: 'static/uploads/logo.png', width: 200, height: 80 } } }
+  }) as unknown as ProjectState;
+
+/** A Node.js server for the site under /shop, built as adapter-node builds it. */
+function nodeBuild() {
+  const out = join(temp(), 'build');
+  siteFiles(join(out, 'client', 'shop'));
+  put(join(out, 'prerendered/shop/index.html'), '<p>Home: our private plans</p>');
+  put(join(out, 'prerendered/shop/about/index.html'), '<p>About us</p>');
+  put(join(out, 'prerendered/shop/404.html'), NOT_FOUND);
+  writeAdapterNodeBuild(out, '/shop');
+  put(join(out, 'package.json'), '{"type":"module"}');
+  return out;
+}
+
+async function serve(out: string, entry: 'handler.js' | 'index.js') {
+  const { url, server } = await serveBuilt(out, (file) => import(pathToFileURL(join(dirname(file), entry)).href + `?${Math.random()}`) as Promise<{ handler?: unknown }>);
+  servers.push(server);
+  return url;
+}
+
+const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? '';
+const unlock = (at: string, password: string, next = '/shop/about/', cookie?: string) =>
+  fetch(`${at}/shop${UNLOCK_PATH}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, body: new URLSearchParams({ next, password }).toString() });
+
+describe('the lock page', () => {
+  it('is drawn in the site’s own styles from the built not-found page, with nothing else of it', async () => {
+    const html = lockPageHtml(state({ holdingPage: { title: 'Members <only>' } }), '/shop', NOT_FOUND);
+    expect(isLockHtml(html)).toBe(true);
+    expect(html).toContain(`class="so-holding ${LOCK_PAGE_CLASS}"`);
+    expect(html).toContain('<html lang="fr" dir="ltr">');
+    // Its stylesheets, font and icon, written again from their own attributes.
+    expect(html).toContain('<link rel="stylesheet" href="/shop/_app/immutable/assets/0.abc.css">');
+    expect(html).toContain('<link rel="preload" href="/shop/_app/immutable/assets/inter.abc.woff2" as="font" type="font/woff2" crossorigin>');
+    expect(html).toContain('<link rel="icon" href="/shop/favicon.svg" type="image/svg+xml">');
+    // No script, no style of a page's own, and nothing of the page: no header, no link to another page.
+    expect(html).not.toMatch(/<script|modulepreload|display: none !important|canonical|manifest|so-header|About us/);
+    expect(html).toContain('<meta name="robots" content="noindex">');
+    // The author's title, escaped; the mode's message while none is written; the logo under the base path.
+    expect(html).toContain('<h1 class="so-holding__title">Members &lt;only&gt;</h1>');
+    expect(html).toContain('<title>Members &lt;only&gt; · Shop</title>');
+    expect(html).toContain('Enter the password to see it.');
+    expect(html).toContain('<img class="so-holding__logo" src="/shop/uploads/logo.png" alt="Shop" width="200" height="80">');
+    // Its form posts to the unlock address under the base path, with a password field.
+    expect(html).toContain(`action="/shop${UNLOCK_PATH}"`);
+    expect(html).toMatch(/<input[^>]*name="password"[^>]*type="password"/);
+  });
+});
+
+describe('a Node.js server that is Password protected', () => {
+  it('asks for the password before every page, file and endpoint, through both entry points', async () => {
+    const out = nodeBuild();
+    const { key } = await protectNodeServer(out, '/shop', state(), await record());
+    expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(true);
+    // The password itself is nowhere in the build, and its settings are the owner's alone.
+    const config = readFileSync(join(out, PASSWORD_CONFIG_FILE), 'utf8');
+    expect(config).not.toContain(PASSWORD);
+    expect(readFileSync(join(out, 'adapter-node.js'), 'utf8')).not.toContain(PASSWORD);
+    if (process.platform !== 'win32') expect(statSync(join(out, PASSWORD_CONFIG_FILE)).mode & 0o077).toBe(0);
+    for (const entry of ['index.js', 'handler.js'] as const) {
+      const at = await serve(out, entry);
+      // Without a session: every address, however it is spelled, any method, the lock page.
+      for (const path of ['/shop/', '/shop', '/shop/about/', '/shop/about', '/shop/%61bout/', '/shop/about/../about/', '/shop/404.html', '/shop/nowhere/', '/shop/files/brochure.pdf', '/shop/_app/immutable/entry/start.abc.js', '/shop/_app/immutable/nodes/3.abc.js', '/shop/robots.txt', '/shop/api/echo', '/elsewhere']) {
+        const res = await fetch(at + path, { redirect: 'manual' });
+        expect([path, res.status]).toEqual([path, 401]);
+        expect(await lockAnswerProblem(res, () => res.text())).toBeNull();
+      }
+      const posted = await fetch(`${at}/shop/api/echo`, { method: 'POST', body: 'hello' });
+      expect(posted.status).toBe(401);
+      const head = await fetch(`${at}/shop/about/`, { method: 'HEAD' });
+      expect(head.status).toBe(401);
+      expect(await head.text()).toBe('');
+      // The lock page's own files only answer: its stylesheet, its font, the logo and the icon.
+      for (const file of ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/inter.abc.woff2', 'uploads/logo.png', 'favicon.svg']) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
+      // The site's own server code never answered a visitor without the password.
+      expect((globalThis as Globals).__siteServerAnswered ?? []).toEqual([]);
+
+      // A wrong password says so; the right one sets the session and leads back.
+      const wrong = await unlock(at, 'nope');
+      expect(wrong.status).toBe(401);
+      expect(wrong.headers.get('set-cookie')).toBeNull();
+      const wrongPage = await wrong.text();
+      expect(wrongPage).toMatch(/data-so-lock-error>That password/);
+      expect(wrongPage).toContain('name="next" value="/shop/about/"');
+      const right = await unlock(at, PASSWORD);
+      expect(right.status).toBe(303);
+      expect(right.headers.get('location')).toBe('/shop/about/');
+      expect(right.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[\\w-]{43}; Path=/shop; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
+      const cookie = cookieOf(right);
+
+      // With the session: pages, files and endpoints as adapter-node sends them, none kept by a shared cache.
+      const page = await fetch(`${at}/shop/about/`, { headers: { cookie } });
+      expect(page.status).toBe(200);
+      expect(await page.text()).toBe('<p>About us</p>');
+      expect(page.headers.get('cache-control')).toBe('private, no-cache');
+      const etag = page.headers.get('etag')!;
+      expect(etag).toMatch(/^"[\w-]+"$/);
+      expect((await fetch(`${at}/shop/about/`, { headers: { cookie, 'if-none-match': etag } })).status).toBe(304);
+      const moved = await fetch(`${at}/shop/about?x=1`, { headers: { cookie }, redirect: 'manual' });
+      expect([moved.status, moved.headers.get('location')]).toEqual([308, './about/?x=1']);
+      const chunk = await fetch(`${at}/shop/_app/immutable/nodes/3.abc.js`, { headers: { cookie } });
+      expect([chunk.status, chunk.headers.get('cache-control')]).toEqual([200, 'private, no-cache']);
+      const part = await fetch(`${at}/shop/files/brochure.pdf`, { headers: { cookie, range: 'bytes=0-4' } });
+      expect([part.status, part.headers.get('content-range'), await part.text()]).toEqual([206, 'bytes 0-4/300', 'pdfpd']);
+      expect((await fetch(`${at}/shop/files/brochure.pdf`, { method: 'POST', headers: { cookie } })).status).toBe(405);
+      // An endpoint gets its request whole, and what it answers is kept private.
+      const echoed = await fetch(`${at}/shop/api/echo`, { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: 'hello' });
+      expect(await echoed.json()).toEqual({ method: 'POST', body: 'hello' });
+      expect(echoed.headers.get('cache-control')).toBe('private, no-store');
+      expect((await fetch(`${at}/shop/nowhere/`, { headers: { cookie } })).status).toBe(404);
+
+      // The password is only ever taken at its own address, never passed on, whether or not a session is sent with it.
+      const again = await unlock(at, PASSWORD, '/shop/', cookie);
+      expect(again.status).toBe(303);
+      expect((globalThis as Globals).__siteServerAnswered!.some((a) => a.includes('unlock'))).toBe(false);
+      // It leads back only within the site.
+      for (const next of ['//evil.example/', 'https://evil.example/', '/elsewhere/', '/shop/../elsewhere/', `/shop${UNLOCK_PATH}`, 'about/']) expect([next, (await unlock(at, PASSWORD, next)).headers.get('location')]).toEqual([next, '/shop/']);
+      expect((await unlock(at, PASSWORD, '/shop/about/?q=1')).headers.get('location')).toBe('/shop/about/?q=1');
+
+      // A session made by the export from the key opens the site; one tampered with, expired, or for another base doesn't.
+      const now = Math.floor(Date.now() / 1000);
+      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', now + 60)}` } })).status).toBe(200);
+      for (const value of [sessionValue(key, '/shop', now - 1), sessionValue(key, '', now + 60), sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', now + 60), `${cookie.split('=')[1].slice(0, -1)}A`, 'v1.9999999999.x'])
+        expect([value, (await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${value}` } })).status]).toEqual([value, 401]);
+      delete (globalThis as Globals).__siteServerAnswered;
+    }
+    // Set up once only.
+    await expect(protectNodeServer(out, '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+  });
+
+  it('keeps everyone out when its password settings are missing or unreadable', async () => {
+    for (const settings of [null, '{ not json', JSON.stringify({ version: 1, algorithm: 'PBKDF2-SHA256', iterations: 100000, salt: 'x', hash: 'y', key: 'z' })]) {
+      const out = nodeBuild();
+      const { key } = await protectNodeServer(out, '/shop', state(), await record());
+      if (settings === null) rmSync(join(out, PASSWORD_CONFIG_FILE));
+      else writeFileSync(join(out, PASSWORD_CONFIG_FILE), settings);
+      const at = await serve(out, 'handler.js');
+      expect((await fetch(`${at}/shop/`)).status).toBe(401);
+      expect((await unlock(at, PASSWORD)).status).toBe(401);
+      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}` } })).status).toBe(401);
+    }
+  });
+
+  it('stops on a build laid out otherwise, without its not-found page, or already protected, changing nothing', async () => {
+    const out = nodeBuild();
+    const settings = readFileSync(join(out, 'adapter-node.js'), 'utf8');
+    writeFileSync(join(out, 'adapter-node.js'), settings.replace('export const assets', 'export const files'));
+    await expect(protectNodeServer(out, '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+    expect(existsSync(join(out, PASSWORD_CONFIG_FILE))).toBe(false);
+    const bare = nodeBuild();
+    rmSync(join(bare, 'prerendered/shop/404.html'));
+    await expect(protectNodeServer(bare, '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+    expect(existsSync(join(bare, NODE_SITE_MODULE))).toBe(false);
+  });
+
+  it('is what the export’s own check finds, and a server without the check is not', async () => {
+    const open = nodeBuild();
+    const plain = await serve(open, 'handler.js');
+    expect(await unlockedAddress(`${plain}/shop`, ['/files/brochure.pdf'], undefined, fetch, true)).toEqual({ path: '/shop/', answer: 'HTTP 200' });
+    const out = nodeBuild();
+    await protectNodeServer(out, '/shop', state(), await record());
+    const at = await serve(out, 'handler.js');
+    const script = await firstScriptFile(join(out, 'client', 'shop'));
+    expect(script).toMatch(/\.js$/);
+    expect(await unlockedAddress(`${at}/shop`, [`/${script}`], undefined, fetch, true)).toBeNull();
+  });
+});
+
+describe('the password as the project keeps it', () => {
+  it('is a salted PBKDF2-SHA256 hash a server checks with Node’s own crypto', async () => {
+    const r = await hashSitePassword(PASSWORD);
+    expect(isSitePassword(r)).toBe(true);
+    expect(JSON.stringify(r)).not.toContain(PASSWORD);
+    expect(pbkdf2Sync(PASSWORD, Buffer.from(r.salt, 'base64url'), r.iterations, 32, 'sha256').toString('base64url')).toBe(r.hash);
+    // A new salt each time.
+    expect((await hashSitePassword(PASSWORD)).salt).not.toBe(r.salt);
+    expect(isSitePassword({ ...r, iterations: 1 })).toBe(false);
+    expect(isSitePassword({ ...r, hash: 'short' })).toBe(false);
+    expect(isSitePassword({ ...r, extra: 1 })).toBe(false);
+    expect(sitePassword({ password: { ...r, salt: 'x' } })).toBeNull();
+  });
+
+  it('is delivered only where a password is checked, and only once one is set', async () => {
+    const password = await record();
+    expect(passwordDeliveryStop({}, 'static')).toBeNull();
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'node')).toBeNull();
+    expect(passwordDeliveryStop({ visibility: 'password' }, 'node')).toContain('no password is set');
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'static')).toContain('a static website is plain files, so it can’t check a password');
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'Vercel')).toContain('can’t check a password on Vercel yet, so nothing was published');
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'git')).toContain('builds the site from its repository');
+    expect(passwordHostNote({ visibility: 'password' })).toBe('A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.');
+    expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain('asks for the password before it sends any page, file or API endpoint');
+    expect(passwordHostNote({ deployTarget: 'node' })).toBeNull();
+    expect(holdingStatus({ visibility: 'password' })).toBe('Password protected is on: visitors need the password to see the site.');
+  });
+
+  it('hides the whole site from search engines by default, with the setting the other modes share', () => {
+    expect(siteNoindex({ visibility: 'password' })).toBe(true);
+    expect(visibilityNoindex({ visibility: 'password' })).toBe(true);
+    expect(siteNoindex({ visibility: 'password', holdingPage: { noindex: false } })).toBe(false);
+    // Public's own setting is kept apart for its return.
+    expect(siteNoindex({ visibility: 'password', noindex: true, holdingPage: { noindex: false } })).toBe(false);
+    expect(siteNoindex({ holdingPage: { noindex: false } })).toBe(false);
+    expect(siteNoindex({ noindex: true })).toBe(true);
+  });
+});
