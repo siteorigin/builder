@@ -624,6 +624,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'collection.createTerm':
         return plain(op, `Added ${quoted(op.label.trim())} to the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'collection.renameTerm':
+        // Its name kept, only its ID (and so its archive's address) changed (#2820).
+        if (op.label.trim() === termLabel(op.collectionId, op.taxonomyId, op.termId) && op.newTermId !== undefined && op.newTermId !== op.termId)
+          return plain(op, `Moved the archive of ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)} to its new address`, collectionLink(op.collectionId));
         return plain(op, `Renamed ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} to ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'collection.removeTerm':
         return plain(op, `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));

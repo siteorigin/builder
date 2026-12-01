@@ -12,6 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
 import { orderedEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -277,18 +278,57 @@ describe('reorder_collection_entries', () => {
 });
 
 describe('update_collection_term', () => {
-  it('renames a term keeping its ID and address, and removes one from every entry filed under it', async () => {
-    const { h, now, batches } = host(site());
+  it('renames a term, moving its ID and archive address with the name as the manager does, and removes one from every entry filed under it (#2820)', async () => {
+    const start = site();
+    const about = Object.values(start.pages).find((p) => p.route === '/about/')!;
+    const linked = applyOperations(start, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'content.text', props: { body: ['Read [the news](collection:posts/categories/news).'] } } as EditOperation]).state;
+    const { h, now, batches } = host(linked);
+    const routeOf = (term: string) => archivePages(now()).find((p) => p.collectionId === 'posts' && p.page === 1 && p.term?.taxonomy === 'categories' && p.term.id === term)?.route;
+    const before = routeOf('news');
+    expect(before).toMatch(/\/news\/$/);
     const r = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' });
     expect(r.ok, JSON.stringify(r.content)).toBe(true);
-    expect(now().collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
-    // The tag with the same ID is another term, and keeps its name.
+    const categories = now().collections.posts.settings.taxonomies.categories.terms;
+    expect(categories).not.toHaveProperty('news');
+    expect(categories['studio-news'].label).toBe('Studio news');
+    // The tag with the same ID is another term, and keeps its name and ID.
     expect(now().collections.posts.settings.taxonomies.tags.terms.news.label).toBe('News');
-    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' } });
+    // The post filed under it follows it, the link to its archive too, and its archive is at the new address.
+    expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['studio-news', 'events'], tags: ['news'] });
+    expect(JSON.stringify(now().pages[about.id])).toContain('"term":{"taxonomy":"categories","id":"studio-news"}');
+    expect(JSON.stringify(now().pages[about.id])).not.toContain('"id":"news"');
+    const after = routeOf('studio-news');
+    expect(after).toBe(before!.replace(/news\/$/, 'studio-news/'));
+    expect(routeOf('news')).toBeUndefined();
+    expect(r.content).toMatchObject({ termId: 'studio-news', previousTermId: 'news', label: 'Studio news', archive: after, previousArchive: before });
+    // In one step, bound to the ID it planned.
+    expect(batches.at(-1)!.ops).toEqual([{ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news', newTermId: 'studio-news' }]);
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news', newTermId: 'studio-news' } });
     const gone = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'events', action: 'remove' });
     expect(gone.ok, JSON.stringify(gone.content)).toBe(true);
     expect(now().collections.posts.settings.taxonomies.categories.terms).not.toHaveProperty('events');
-    expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['news'], tags: ['news'] });
+    expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['studio-news'], tags: ['news'] });
+  });
+
+  it('keeps the address when asked, and changes the address alone or to a chosen ID (#2820)', async () => {
+    const { h, now } = host(site());
+    const routeOf = (term: string) => archivePages(now()).find((p) => p.collectionId === 'posts' && p.page === 1 && p.term?.taxonomy === 'categories' && p.term.id === term)?.route;
+    const kept = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news', newTermId: 'news' });
+    expect(kept.ok, JSON.stringify(kept.content)).toBe(true);
+    expect(now().collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
+    expect(kept.content).toMatchObject({ termId: 'news', archive: routeOf('news') });
+    expect(kept.content).not.toHaveProperty('previousTermId');
+    // The address alone, later: the name stays.
+    const moved = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', newTermId: 'studio-news' });
+    expect(moved.ok, JSON.stringify(moved.content)).toBe(true);
+    expect(now().collections.posts.settings.taxonomies.categories.terms['studio-news'].label).toBe('Studio news');
+    expect(now().collections.posts.entries.en_spring.terms.categories).toEqual(['studio-news', 'events']);
+    expect(moved.content).toMatchObject({ termId: 'studio-news', previousTermId: 'news', archive: routeOf('studio-news') });
+    expect(routeOf('studio-news')).toMatch(/\/studio-news\/$/);
+    // A name it already has and the ID it already has change nothing.
+    const same = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'studio-news', action: 'rename', label: 'Studio news' });
+    expect(same.content.note).toMatch(/Nothing to change/);
+    expect(same).not.toHaveProperty('mutated');
   });
 
   it('refuses a grouping or term the collection lacks, a rename without a name and a removal with one', async () => {
@@ -304,6 +344,9 @@ describe('update_collection_term', () => {
     await bad({}, /needs the new name/);
     await bad({ label: '   ' }, /needs the new name/);
     await bad({ action: 'remove', label: 'X' }, /takes no name/);
+    await bad({ action: 'remove', newTermId: 'x' }, /takes no name or ID/);
+    await bad({ newTermId: 'Not An ID' }, /not a term ID/);
+    await bad({ label: 'X', newTermId: 'events' }, /another term of “Categories” already has the ID "events"/);
     expect(now()).toBe(before);
   });
 
@@ -322,6 +365,12 @@ describe('update_collection_term', () => {
     expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([op, op], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'remove' }, s.collections)).toBeNull();
+    // A rename planned with a new ID lets that ID through, and no other: not the old one, nor one left for the engine to pick.
+    const moved = { ...rename, newTermId: 'studio-news' };
+    expect(collectionGrantRefusal([{ ...op, newTermId: 'studio-news' } as EditOperation], moved, s.collections)).toBeNull();
+    expect(collectionGrantRefusal([op], moved, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, newTermId: 'studio' } as EditOperation], moved, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, newTermId: undefined } as EditOperation], moved, s.collections)).toMatch(/only the one term/);
   });
 });
 
