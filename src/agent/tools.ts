@@ -1261,11 +1261,15 @@ export const asksForHistory = (text: string): boolean =>
 
 /**
  * Whether a request asks how stopping or recovering works (#2751): a question's words with one of those verbs. A small
- * model hears how only then, keeping its window for the rest.
+ * model hears how only then, keeping its window for the rest. Words in quotes (site copy) and in @mentions don't count.
  */
-export const asksAboutStopping = (text: string): boolean =>
-  /\b(?:how|what|can|could|will|would|does|did|is|if|why|where|when|explain|tell me)\b/i.test(text) &&
-  /\b(?:stop(?:s|ped|ping)?|cancel(?:s|l?ed|l?ing|lation)?|abort(?:s|ed|ing)?|interrupt(?:s|ed|ing)?|recover(?:s|ed|ing|y)?|undo(?:es|ne|ing)?|revert(?:s|ed|ing)?|roll(?:s|ed|ing)?\s?back)\b/i.test(text);
+export const asksAboutStopping = (text: string): boolean => {
+  const said = text.replace(/"[^"]*"|“[^”]*”|@\[[^\]]*\]\([^)]*\)/g, ' ');
+  return (
+    /\b(?:how|what|can|could|will|would|does|did|is|if|why|where|when|explain|tell me)\b/i.test(said) &&
+    /\b(?:stop(?:s|ped|ping)?|cancel(?:s|l?ed|l?ing|lation)?|abort(?:s|ed|ing)?|interrupt(?:s|ed|ing)?|recover(?:s|ed|ing|y)?|restor(?:e|es|ed|ing)|undo(?:es|ne|ing)?|revert(?:s|ed|ing)?|roll(?:s|ed|ing)?\s?back)\b/i.test(said)
+  );
+};
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
 function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean, aboutDesign = false): RunTools {
