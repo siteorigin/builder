@@ -167,7 +167,17 @@ export function listFieldReferences(f: Pick<ListFieldSchema, 'fields'>, value: u
         if (id) out.recordings.push(id);
       } else if (cell.type === 'link') link(v);
       else if (cell.type === 'richtext')
-        for (const b of v as unknown[]) if (isRichBlock(b)) for (const run of spanRuns(b)) if (Array.isArray(run)) for (const span of run) if (span && typeof span === 'object') link(span.link);
+        for (const b of listCellText(v)) for (const run of spanRuns(b)) if (Array.isArray(run)) for (const span of run) if (span && typeof span === 'object') link(span.link);
     }
   return out;
 }
+
+/**
+ * The text a rich text cell shows: its blocks, without a section heading or a picture, which a row's text cannot hold
+ * and its readers leave out (shared/entry-fields.ts).
+ */
+export function listCellText(v: unknown): ReturnType<typeof richBlocks> {
+  return richBlocks(v).filter((b) => b.type !== 'h2' && b.type !== 'image');
+}
+
+const richBlocks = (v: unknown) => (Array.isArray(v) ? v.filter(isRichBlock) : []);

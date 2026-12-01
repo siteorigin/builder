@@ -14,7 +14,7 @@ import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
-import { listCellLabel, listFieldRows } from '@shared/list-field';
+import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
@@ -3779,6 +3779,7 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
   // Each published entry's list fields' rows (#2935), whether or not its collection gives it a page of its own: a link
   // cell, and each link in a rich text cell, as each row reads it (a cell it leaves out reads its default). Keyed by
   // the field, the row's own ID and the cell, so a reorder keeps it; a link in text is named by its words and its cell.
+  // A section heading or a picture in a cell's text shows nowhere, so its links go nowhere.
   for (const collection of Object.values(state.collections ?? {})) {
     const lists = Object.entries(collection?.settings?.fields ?? {}).flatMap(([name, f]) => (f?.type === 'list' ? [[name, f] as const] : []));
     if (!lists.length) continue;
@@ -3790,7 +3791,7 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
           for (const [cell, cs] of Object.entries(f.fields ?? {})) {
             if (cs?.type !== 'link' && cs?.type !== 'richtext') continue;
             const where = listCellLabel(f, { index, cell: cs, key: cell });
-            const links = cs.type === 'link' ? [{ link: row[cell] as LinkValue, label: where, inText: false }] : entryTextLinks(row[cell]).map((l) => ({ link: l.link, label: `${l.label} (${where})`, inText: true }));
+            const links = cs.type === 'link' ? [{ link: row[cell] as LinkValue, label: where, inText: false }] : entryTextLinks(listCellText(row[cell])).map((l) => ({ link: l.link, label: `${l.label} (${where})`, inText: true }));
             links.forEach(({ link, label, inText }, i) => {
               const to = draftTargetOf(link);
               if (to) draftLinks.push({ owner: { kind: 'entry', id: entry.id }, nodeId: '', label, key: `list:${name}:${row.id}:${cell}${inText ? `:${i}` : ''}`, inText, ...to });

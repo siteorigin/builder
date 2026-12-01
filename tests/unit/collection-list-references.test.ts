@@ -172,6 +172,8 @@ describe("Project health and a list field's rows", () => {
     rows(hand)[1].photo = { assetId: 'd_guide', alt: 'A guide' };
     rows(hand)[1].clip = { assetId: 'r_gone' };
     const found = entryDiagnostics(hand).map((d) => [d.code, d.message, d.site]);
+    // Each that leaves something showing nothing is an error.
+    expect(new Set(entryDiagnostics(hand).map((d) => d.severity))).toEqual(new Set(['error']));
     expect(found).toEqual([
       ['LINK_BROKEN', 'Services: “Painting”: Questions › Question 1 › Answer goes to a document that is no longer in Assets.', 'values|faqs|i_cost|answer|a document that is no longer in Assets'],
       ['ASSET_MISSING', 'Services: “Painting”: Questions › Question 1 › Photo shows an image that is not in the library.', 'values|faqs|i_cost|photo'],
@@ -196,6 +198,9 @@ describe("Project health and a list field's rows", () => {
     // A picture without words of its own shows the library's suggestion.
     const suggested = run(s, { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_room', question: 'After?', photo: { assetId: 'a_room', alt: '' } }] } });
     expect(entryDiagnostics(suggested)).toEqual([]);
+    // Nor one with words of its own.
+    const described = run(s, { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_bare', question: 'Before?', photo: { assetId: 'a_bare', alt: 'The bare wall' } }] } });
+    expect(entryDiagnostics(described)).toEqual([]);
   });
 
   it('reports a section heading or a picture in a rich text cell, which the row leaves out, and reads damaged text without stopping', () => {
@@ -204,8 +209,13 @@ describe("Project health and a list field's rows", () => {
     expect(entryDiagnostics(hand).map((d) => [d.code, d.site])).toEqual([['FIELD_VALUE_INVALID', 'values|faqs']]);
     // A list block with a damaged item is read past, not tripped on.
     const damaged = structuredClone(studio());
-    rows(damaged)[0].answer = [{ type: 'ul', items: [null] }];
-    expect(() => publishedGalleryFiles(damaged)).not.toThrow();
+    rows(damaged)[0].answer = [
+      { type: 'ul', items: [null] },
+      { type: 'ul', items: [[{ text: 'Guide', link: { type: 'document', target: 'd_guide' } }]] }
+    ];
+    rows(damaged)[0].guide = { type: 'none', target: '' };
+    // The list item it can read still links to the document the website keeps.
+    expect([...publishedGalleryFiles(damaged)]).toContain('static/assets/guide-1a2b3c4d.pdf');
     expect(() => publicationPlan(run(damaged, { type: 'page.update', pageId: 'pg_visit', draft: true } as EditOperation))).not.toThrow();
   });
 
@@ -228,6 +238,13 @@ describe("Project health and a list field's rows", () => {
     // A published entry of a collection without entry pages is the website's too.
     const listed = run(studio(), { type: 'collection.update', collectionId: 'services', pages: { detail: false, archive: false } } as EditOperation);
     expect(publicationPlan(run(listed, { type: 'page.update', pageId: 'pg_visit', draft: true } as EditOperation)).draftLinks.map((l) => [l.owner, l.pageId])).toEqual([[{ kind: 'entry', id: 'en_paint' }, 'pg_visit']]);
+    // A link cell is found there too.
+    const direct = run(listed, { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [{ id: 'i_go', question: 'Where?', guide: { type: 'page', target: 'pg_visit' } }] } }, { type: 'page.update', pageId: 'pg_visit', draft: true } as EditOperation);
+    expect(publicationPlan(direct).draftLinks.map((l) => l.key)).toEqual(['list:faqs:i_go:guide']);
+    // A heading in a cell's text, which the row leaves out, links nowhere.
+    const heading = structuredClone(run(studio(), { type: 'page.update', pageId: 'pg_visit', draft: true } as EditOperation));
+    rows(heading)[0].answer = [{ type: 'h2', spans: [{ text: 'Visit', link: { type: 'page', target: 'pg_visit' } }] }];
+    expect(publicationPlan(heading).draftLinks).toEqual([]);
     // Published, the link goes somewhere; a draft's own rows are not the website's.
     expect(publicationPlan(run(s, { type: 'entry.update', collectionId: 'services', entryId: 'en_plaster', draft: false })).draftLinks).toEqual([]);
     expect(publicationPlan(run(s, { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', draft: true })).draftLinks).toEqual([]);
@@ -238,6 +255,9 @@ describe("Project health and a list field's rows", () => {
     const page = otherPage(s);
     const drafted = run(s, { type: 'page.update', pageId: page.id, draft: true } as EditOperation);
     expect(publicationPlan(drafted).draftLinks).toEqual([{ owner: { kind: 'entry', id: 'en_paint' }, nodeId: '', label: 'Ask us (Questions › Question 1 › Answer)', key: 'list:faqs:i_cost:answer:0', inText: true, pageId: page.id }]);
+    // The same words in another row are named by that row.
+    const twice = run(drafted, { type: 'entry.update', collectionId: 'services', entryId: 'en_paint', values: { faqs: [rows(drafted)[1], rows(drafted)[0]] } });
+    expect(publicationPlan(twice).draftLinks.map((l) => l.label)).toEqual(['Ask us (Questions › Question 2 › Answer)']);
   });
 });
 
