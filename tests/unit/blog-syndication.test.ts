@@ -240,17 +240,17 @@ describe('the RSS feed', () => {
     expect(xmlText('\u0000\u000b\ufffe\uffff')).toBe('\ufffd\ufffd\ufffd\ufffd');
   });
 
-  it('keeps each post’s ID through a rename, and lists posts of the same day by ID and undated ones last', () => {
+  it('keeps each post’s ID through a rename, and lists posts of the same day by title and undated ones last', () => {
     const { state } = seoSite();
     const before = feedOf(state).items[0];
     const renamed = feedOf(run(state, update('en_spring', { slug: 'spring-classes', title: 'Spring classes' }))).items[0];
     expect(renamed).toMatchObject({ link: `${SITE}/blog/spring-classes/`, guid: before.guid });
-    const s = run(state, create('en_bbbb', 'Same day B', { publishedAt: '2027-03-02' }), create('en_aaaa', 'Same day A', { publishedAt: '2027-03-02' }));
+    const s = run(state, create('en_bbbb', 'Same day 2', { publishedAt: '2027-03-02' }), create('en_aaaa', 'Same day 10', { publishedAt: '2027-03-02' }));
     const damaged = copy(s);
     damaged.collections.posts.entries.en_aaaa.publishedAt = 'soon';
-    expect(feedOf(s).items.map((i) => i.title)).toEqual(['Same day A', 'Same day B', 'Spring pottery classes']);
+    expect(feedOf(s).items.map((i) => i.title)).toEqual(['Same day 2', 'Same day 10', 'Spring pottery classes']);
     const items = feedOf(damaged).items;
-    expect(items.map((i) => i.title)).toEqual(['Same day B', 'Spring pottery classes', 'Same day A']);
+    expect(items.map((i) => i.title)).toEqual(['Same day 2', 'Spring pottery classes', 'Same day 10']);
     expect(items[2].pubDate).toBeUndefined();
     expect(rssDate('2027-03-02')).toBe('Tue, 02 Mar 2027 00:00:00 GMT');
     // Posts of every collection are one list, newest first, whatever order each collection keeps.
@@ -260,7 +260,7 @@ describe('the RSS feed', () => {
       { type: 'entry.create', collectionId: 'projects', entryId: 'en_mural', title: 'Harbour mural', publishedAt: '2027-04-01', draft: false } as EditOperation,
       { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_bbbb', 'en_aaaa'] }
     );
-    expect(feedOf(two).items.map((i) => i.title)).toEqual(['Harbour mural', 'Same day A', 'Same day B', 'Spring pottery classes']);
+    expect(feedOf(two).items.map((i) => i.title)).toEqual(['Harbour mural', 'Same day 2', 'Same day 10', 'Spring pottery classes']);
   });
 
   it('lists a post hidden from search engines or from site search: subscribers still read it', () => {

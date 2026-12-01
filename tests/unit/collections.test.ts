@@ -15,6 +15,7 @@ import { EngineError } from '@engine/tree';
 import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
+import { byPublication } from '@shared/entry-feed';
 import { todayArticleDate } from '@shared/articles';
 import { featuredPicture } from '@shared/entry-fields';
 import { publishedState, resolveLink } from '@generator/index';
@@ -279,7 +280,18 @@ describe('collections', () => {
     const titles = (c: ProjectState['collections'][string]) => orderedEntries(c).map((e) => e.title);
     const inSequence = ids12.map((_, i) => `Study ${i + 1}`);
     expect(titles(studies.collections.studies)).toEqual(inSequence);
-    // Undated entries too, after every dated one.
+    // The website's feeds list them the same way.
+    expect(Object.values(studies.collections.studies.entries).sort(byPublication).map((e) => e.title)).toEqual(inSequence);
+    // Undated entries too, after every dated one, a missing date and a blank one alike.
+    const mixed = structuredClone(studies.collections.studies);
+    mixed.entries = Object.fromEntries(Object.entries(mixed.entries).reverse());
+    mixed.entries.en_b2.publishedAt = '';
+    delete (mixed.entries.en_q7 as Partial<EntryDoc>).publishedAt;
+    expect(titles(mixed)).toEqual([...inSequence.filter((t) => t !== 'Study 1' && t !== 'Study 2'), 'Study 1', 'Study 2']);
+    // The same title: by ID.
+    const twins = structuredClone(studies.collections.studies);
+    twins.entries.en_q7.title = twins.entries.en_b2.title = 'Study';
+    expect(orderedEntries(twins).slice(0, 2).map((e) => e.id)).toEqual(['en_b2', 'en_q7']);
     const undated = structuredClone(studies.collections.studies);
     for (const e of Object.values(undated.entries)) delete (e as Partial<EntryDoc>).publishedAt;
     expect(titles(undated)).toEqual(inSequence);

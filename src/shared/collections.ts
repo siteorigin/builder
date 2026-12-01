@@ -171,8 +171,11 @@ export function findEntry(state: ProjectState, entryId: string): { collection: C
 }
 
 let titleCollator: Intl.Collator | undefined;
-/** An entry's title as same-day entries are ordered by: its first 240 characters (the editor allows 200), or none. */
-export const entryTitleKey = (entry: EntryDoc): string => (typeof entry.title === 'string' ? entry.title.slice(0, 240) : '');
+/**
+ * An entry's title as same-day entries are ordered by: its first 240 characters (the editor allows 200), or none for
+ * one without text.
+ */
+export const entryTitleKey = (entry: EntryDoc): string => (typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 240) : '');
 
 /**
  * How two entries of the same publication day (or of none) order: by title, naturally and ignoring case (Study 2,
@@ -195,11 +198,11 @@ export function compareSameDayEntries(at: string, aId: string, bt: string, bId: 
  */
 export function orderedEntries(collection: Collection): EntryDoc[] {
   const all = Object.values(collection.entries);
-  // Each entry's date, title and ID read once, and compared as they are: a sort compares each entry many times over. A
-  // damaged entry (written by hand) is compared as it always was.
+  // Each entry's date, title and ID read once: a sort compares each entry many times over. An entry without a date of
+  // text goes after every dated one. A damaged entry (written by hand) is compared as it always was.
   const byDate = all.every((e) => e && typeof e === 'object')
     ? all
-        .map((entry) => ({ entry, at: entry.publishedAt, title: entryTitleKey(entry), id: entry.id }))
+        .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', title: entryTitleKey(entry), id: entry.id }))
         .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : compareSameDayEntries(a.title, a.id, b.title, b.id)))
         .map((k) => k.entry)
     : all.sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

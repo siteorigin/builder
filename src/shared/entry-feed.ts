@@ -7,7 +7,7 @@
  * posts" strip never lists the post it is under. Drafts are never listed. Nothing here runs in the exported site.
  */
 import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
-import { POSTS_COLLECTION_ID, collectionKind, isDraftEntry, siteEntries } from './collections';
+import { POSTS_COLLECTION_ID, collectionKind, compareSameDayEntries, entryTitleKey, isDraftEntry, siteEntries } from './collections';
 import { entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 import { ARTICLE_ROW_FIELDS, articleRows, feedLimit } from './articles';
 
@@ -173,12 +173,12 @@ export function hasTerm(entry: EntryDoc, taxonomy: string, termId: string): bool
   return Array.isArray(ids) && ids.includes(termId);
 }
 
-/** Newest first by publication date; entries of the same day by ID, which nothing about them changes, so they never trade places on their own. */
+/** Newest first by publication date; entries of the same day by title, as the editor lists them (`compareSameDayEntries`). */
 export function byPublication(a: EntryDoc, b: EntryDoc): number {
   const da = typeof a.publishedAt === 'string' ? a.publishedAt : '';
   const db = typeof b.publishedAt === 'string' ? b.publishedAt : '';
   if (da !== db) return da < db ? 1 : -1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return compareSameDayEntries(entryTitleKey(a), a.id, entryTitleKey(b), b.id);
 }
 
 /**
