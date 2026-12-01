@@ -17,23 +17,18 @@ const WANTS_STUB = /\b(blank|empty|placeholder|stub|skeleton|bare|just (a|the) (
 /** Words that ask for an existing page to be built out, as opposed to a small edit ("add a sentence to Services"). */
 const BUILD_INTENT = /\b(build|flesh|fill|finish|complete|generate)\b/i;
 
-/**
- * Where one instruction ends and the next begins: a sentence, or a joint before another verb. A list ("titles and
- * descriptions on Home and About") stays whole.
- */
-const DIRECTIVES = /(?<=[.;!?\n])|(?=(?:,|\band\b|\bthen\b)\s*(?:(?:then|also|please)\s+)*(?:build|flesh|fill|finish|complete|generate|create|make|write|add)\b)/i;
 /** What a page or an image holds about itself: filling these in is no page building (#2749). */
-const FIELDS = /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
+const FIELDS = /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)(?:[ -]preview)?[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
 /** Where a verb's object ends: what follows says where, from what, or what else. */
 const OBJECT_END = /[.;:!?\n()]|\s[-–—]\s|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
 /** The words in an object that mean page content, besides a page's own name. */
-const PAGE_WORDS = /\b(?:pages?|sections?|content|copy|site|website)\b/gi;
+const PAGE_WORDS = /\b(?:pages?|sections?|content|copy|body|site|website)\b/gi;
 
 const lastIndex = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1)?.index ?? -1;
 
 /** What one build verb asks for, from the text after it: page work, only fields, or nothing it names. */
 function objectOf(after: string, pages: PageDoc[]): 'page' | 'fields' | 'none' {
-  const text = after.replace(/^\s*(?:in|out|up)\b/i, '').replace(/\b(?:all|each|any|some|one|both|rest|remainder) of\b/gi, '');
+  const text = after.replace(/^\s*(?:(?:in|out|up)\b)?\s*:?/i, '').replace(/\b(?:all|each|any|some|one|both|rest|remainder) of\b/gi, '');
   const object = text.slice(0, OBJECT_END.exec(text)?.index ?? text.length).trim();
   if (!object) return 'none';
   if (lastIndex(object, FIELDS) < 0) return 'page';
@@ -51,15 +46,17 @@ function objectOf(after: string, pages: PageDoc[]): 'page' | 'fields' | 'none' {
   return pageWork ? 'page' : 'fields';
 }
 
-/** The request without the instructions whose build verbs only fill fields in, so neither they nor their page names count. */
-function withoutFieldFilling(request: string, pages: PageDoc[]): string {
-  return request
-    .split(DIRECTIVES)
-    .filter((directive) => {
-      const objects = [...directive.matchAll(new RegExp(BUILD_INTENT, 'gi'))].map((m) => objectOf(directive.slice(m.index + m[0].length), pages));
-      return !objects.includes('fields') || objects.includes('page');
-    })
-    .join(' ');
+/**
+ * Whether any build verb asks for page work. Filling in fields is none (#2749), and beside such a verb neither is one
+ * that only describes ("a description that explains how we build kitchens").
+ */
+function asksToBuild(request: string, pages: PageDoc[]): boolean {
+  const verbs = [...request.matchAll(new RegExp(BUILD_INTENT, 'gi'))].map((m) => ({
+    object: objectOf(request.slice(m.index + m[0].length), pages),
+    narrated: /\b(?:we|they|i|that|which|who)\s+$/i.test(request.slice(0, m.index))
+  }));
+  if (!verbs.some((v) => v.object === 'fields')) return verbs.length > 0;
+  return verbs.some((v) => v.object === 'page' && !v.narrated);
 }
 
 /** No content yet: nothing at all, or only an opening section (a hero or page introduction). */
@@ -86,14 +83,13 @@ export function findStubPages(before: ProjectState, after: ProjectState, request
   const clauses = request.split(/[.;!?]|\band (?:then |also )?(?=build|create|make|write|add|finish)/i);
   const stubClauses = clauses.filter((c) => WANTS_STUB.test(c));
   const wantedBlank = (page: PageDoc) => stubClauses.some((c) => named(c, page)) || (stubClauses.length > 0 && !named(request, page));
-  const asked = withoutFieldFilling(request, Object.values(after.pages));
-  const build = BUILD_INTENT.test(asked);
+  const build = asksToBuild(request, Object.values(after.pages));
   const out: StubPage[] = [];
   for (const id of after.site.pageOrder) {
     const page = after.pages[id];
     if (!page || !isStub(after, page) || wantedBlank(page)) continue;
     const created = !Object.hasOwn(before.pages, id);
-    if (created || (build && named(asked, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length });
+    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length });
   }
   return out;
 }
