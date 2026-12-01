@@ -21,6 +21,7 @@ import { applyContextBudget } from '@agent/budget';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { richTextToMarkdown } from '@shared/richtext';
 import { collectionGrantRefusal } from '@shared/collection-grant';
+import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import { ProjectSession } from '../../src/main/project/session';
 
 const PHOTO: AssetRecord = { id: 'a_kiln', name: 'Kiln', file: 'static/assets/kiln-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
@@ -1002,6 +1003,52 @@ describe('posts in an AI turn', () => {
       expect(system, label).toMatch(/the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/);
       expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many, newest first/);
       expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      await env.session.close();
+    }
+  });
+
+  it('tells a question that collection index visitor search, combinable filters and sorting are built in, without custom code or Developer mode (#2846)', async () => {
+    const grounded =
+      'A Studies collection can use built-in Visitor browsing on its index at /studies/ with Developer mode off, without custom code: turn on Search and add Year (Number or Choice) and Medium (Choice or grouping) under Filters in Index settings, or switch to Edit to configure it. It does not require Developer mode.';
+    for (const caps of MODELS) {
+      const start = structuredClone(createStarterState('business', 'Riverside Studio', false));
+      const env = await setup([() => finish(grounded)], caps, start, false);
+      const beforeRevision = env.session.revision;
+      const beforeCollections = structuredClone(env.session.state.collections);
+      await env.send(
+        'Plan a Studies collection for a 40-row table with detail pages under /studies/, a searchable index at /studies/, and year and medium filters. Do not create anything yet; identify field types and any size limits you know from this build.',
+        { mode: 'ask' }
+      );
+      const req = env.adapter.requests[0];
+      const system = req.system;
+      const label = caps.toolCalling ?? 'native';
+      expect(system, label).toMatch(/read-only/);
+      expect(system, label).toMatch(/Collection indexes have built-in visitor browsing[^.]*Developer mode off, without custom code/);
+      expect(system, label).toMatch(/Pages[^.]*Collections[^.]*Index settings[^.]*Visitor browsing/);
+      expect(system, label).toMatch(/Edit/);
+      expect(system, label).toMatch(/Search[^.]*published entries/);
+      expect(system, label).toMatch(/not (?:entry )?body text/);
+      expect(system, label).toMatch(/combine[^.]*grouping[\s\S]*Choice[\s\S]*Entries of a collection[\s\S]*Yes or no[\s\S]*Number[\s\S]*(?:Text and Date fields are not visitor filters|not Text or Date)/i);
+      expect(system, label).toMatch(/sort[\s\S]*Title, Publication date, (?:and )?Text, Number or Date/i);
+      expect(system, label).toMatch(new RegExp(`up to ${MAX_BROWSE_KEYS} filter(?: fields|s) and ${MAX_BROWSE_KEYS} sort(?: fields|s)`));
+      expect(system, label).toMatch(/list of the page's entries/);
+      expect(system, label).toMatch(/Visitors can search, filter and sort[^.]*What visitors can use/);
+      expect(system, label).toContain('Inspector');
+      expect(system, label).toMatch(/without arrows/);
+      if (caps.toolCalling === 'constrained-json') {
+        expect(system, label).not.toContain('Never say built-in collection-scoped');
+      } else {
+        expect(system, label).toContain('not whole-site search');
+        expect(system, label).toContain('Never say built-in collection-scoped visitor search, combinable visitor filters or visitor sorting need custom code or Developer mode.');
+      }
+      const toolNames = req.tools.map((t) => t.name);
+      expect(toolNames, label).not.toContain('define_collection');
+      expect(toolNames, label).not.toContain('connect_collection_list');
+      const done = [...env.events].reverse().find((e) => e.message?.result)?.message?.result;
+      expect(done, label).toMatchObject({ status: 'no-changes' });
+      expect(done?.needs, label).toBeUndefined();
+      expect(env.session.revision, label).toBe(beforeRevision);
+      expect(env.session.state.collections, label).toEqual(beforeCollections);
       await env.session.close();
     }
   });
