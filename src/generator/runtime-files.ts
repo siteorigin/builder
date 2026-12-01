@@ -357,6 +357,25 @@ export const ACTION_SVELTE = `<script>
 {/if}
 `;
 
+/**
+ * The shared header or footer on a page in another language than the one it is written in: the site's own, on a page
+ * in a language with no version of its own (shared/shell-languages.ts). It says its language and direction, so its
+ * text runs and is read as written, while the page around it keeps the page's; with neither, it says nothing. It
+ * makes no box of its own, so the header and footer lay out as they would without it. The site's wording inside it,
+ * in the page's language, says so itself (visitor-text.js speakAround).
+ */
+export const SHELL_LANGUAGE_SVELTE = `<script>
+	import { speakAround } from './visitor-text.js';
+
+	let { lang, dir, children } = $props();
+	speakAround(() => lang);
+</script>
+
+<div class="so-shell-language" style="display: contents" {lang} {dir}>
+	{@render children()}
+</div>
+`;
+
 export const RICHTEXT_SVELTE = `<script>
 	/**
 	 * Renders structured rich text as plain semantic HTML: paragraphs, headings, quotes and lists of text spans, and in

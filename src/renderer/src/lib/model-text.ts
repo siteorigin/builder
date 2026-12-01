@@ -2,7 +2,8 @@
  * Model text as the reader expects it: paragraphs where it left a blank line, and its Markdown as what it stands for.
  * Models are asked for plain sentences, but answers often come back with lists, code, tables and emphasis, which should
  * read as written rather than as raw syntax. A heading, which the prompts ask models not to write, becomes a bold lead
- * line. This is the small part of Markdown that models use, not all of it, and none of it is ever read as HTML.
+ * line. This is the small part of Markdown that models use, not all of it, and none of it is ever read as raw HTML
+ * (only `<br>` tags become line breaks).
  * Text is read while it streams in, so an unfinished fence is code already.
  */
 import { externalLink } from '@shared/links';
@@ -16,7 +17,7 @@ export type TextBlock =
   | { kind: 'table'; head: string[]; rows: string[][] }
   | { kind: 'hr' };
 
-export type TextSpan = string | { kind: 'code'; text: string } | { kind: 'strong' | 'em' | 'del'; spans: TextSpan[] } | { kind: 'link'; href: string; spans: TextSpan[] };
+export type TextSpan = string | { kind: 'br' } | { kind: 'code'; text: string } | { kind: 'strong' | 'em' | 'del'; spans: TextSpan[] } | { kind: 'link'; href: string; spans: TextSpan[] };
 
 /** A line of a bulleted or numbered list, as models write them: "- ", "* ", "• ", "1. " or "1) ". */
 const LIST_ITEM = /^([ \t]*)([-*+•]|\d{1,2}[.)])\s+(?=\S)/;
@@ -240,6 +241,10 @@ const URL_TAIL = /[.,:;!?'‘’]/;
 /** What an address can't follow: a letter or number, or a character that makes it part of a longer name or address. */
 const URL_AFTER = /[\p{L}\p{N}\p{M}/@.+-]/u;
 const ESCAPABLE = /[\\`*_~[\](){}#+\-.!|>]/;
+/** A line-break tag (`<br>`, `<br/>`, `<br />`), the one HTML tag models write inside table cells. */
+const LINE_BREAK = /<br[ \t]*\/?>/iy;
+/** An HTML tag carrying attributes, kept literal so `<br>` inside a quoted attribute never becomes a break. */
+const HTML_ATTR_TAG = /<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s"'=<>`]{1,200}))+[ \t]*\/?>/y;
 const SPACE = /^\s?$/;
 const PUNCTUATION = /^[\p{P}\p{S}]$/u;
 const WORD = /^[\p{L}\p{N}]$/u;
@@ -313,6 +318,9 @@ export function textSpans(text: string, links = true): TextSpan[] {
     plain = '';
   };
   const closingTicks = tickCloser(text);
+  // Position right after a `<br>` whose trailing source newline was folded, so flanking still sees `>`.
+  let foldedAfter = -1;
+  let hasComment = true;
 
   let i = 0;
   while (i < text.length) {
@@ -321,6 +329,49 @@ export function textSpans(text: string, links = true): TextSpan[] {
       plain += text[i + 1];
       i += 2;
       continue;
+    }
+    if (c === '\\' && text[i + 1] === '<') {
+      LINE_BREAK.lastIndex = i + 1;
+      const br = LINE_BREAK.exec(text);
+      if (br) {
+        plain += br[0];
+        i = LINE_BREAK.lastIndex;
+        continue;
+      }
+    }
+    if (c === '<') {
+      LINE_BREAK.lastIndex = i;
+      if (LINE_BREAK.test(text)) {
+        flush();
+        out.push({ kind: 'br' });
+        i = LINE_BREAK.lastIndex;
+        let next = i;
+        while (text[next] === ' ' || text[next] === '\t') next++;
+        if (text[next] === '\r' && text[next + 1] === '\n') {
+          i = next + 2;
+          foldedAfter = i;
+        } else if (text[next] === '\n' || text[next] === '\r') {
+          i = next + 1;
+          foldedAfter = i;
+        }
+        continue;
+      }
+      if (hasComment && text.startsWith('<!--', i)) {
+        const end = text.indexOf('-->', i + 4);
+        if (end >= 0) {
+          plain += text.slice(i, end + 3);
+          i = end + 3;
+          continue;
+        }
+        hasComment = false;
+      }
+      HTML_ATTR_TAG.lastIndex = i;
+      const tag = HTML_ATTR_TAG.exec(text);
+      if (tag) {
+        plain += tag[0];
+        i = HTML_ATTR_TAG.lastIndex;
+        continue;
+      }
     }
     if (c === '`') {
       let length = 1;
@@ -375,8 +426,9 @@ export function textSpans(text: string, links = true): TextSpan[] {
         continue;
       }
     }
-    const flank = flanks(c, length, text[i - 1] ?? '', text[i + length] ?? '');
-    const pattern = c === '*' && length === 1 && !WORD.test(text[i - 1] ?? '') && EXTENSION.test(text.slice(i + 1, i + 3));
+    const before = i === foldedAfter ? '>' : (text[i - 1] ?? '');
+    const flank = flanks(c, length, before, text[i + length] ?? '');
+    const pattern = c === '*' && length === 1 && !WORD.test(before) && EXTENSION.test(text.slice(i + 1, i + 3));
     const opens = flank.opens && !pattern;
     const closes = flank.closes && !pattern;
     i += length;

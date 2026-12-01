@@ -89,7 +89,7 @@ import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
-import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
+import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateHtaccess, redirectHost, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
@@ -97,7 +97,7 @@ import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
-import { collectionDirection, collectionLanguage, homeSections, HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
+import { collectionDirection, collectionLanguage, directionIn, homeSections, HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
@@ -5002,27 +5002,63 @@ const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPage
  * The sets of a shared part's top-level nodes the layout can show (shared/shell-languages.ts): each language's own that a
  * page's language picks, then the unmarked ones every other page shows, last; and which set (by its mark) each language
  * the site's pages are in picks, by lower-case code, for those that pick one of their own. A site in one language
- * shows one set, the one its language picks.
+ * shows one set, the one its language picks. `foreign` lists, by lower-case code, the languages whose pages show the
+ * unmarked set though it is in another language or runs the other way: the site's own, on a page in a language with
+ * no version of its own (ShellLanguage.svelte says so around it).
  */
 interface ShellSets {
   sets: Array<{ mark: string; ids: string[] }>;
   byLanguage: Record<string, string>;
+  foreign: string[];
 }
 
 function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean): ShellSets {
   const tree = state.site.shell[part];
-  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, siteLanguage(state.site), siteLanguage(state.site)) }], byLanguage: {} };
+  const site = siteLanguage(state.site);
+  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, site, site) }], byLanguage: {}, foreign: [] };
   const marks = shellLanguages(tree);
   const byLanguage: Record<string, string> = {};
-  const codes = new Set([siteLanguage(state.site), ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
+  const foreign: string[] = [];
+  const codes = new Set([site, ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
   for (const code of [...codes].sort()) {
-    const mark = shellMarkFor(marks, code, siteLanguage(state.site));
+    const mark = shellMarkFor(marks, code, site);
     if (mark) byLanguage[code] = mark;
+    else if (languageKey(code) !== languageKey(site) || directionIn(state.site, code) !== siteDirection(state.site)) foreign.push(code);
   }
   const marked = (mark: string) => tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
   // A language's own nodes that no page shows (its pages all gone) are left out of the website.
   const used = [...new Set(Object.values(byLanguage))].sort();
-  return { sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: marked('') }], byLanguage };
+  const unmarked = marked('');
+  return { sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: unmarked }], byLanguage, foreign: unmarked.length ? foreign : [] };
+}
+
+/** The component a shared part shown in another language than the page's goes in (ShellLanguage.svelte). */
+export const SHELL_LANGUAGE_FILE = 'ShellLanguage.svelte';
+
+/** The variable that says the language of a shared part shown in another language than the page's (ShellSets.foreign). */
+const shellLangName = (part: ShellPart) => (part === 'header' ? 'shellHeaderLang' : 'shellFooterLang');
+
+/** Whether the layout shows the site's header or footer on a page in another language (ShellLanguage.svelte). */
+function showsForeignShell(state: ProjectState): boolean {
+  const multilingual = languagesByRoute(state).length > 0;
+  return multilingual && (['header', 'footer'] as const).some((part) => shellSets(state, part, true).foreign.length > 0);
+}
+
+/**
+ * A part's markup inside ShellLanguage.svelte, which says the site's language and direction on the pages whose
+ * language shows it though it is not theirs (ShellSets.foreign); the markup as it is on a site with none.
+ */
+function shellLanguageAround(state: ProjectState, { foreign }: ShellSets, part: ShellPart, markup: string): string {
+  if (!foreign.length) return markup;
+  const name = shellLangName(part);
+  return `\t<SoShellLanguage lang={${name}} dir={${name} ? ${js(siteDirection(state.site))} : undefined}>\n${markup}\n\t</SoShellLanguage>`;
+}
+
+/** The script that works out a part's language for the page shown, where it can differ from the page's. */
+function shellLanguageJs(state: ProjectState, { foreign }: ShellSets, part: ShellPart): string {
+  if (!foreign.length) return '';
+  const name = shellLangName(part);
+  return `\n\t// The site's own ${part} on a page in a language with no ${part} of its own says it is in the site's language.\n\tconst ${name}Foreign = new Set(${js(foreign)});\n\tconst ${name} = $derived(${name}Foreign.has(language.toLowerCase()) ? ${js(siteLanguage(state.site))} : undefined);`;
 }
 
 /** A shared part's markup: its one set of top-level nodes, or each language's own and the rest, by `name`'s language. */
@@ -5085,12 +5121,13 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     const menus = shellMenus(state, 'header').filter((m) => shown.has(m.node.id));
     if (menus.length) hctx.menuSwitch = { nodeIds: new Set(menus.map((m) => m.node.id)), expr: 'otherLanguages' };
   }
-  const header = emitShellSets(hctx, headerSets, 'shellHeaderLanguage');
+  const header = shellLanguageAround(state, headerSets, 'header', emitShellSets(hctx, headerSets, 'shellHeaderLanguage'));
+  if (headerSets.foreign.length || footerSets.foreign.length) useImport(hctx, 'SoShellLanguage', `${RUNTIME_DIR}/${SHELL_LANGUAGE_FILE}`);
   fctx.imports = hctx.imports;
   // So do their browsed listings, numbered apart and declared together (see browsedRows).
   fctx.browseData = hctx.browseData ??= [];
   fctx.browseCount = hctx.browseCount;
-  const footer = emitShellSets(fctx, footerSets, 'shellFooterLanguage');
+  const footer = shellLanguageAround(state, footerSets, 'footer', emitShellSets(fctx, footerSets, 'shellFooterLanguage'));
   const imports = renderImports(hctx.imports);
   // The header's and footer's empty slots share one `so_editing`.
   hctx.usesEditing ||= fctx.usesEditing;
@@ -5122,7 +5159,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // the site says on its own in the language of the page they are on. The editor's preview of a site in one language
   // keeps them right as the author changes them: app.html names them only when the page first loads, and a hot update
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
-  const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
+  const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), shellLanguageJs(state, headerSets, 'header'), shellLanguageJs(state, footerSets, 'footer'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
   const languages = multilingual
     ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${shellLanguagesJs}`
     : opts.instrument
@@ -5155,7 +5192,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const toggleImport = toggle ? `\n\timport { ${follow ? 'followThemeChoice, ' : ''}startThemeToggle } from '../lib/siteorigin/runtime/${THEME_TOGGLE_FILE}';` : '';
   // The browser's own colour (theme-color) follows the visitor's choice too, on every page, header or not.
   const toggleStart = toggle
-    ? `${follow ? `\n\t// Every page, header or not, follows a choice made in another tab of the site.\n\t$effect(() => followThemeChoice());` : ''}\n\t// The visitor's Light/Dark switch, in the shared header while the page shows it.\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startThemeToggle(() => text().themeToggle);\n\t});\n\t// The colour the browser shows around the page follows the visitor's choice, not only the device's setting.\n\tlet chosenScheme = $state(null);\n\t$effect(() => {\n\t\tconst root = document.documentElement;\n\t\tconst read = () => (chosenScheme = root.dataset.soTheme ?? null);\n\t\tread();\n\t\tconst watch = new MutationObserver(read);\n\t\twatch.observe(root, { attributes: true, attributeFilter: ['data-so-theme'] });\n\t\treturn () => watch.disconnect();\n\t});`
+    ? `${follow ? `\n\t// Every page, header or not, follows a choice made in another tab of the site.\n\t$effect(() => followThemeChoice());` : ''}${headerSets.foreign.length ? `\n\t// Its name, in the page's language, says so inside the site's own header on a page in another.\n\tconst toggleLang = visitorTextLang(() => shellHeaderLang);` : ''}\n\t// The visitor's Light/Dark switch, in the shared header while the page shows it.\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startThemeToggle(() => text().themeToggle${headerSets.foreign.length ? `, () => toggleLang('themeToggle')` : ''});\n\t});\n\t// The colour the browser shows around the page follows the visitor's choice, not only the device's setting.\n\tlet chosenScheme = $state(null);\n\t$effect(() => {\n\t\tconst root = document.documentElement;\n\t\tconst read = () => (chosenScheme = root.dataset.soTheme ?? null);\n\t\tread();\n\t\tconst watch = new MutationObserver(read);\n\t\twatch.observe(root, { attributes: true, attributeFilter: ['data-so-theme'] });\n\t\treturn () => watch.disconnect();\n\t});`
     : '';
   const bootstrap = toggle && !opts.instrument ? `\n\t${themeBootstrap(themeStorageKey(state))}` : '';
   // The page says its scripts run (SCRIPTS_CLASS) before any of it is drawn, as a classic script in its head, after the
@@ -5455,11 +5492,21 @@ const SEARCH_IN = ${JSON.stringify(search.languages, null, '\t')};
 const SECTIONS = ${JSON.stringify(languageSections(state), null, '\t')};
 
 const LANGUAGE = 'siteorigin:visitor-language';
+const AROUND = 'siteorigin:language-around';
 const MISSING = 'siteorigin:missing-section';
 
 /** Makes the components below the caller speak the language \`language()\` gives. The site's layout calls it. */
 export function speak(language) {
 	setContext(LANGUAGE, language);
+}
+
+/**
+ * Tells the components below the caller that the markup around them says it is in the language \`language()\` gives,
+ * or in the page's while it gives none: a shared header or footer in the site's language on a page in another
+ * (ShellLanguage.svelte).
+ */
+export function speakAround(language) {
+	setContext(AROUND, language);
 }
 
 /**
@@ -5472,13 +5519,20 @@ export function visitorText() {
 }
 
 /**
- * The language a piece of the wording is in when it is not the page's: 'en' for a piece in English on a page in
- * another language, to mark it with (lang={textLang('menu')}), and undefined otherwise, which leaves the attribute
- * out. Called while the component starts, like visitorText().
+ * The language a piece of the wording is in when it is not the one the markup around it says: 'en' for a piece in
+ * English on a page in another language, the page's language for its wording inside a shared header in the site's
+ * language (speakAround), to mark it with (lang={textLang('menu')}); and undefined otherwise, which leaves the
+ * attribute out. \`around()\` gives that language instead, for markup outside the components (the theme switch).
+ * Called while the component starts, like visitorText().
  */
-export function visitorTextLang() {
+export function visitorTextLang(around = getContext(AROUND)) {
 	const language = getContext(LANGUAGE);
-	return (key) => (ENGLISH[current(language)]?.includes(key) ? 'en' : undefined);
+	return (key) => {
+		const code = current(language);
+		const said = ENGLISH[code]?.includes(key) ? 'en' : code;
+		const declared = around?.();
+		return said === (declared ? String(declared).toLowerCase() : code) ? undefined : said;
+	};
 }
 
 /**
@@ -6958,6 +7012,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);
   put(`${RUNTIME_DIR}/${TODAY_FILE}`, () => TODAY_JS);
   put(`${RUNTIME_DIR}/RichText.svelte`, () => RICHTEXT_SVELTE);
+  if (showsForeignShell(state)) put(`${RUNTIME_DIR}/${SHELL_LANGUAGE_FILE}`, () => SHELL_LANGUAGE_SVELTE);
   put(`${RUNTIME_DIR}/Icon.svelte`, () => iconSvelte());
   put(`${RUNTIME_DIR}/icons.js`, () => file('icons.js', iconsJs));
   put(`${RUNTIME_DIR}/util.js`, () => UTIL_JS);

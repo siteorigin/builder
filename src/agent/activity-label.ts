@@ -12,7 +12,7 @@ import { pageIdFor } from './context';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { indexName, publishedEntryAt } from '@shared/inspect-target';
 
 /** What a label reads beside the call's arguments: the project as the call finds it, and the design a component run edits. */
 export interface LabelContext {
@@ -167,7 +167,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
   apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
-  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
+  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? (typeof a.pageId === 'string' ? indexName(state, a.pageId) : undefined) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
   inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',
   audit_performance: (a, { state }) => {

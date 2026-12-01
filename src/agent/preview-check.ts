@@ -17,6 +17,7 @@ import type { Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { POSTS_COLLECTION_ID, hasArchivePages, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
 import { sampleEntry } from '@shared/inspect-target';
+import { archivePages, collectionIndexRoutes } from '@shared/archives';
 
 /**
  * The preview check a changed run passes before it may finish (#742). The application, not the model, measures the
@@ -200,9 +201,10 @@ const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText'
 
 /**
  * What no page's check measures: a collection's entry pages (by its ID; one published entry's page is measured for
- * them, see PreviewCheck.plan), the collection index pages, and the not-found page.
+ * them, see PreviewCheck.plan), a collection's index pages (by its ID; its index is measured for them, #2850), and the
+ * not-found page.
  */
-export type Unreachable = `entries:${string}` | 'index' | 'not-found';
+export type Unreachable = `entries:${string}` | `index:${string}` | 'not-found';
 
 /** What one batch changes of what pages show. */
 export interface Reach {
@@ -276,9 +278,9 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
   for (const op of ops) {
     // Phone styles count wherever they are written: a component styled for phones may be placed later in the run.
     if (isPhoneScoped(op)) reach.phone = true;
-    // A collection's index given its own layout, in place of the ready-made cards, is unmeasured like a change to it (#1408).
-    // So is another ready-made layout for it.
-    if (op.type === 'collection.update' && (op.archiveTemplate !== undefined || op.archivePreset !== undefined)) reach.unreachable.add('index');
+    // A collection's index given its own layout, in place of the ready-made cards, is changed like an edit of it (#1408).
+    // So is another ready-made layout for it, and a collection made with either. Its index is measured for it (#2850).
+    if ((op.type === 'collection.update' || op.type === 'collection.create') && (op.archiveTemplate !== undefined || op.archivePreset !== undefined)) reach.unreachable.add(`index:${op.collectionId}`);
     // A rename relabels the shared header's and footer's links to its index (#1792): with the state it led to, when
     // their menus changed; without it, while they link to the index.
     if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = reach.everywhere = true;
@@ -303,9 +305,9 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         const owner = op.type === 'node.copy' || op.type === 'node.paste' ? op.toOwner : 'owner' in op ? op.owner : undefined;
         if (owner?.kind === 'page') reach.pages.add(owner.id);
         // A collection's entry layout shows on its entries' pages, one of which is measured (#2738); its index layout on
-        // no page the preview check measures: it says so, unmeasured.
+        // its index pages, the first of which is measured (#2850).
         else if (owner?.kind === 'template') reach.unreachable.add(`entries:${owner.id}`);
-        else if (owner?.kind === 'archive') reach.unreachable.add('index');
+        else if (owner?.kind === 'archive') reach.unreachable.add(`index:${owner.id}`);
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') changedComponent(owner.id);
           else reach.everywhere = true;
@@ -617,14 +619,23 @@ export interface CheckTarget {
 
 const keyOf = (pageId: string, viewport: string, scheme?: PaletteScheme) => `${pageId}\n${viewport}\n${scheme ?? 'light'}`;
 
+/** The collections whose entry (`entries`) or index (`index`) layout a batch changed, by ID. */
+const layoutsChanged = (unreachable: Iterable<Unreachable>, kind: 'entries' | 'index') => [...unreachable].flatMap((u) => (u.startsWith(`${kind}:`) ? [u.slice(kind.length + 1)] : []));
+
 /**
- * What a batch's reach outdates of the checks made so far: the pages it reached, and the page of every published entry
- * of a collection whose entry layout it changed (checked by its address, #2738), in `state`, the project after it.
+ * What a batch's reach outdates of the checks made so far: the pages it reached, the page of every published entry
+ * of a collection whose entry layout it changed (checked by its address, #2738), and the index of every collection
+ * whose index layout it changed (by its address, #2850), in `state`, the project after it.
  */
 export function checksReached(reach: Reach, state: ProjectState): Set<string> {
   const out = new Set(reach.pages);
-  const layouts = new Set([...reach.unreachable].flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : [])));
+  const layouts = new Set(layoutsChanged(reach.unreachable, 'entries'));
   if (layouts.size) for (const e of siteEntries(state)) if (layouts.has(e.collection.settings.id) && !isDraftEntry(e.entry)) out.add(e.route);
+  const indexes = layoutsChanged(reach.unreachable, 'index');
+  if (indexes.length) {
+    const routes = collectionIndexRoutes(state);
+    for (const id of indexes) if (Object.hasOwn(routes, id)) out.add(routes[id]);
+  }
   return out;
 }
 
@@ -780,8 +791,7 @@ export class PreviewCheck {
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
     // unchecked; only the blog's entries are posts (#2695). One with only drafts has no entry page on the website to
     // measure, and says so.
-    const layouts = [...this.unreachable]
-      .flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : []))
+    const layouts = layoutsChanged(this.unreachable, 'entries')
       .filter((id) => Object.hasOwn(state.collections, id) && hasDetailPages(state.collections[id].settings))
       .sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
     const entryPages: string[] = [];
@@ -803,12 +813,27 @@ export class PreviewCheck {
           text: id === POSTS_COLLECTION_ID ? "Didn't check the other posts that show the changed post layout in the preview." : `Didn't check the other ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
         });
     }
-    if (this.unreachable.has('index')) unchecked.push({ status: 'unverified', text: "Didn't check the collection index pages that show the changed index layout in the preview." });
+    // Each collection whose index layout changed, in the same order: its index's first page is measured, by its address
+    // (#2850), and its other archive pages (later pages, a category's or a tag's), which show the same layout, are said
+    // to be unchecked. One whose index the website has not got (turned off, or its address held by a page) says so; one
+    // removed since has nothing left to check.
+    const indexPages: string[] = [];
+    const archives = this.unreachable.size ? archivePages(state) : [];
+    const routes = Object.fromEntries(archives.filter((p) => !p.term && p.page === 1).map((p) => [p.collectionId, p.route]));
+    const indexes = layoutsChanged(this.unreachable, 'index')
+      .filter((id) => Object.hasOwn(state.collections, id))
+      .sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
+    for (const id of indexes) {
+      if (Object.hasOwn(routes, id)) {
+        indexPages.push(routes[id]);
+        if (archives.some((p) => p.collectionId === id && p.route !== routes[id])) unchecked.push({ status: 'unverified', text: `Didn't check the other ${state.collections[id].settings.name} archive pages that show the changed index layout in the preview.` });
+      } else unchecked.push({ status: 'unverified', text: `Didn't check the changed ${state.collections[id].settings.name} index layout in the preview: the website has no index page for it.` });
+    }
     if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
     // On a site with a dark palette, every page and width in both palettes.
     const schemes = schemesOf(state);
-    const targets: CheckTarget[] = [...pages, ...entryPages].flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
+    const targets: CheckTarget[] = [...new Set([...pages, ...entryPages, ...indexPages])].flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
     // A dark palette since turned off has nothing left to check.
     for (const [key, t] of this.flagged) if (live(t.pageId) && (t.scheme !== 'dark' || schemes.includes('dark')) && !targets.some((x) => keyOf(x.pageId, x.viewport, x.scheme) === key)) targets.push(t);
     return { targets, unchecked };

@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { SHELL_PARTS, partsShown } from '@shared/page-shell';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
+import { hasArchiveLayout } from '@shared/archives';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
 
@@ -16,7 +17,7 @@ export const MAX_LAYOUT_TARGETS = 10;
 /** A finding's ref as the model sends it back; what it adds to explain a finding (match, definition) is not needed. */
 export const LAYOUT_TARGET = z.object({
   // The same shape as every other owner, so a grammar can share it; only a page's own, an entry's layout (on an entry's
-  // page) or its header or footer resolves.
+  // page), an index layout (on its index) or its header or footer resolves.
   owner: z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() }),
   nodeId: z.string(),
   partId: z.string().optional(),
@@ -73,7 +74,9 @@ export function resolveLayoutTargets(state: ProjectState, pageId: string, target
   const page = own(state.pages, pageId);
   // A published collection entry's page (by its address) shows its collection's entry layout, and every shared part.
   const entry = page ? null : publishedEntryAt(state, pageId);
-  const parts = entry ? SHELL_PARTS : partsShown(page);
+  // So does a collection's index (#2850), with its index layout when it has one of its own.
+  const index = page || entry ? null : collectionIndexAt(state, pageId);
+  const parts = entry || index ? SHELL_PARTS : partsShown(page);
   const out: ElementRef[] = [];
   for (const [i, t] of targets.entries()) {
     const fail = (why: string) => ({ ok: false as const, message: `refs[${i}] (${JSON.stringify(targetRef(t))}) ${why}` });
@@ -85,6 +88,10 @@ export function resolveLayoutTargets(state: ProjectState, pageId: string, target
       const collectionId = entry.collection.settings.id;
       if (t.owner.id !== collectionId) return fail(`is in another collection's entry layout, not ${collectionId}'s. Inspect one of that collection's entries instead.`);
       tree = entry.collection.settings.template;
+    } else if (t.owner.kind === 'archive' && index) {
+      if (t.owner.id !== index.collectionId) return fail(`is in another collection's index layout, not ${index.collectionId}'s. Inspect that collection's index instead.`);
+      if (!hasArchiveLayout(index.collection.settings)) return fail(`names ${index.collectionId}'s index layout, but its index shows the ready-made cards.`);
+      tree = index.collection.settings.archiveTemplate;
     } else if (t.owner.kind === 'shell') {
       if ((t.owner.id !== 'header' && t.owner.id !== 'footer') || !parts.includes(t.owner.id)) return fail(`names a shared ${t.owner.id} this page does not show.`);
       tree = state.site.shell[t.owner.id];
