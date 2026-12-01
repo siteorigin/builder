@@ -1,7 +1,8 @@
 // The Publish dialog (#2497): the toolbar's Publish opens it on Publish to web for a static website, with the readiness
-// checks above both tabs. A publish to the project's site goes through the real controller, build and checks to a fake
-// Netlify the test stands in for the provider (src/main/hosting/test-hook.ts), so its stages, Cancel publish (and
-// Escape) and the live address's receipt are the app's own. Export files still saves the website as before, and a
+// checks above both tabs. Netlify's controls (#2500) connect a token, make a site, choose it and disconnect. A publish to
+// the project's site goes through the real controller, build and checks to a fake Netlify the test stands in for the
+// provider (src/main/hosting/test-hook.ts), so its stages, Cancel publish (and Escape) and the live address's receipt
+// are the app's own. Export files still saves the website as before, and a
 // Node.js server opens there, with Publish to web saying to export it.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
@@ -21,20 +22,24 @@ const fake = () => app.evaluate(() => ({ held: globalThis.__fakeNetlify.held, de
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
 
-  step('a fake Netlify stands in for the provider, connected, with the project publishing to its site');
+  step('a fake Netlify stands in for the provider');
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
     const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null });
     const account = { id: 'acc-1', name: 'Harbour Lane' };
-    const site = { id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app' };
+    const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
       capabilities: { targets: { site: { modes: ['static'], env: false } } },
-      verifyToken: async () => ({ accounts: [account] }),
-      listSites: async () => ({ accounts: [account], sites: [site] }),
-      createSite: async () => site,
+      verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
+      listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
+      createSite: async (_token, { name }) => {
+        const made = { id: `site-${sites.length + 1}`, name, accountId: 'acc-1', kind: 'site', url: `https://${name}.netlify.app/` };
+        sites.push(made);
+        return made;
+      },
       // Each upload is held until the test lets it finish or it is called off, which the host answers definitely.
-      deployFiles: async (_token, { files, signal, onProgress }) => {
+      deployFiles: async (_token, { siteId, files, signal, onProgress }) => {
         host.files = files.length;
         onProgress?.(1, files.length);
         await new Promise((resolve, reject) => {
@@ -44,18 +49,10 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
-        return { deployId: `dep-${host.deploys}`, url: site.url };
+        return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       }
     });
   });
-  const connected = await hosting('hostingConnect', 'netlify', TOKEN);
-  assert.equal(connected.ok, true, `Netlify connects: ${connected.message}`);
-  const sites = await hosting('hostingListSites', 'netlify');
-  assert.equal(sites.ok, true, `its sites are listed: ${sites.message}`);
-  assert.equal(sites.sites.length, 1, 'the fake host lists its site');
-  const bound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: sites.sites[0].id, siteName: sites.sites[0].name, mode: 'static' });
-  assert.equal(bound.ok, true, `the project publishes to it: ${bound.message}`);
-
   step('the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice');
   const publishButton = win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true });
   assert.equal(await publishButton.count(), 1, 'the toolbar has Publish');
@@ -68,7 +65,31 @@ try {
   assert.equal(await tab('Export files').getAttribute('aria-selected'), 'false');
   assert.ok(!(await dialog.innerText()).includes('SiteOrigin Hosting'), 'nothing says SiteOrigin Hosting');
   const target = dialog.getByTestId('publish-target');
+
+  step('Netlify connects with a personal access token, with a link to make one');
+  await dialog.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
+  const netlify = dialog.getByTestId('publish-netlify');
+  const account = netlify.getByTestId('netlify-account');
+  await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
+  const before = await desktopCursor(app);
+  await netlify.getByRole('button', { name: /Create a token in Netlify/ }).click();
+  await eventually(async () => assert.deepEqual((await desktopIntents(app, before)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://app.netlify.com/user/applications#personal-access-tokens']));
+  assert.equal(await netlify.getByLabel('Personal access token').getAttribute('type'), 'password');
+  await netlify.getByLabel('Personal access token').fill(TOKEN);
+  await netlify.getByRole('button', { name: 'Connect', exact: true }).click();
+  await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));
+  assert.ok(!(await dialog.innerText()).includes(TOKEN), 'the token is not shown again');
+
+  step('its sites are listed, and a new one is made and chosen');
+  const picker = netlify.getByLabel('Site', { exact: true });
+  await eventually(async () => assert.match(await picker.innerText(), /studio-archive/));
+  await netlify.getByLabel('Subdomain (optional)').fill('harbour-lane');
+  await netlify.getByRole('button', { name: 'Create site' }).click();
+  await eventually(async () => assert.equal(await picker.inputValue(), 'site-2'));
+  assert.equal((await hosting('hostingBinding')).binding, null, 'a new site is not chosen until the author says so');
+  await netlify.getByRole('button', { name: 'Use this site' }).click();
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Netlify/));
+  assert.match(await netlify.innerText(), /Site address: https:\/\/harbour-lane\.netlify\.app/);
   // The headless window is not focused, so the page's clipboard would refuse; record what the dialog copies instead.
   await win.evaluate(() => {
     window.__copied = [];
@@ -87,7 +108,7 @@ try {
   await tab('Publish to web').click();
 
   step('a publish says its stages, locks the tabs, and Escape calls it off');
-  const go = target.getByRole('button', { name: 'Publish' });
+  const go = target.getByRole('button', { name: 'Publish', exact: true });
   await go.click();
   const banner = dialog.locator('.export-progress');
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The first publish');
@@ -133,6 +154,15 @@ try {
   await dialog.waitFor();
   await eventually(async () => assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE));
   assert.match(await target.innerText(), /Last published .*, revision \d+\./);
+
+  step('disconnected, the project keeps its site and receipt, and publishing waits');
+  await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));
+  await netlify.getByRole('button', { name: 'Disconnect' }).click();
+  await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
+  await eventually(async () => assert.match(await target.innerText(), /Connect Netlify below to publish to this site\./));
+  assert.equal(await go.getAttribute('aria-disabled'), 'true');
+  assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE);
+  assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'netlify').connected, false);
 
   step('Export files still saves the website as a folder');
   await tab('Export files').click();

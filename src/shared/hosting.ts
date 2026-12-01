@@ -232,8 +232,9 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[] } | HostingFailure;
-export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[] } | HostingFailure;
+/** `user`: who the token belongs to, as the provider names them, where its adapter says. */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
+export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
 

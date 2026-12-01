@@ -317,7 +317,7 @@ describe('Netlify: connecting', () => {
   it('checks the token with the user it belongs to and names every team it reaches', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.verifyToken(TOKEN)).toEqual({ accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
+    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /user', 'GET /accounts']);
     expect(net.requests.every((r) => r.auth === `Bearer ${TOKEN}`)).toBe(true);
   });
@@ -359,6 +359,7 @@ describe('Netlify: sites', () => {
     net.sites.push({ id: 'site_x', name: 'elsewhere', account_id: 'acc_other', account_slug: 'other' }, { id: 'site_y' });
     const { a } = adapter(net);
     const listed = await a.listSites(TOKEN);
+    expect(listed.user).toBe('Sam Example');
     expect(listed.accounts).toEqual([{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }]);
     expect(listed.sites).toHaveLength(101);
     // Addresses as the app keeps them, so the editor shows them.
@@ -395,6 +396,12 @@ describe('Netlify: sites', () => {
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
     expect(net.requests.slice(before).filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(net.sites.at(-1)).toMatchObject({ name: expect.stringMatching(/^quiet-river-/) });
+    // Nor is a request Netlify says it timed out waiting for.
+    const posts = () => net.requests.filter((r) => r.method === 'POST').length;
+    const sent = posts();
+    net.intercept = (r) => (r.method === 'POST' ? { status: 408 } : undefined);
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
+    expect(posts()).toBe(sent + 1);
   });
 });
 
