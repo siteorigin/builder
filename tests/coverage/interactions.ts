@@ -2225,14 +2225,14 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Publish the latest changes to the project’s host in one click, without the Publish dialog',
     start: 'Blank site, a host connected and the site it publishes to chosen',
     routes: ['menu:File > Publish Changes', 'command:publish-changes'],
-    outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with Open details leading to the dialog at it; ⌘E still opens the dialog',
+    outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with View details leading to the dialog at it; ⌘E still opens the dialog',
     scenario: 'Blank starter · fake Netlify (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'with a site chosen at Netlify, the main action is Publish changes, and the menu has it on ⇧⌘E' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'one click publishes, saying its stages in the popover, without the dialog' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a link to a draft stops it: the dialog opens at the link, and nothing is built or sent' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: '⇧⌘E publishes changes, and Cancel publish calls it off' },
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a failure says its message, and Open details opens the dialog at it' },
+      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a failure says its message, and View details opens the dialog at it' },
       { test: 'tests/unit/publish-changes.test.ts', kind: 'unit' },
       { test: 'tests/unit/publish-changes-browser.test.ts', kind: 'unit' }
     ],
