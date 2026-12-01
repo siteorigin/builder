@@ -151,9 +151,15 @@ describe('exporting a project with a draft', () => {
     state.site.redirects = [{ from: '/old-about/', pageId: Object.values(state.pages).find((p) => p.route === '/about/')!.id }];
     state.site.baseUrl = 'https://books.example';
     await (await ProjectSession.create(dir, state)).close();
-    // A page of the author's own, beside the generated ones.
+    // A page of the author's own, beside the generated ones, with a helper module code elsewhere may import; and an HTML
+    // page, a Markdown copy and a file of the author's own in static/.
     mkdirSync(join(dir, 'src/routes/members'), { recursive: true });
     writeFileSync(join(dir, 'src/routes/members/+page.svelte'), '<h1>Members only</h1>\n');
+    writeFileSync(join(dir, 'src/routes/members/roster.js'), 'export const roster = [];\n');
+    mkdirSync(join(dir, 'static/press'), { recursive: true });
+    writeFileSync(join(dir, 'static/press/index.html'), '<h1>Press</h1>\n');
+    writeFileSync(join(dir, 'static/press.md'), '# Press\n');
+    writeFileSync(join(dir, 'static/price-list.txt'), 'Prices\n');
     const c = await open(dir);
     const out = temp('out');
     env.pick = async () => out;
@@ -162,6 +168,9 @@ describe('exporting a project with a draft', () => {
     const site = filesIn(r.path!);
     expect(site.filter((f) => f.endsWith('.html')).sort()).toEqual(['404.html', 'index.html']);
     expect(site).not.toContain('sitemap.xml');
+    expect(site.filter((f) => /press/.test(f))).toEqual([]);
+    // A file that is no page goes as it is.
+    expect(site).toContain('price-list.txt');
     expect(site).toContain('robots.txt');
     const index = readFileSync(join(r.path!, 'index.html'), 'utf8');
     expect(index).toContain('class="so-holding"');
@@ -173,6 +182,7 @@ describe('exporting a project with a draft', () => {
     // The project keeps every page, and the author's own.
     expect(existsSync(join(dir, 'src/routes/about/+page.svelte'))).toBe(true);
     expect(existsSync(join(dir, 'src/routes/members/+page.svelte'))).toBe(true);
+    expect(existsSync(join(dir, 'static/press/index.html'))).toBe(true);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).not.toContain('so-holding');
 
     // Public again, the next export is the whole website.
@@ -181,7 +191,7 @@ describe('exporting a project with a draft', () => {
     env.pick = async () => again;
     const whole = await c.exportStatic('folder');
     expect(whole.ok).toBe(true);
-    expect(filesIn(whole.path!)).toEqual(expect.arrayContaining(['index.html', 'about/index.html', 'contact/index.html', 'members/index.html', 'sitemap.xml']));
+    expect(filesIn(whole.path!)).toEqual(expect.arrayContaining(['index.html', 'about/index.html', 'contact/index.html', 'members/index.html', 'press/index.html', 'press.md', 'sitemap.xml']));
     expect(readFileSync(join(whole.path!, 'index.html'), 'utf8')).not.toContain('so-holding');
   });
 

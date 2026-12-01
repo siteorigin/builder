@@ -675,15 +675,27 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
     const state = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
-    await open(1480, 920, { quiet: true, state });
+    await open(1480, 920, { quiet: true, state, bridge: EXPORT_BRIDGE });
     const line = page.getByTestId('export-site-visibility');
     expect(await line.locator('span').first().innerText()).toBe('Coming soon is on: visitors see one page.');
     expect(await page.getByTestId('export-pages').innerText()).toBe('The holding page alone, at every address, while Coming soon is on.');
     // The holding page is all the website holds, so links to drafts on the whole site's pages stop nothing.
     expect(await page.getByTestId('export-draft-links').count()).toBe(0);
     expect(await inReach()).toEqual([true, true]);
-    expect(await page.locator('.export-card:not([aria-disabled="true"])').count()).toBe(2);
-    await line.getByRole('button', { name: 'Change' }).click();
+    const site = page.locator('.export-card:not(.secondary)');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    expect(await site.getAttribute('aria-describedby')).toBeNull();
+    // They still stop the editable project with published content only, which carries the whole site.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await page.locator('#export-draft-links-summary').innerText()).toMatch(/^2 links to a draft stop the editable project with published content only\./);
+    expect(await page.locator('.export-card.secondary').getAttribute('aria-disabled')).toBe('true');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    // The website export starts.
+    await site.click();
+    await page.waitForFunction('window.__exports === 1');
+    await page.getByRole('tab', { name: /Export files/ }).waitFor();
+    await page.getByTestId('export-site-visibility').getByRole('button', { name: 'Change' }).click();
     await page.waitForFunction('window.__modal === null');
   });
 

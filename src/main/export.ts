@@ -1672,23 +1672,29 @@ export async function leaveOutDrafts(dir: string, state: ProjectState, live: Pro
 }
 
 /**
- * In Coming soon or Maintenance (#2616) the website answers only with its holding page, so the project's own routes
- * (pages and API endpoints of the author's under src/routes, which the generator never writes) are left out of the
- * staged copy too: no address but the holding page's may answer. `website` is the holding website (generator/holding.ts
- * holdingState) the copy's generated files were made from. The paths left out, project-relative.
+ * In Coming soon or Maintenance (#2616) the website answers only with its holding page, so the project's own pages are
+ * left out of the staged copy too: the route files of the author's under src/routes (a `+page`, `+server` or `+layout`
+ * file the generator never writes; a helper module beside them stays, as code that survives may import it), and the
+ * HTML and Markdown pages of the author's in static/ (the library's own files in static/assets/ are pruned with the
+ * rest of the library). No address but the holding page's may answer. `website` is the holding website
+ * (generator/holding.ts holdingState) the copy's generated files were made from. The paths left out, project-relative.
  */
-export async function leaveOutOwnRoutes(dir: string, website: ProjectState): Promise<string[]> {
+export async function leaveOutOwnPages(dir: string, website: ProjectState): Promise<string[]> {
   const generated = generateProject(website, { instrument: false });
-  const routes = join(dir, 'src', 'routes');
   const removed: string[] = [];
-  for (const rel of await listFiles(routes)) {
-    const path = `src/routes/${rel.split(sep).join('/')}`;
-    if (generated.has(path)) continue;
-    const abs = join(routes, rel);
-    await fs.rm(abs, { force: true });
-    await removeEmptyDirs(dirname(abs), routes);
-    removed.push(path);
-  }
+  const leaveOut = async (folder: string, own: (path: string) => boolean) => {
+    const root = join(dir, folder);
+    for (const rel of await listFiles(root)) {
+      const path = `${folder}/${rel.split(sep).join('/')}`;
+      if (generated.has(path) || !own(path)) continue;
+      const abs = join(root, rel);
+      await fs.rm(abs, { force: true });
+      await removeEmptyDirs(dirname(abs), root);
+      removed.push(path);
+    }
+  };
+  await leaveOut('src/routes', (path) => basename(path).startsWith('+'));
+  await leaveOut('static', (path) => !path.startsWith('static/assets/') && /\.(html?|md)$/i.test(path));
   return removed.sort();
 }
 

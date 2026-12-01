@@ -15,7 +15,6 @@
 import type { SiteDoc } from './types';
 import type { Checked } from './site-identity';
 import { publicUrl } from './public-url';
-import { siteNoindex } from './seo';
 
 export type CrawlerKind = 'search' | 'ai-search' | 'ai-assistant' | 'ai-training';
 export type CrawlerAction = 'allow' | 'disallow';
@@ -518,9 +517,9 @@ export function siteMount(site: Pick<SiteDoc, 'baseUrl'>): string {
  * search engines as a whole (SiteDoc.noindex) has no sitemap to name, and is not closed here: crawlers must reach its
  * pages to read their noindex.
  */
-export function siteRobotsTxt(site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl' | 'noindex' | 'visibility' | 'holdingPage'>, rules: CrawlerRules = crawlerRules(site)): string {
+export function siteRobotsTxt(site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl' | 'noindex'>, rules: CrawlerRules = crawlerRules(site)): string {
   const base = publicUrl(site);
-  return robotsTxt(rules, { mount: siteMount(site), sitemap: base && !siteNoindex(site) ? `${base}/sitemap.xml` : undefined });
+  return robotsTxt(rules, { mount: siteMount(site), sitemap: base && site.noindex !== true ? `${base}/sitemap.xml` : undefined });
 }
 
 /** The meta tag that asks AI services not to train on a page's words or images. */

@@ -12,13 +12,16 @@
  * page for its Home and its not-found page.
  */
 import type { NodeTree, PageDoc, ProjectState, SiteDoc } from '@shared/types';
-import { holdingMode, holdingText } from '@shared/site-visibility';
+import { holdingMode, holdingNoindex, holdingText } from '@shared/site-visibility';
 import { siteNoindex } from '@shared/seo';
 import { HEADER_NOTE, js } from './index';
 
 /** The in-memory mark of a holding projection: a symbol, so no document can carry it and every copy of the state keeps it. */
 const HOLDING = Symbol('holding website');
-type Marked = ProjectState & { [HOLDING]?: true };
+/** The logo the holding page shows, found on the published site before its shared header is emptied. */
+const LOGO = Symbol('holding logo');
+type HoldingLogo = { file: string; width?: number; height?: number; alt: string };
+type Marked = ProjectState & { [HOLDING]?: true; [LOGO]?: HoldingLogo | null };
 
 /** Whether `state` is a holding projection (holdingState): its website is the holding page alone. */
 export function isHoldingWebsite(state: ProjectState): boolean {
@@ -65,17 +68,21 @@ export function holdingState(live: ProjectState): ProjectState {
     llmsFull: _llmsFull,
     markdownMirrors: _mirrors,
     webmcp: _webmcp,
+    noindex: _noindex,
     ...site
   } = live.site;
-  const held: SiteDoc = { ...site, pageOrder: [homeId], shell: { header: EMPTY, footer: EMPTY }, llmsTxt: false };
+  // Hidden from search engines as the holding modes say, on unless the author turned it off; Public's is the project's.
+  const held: SiteDoc = { ...site, pageOrder: [homeId], shell: { header: EMPTY, footer: EMPTY }, llmsTxt: false, ...(holdingNoindex(live.site) ? { noindex: true } : {}) };
   const { brief: _brief, tasks: _tasks, handover: _handover, published: _published, ...rest } = live;
-  const projected: Marked = { ...rest, site: held, pages: { [homeId]: page }, collections: {}, components: {}, [HOLDING]: true };
+  const projected: Marked = { ...rest, site: held, pages: { [homeId]: page }, collections: {}, components: {}, [HOLDING]: true, [LOGO]: holdingLogo(live) };
   projections.set(live, projected);
   return projected;
 }
 
 /** The library image the holding page shows above its title: the publisher's logo, else the shared header's. */
-export function holdingLogo(state: ProjectState): { file: string; width?: number; height?: number; alt: string } | null {
+export function holdingLogo(state: ProjectState): HoldingLogo | null {
+  // A projection has no shared header left to read: its logo was found on the site it was made from.
+  if (Object.hasOwn(state, LOGO)) return (state as Marked)[LOGO] ?? null;
   const assets = state.assets.assets;
   const image = (id: unknown) => (typeof id === 'string' && Object.hasOwn(assets, id) && assets[id].kind === 'image' ? assets[id] : null);
   const name = typeof state.site.name === 'string' ? state.site.name : '';

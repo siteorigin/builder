@@ -9,8 +9,7 @@ import { collectionHasBody, collectionKind, entryNoun, hasArchivePages, hasDetai
 import { hasDarkPalette } from '@shared/color-scheme';
 import { articleProblem, richTextToPlain } from '@shared/richtext';
 import { agentDiscovery } from '@shared/llms';
-import { siteNoindex } from '@shared/seo';
-import { SITE_VISIBILITY_LABELS, siteVisibility } from '@shared/site-visibility';
+import { SITE_VISIBILITY_LABELS, siteVisibility, visibilityNoindex } from '@shared/site-visibility';
 import { webMcpOn } from '@shared/webmcp';
 import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
@@ -213,7 +212,7 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'sameAs':
       return details('Publisher', 'Profiles', identity.sameAs ?? []);
     case 'noindex':
-      return { path: ['Site visibility', 'Hide from search engines'], value: siteNoindex(site) };
+      return { path: ['Site visibility', 'Hide from search engines'], value: visibilityNoindex(site) };
     case 'visibility':
       return { path: ['Site visibility', 'Who can see the site'], value: SITE_VISIBILITY_LABELS[siteVisibility(site)] };
     case 'llmsTxt':

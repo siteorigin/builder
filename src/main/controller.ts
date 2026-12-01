@@ -49,7 +49,7 @@ import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
 import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnRoutes, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
@@ -9027,11 +9027,11 @@ export class Controller {
       const asked = opts.reviewDrafts && { pages: stillAt(opts.reviewDrafts.pages, (id) => s.state.pages[id]?.route), entries: stillAt(opts.reviewDrafts.entries, (id) => entryAddress(s.state, id)) };
       const review = asked ? reviewState(s.state, publishedState(s.state), asked) : null;
       const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
-      // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and nothing of the author's own
-      // under src/routes answers beside it.
+      // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
+      // (under src/routes, or in static/) answers beside it.
       const held = opts.forBuild && opts.website && !shows && holdingMode(s.state.site) ? holdingState(publishedState(s.state)) : undefined;
       await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, shows ? publishedState(shows.state) : held, drafts))();
-      if (held) await timed('export.leaveOutOwnRoutes', () => leaveOutOwnRoutes(dest, held))();
+      if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -9353,19 +9353,27 @@ export class Controller {
     const notFoundStop = notFoundPageProblem(notFound);
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
     // Held (#2616), Home and every missing address show the holding page, and no other page may answer beside it: one
-    // the build still has is the author's own (a file in static/), which the export can only point out.
+    // the build still has, among the files it serves, came from the author's own build setup, which the export can only
+    // point out.
     if (holding) {
       const label = SITE_VISIBILITY_LABELS[holdingMode(state.site)!];
       const homeRel = builtRel(pageFile('/'));
       const isHolding = (html: string | null | undefined) => !!html && new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(html);
       const homeHtml = await readExportFile(pageFile('/'), 'utf8').catch(() => null);
       if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
-      const others = [...builtPages.keys()].filter((rel) => rel !== homeRel && rel !== notFoundRel).sort();
+      // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
+      const served = publicRoots.map((root) => builtRel(root));
+      const address = (rel: string) => {
+        const root = served.find((r) => !r || rel.startsWith(r + '/'));
+        return root === undefined ? null : '/' + (root ? rel.slice(root.length + 1) : rel);
+      };
+      const others = [...builtPages.keys()]
+        .filter((rel) => rel !== homeRel && rel !== notFoundRel)
+        .flatMap((rel) => address(rel) ?? [])
+        .sort();
       if (others.length) {
-        const pagesRel = builtRel(pagesRoot);
-        const address = (rel: string) => '/' + (pagesRel && rel.startsWith(pagesRel + '/') ? rel.slice(pagesRel.length + 1) : rel);
-        const named = others.slice(0, 3).map(address).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
-        warn(`${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} of its own that visitors can open: ${named}. Remove ${others.length === 1 ? 'it' : 'them'} from static/ to keep everyone on the holding page.`);
+        const named = others.slice(0, 3).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
+        warn(`${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} visitors can open: ${named}. Remove what puts ${others.length === 1 ? 'it' : 'them'} in the build to keep everyone on the holding page.`);
       }
     }
     perf.mark('export.verify.pagesChecked');

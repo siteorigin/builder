@@ -66,7 +66,7 @@ export const BASELINE_SECURITY_HEADERS: ReadonlyArray<readonly [string, string]>
 export const NOINDEX_HEADER: readonly [string, string] = ['X-Robots-Tag', 'noindex'];
 
 /** The headers every route of the site gets: the baseline, and noindex while the whole site is hidden from search. */
-function routeHeaders(site: Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>): ReadonlyArray<readonly [string, string]> {
+function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [string, string]> {
   return siteNoindex(site) ? [...BASELINE_SECURITY_HEADERS, NOINDEX_HEADER] : BASELINE_SECURITY_HEADERS;
 }
 

@@ -42,7 +42,7 @@ import { builtInLanguage } from '@shared/built-in-language';
 import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText, siteNoindex } from '@shared/seo';
-import { holdingMode, holdingText } from '@shared/site-visibility';
+import { holdingMode, holdingNoindex, holdingText } from '@shared/site-visibility';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
@@ -495,7 +495,7 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(siteNoindex(state.site) ? { hiddenFromSearchEngines: true } : {}),
       // Who can see the site (site.update visibility, holdingTitle, holdingMessage): while held, the exported and
       // published website is only the holding page; the project keeps every page.
-      ...(holdingMode(state.site) ? { visibility: holdingMode(state.site), holdingPage: holdingText(state.site) } : {}),
+      ...(holdingMode(state.site) ? { visibility: holdingMode(state.site), holdingPage: { ...holdingText(state.site), hiddenFromSearchEngines: holdingNoindex(state.site) } } : {}),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).

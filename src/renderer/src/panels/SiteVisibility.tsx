@@ -1,6 +1,6 @@
 import type { SiteDoc } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
-import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, holdingMode, ownHoldingText, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, siteVisibility, type SiteVisibilityMode } from '@shared/site-visibility';
+import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, holdingMode, ownHoldingText, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
 
 /** The section's closed heading: the site's state while it is anything but Public and open to search engines. */
@@ -25,13 +25,13 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
 /**
  * Site styles' Site visibility section: who can see the site (shared/site-visibility.ts) and the holding page Coming
  * soon and Maintenance show, then the site-wide Hide from search engines (shared/seo.ts siteNoindex), for a staging
- * site or an intranet. Hiding from search engines asks; it never restricts who can open the site, and the section says
+ * site or an intranet (Public's), or the holding modes' own while held (visibilityNoindex). Hiding from search engines asks; it never restricts who can open the site, and the section says
  * so. While the site is held, the switch is the holding modes' own, on by default; Public's is kept for its return.
  */
 export function SiteVisibilityFields({ site, onChange }: { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown }) {
   const mode = siteVisibility(site);
   const held = holdingMode(site);
-  const on = siteNoindex(site);
+  const on = visibilityNoindex(site);
   const own = ownHoldingText(site);
   // The placeholders show the defaults of the mode shown, or Coming soon's while the site is Public.
   const defaults = HOLDING_DEFAULTS[held ?? 'coming-soon'];

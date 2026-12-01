@@ -63,6 +63,14 @@ export function holdingNoindex(site: Partial<VisibilityFields> | undefined): boo
   return site?.holdingPage?.noindex !== false;
 }
 
+/**
+ * Hide from search engines as the section shows and sets it: the holding modes' own setting while the site is held,
+ * else Public's (SiteDoc.noindex, shared/seo.ts siteNoindex).
+ */
+export function visibilityNoindex(site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean {
+  return holdingMode(site) ? holdingNoindex(site) : site?.noindex === true;
+}
+
 /** The status line the Export and Publish tabs show while the site is not Public. */
 export function holdingStatus(site: Partial<VisibilityFields> | undefined): string | null {
   const mode = holdingMode(site);

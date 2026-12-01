@@ -10,6 +10,7 @@ import { generateProject, liveRedirects, NOT_FOUND_COMPONENT, publishedState, si
 import { generateHoldingPage, holdingLogo, holdingState, isHoldingWebsite, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { HOLDING_DEFAULTS, holdingStatus, holdingText, siteVisibility } from '@shared/site-visibility';
 import { siteNoindex } from '@shared/seo';
+import { visibilityNoindex } from '@shared/site-visibility';
 import { archivePages } from '@shared/archives';
 import { image, run, seoSite } from './fixtures/seo-site';
 
@@ -55,23 +56,31 @@ describe('Site visibility’s holding modes', () => {
 
   it('hides the site from search engines by default while held, keeping Public’s setting and every page’s own for the return', () => {
     const s = site();
-    expect(siteNoindex(s.site)).toBe(false);
+    expect(visibilityNoindex(s.site)).toBe(false);
     const held = hold(s);
-    expect(siteNoindex(held.site)).toBe(true);
+    expect(visibilityNoindex(held.site)).toBe(true);
     // Turned off while held: the holding modes’ own setting; Public's stays off.
     const listed = run(held, { type: 'site.update', noindex: false });
-    expect(siteNoindex(listed.site)).toBe(false);
+    expect(visibilityNoindex(listed.site)).toBe(false);
     expect(listed.site.holdingPage).toEqual({ noindex: false });
-    expect(siteNoindex(hold(listed, 'maintenance').site)).toBe(false);
+    expect(visibilityNoindex(hold(listed, 'maintenance').site)).toBe(false);
     const back = hold(listed, 'public');
-    expect(siteNoindex(back.site)).toBe(false);
+    expect(visibilityNoindex(back.site)).toBe(false);
     expect(Object.hasOwn(back.site, 'noindex')).toBe(false);
     // A site hidden while Public is hidden again when it returns, whatever the holding modes said.
     const hidden = run(s, { type: 'site.update', noindex: true });
     const heldListed = run(hidden, { type: 'site.update', visibility: 'maintenance', noindex: false });
-    expect(siteNoindex(heldListed.site)).toBe(false);
+    expect(visibilityNoindex(heldListed.site)).toBe(false);
     expect(heldListed.site.noindex).toBe(true);
-    expect(siteNoindex(hold(heldListed, 'public').site)).toBe(true);
+    expect(visibilityNoindex(hold(heldListed, 'public').site)).toBe(true);
+    // The whole site keeps Public's setting (its source and the editor's SEO views); only the holding website reads the
+    // holding modes' own.
+    expect(siteNoindex(held.site)).toBe(false);
+    expect(siteNoindex(holdingState(publishedState(held)).site)).toBe(true);
+    expect(siteNoindex(heldListed.site)).toBe(true);
+    expect(siteNoindex(holdingState(publishedState(heldListed)).site)).toBe(false);
+    expect(generateProject(heldListed).get('src/routes/services/+page.svelte')).toContain(NOINDEX);
+    expect(generateProject(held).get('src/routes/services/+page.svelte')).not.toContain(NOINDEX);
     // Each page's own setting never moves.
     for (const x of [held, listed, back]) {
       expect(x.pages.pg_private.seo.noindex).toBe(true);
@@ -154,5 +163,17 @@ describe('Site visibility’s holding modes', () => {
     const drawn = generateHoldingPage(holdingState(publishedState(withLogo)), 'home');
     expect(drawn).toContain('src={so_asset("assets/img_logo-1a2b3c4d.png")}');
     expect(drawn).toContain("import { asset as so_asset } from '$app/paths';");
+    // Without the publisher's, the shared header's logo, found before the projection empties the header.
+    const header = withLogo.site.shell.header;
+    const placed = Object.values(header.nodes).find((n) => n.kind === 'instance' && withLogo.components[n.definitionId]?.properties.logo?.type === 'image');
+    expect(placed).toBeDefined();
+    const headerOnly: ProjectState = {
+      ...withLogo,
+      site: { ...withLogo.site, identity: { ...withLogo.site.identity, logo: undefined }, shell: { ...withLogo.site.shell, header: { ...header, nodes: { ...header.nodes, [placed!.id]: { ...placed!, props: { ...(placed as { props: Record<string, unknown> }).props, logo: { assetId: 'img_logo', alt: 'Harbour mark' } } } as typeof placed } } } }
+    };
+    const projected = holdingState(publishedState(headerOnly));
+    expect(projected.site.shell.header.rootIds).toEqual([]);
+    expect(holdingLogo(projected)).toMatchObject({ file: 'static/assets/img_logo-1a2b3c4d.png', alt: 'Harbour mark' });
+    expect(generateHoldingPage(projected, 'missing')).toContain('alt={"Harbour mark"}');
   });
 });
