@@ -139,9 +139,10 @@ const oneLine = (v: unknown) =>
 /**
  * Rich text as text outside an article keeps it (a custom field's): a section heading a heading of the next level, a
  * picture and a rule left out, code its words, a block of code a paragraph of its lines, a table a paragraph a row (its
- * cells parted by " · "), and lists inside lists their outer list's items.
+ * cells parted by " · "), and lists inside lists their outer list's items. With `keepSectionHeadings`, a section heading
+ * stays one (plain words), for a caller that gives each its own section (#2773).
  */
-export function withoutArticleForms(blocks: RichText): RichText {
+export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = false }: { keepSectionHeadings?: boolean } = {}): RichText {
   const plain = (run: RichSpan[]) => run.map(({ code: _code, ...s }) => s);
   const out: RichBlock[] = [];
   /** The kind of the list at the top that lists inside its items join. */
@@ -153,7 +154,7 @@ export function withoutArticleForms(blocks: RichText): RichText {
     else if (isListBlock(b)) {
       if (!b.depth || !top) top = b.type;
       out.push({ type: top, items: b.items.map(plain) });
-    } else if (isTextBlock(b)) out.push({ type: b.type === 'h2' ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+    } else if (isTextBlock(b)) out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
   }
   return mergeLists(cleanBlocks(out));
 }

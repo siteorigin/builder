@@ -2711,13 +2711,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // The same WordPress ID on another site, or another installation on the same host, is another page.
     expect(new Set([membership.id, importedPageId('https://other.example', '20'), importedPageId('https://old.example/news', '20'), importedPageId('https://old.example', '21')]).size).toBe(4);
     expect([membership.title, membership.draft, access.title, at(after, '/programme-archive/')?.title]).toEqual(['Membership', undefined, 'Accessibility', 'Programme archive']);
-    // The title in the page's introduction, the text below it: a section heading one level down, as a page's text keeps it.
+    // The title in the page's introduction, the text below it, its section heading the text section's (#2773).
     expect(sectionsOf(after, '/membership/')).toEqual([
       ['intro.page', 'Membership', null],
-      ['content.text', '', ['Join', 'Members get early tickets. See the access guide.']]
+      ['content.text', 'Join', ['Members get early tickets. See the access guide.']]
     ]);
     const body = (at(after, '/membership/')!.nodes[membership.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
-    expect(body[0]).toMatchObject({ type: 'h3' });
+    expect(body[0]).toMatchObject({ type: 'p' });
     expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${access.id}"}`);
     expect(sectionsOf(after, '/accessibility/')[1]).toEqual(['content.text', '', ['Step-free entrance.', 'Ramps | Lifts']]);
     // The post links to the page, not the old site's address; the draft is still a draft.
@@ -2756,7 +2756,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ['content.text', 'Wheel basics', ['Centring the clay.', 'Tools', 'A sponge.']],
       ['content.text', 'Glazing', ['Colours.', 'Firing', 'The kiln.']]
     ]);
-    const { outline, review } = pageHeadings(after, at(after, '/classes/')!.id);
+    const { outline, review } = pageHeadings(after, at(after, '/classes/')!.id, { shell: false });
     expect(outline.map((h) => [h.level, h.text])).toEqual([
       [1, 'Classes'],
       [2, 'Wheel basics'],
@@ -2765,6 +2765,36 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       [3, 'Firing']
     ]);
     expect(review.skips).toEqual([]);
+  });
+
+  it('cuts no text for its section headings: past the sections a page is given they go on under the one before, and a long one is shortened (#2773)', async () => {
+    const s = site();
+    const groups = Array.from({ length: 10 }, (_, i) => `<h2>Part ${i}</h2><p>Words ${i}.</p>`).join('');
+    const long = 'Long '.repeat(600).trim();
+    const source = await read(wxr([page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups), page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`)]), s);
+    const { plan, after } = commit(s, source);
+    // The eight text sections a page is given, each headed: the last two parts go on in the last section.
+    expect(sectionsOf(after, '/parts/').slice(1)).toEqual([
+      ...Array.from({ length: 7 }, (_, i) => ['content.text', `Part ${i}`, [`Words ${i}.`]]),
+      ['content.text', 'Part 7', ['Words 7.', 'Part 8', 'Words 8.', 'Part 9', 'Words 9.']]
+    ]);
+    expect([plan.pages[0].draft, plan.pages[0].notes]).toEqual([false, []]);
+    expect(pageHeadings(after, at(after, '/parts/')!.id, { shell: false }).review.skips).toEqual([]);
+    const max = catalogueComponent(after.site.themeId, 'content.text')!.properties.heading.maxLength ?? 2000;
+    const [, headed] = sectionsOf(after, '/long/');
+    expect([(headed[1] as string).length <= max, (headed[1] as string).endsWith('…'), headed[2]]).toEqual([true, true, ['Under it.']]);
+    expect(plan.pages[1].notes).toEqual([`A heading in its text was shortened to the ${max} characters a section’s heading takes.`]);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('updating a page puts the source’s section headings over its text sections’ headings, and takes away one the source no longer has (#2773)', async () => {
+    const s = site();
+    const { after: first } = commit(s, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Visit</h2><p>Open daily.</p>')]), s));
+    expect(sectionsOf(first, '/studio/')[1]).toEqual(['content.text', 'Visit', ['Open daily.']]);
+    const { after: renamed } = commit(first, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Come by</h2><p>Open daily.</p>')]), first), 'update');
+    expect(sectionsOf(renamed, '/studio/')[1]).toEqual(['content.text', 'Come by', ['Open daily.']]);
+    const { after } = commit(renamed, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<p>Open daily.</p>')]), renamed), 'update');
+    expect(sectionsOf(after, '/studio/').slice(1)).toEqual([['content.text', '', ['Open daily.']]]);
   });
 
   it('gives a page whose old address is taken one beside it, keeps the old one working where it can, and says why where it can’t', async () => {
