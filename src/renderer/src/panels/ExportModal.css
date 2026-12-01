@@ -12,9 +12,18 @@
   }
   @media (max-height: 720px) and (min-width: 880px) {
     .modal:has(> .modal-body > .export-dialog) { width: min(800px, calc(100vw - 48px)); }
-    .export-choice .export-card { padding: 12px; gap: 10px; }
-    .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
-    .export-choice > .export-choice-head { grid-column: 1 / -1; }
+    /* Scoped to the dialog so they outrank the choice's own rules below, which would otherwise stack the cards. */
+    .export-dialog .export-choice .export-card { padding: 12px; gap: 10px; }
+    .export-dialog .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
+    .export-dialog .export-choice > .export-choice-head { grid-column: 1 / -1; }
+    /* The editable project's options run under both cards, so they wrap to a line or two and the cards stay in reach
+       however far the body scrolls: the project's card stands on its own beside the website's. */
+    .export-dialog .export-choice > .export-source-group { display: contents; }
+    .export-dialog .export-source-group > .export-card { grid-column: 2; grid-row: 2; border-radius: var(--r-md); box-shadow: var(--card-ring); }
+    .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { background: var(--raised); box-shadow: var(--card-ring-hover); }
+    .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
+    .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
+    .export-dialog .export-source-group > .export-source-options { grid-column: 1 / -1; padding: 2px 2px 0; border-top: 0; }
   }
   /* The body is the one strip that scrolls. Where
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
