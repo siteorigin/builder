@@ -9453,3 +9453,147 @@ describe('blocks in the page tool (#2033)', () => {
     }
   });
 });
+
+describe('deleting a library file the site uses (#2838)', () => {
+  const photo = (id: string, name: string) => ({ id, name, file: `static/assets/${name}-${id.slice(2)}.png`, mime: 'image/png', bytes: 1000, width: 1200, height: 800, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' });
+  const archive = photo('a_archive01', 'p01-archive');
+  const other = photo('a_other0001', 'p02-courtyard');
+  const KEEP = 'Keep the image and its uses';
+  const REPLACE = 'Replace it with another image, then delete it';
+  const REMOVE = 'Delete it and remove its uses';
+  type Env = Awaited<ReturnType<typeof setup>>;
+  const hero = (s: ProjectState) => {
+    const home = s.pages[s.site.homePageId];
+    return { owner: { kind: 'page' as const, id: home.id }, nodeId: home.rootIds[0], image: (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.image as { assetId: string | null } | undefined };
+  };
+  /** Both photos in the library, the archive one shown in the home page's hero, as the author left them. */
+  const withPlacedPhoto = async (env: Env, placed = true) => {
+    const h = hero(env.session.state);
+    const ops = [...[archive, other].map((asset) => ({ type: 'asset.add' as const, asset })), ...(placed ? [{ type: 'instance.setProp' as const, owner: h.owner, nodeId: h.nodeId, prop: 'image', value: { assetId: archive.id, alt: 'The archive' } }] : [])];
+    expect((await env.session.apply({ operations: ops }, { label: 'Import', source: 'user' })).ok).toBe(true);
+  };
+  const remove = (id: string, env: Env, extra: unknown[] = []) => [call(id, 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [...extra, { type: 'asset.remove', assetId: archive.id }] })];
+  const unplace = (env: Env) => {
+    const h = hero(env.session.state);
+    return { type: 'instance.setProp', owner: h.owner, nodeId: h.nodeId, prop: 'image', value: { assetId: null, alt: '' } };
+  };
+  const question = async (env: Env) => {
+    const q = () => [...env.events].reverse().find((e) => e.message?.questions?.length && e.message.questions.at(-1)!.answered === undefined)?.message?.questions?.at(-1);
+    for (let i = 0; i < 300 && !q(); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(q(), 'the author is asked').toBeDefined();
+    return q()!;
+  };
+  const runIdOf = (env: Env) => env.events.find((e) => e.runId)!.runId!;
+  const toolResult = (req: CanonicalModelRequest, id: string) => {
+    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string } | undefined;
+    return item ? JSON.parse(item.content) : undefined;
+  };
+  /** The request is sent from another page, with the whole site already the run's to change. */
+  const from = (env: Env) => {
+    const about = env.session.state.site.pageOrder.find((id) => id !== env.session.state.site.homePageId)!;
+    return { pageId: about, pageTitle: env.session.state.pages[about].title };
+  };
+
+  it('names every place it is used and asks first; keeping it changes nothing, and it cannot be deleted later in the request', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Told the author kept it, a model that removes the use and deletes the file anyway is refused, whole.
+      () => remove('d2', env, [unplace(env)]),
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const before = { revision: env.session.revision, state: structuredClone(env.session.state) };
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(q.text).toBe('Delete “p01-archive”? It is used in one place, listed below.');
+    expect(q.choices).toEqual([KEEP, REPLACE, REMOVE]);
+    expect(q.detail).toContain(`the "${before.state.pages[before.state.site.homePageId].title}" page (/)`);
+    // Nothing changed while the author decides.
+    expect(env.session.revision).toBe(before.revision);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    const { result } = await pending;
+    expect(result?.status).toBe('no-changes');
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: false, message: expect.stringContaining('chose to keep “p01-archive”') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { recoverable: false } });
+    // Asked once: the answer stands for the rest of the request.
+    expect(env.events.flatMap((e) => e.message?.questions ?? []).filter((x) => x.text.startsWith('Delete')).map((x) => x.id)).toSatisfy((ids: unknown[]) => new Set(ids).size === 1);
+    expect(env.session.revision).toBe(before.revision);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('puts back the uses the request already removed when the author keeps the file', async () => {
+    const env = await setup([
+      // Removes the use first, then deletes the file: the use was there when the request started.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => remove('d1', env),
+      () => finish('Should not get here.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(hero(env.session.state).image?.assetId).toBeNull();
+    expect(q.detail).toContain('already removed some of these uses');
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    const { result } = await pending;
+    expect(result?.status).toBe('no-changes');
+    expect(result?.summary).toContain('Kept “p01-archive” and every place it is used');
+    // The run ended there, rolled back: the hero shows the photo again and the photo is still in the library.
+    expect(env.adapter.requests).toHaveLength(2);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+  });
+
+  it('removes the uses and the file once the author chooses to', async () => {
+    const env = await setup([() => remove('d1', env), () => remove('d2', env, [unplace(env)]), () => finish('Deleted it.')]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REMOVE)).toBe(true);
+    const { result } = await pending;
+    // Allowed, the first batch still meets the engine's own refusal: the use is there until a batch removes it.
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Replace or remove those uses first') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: true });
+    expect(result?.status).toBe('completed');
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBeNull();
+  });
+
+  it('deletes a file the author chose to replace only with that replacement', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Removing the use instead of replacing it is not what they chose.
+      () => remove('d2', env, [unplace(env)]),
+      () => remove('d3', env, [{ type: 'asset.replace', assetId: archive.id, withAssetId: other.id }]),
+      () => finish('Replaced and deleted it.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REPLACE)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: true, message: expect.stringContaining('asset.replace') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Never remove its uses another way') } });
+    expect(toolResult(env.adapter.requests[3], 'd3')).toMatchObject({ ok: true });
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBe(other.id);
+  });
+
+  it('deletes an unused file without asking', async () => {
+    const env = await setup([() => remove('d1', env), () => finish('Deleted it.')]);
+    await withPlacedPhoto(env, false);
+    const { result } = await env.run('Delete p01-archive.png from the whole project.', from(env));
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: true });
+    expect(result?.status).toBe('completed');
+    expect(env.events.some((e) => e.status === 'awaiting-input')).toBe(false);
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+  });
+
+  it('tells the model to ask through asset.remove rather than removing the uses', async () => {
+    const env = await setup([() => finish('Done.')]);
+    await env.run('What can you do?');
+    const { system, tools } = env.adapter.requests[0];
+    expect(system).toContain('never remove those uses (a gallery photo, a featured image) to get it deleted');
+    expect(tools.find((t) => t.name === 'search_assets')?.description).toContain('Deleting a file in use (asset.remove) asks the author first');
+  });
+});
