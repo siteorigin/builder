@@ -190,6 +190,22 @@
   .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); font-weight: 600; box-shadow: inset 0 0 0 1px var(--disabled-ink); }
   .segmented.full { display: flex; align-self: stretch; }
   .segmented.full button { flex: 1; }
+  /* Radio cards: options that need a word of explanation, side by side in a grid rather than one tray. Each card is a
+     control, so it takes the 3:1 control edge; the chosen one takes the raised face and an accent ring (selection),
+     an unavailable one the drawn disabled state with its reason as its detail. */
+  .segmented.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); align-self: stretch; gap: 8px; padding: 0; border: 0; background: none; }
+  :where(:root[data-appearance='dark']) .segmented.cards { background: none; }
+  .segmented.cards button { height: auto; min-height: 52px; padding: 9px 11px 10px; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 3px; border-radius: var(--r-sm); background: var(--panel); color: var(--text); font-weight: 400; text-align: left; box-shadow: inset 0 0 0 1px var(--border-control); }
+  .segmented.cards button::before { inset: 0; }
+  .segmented.cards .seg-card-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+  .segmented.cards .seg-card-head > svg { width: 16px; height: 16px; flex: none; color: var(--text); }
+  .segmented.cards .seg-card-label { min-width: 0; overflow-wrap: anywhere; }
+  .segmented.cards .seg-card-detail { display: block; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .segmented.cards button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true']) { background: var(--hover); color: var(--text); }
+  .segmented.cards button[aria-checked='true']:not(:disabled, [aria-disabled='true']) { background: var(--raised); font-weight: 400; box-shadow: inset 0 0 0 2px var(--accent), var(--shadow-sm); }
+  .segmented.cards button:is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .segmented.cards button:is(:disabled, [aria-disabled='true']) :is(.seg-card-head, .seg-card-head > svg, .seg-card-detail) { color: var(--disabled-ink); }
+  .segmented.cards button[aria-checked='true']:is(:disabled, [aria-disabled='true']) { font-weight: 400; box-shadow: inset 0 0 0 2px var(--disabled-ink); }
   /* Forced colours drop fills and shadows: the chosen option and a pressed toggle take the system's selected colours
      (as specific as the rules they replace, so they win), and a chosen but unavailable one a GrayText edge. */
   @media (forced-colors: active) {

@@ -1003,6 +1003,8 @@ export interface SegmentedOption<T extends string> {
   disabled?: boolean;
   /** As tabs: the ID of the element the option shows. */
   controls?: string;
+  /** With `cards`: a line under the label saying what the option is, which describes it without being its name. */
+  detail?: ReactNode;
 }
 
 /**
@@ -1012,8 +1014,12 @@ export interface SegmentedOption<T extends string> {
  * gives the tab the ID `{controls}-tab` for that panel's label). `labelledBy` and `describedBy` name it from visible
  * text; `label` names it otherwise. An unavailable option with a title (its reason) stays focusable, marked
  * aria-disabled, so the reason can be read from the keyboard; it is skipped by the arrow keys either way.
+ * With `cards` the options are radio cards in a grid instead of one tray, each with its icon, its label and a `detail`
+ * line under it: for a choice whose options need a word of explanation (where a website publishes, which kind of site
+ * it is). The label alone names each option; its detail describes it.
  */
-export function Segmented<T extends string>({ value, options, onChange, full, label, tabs, labelledBy, describedBy, onMouseDown }: { value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean; label?: string; /** A radio group: the default, said for readers of the call. */ radio?: boolean; tabs?: boolean; labelledBy?: string; describedBy?: string; onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void }) {
+export function Segmented<T extends string>({ value, options, onChange, full, label, tabs, cards, labelledBy, describedBy, onMouseDown }: { value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean; label?: string; /** A radio group: the default, said for readers of the call. */ radio?: boolean; tabs?: boolean; /** Radio cards, each with a detail line. */ cards?: boolean; labelledBy?: string; describedBy?: string; onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void }) {
+  const cardId = useId();
   const chosen = options.findIndex((o) => o.value === value);
   const firstOn = options.findIndex((o) => !o.disabled);
   // The tab stop: the chosen option, or the first available one when the chosen one is unavailable (or none is chosen).
@@ -1044,11 +1050,27 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
     buttons[next]?.focus();
   };
   return (
-    <div className={`segmented${full ? ' full' : ''}`} role={tabs ? 'tablist' : 'radiogroup'} aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} aria-describedby={describedBy} onKeyDown={move} onMouseDown={onMouseDown}>
+    <div className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}`} role={tabs ? 'tablist' : 'radiogroup'} aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} aria-describedby={describedBy} onKeyDown={move} onMouseDown={onMouseDown}>
       {options.map((o, i) => {
         const on = value === o.value;
         const state = tabs ? { role: 'tab', id: o.controls && `${o.controls}-tab`, 'aria-selected': on, 'aria-controls': o.controls } : { role: 'radio', 'aria-checked': on };
         const off = o.disabled ? (o.title ? { 'aria-disabled': true } : { disabled: true }) : {};
+        if (cards)
+          return (
+            <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.title} aria-labelledby={`${cardId}-${i}`} aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}>
+              <span className="seg-card-head">
+                {o.icon}
+                <span className="seg-card-label" id={`${cardId}-${i}`}>
+                  {o.name ?? o.label}
+                </span>
+              </span>
+              {o.detail && (
+                <span className="seg-card-detail" id={`${cardId}-${i}-detail`}>
+                  {o.detail}
+                </span>
+              )}
+            </button>
+          );
         return (
           <button key={o.value} type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} title={o.title} aria-label={o.name ?? (o.label ? undefined : o.title)}>
             {o.icon}
