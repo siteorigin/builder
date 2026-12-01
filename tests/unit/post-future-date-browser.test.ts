@@ -23,10 +23,11 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PublishButton } from ${src('renderer/src/panels/PublishChanges')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
-  '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }));',
+  '  return h("div", null, h("div", { id: "toolbar" }, h(PublishButton, { keys: (k) => k, unpublished: false, unpublishedNote: "" })), h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" })));',
   '}',
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
@@ -154,5 +155,23 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await note()).toBe(BACKDATE);
     expect(await badge().count()).toBe(0);
     expect(await announced()).toBe('');
+  });
+
+  // #2782: the toolbar's Publish opens the website's dialog, the writer's publishes the entry at once.
+  it.each([
+    ['a blog post', undefined, 'Publish post'],
+    ['an entry of a collection with a noun of its own', 'Case Study', 'Publish case study']
+  ])('names what the writer’s Publish publishes for %s, apart from the toolbar’s', async (_, singularName, label) => {
+    const made = site('2001-06-01', true);
+    if (singularName) made.collections.posts.settings.singularName = singularName;
+    await mount(made);
+    const entry = page.locator('#writer .post-bar-actions .btn-primary');
+    expect((await entry.innerText()).trim()).toBe(label);
+    expect(await page.getByRole('button', { name: label, exact: true }).and(entry).count()).toBe(1);
+    const toolbar = page.getByTestId('publish-button');
+    expect((await toolbar.innerText()).trim()).toBe('Publish');
+    // Page-wide: the toolbar's is the only button still called just "Publish".
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).and(toolbar).count()).toBe(1);
   });
 });

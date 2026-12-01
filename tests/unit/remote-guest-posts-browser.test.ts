@@ -97,8 +97,8 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(errors).toEqual([]);
   });
 
-  const load = async (role: Role, entryId: string, paused = false) => {
-    page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' })).newPage();
+  const load = async (role: Role, entryId: string, paused = false, shown: ProjectState = state, width = 1280) => {
+    page = await (await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
@@ -107,7 +107,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__post = ${json({ collectionId: 'posts', entryId })}; window.__paused = ${paused};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(shown)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__post = ${json({ collectionId: 'posts', entryId })}; window.__paused = ${paused};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -169,6 +169,26 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     // Not mistaken for a synced entry.
     expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
     expect(await page.locator('.post-readonly').count()).toBe(0);
+  });
+
+  // The publish button carries the entry's noun (#2782), which a person types: up to 80 characters.
+  it('wraps the publish button inside the bar for an entry with a long noun', async () => {
+    const long = structuredClone(state);
+    long.collections.posts.settings.singularName = 'Wwwwwwwwww '.repeat(4) + 'W'.repeat(36);
+    await load(null, 'en_draft1', false, long, 700);
+    const button = (await bar().locator('.btn-primary').boundingBox())!;
+    const around = (await page.locator('.post-writer .post-bar').boundingBox())!;
+    expect(button.x).toBeGreaterThanOrEqual(around.x);
+    expect(button.x + button.width).toBeLessThanOrEqual(around.x + around.width);
+    expect(button.y + button.height).toBeLessThanOrEqual(around.y + around.height);
+    // Taller for its extra lines, so none of the label is cut off.
+    const fits = await bar()
+      .locator('.btn-primary')
+      .evaluate((el) => {
+        const b = el as unknown as Record<'scrollWidth' | 'scrollHeight' | 'clientWidth' | 'clientHeight', number>;
+        return b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth;
+      });
+    expect(fits).toBe(true);
   });
 
   it('offers the host everything as before', async () => {
