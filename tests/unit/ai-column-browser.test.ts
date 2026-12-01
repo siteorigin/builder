@@ -389,6 +389,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await rail.getAttribute('data-run')).toBe('working');
     expect(await rail.locator('.live:not(.asking)').count()).toBe(1);
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
+    // Nor does the bar grow one while a run works or waits.
+    expect(await page!.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     expect(await rail.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
     expect(await rail.locator('.live.asking').count()).toBe(1);
     expect(await rail.getAttribute('aria-label')).toBe('AI');
