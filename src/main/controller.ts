@@ -83,10 +83,10 @@ import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFi
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl } from '@shared/public-url';
-import type { WebServerConnector } from './hosting/web-server';
+import { credentialSecrets, listWebServerFolders, reasonOf, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
-import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, type WebServerHostAdapter } from './hosting/web-server-host';
+import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
 import {
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
@@ -145,6 +145,8 @@ import {
   type HostingStage,
   type HostingStatusResult,
   WEB_SERVER_DEFAULT_PORTS,
+  WEB_SERVER_BROWSE_MAX,
+  WEB_SERVER_FINGERPRINT_RE,
   WEB_SERVER_PROTOCOLS,
   webServerAccountId,
   webServerFolder,
@@ -154,6 +156,8 @@ import {
   webServerUsernameOk,
   type WebServerBackup,
   type WebServerBindingRequest,
+  type WebServerBrowseRequest,
+  type WebServerBrowseResult,
   type WebServerFolder,
   type WebServerIdentityShown
 } from '@shared/hosting';
@@ -7357,6 +7361,7 @@ export class Controller {
     this.hostingRun?.abort.abort();
     this.hostingRun?.closed.abort();
     this.gitPublishRun?.abort();
+    for (const b of this.webServerBrowses) b.abort();
   }
 
   /** What a website export says once it was called off: by the author (#1891), or by its project going away. */
@@ -8541,6 +8546,13 @@ export class Controller {
    * binding: only that very identity, for the project it was shown in, is kept when the author accepts it.
    */
   private webServerSeen = new Map<string, { s: ProjectSession; endpoint: string; identity: WebServerIdentityShown }>();
+  /**
+   * The identity the author accepted while browsing a server's folders (#2660), by the server (its protocol, host and
+   * port), for the project it was browsed from: saving a target on that server keeps it, so publishing doesn't ask again.
+   */
+  private webServerBrowseTrust = new Map<string, { s: ProjectSession; fingerprint: string }>();
+  /** The browses of a web server's folders under way: called off when their project closes. */
+  private webServerBrowses = new Set<AbortController>();
 
   /** The server a target's identity belongs to: its protocol, host and port. */
   private static webServerEndpoint(f: Pick<WebServerFolder, 'protocol' | 'host' | 'port'>): string {
@@ -9302,29 +9314,14 @@ export class Controller {
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof WebServerBindingRequest, unknown>>;
     const invalid = (message: string): HostingFailure => ({ ok: false, code: 'invalid', message });
-    if (!WEB_SERVER_PROTOCOLS.includes(r.protocol as never)) return invalid('Choose SFTP or FTPS. Plain FTP sends the password unencrypted, so Builder doesn’t use it.');
-    const protocol = r.protocol as WebServerFolder['protocol'];
-    const host = webServerHost(r.host);
-    if (!host) return invalid('Enter the server’s host name (such as ftp.example.com) or IP address.');
-    const port = r.port === undefined || r.port === null ? WEB_SERVER_DEFAULT_PORTS[protocol] : r.port;
-    if (typeof port !== 'number' || !Number.isSafeInteger(port) || port < 1 || port > 65535) return invalid('Enter a port number from 1 to 65535.');
-    if (!webServerUsernameOk(r.username)) return invalid('Enter the user name you sign in to the server with.');
+    const conn = Controller.webServerConnection(r);
+    if (!conn.ok) return conn;
+    const { protocol, host, port, username, auth, given } = conn;
     const folder = webServerFolder(r.folder);
     if (!folder) return invalid('Enter the folder the website is served from, such as public_html, without “..”.');
     const address = webServerPublicUrl(r.publicUrl);
     if (!address) return invalid('Enter the address visitors reach that folder at, starting with https://.');
-    if (r.auth !== 'password' && r.auth !== 'key') return invalid('Choose whether to sign in with a password or a private key.');
-    if (r.auth === 'key' && protocol !== 'sftp') return invalid('A private key signs in over SFTP only. Choose SFTP, or sign in with a password.');
-    const given: WebServerCredential | null =
-      r.auth === 'key'
-        ? r.privateKey === undefined || r.privateKey === ''
-          ? null
-          : { privateKey: r.privateKey as string, ...(typeof r.passphrase === 'string' && r.passphrase ? { passphrase: r.passphrase } : {}) }
-        : r.password === undefined || r.password === ''
-          ? null
-          : { password: r.password as string };
-    if (given && !webServerCredentialOk(given)) return invalid(r.auth === 'key' ? 'That private key or passphrase can’t be used.' : 'Enter a password of one line.');
-    const server: WebServerFolder = { protocol, host, port, username: r.username as string, folder, publicUrl: address, auth: r.auth, trustedFingerprint: null };
+    const server: WebServerFolder = { protocol, host, port, username, folder, publicUrl: address, auth, trustedFingerprint: null };
     const target = { provider: 'web-server' as const, accountId: webServerAccountId(server), kind: 'folder' as const, siteId: folder, siteName: webServerSiteName(server), mode: 'static' as const };
     if (!opaqueOk(target.accountId) || !opaqueOk(target.siteId) || !opaqueOk(target.siteName)) return invalid('The server’s address, user name or folder is too long.');
     let secrets: string[];
@@ -9334,7 +9331,7 @@ export class Controller {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
     // The project keeps the target: none of it may be a saved token or password, nor this one.
-    const shown = `${host}\n${r.username as string}\n${folder}\n${address}`;
+    const shown = `${host}\n${username}\n${folder}\n${address}`;
     if (holdsSecretValue(shown, [...secrets, ...(given ? Object.values(given) : [])])) return invalid('The server’s address, user name, folder or Public URL holds a password or token. Check what was typed in each box.');
     const owner = this.deployOwner(s);
     const credOwner = this.webServerOwner(s, server);
@@ -9347,6 +9344,10 @@ export class Controller {
     let credential = given;
     if (!credential && was && was.accountId === target.accountId && was.server!.auth === server.auth) credential = await this.webServerCredentials.resolve(was.id, this.webServerOwner(s, was.server!)).catch(() => null);
     if (!credential) return invalid(r.auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.');
+    // The identity the author accepted while browsing this very server's folders, from this project (#2660).
+    const endpoint = Controller.webServerEndpoint(server);
+    const accepted = this.webServerBrowseTrust.get(endpoint);
+    const browsed = typeof r.trustedFingerprint === 'string' && accepted?.s === s && accepted.fingerprint === r.trustedFingerprint ? accepted.fingerprint : null;
     const next: HostingBinding = {
       id,
       ...target,
@@ -9355,7 +9356,7 @@ export class Controller {
       connectionId: same ? was!.connectionId : `hc_${randomBytes(12).toString('hex')}`,
       replaces: null,
       receipt: same ? was!.receipt : null,
-      server: { ...server, trustedFingerprint: sameServer ? was!.server!.trustedFingerprint : null }
+      server: { ...server, trustedFingerprint: browsed ?? (sameServer ? was!.server!.trustedFingerprint : null) }
     };
     // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
     // as it was when the same target was saved with a new password.
@@ -9389,8 +9390,96 @@ export class Controller {
     // The web server target it replaces lets go of its credential.
     if (was && was.id !== id) await this.webServerCredentials.forget(was.id, owner).catch(() => undefined);
     this.webServerSeen.delete(id);
+    if (browsed) this.webServerBrowseTrust.delete(endpoint);
     await this.refreshPublishing(s);
     return { ok: true, binding: next };
+  }
+
+  /**
+   * The server and sign-in of a web server request, as the form sent them (#2659): its protocol, host, port, user name
+   * and how it signs in, with the password or key given (null when left empty), or why they can't be used.
+   */
+  private static webServerConnection(
+    r: Partial<Record<keyof WebServerBindingRequest, unknown>>
+  ): { ok: true; protocol: WebServerFolder['protocol']; host: string; port: number; username: string; auth: WebServerFolder['auth']; given: WebServerCredential | null } | HostingFailure {
+    const invalid = (message: string): HostingFailure => ({ ok: false, code: 'invalid', message });
+    if (!WEB_SERVER_PROTOCOLS.includes(r.protocol as never)) return invalid('Choose SFTP or FTPS. Plain FTP sends the password unencrypted, so Builder doesn’t use it.');
+    const protocol = r.protocol as WebServerFolder['protocol'];
+    const host = webServerHost(r.host);
+    if (!host) return invalid('Enter the server’s host name (such as ftp.example.com) or IP address.');
+    const port = r.port === undefined || r.port === null ? WEB_SERVER_DEFAULT_PORTS[protocol] : r.port;
+    if (typeof port !== 'number' || !Number.isSafeInteger(port) || port < 1 || port > 65535) return invalid('Enter a port number from 1 to 65535.');
+    if (!webServerUsernameOk(r.username)) return invalid('Enter the user name you sign in to the server with.');
+    if (r.auth !== 'password' && r.auth !== 'key') return invalid('Choose whether to sign in with a password or a private key.');
+    if (r.auth === 'key' && protocol !== 'sftp') return invalid('A private key signs in over SFTP only. Choose SFTP, or sign in with a password.');
+    const given: WebServerCredential | null =
+      r.auth === 'key'
+        ? r.privateKey === undefined || r.privateKey === ''
+          ? null
+          : { privateKey: r.privateKey as string, ...(typeof r.passphrase === 'string' && r.passphrase ? { passphrase: r.passphrase } : {}) }
+        : r.password === undefined || r.password === ''
+          ? null
+          : { password: r.password as string };
+    if (given && !webServerCredentialOk(given)) return invalid(r.auth === 'key' ? 'That private key or passphrase can’t be used.' : 'Enter a password of one line.');
+    return { ok: true, protocol, host, port, username: r.username as string, auth: r.auth, given };
+  }
+
+  /**
+   * The folders in a folder on the author's own web server (#2660), for choosing where the open project's website goes:
+   * signed in with the password or key the form holds, or, given none, the one kept for the project's target on the
+   * same account. The account's home folder when no folder is named. A server new to Builder (or showing another
+   * identity) asks for the author's word first, before anything is sent; once a browse signs in with the identity the
+   * author accepted, saving the target keeps it (hostingSetWebServer). Nothing on the server changes.
+   */
+  async hostingBrowseWebServer(request: unknown): Promise<WebServerBrowseResult> {
+    const s = this.session;
+    const blocked = await this.remoteBlocked(s);
+    if (blocked || !s) return blocked as HostingFailure;
+    const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof WebServerBrowseRequest, unknown>>;
+    const conn = Controller.webServerConnection(r);
+    if (!conn.ok) return conn;
+    const { protocol, host, port, username, auth, given } = conn;
+    const directory = webServerFolder(r.directory === undefined ? '.' : r.directory);
+    if (!directory) return { ok: false, code: 'invalid', message: 'That is not a folder on the server.' };
+    const fingerprint = typeof r.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(r.trustedFingerprint) ? r.trustedFingerprint : null;
+    const account = webServerAccountId({ protocol, host, port, username });
+    const endpoint = Controller.webServerEndpoint({ protocol, host, port });
+    // The target the open project publishes to now, on the same account: its credential and the identity accepted there.
+    const bound = await readDeployBinding(s.dir, this.deployOwner(s), 'static').catch(() => null);
+    const was = bound?.server ? bound : null;
+    const sameAccount = !!was?.server && was.accountId === account && was.server.auth === auth;
+    const credential = given ?? (sameAccount ? await this.webServerCredentials.resolve(was!.id, this.webServerOwner(s, was!.server!)).catch(() => null) : null);
+    if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
+    const pinned = was?.server && Controller.webServerEndpoint(was.server) === endpoint ? was.server.trustedFingerprint : null;
+    const server: WebServerFolder = { protocol, host, port, username, folder: directory, publicUrl: '', auth, trustedFingerprint: fingerprint ?? pinned };
+    const target = webServerTarget(server, credential);
+    let secrets: string[];
+    try {
+      secrets = [...(await this.hostingSecretValues()), ...credentialSecrets(target)];
+    } catch (e) {
+      return { ok: false, code: 'failed', message: (e as Error).message };
+    }
+    const abort = new AbortController();
+    this.webServerBrowses.add(abort);
+    try {
+      const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal);
+      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+      if (!folders) return { ok: false, code: 'not-found', message: `The server has no folder ${directory === '.' ? 'home' : directory}.` };
+      // Signed in with the identity the author accepted here: saving this server keeps it.
+      if (fingerprint) this.webServerBrowseTrust.set(endpoint, { s, fingerprint });
+      const shown = folders.filter((name) => !holdsSecretValue(name, secrets));
+      return { ok: true, directory, folders: shown.slice(0, WEB_SERVER_BROWSE_MAX), truncated: shown.length > WEB_SERVER_BROWSE_MAX };
+    } catch (e) {
+      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+      if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
+        const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
+        return { ok: false, code: 'untrusted-server', message: reasonOf(e, secrets), identity };
+      }
+      if (e instanceof HostingError) return { ok: false, code: e.code, message: reasonOf(e, secrets) };
+      return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
+    } finally {
+      this.webServerBrowses.delete(abort);
+    }
   }
 
   /**
