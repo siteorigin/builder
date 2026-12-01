@@ -12,7 +12,10 @@ import { ConnectionLost, reasonOf, WebServerError, type RemoteEntry, type Remote
 const { Client } = ssh2;
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
+/** SFTP's status for a request the server doesn't take. */
+const OP_UNSUPPORTED = 8;
 const CONNECT_TIMEOUT_MS = 20_000;
+const WRITE_CHUNK = 32 * 1024;
 
 /** A key's fingerprint as OpenSSH prints it: `SHA256:` and the unpadded base64 digest of its wire form. */
 export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
@@ -24,14 +27,16 @@ export const connectSftp: WebServerConnector = (target, signal) =>
     let identity: WebServerIdentity | null = null;
     let verified = false;
     let settled = false;
+    let opening: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
     const secrets = [target.password, target.passphrase];
     const settle = (e: WebServerError | null, folder?: RemoteFolder) => {
       if (settled) return;
       settled = true;
       signal.removeEventListener('abort', onAbort);
+      clearTimeout(opening);
       if (e) {
-        conn.end();
+        // destroy, not end: ssh2 skips destroying a socket end() has already made unwritable.
         conn.destroy();
         reject(e);
       } else resolve(folder!);
@@ -66,6 +71,8 @@ export const connectSftp: WebServerConnector = (target, signal) =>
       finish(prompts.length === 1 && !prompts[0].echo && target.password ? [target.password] : []);
     });
     conn.on('ready', () => {
+      // A server that signs in but never opens SFTP would otherwise be waited on for ever.
+      opening = setTimeout(() => settle(new WebServerError('failed', `The server at ${target.host}:${port} did not open SFTP.`, 'connect')), CONNECT_TIMEOUT_MS);
       conn.sftp((e, sftp) => {
         if (e) return settle(new WebServerError('failed', `The server at ${target.host}:${port} has no SFTP: ${reasonOf(e, secrets)}.`, 'connect'));
         if (settled) return void conn.end();
@@ -73,7 +80,8 @@ export const connectSftp: WebServerConnector = (target, signal) =>
       });
     });
 
-    conn.connect({
+    try {
+      conn.connect({
       host: target.host,
       port,
       username: target.username,
@@ -91,7 +99,11 @@ export const connectSftp: WebServerConnector = (target, signal) =>
         identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
         return false;
       }
-    });
+      });
+    } catch (e) {
+      // A private key that can't be read (or its passphrase is wrong) is refused before anything is sent.
+      settle(new WebServerError('invalid', `The private key could not be used: ${reasonOf(e, secrets)}.`, 'authenticate'));
+    }
   });
 
 function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
@@ -105,6 +117,7 @@ function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: 
     waiting.clear();
   };
   conn.on('close', lost);
+  sftp.on('close', lost);
   /** Run one SFTP request: a connection that is gone becomes ConnectionLost, and so does any request once it is. */
   const call = <T>(run: (cb: (e: (Error & { code?: number }) | null | undefined, v?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => {
@@ -159,24 +172,27 @@ function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: 
         await call<void>((cb) => sftp.ext_openssh_rename(from, to, cb as never));
         return;
       } catch (e) {
-        if (e instanceof ConnectionLost || !/does not support/i.test((e as Error).message)) throw e;
+        if (e instanceof ConnectionLost || !((e as { code?: unknown }).code === OP_UNSUPPORTED || /does not support|unsupported/i.test((e as Error).message))) throw e;
       }
       await call<void>((cb) => sftp.rename(from, to, cb as never));
     },
     async append(path, bytes, offset) {
-      await call<void>((cb) => {
-        const stream = sftp.createWriteStream(path, { flags: 'r+', start: offset });
-        stream.once('error', (e: Error) => cb(e));
-        stream.once('close', () => cb(null));
-        stream.end(bytes);
-      });
+      // Written at the offset through a handle of its own: a write stream would also reset the file's mode.
+      const handle = await call<Buffer>((cb) => sftp.open(path, 'r+', cb as never));
+      try {
+        for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
+          const chunk = bytes.subarray(at, at + WRITE_CHUNK);
+          await call<void>((cb) => sftp.write(handle, chunk, 0, chunk.length, offset + at, cb as never));
+        }
+      } finally {
+        await call<void>((cb) => sftp.close(handle, cb as never)).catch(() => {});
+      }
     },
     async remove(path) {
       await call<void>((cb) => sftp.unlink(path, cb as never));
     },
     close() {
       lost();
-      conn.end();
       conn.destroy();
     }
   };

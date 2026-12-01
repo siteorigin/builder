@@ -70,7 +70,10 @@ export class WebServerError extends HostingError {
 }
 
 /** A connection that dropped (or was closed under the upload): the next attempt picks up from what is there. */
-export class ConnectionLost extends Error {}
+export class ConnectionLost extends Error {
+  /** The step the upload was at, once known. */
+  step?: WebServerStep;
+}
 
 /** An entry of a folder on the server. */
 export interface RemoteEntry {
@@ -192,7 +195,13 @@ const pathOk = (v: unknown): v is string =>
   v.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
 
 /** Whether `path` is a name Builder keeps for itself: its record, or a temporary file. */
-const reserved = (path: string) => path === PUBLISH_RECORD || path === PUBLISH_RECORD_TEMP || path === PUBLISH_RECORD_ASIDE || TEMP_NAME.test(posix.basename(path));
+const ROOT_NAMES = new Set([PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]);
+const reserved = (path: string) => {
+  const parts = path.split('/');
+  return ROOT_NAMES.has(parts[0]) || parts.some((p) => TEMP_NAME.test(p));
+};
+/** A map by path with no prototype, so that no path (`__proto__`) is anything but a key. */
+const byPath = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
 
 const isTempOf = (temp: string, path: string): boolean => {
   const m = TEMP_NAME.exec(posix.basename(temp));
@@ -225,7 +234,12 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
   if (r.leftovers !== undefined) {
     if (!Array.isArray(r.leftovers) || !r.leftovers.every((t) => pathOk(t) && TEMP_NAME.test(posix.basename(t)))) return 'its left-over files are not ones Builder writes';
   }
-  return { version: 1, files: r.files, ...(r.pending ? { pending: r.pending } : {}), ...(r.leftovers?.length ? { leftovers: r.leftovers } : {}) };
+  return {
+    version: 1,
+    files: byPath(r.files),
+    ...(r.pending ? { pending: { phase: r.pending.phase, puts: byPath(r.pending.puts) } } : {}),
+    ...(r.leftovers?.length ? { leftovers: r.leftovers } : {})
+  };
 }
 
 const remoteOf = (folder: string, path: string) => (folder === '.' ? path : posix.join(folder, path));
@@ -289,13 +303,17 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
         attemptsLeft--;
         continue;
       }
-      if (e instanceof WebServerError) throw e;
+      if (e instanceof WebServerError) {
+        // Once files are going into place, a failure leaves some of the new version live: the author must know.
+        if (state.live && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} Some of the new version may already be on the server: publish again to finish it.`, e.step);
+        throw e;
+      }
       const reason = reasonOf(e, [target.password, target.passphrase]);
       if (e instanceof ConnectionLost) {
         throw new WebServerError(
           state.live ? 'outcome-unknown' : 'failed',
-          `The connection to the server dropped during the upload (${reason}). ${state.live ? 'The server may have some of the new version: publish' : 'Publish'} again to pick up where it stopped.`,
-          'upload'
+          `The connection to the server dropped (${reason}). ${state.live ? 'The server may have some of the new version: publish' : 'Publish'} again to pick up where it stopped.`,
+          e.step ?? 'upload'
         );
       }
       throw new WebServerError('failed', `The upload failed: ${reason}.`, 'upload');
@@ -318,7 +336,11 @@ async function uploadOnce(
 ): Promise<WebServerUploadResult> {
   const at = (path: string) => remoteOf(folder, path);
   const fail = (step: WebServerStep, message: string, e?: unknown): never => {
-    if (e instanceof ConnectionLost || e instanceof WebServerError) throw e;
+    if (e instanceof ConnectionLost) {
+      e.step ??= step;
+      throw e;
+    }
+    if (e instanceof WebServerError) throw e;
     throw new WebServerError('failed', e === undefined ? message : `${message}: ${reasonOf(e, [target.password, target.passphrase])}.`, step);
   };
 
@@ -353,11 +375,28 @@ async function uploadOnce(
     if (recordEntry && recordEntry.type !== 'file') fail('folder', `The folder ${folder} has a ${PUBLISH_RECORD} that is not a file, so Builder can't tell which files it put there`);
     if (source) {
       const bytes = await remote.read(at(source));
-      if (bytes) {
-        const parsed = parsePublishRecord(bytes);
-        if (typeof parsed === 'string') {
-          if (source === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`);
-        } else record = parsed;
+      // A record the listing shows but the server won't hand over can't be read as no record: that would forget files.
+      if (!bytes && source === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read from the server. So no file was changed`);
+      const parsed = bytes ? parsePublishRecord(bytes) : 'it is gone';
+      if (typeof parsed === 'string') {
+        if (source === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`);
+      } else {
+        record = parsed;
+        if (source === PUBLISH_RECORD_TEMP) {
+          // Put in place before anything else is written, so the next record written never overwrites the only copy.
+          await remote.rename(at(PUBLISH_RECORD_TEMP), at(PUBLISH_RECORD));
+          root!.delete(PUBLISH_RECORD_TEMP);
+          root!.set(PUBLISH_RECORD, tempEntry!);
+        }
+      }
+    }
+    // The record moved aside by an earlier attempt is not needed once the record is in place.
+    const aside = root!.get(PUBLISH_RECORD_ASIDE);
+    if (root!.get(PUBLISH_RECORD)?.type === 'file' && aside?.type === 'file') {
+      const bytes = await remote.read(at(PUBLISH_RECORD_ASIDE));
+      if (bytes && typeof parsePublishRecord(bytes) !== 'string') {
+        await remote.remove(at(PUBLISH_RECORD_ASIDE));
+        root!.delete(PUBLISH_RECORD_ASIDE);
       }
     }
   } catch (e) {
@@ -366,7 +405,7 @@ async function uploadOnce(
   }
 
   // What is there now: the folders the build, the record and its upload under way name.
-  const owned: Record<string, RecordedFile> = { ...record.files };
+  const owned = byPath<RecordedFile>(record.files);
   const leftovers = new Set(record.leftovers ?? []);
   const staged = new Map<string, PendingPut>();
   const dirs = new Set<string>(['.']);
@@ -385,12 +424,23 @@ async function uploadOnce(
   // picked up where it stopped; once they were being put in place, a temporary file that is gone was renamed into
   // place, so that file is Builder's in its new form. A file moved aside for one is left over, to delete.
   const partial = new Map<string, { put: PendingPut; size: number }>();
+  /** Whether the file at `path` has the bytes whose digest is `digest`: read back, so nothing is taken on its size. */
+  const holds = async (path: string, digest: string) => {
+    try {
+      const bytes = await remote.read(at(path));
+      return !!bytes && sha256(bytes) === digest;
+    } catch (e) {
+      return fail('upload', `${path}, from an earlier upload, could not be read`, e);
+    }
+  };
   if (record.pending) {
     for (const [path, put] of Object.entries(record.pending.puts)) {
       const temp = await entryOf(put.temp);
       if (!temp) {
-        if (record.pending.phase === 'applying') owned[path] = { sha256: put.sha256, size: put.size };
-      } else if (temp.type === 'file' && temp.size === put.size) staged.set(path, put);
+        // Gone once it was being put in place: renamed there, when the file there now has its bytes.
+        const live = await entryOf(path);
+        if (record.pending.phase === 'applying' && live?.type === 'file' && live.size === put.size && (await holds(path, put.sha256))) owned[path] = { sha256: put.sha256, size: put.size };
+      } else if (temp.type === 'file' && temp.size === put.size && (await holds(put.temp, put.sha256))) staged.set(path, put);
       else if (temp.type === 'file' && temp.size >= RESUME_FROM_BYTES && temp.size < put.size) partial.set(path, { put, size: temp.size });
       else if (temp.type === 'file') leftovers.add(put.temp);
       const aside = asideOf(put.temp);
@@ -414,7 +464,7 @@ async function uploadOnce(
   // The plan: what to send (from where a partly uploaded file stopped), what to put in place from a temporary file
   // already there, and what to delete.
   const id = randomBytes(8).toString('hex');
-  const puts: Record<string, PendingPut> = {};
+  const puts = byPath<PendingPut>();
   const toSend: { file: DeployFile; resumeFrom: number }[] = [];
   let unchanged = 0;
   let placedBefore = 0;
@@ -486,8 +536,6 @@ async function uploadOnce(
     await remote.remove(at(aside));
   };
   let recordThere = !!(await listing('.'))?.get(PUBLISH_RECORD);
-  // The record moved aside by an earlier attempt is never needed: its new one was written whole before it was moved.
-  if ((await entryOf(PUBLISH_RECORD_ASIDE))?.type === 'file') await step('The record of an earlier upload could not be deleted', () => remote.remove(at(PUBLISH_RECORD_ASIDE)));
   const writeRecord = async (next: PublishRecord) => {
     const bytes = Buffer.from(JSON.stringify(next));
     await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
@@ -537,9 +585,23 @@ async function uploadOnce(
     const existed = (await entryOf(path))?.type === 'file';
     await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
   }
+  // A server that ignores case has a file the build still wants at a path differing only in case: it is the new one.
+  const wantedFolded = new Set([...wanted].map((p) => p.toLowerCase()));
+  /** Whether each folder on the way to `path` is a plain folder, so a deletion can't follow a link out of the site. */
+  const plainWay = async (path: string) => {
+    for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) {
+      if ((await listing(posix.dirname(dir)))?.get(posix.basename(dir))?.type !== 'dir') return false;
+    }
+    return true;
+  };
   for (const path of deletes) {
+    if (wantedFolded.has(path.toLowerCase())) continue;
     const live = await entryOf(path);
     if (live?.type !== 'file') continue;
+    if (!(await plainWay(path))) {
+      state.kept.add(path);
+      continue;
+    }
     const bytes = live.size === owned[path].size ? await step(`${path}, from the previous publish, could not be read`, () => remote.read(at(path))) : undefined;
     if (bytes === null) continue;
     if (!bytes || sha256(bytes) !== owned[path].sha256) {
@@ -551,7 +613,7 @@ async function uploadOnce(
   }
 
   // 4. The record of what is there now.
-  const next: Record<string, RecordedFile> = {};
+  const next = byPath<RecordedFile>();
   for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: next }));
   return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };

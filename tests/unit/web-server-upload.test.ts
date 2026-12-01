@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { PUBLISH_RECORD, uploadToWebServer, WebServerError, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { PUBLISH_RECORD, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
@@ -82,7 +82,7 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     trustedFingerprint: host.fingerprint,
     ...extra
   });
-  const upload = (host: Host, files: DeployFile[], extra: Partial<WebServerUploadRequest> & { target?: Partial<WebServerTarget> } = {}) =>
+  const upload = (host: Host, files: DeployFile[], extra: Omit<Partial<WebServerUploadRequest>, 'target'> & { target?: Partial<WebServerTarget> } = {}) =>
     uploadToWebServer({ files, signal: new AbortController().signal, ...extra, target: targetOf(host, extra.target) }, connectWebServer);
   const failure = async (p: Promise<unknown>) => {
     const e = await p.then(
@@ -201,6 +201,21 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     // The 200 KiB that arrived before the drop were not sent again.
     expect(bytesFor(host, 'clip.mp4')).toBe(clip.length);
     if (protocol === 'ftps') expect((host as FtpsHost).commands.some((c) => c.startsWith('APPE '))).toBe(true);
+  });
+
+  it('sends a partly uploaded file again whole when what reached the server is not the start of it', async () => {
+    const host = await open();
+    const clip = Buffer.alloc(256 * 1024, 9);
+    host.dropAfterBytes = 100 * 1024;
+    await failure(upload(host, build({ 'media/clip.mp4': clip }), { reconnects: 0 }));
+    const media = join(served(host), 'media');
+    const part = readdirSync(media).find((n) => n.endsWith('.so-part'))!;
+    const cut = readFileSync(join(media, part));
+    expect(cut.length).toBe(100 * 1024);
+    writeFileSync(join(media, part), Buffer.alloc(cut.length, 1));
+    await upload(host, build({ 'media/clip.mp4': clip }));
+    expect(readFileSync(join(media, 'clip.mp4')).equals(clip)).toBe(true);
+    expect(bytesFor(host, 'clip.mp4')).toBe(cut.length + clip.length);
   });
 
   it('leaves a file of its last publish that was changed on the server since, even at the same size', async () => {
@@ -332,6 +347,7 @@ describe('the server identity', () => {
     expect(first.code).toBe('untrusted-server');
     expect(first.step).toBe('connect');
     expect(first.identity).toEqual({ kind: 'host-key', fingerprint: host.fingerprint, changed: false });
+    expect(host.signIns).toEqual([]);
     expect(host.requests).toEqual([]);
 
     await run(target(first.identity!.fingerprint));
@@ -340,10 +356,12 @@ describe('the server identity', () => {
     const accepted = host.fingerprint;
     const now = await host.changeHostKey();
     const requests = host.requests.length;
+    const signIns = host.signIns.length;
     const changed = (await run(target(accepted)).catch((e: unknown) => e)) as WebServerError;
     expect(changed.code).toBe('untrusted-server');
     expect(changed.identity).toEqual({ kind: 'host-key', fingerprint: now, changed: true });
     expect(host.requests.length).toBe(requests);
+    expect(host.signIns.length).toBe(signIns);
   });
 
   it.skipIf(!FTPS_HOST_AVAILABLE)('asks the author to accept an FTPS certificate that does not verify, then refuses another one', async () => {
@@ -396,5 +414,106 @@ describe('the server identity', () => {
     ).catch((x: unknown) => x)) as WebServerError;
     expect(e.code).toBe('unsupported-target');
     expect(host.commands.some((c) => c.startsWith('STOR'))).toBe(false);
+  });
+});
+
+/** A folder on a server, in memory, for the cases a real server can't easily be made to show. */
+function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string> } = {}) {
+  const key = (p: string) => (opts.ignoreCase ? p.toLowerCase() : p);
+  const files = new Map<string, { path: string; bytes: Buffer }>();
+  const dirs = new Map<string, string>([['.', '.']]);
+  const removed: string[] = [];
+  const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '.');
+  const remote: RemoteFolder = {
+    async list(dir) {
+      if (!dirs.has(key(dir))) return null;
+      const out = new Map<string, RemoteEntry>();
+      for (const f of files.values()) if (key(parentOf(f.path)) === key(dir)) out.set(f.path.split('/').pop()!, { type: 'file', size: f.bytes.length });
+      for (const d of dirs.values()) if (d !== '.' && key(parentOf(d)) === key(dir)) out.set(d.split('/').pop()!, { type: opts.links?.has(d) ? 'other' : 'dir', size: 0 });
+      return out;
+    },
+    async read(path) {
+      if (opts.unreadable?.has(path)) return null;
+      return files.get(key(path))?.bytes ?? null;
+    },
+    async write(path, bytes) {
+      files.set(key(path), { path, bytes });
+    },
+    async append(path, bytes) {
+      const f = files.get(key(path))!;
+      f.bytes = Buffer.concat([f.bytes, bytes]);
+    },
+    async mkdir(path) {
+      dirs.set(key(path), path);
+    },
+    async rename(from, to) {
+      const f = files.get(key(from));
+      if (!f) throw new Error('no such file');
+      files.delete(key(from));
+      files.set(key(to), { path: to, bytes: f.bytes });
+    },
+    async remove(path) {
+      removed.push(path);
+      files.delete(key(path));
+    },
+    close() {}
+  };
+  return { remote, files, dirs, removed, seed: (path: string, text: string) => files.set(key(path), { path, bytes: Buffer.from(text) }) };
+}
+
+describe('the upload against a folder in memory', () => {
+  const target: WebServerTarget = { protocol: 'sftp', host: 'example.test', username: 'u', password: 'p', folder: '.' };
+  const run = (remote: RemoteFolder, files: DeployFile[]) => uploadToWebServer({ target, files, signal: new AbortController().signal }, async () => remote);
+
+  it('changes nothing when the record is listed but the server will not hand it over', async () => {
+    const m = memoryFolder({ unreadable: new Set([PUBLISH_RECORD]) });
+    await run(m.remote, build({ 'a.html': 'a' }));
+    m.seed('a.html', 'edited');
+    const e = (await run(m.remote, build({ 'b.html': 'b' })).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e.step).toBe('folder');
+    expect(m.files.has('b.html')).toBe(false);
+  });
+
+  it('does not delete a page renamed only in case on a server that ignores case', async () => {
+    const m = memoryFolder({ ignoreCase: true });
+    await run(m.remote, build({ 'About.html': 'about' }));
+    const result = await run(m.remote, build({ 'about.html': 'about' }));
+    expect(result.deleted).toBe(0);
+    expect(m.files.get('about.html')?.bytes.toString()).toBe('about');
+  });
+
+  it('does not delete through a folder that has become a link', async () => {
+    const m = memoryFolder({ links: new Set(['docs']) });
+    await run(m.remote, build({ 'docs/guide.html': 'guide', 'index.html': 'home' }));
+    const result = await run(m.remote, build({ 'index.html': 'home' }));
+    expect(result).toMatchObject({ deleted: 0, kept: ['docs/guide.html'] });
+    expect(m.removed).not.toContain('docs/guide.html');
+  });
+
+  it('refuses a build that uses a name Builder keeps for itself anywhere in a path', async () => {
+    const m = memoryFolder();
+    for (const path of [`${PUBLISH_RECORD}.part/page.html`, 'about/.index.html.0123456789abcdef.so-part', PUBLISH_RECORD]) {
+      const e = (await run(m.remote, build({ [path]: 'x' })).catch((x: unknown) => x)) as WebServerError;
+      expect(e.code).toBe('invalid');
+    }
+  });
+
+  it('uploads a file named __proto__ like any other', async () => {
+    const m = memoryFolder();
+    expect(await run(m.remote, build(Object.fromEntries([['__proto__', 'odd but fine'], ['index.html', 'home']])))).toMatchObject({ uploaded: 2 });
+    expect(m.files.get('__proto__')?.bytes.toString()).toBe('odd but fine');
+  });
+
+  it('claims a file left in place by a dropped upload only when it has the new bytes', async () => {
+    const m = memoryFolder();
+    await run(m.remote, build({ 'a.html': 'aaaa', 'b.html': 'bbbb' }));
+    // An earlier attempt said a.html was going into place, but its temporary file was swept away before it moved.
+    const record = JSON.parse(m.files.get(PUBLISH_RECORD)!.bytes.toString());
+    record.pending = { phase: 'applying', puts: { 'a.html': { sha256: sha256(Buffer.from('AAAA')), size: 4, temp: '.a.html.0123456789abcdef.so-part' } } };
+    m.seed(PUBLISH_RECORD, JSON.stringify(record));
+    const result = await run(m.remote, build({ 'b.html': 'bbbb' }));
+    expect(result.deleted).toBe(1);
+    expect(m.files.has('a.html')).toBe(false);
   });
 });

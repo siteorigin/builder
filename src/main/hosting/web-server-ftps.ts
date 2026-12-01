@@ -14,6 +14,9 @@ import { Client, FTPError, FileType } from 'basic-ftp';
 import { ConnectionLost, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector } from './web-server';
 
 const TIMEOUT_MS = 30_000;
+const CONNECT_TIMEOUT_MS = 60_000;
+/** Replies that mean the connection is going or gone (service closing, no data connection, transfer aborted). */
+const DROPPED = new Set([421, 425, 426]);
 /** Certificate checks the author can't accept away: a certificate past its dates is refused whatever its fingerprint. */
 const OUT_OF_DATE = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID']);
 
@@ -27,8 +30,21 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
   const where = `${target.host}:${port}`;
   const secrets = [target.password];
   let client = new Client(TIMEOUT_MS);
-  const onAbort = () => client.close();
   if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
+  // Every step of connecting gives way to cancelling and to a deadline: a TLS handshake the server leaves unfinished
+  // has no timeout of basic-ftp's, and closing the client under it doesn't settle it.
+  let stop: (e: WebServerError) => void = () => {};
+  const stopped = new Promise<never>((_, reject) => (stop = reject));
+  stopped.catch(() => {});
+  const onAbort = () => {
+    client.close();
+    stop(new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect'));
+  };
+  const deadline = setTimeout(() => {
+    client.close();
+    stop(new WebServerError('failed', `The server at ${where} took too long to answer.`, 'connect'));
+  }, CONNECT_TIMEOUT_MS);
+  const race = <T>(p: Promise<T>) => Promise.race([p, stopped]);
   signal.addEventListener('abort', onAbort, { once: true });
 
   /** A new control connection, made encrypted (AUTH TLS) with `options` before anything else is sent on it. */
@@ -37,12 +53,12 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     client = new Client(TIMEOUT_MS);
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
     try {
-      await client.connect(target.host, port);
+      await race(client.connect(target.host, port));
     } catch (e) {
       throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
     }
     try {
-      await client.useTLS(options);
+      await race(client.useTLS(options));
     } catch (e) {
       if (e instanceof FTPError) {
         throw new WebServerError(
@@ -98,20 +114,20 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     client.ftp.tlsOptions = verified;
 
     try {
-      await client.login(target.username, target.password ?? '');
+      await race(client.login(target.username, target.password ?? ''));
     } catch (e) {
       if (e instanceof FTPError && (e.code === 530 || e.code === 430)) throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
       throw new WebServerError('failed', `Signing in to ${where} failed: ${reasonOf(e, secrets)}.`, 'authenticate');
     }
     try {
-      await client.send('PBSZ 0');
-      await client.send('PROT P');
+      await race(client.send('PBSZ 0'));
+      await race(client.send('PROT P'));
     } catch (e) {
       if (e instanceof FTPError) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
       throw e;
     }
     try {
-      await client.useDefaultSettings();
+      await race(client.useDefaultSettings());
     } catch (e) {
       throw new WebServerError('failed', `The server at ${where} did not take Builder's settings: ${reasonOf(e, secrets)}.`, 'connect');
     }
@@ -122,6 +138,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     if (e instanceof WebServerError) throw e;
     throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
   } finally {
+    clearTimeout(deadline);
     signal.removeEventListener('abort', onAbort);
   }
 };
@@ -133,7 +150,8 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
     try {
       return await run();
     } catch (e) {
-      if (e instanceof FTPError && !client.closed) throw e;
+      if (e instanceof FTPError && !client.closed && !DROPPED.has(e.code)) throw e;
+      client.close();
       throw new ConnectionLost(reasonOf(e, secrets));
     }
   };

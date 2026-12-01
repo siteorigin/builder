@@ -24,6 +24,8 @@ export interface SftpHost {
   fingerprint: string;
   /** Each request after signing in, as `OP path` (`RENAME from -> to`). */
   requests: string[];
+  /** Each way a client tried to sign in that carried a secret (`password`, `publickey`, `keyboard-interactive`). */
+  signIns: string[];
   /** Drop the connection as soon as this many more files have been renamed into place, answering nothing more. */
   dropAfterRenames: number | null;
   /** Drop the connection once this many more bytes of uploaded (`.so-part`) files have been written, keeping them. */
@@ -70,6 +72,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
       client.on('close', () => clients.delete(client));
       client.on('error', () => {});
       client.on('authentication', (ctx) => {
+        if (ctx.method !== 'none') host.signIns.push(ctx.method);
         if (ctx.method === 'password' && ctx.username === host.username && ctx.password === host.password) ctx.accept();
         else ctx.reject(['password']);
       });
@@ -258,6 +261,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
     password: opts.password ?? 'correct horse',
     fingerprint: fingerprintOf(hostKey),
     requests: [],
+    signIns: [],
     dropAfterRenames: null,
     dropAfterBytes: null,
     written: new Map(),
