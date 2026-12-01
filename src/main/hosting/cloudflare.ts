@@ -504,9 +504,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
-    // The deployment goes live as it is made: the project is still what it was (#2656).
-    await request.beforeLive?.();
-    // And, for a protected website, still fails closed: set back since the upload began, nothing goes live (#2619).
+    // A protected website's project still fails closed: set back since the upload began, nothing goes live (#2619).
     if (request.passwordGate) {
       try {
         if (!failsClosed((await retried<unknown>(path, { auth: token, signal })).result)) throw new HostingError('failed', FAIL_CLOSED_NEEDED);
@@ -514,6 +512,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         throw uploading(e, 'publish to Cloudflare Pages');
       }
     }
+    // The deployment goes live as it is made: the project is still what it was (#2656). Asked last, with nothing else
+    // awaited before the deployment.
+    await request.beforeLive?.();
 
     let deployment: PagesDeployment | null;
     try {

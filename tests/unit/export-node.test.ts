@@ -412,6 +412,11 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds _routes.json') });
     expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
     rmSync(join(dest, '_routes.json'));
+    // Nor a _redirects of its own, which the website has none to replace, that would show a private file at a lock page file's address.
+    expect(existsSync(join(dest, '_redirects'))).toBe(false);
+    writeFileSync(join(dest, '_redirects'), '/favicon.svg /private.pdf 200\n');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder’s _redirects has a rule that shows one address’s content at another') });
+    rmSync(join(dest, '_redirects'));
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
     expect(isWorkerGate(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
   });

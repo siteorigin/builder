@@ -1572,8 +1572,13 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
   it('puts nothing live with a password changed while it was published', async () => {
     const { c, cf } = await protectedOnPages(deployedGate);
     let changed = false;
+    let uploaded = false;
+    let reads = 0;
     cf.hook = async (r) => {
-      if (!changed && r.path.startsWith('/pages/assets/upload')) {
+      if (r.path.startsWith('/pages/assets/upsert-hashes')) uploaded = true;
+      // Changed as the last thing is read before the deployment, once every file is up: the project is read twice then
+      // (whether it still fails closed, and what it serves), and the password is looked at only after both.
+      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 2) {
         changed = true;
         expect((await c.apply({ operations: [{ type: 'site.update', password: await hashSitePassword('another-pass') }] })).ok).toBe(true);
       }
