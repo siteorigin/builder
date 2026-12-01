@@ -654,6 +654,11 @@ export function usedIcons(state: ProjectState): string[] {
   // Each collection's layout shows on every entry's page.
   for (const c of Object.values(state.collections ?? {})) add(names(c?.settings?.template));
   for (const c of Object.values(state.collections ?? {})) add(names(c?.settings?.archiveTemplate));
+  // An icon a layout reads from an entry (a choice's value, a list field's cell): its fields' choices, and each entry's values.
+  for (const c of Object.values(state.collections ?? {})) {
+    add(names(c?.settings?.fields));
+    for (const e of Object.values(c?.entries ?? {})) add(names(e?.values));
+  }
   for (const def of Object.values(state.components)) add(ofFrozen(iconsOfDefinition, def, definitionIconNames));
   return Object.keys(ICONS).filter((n) => found.has(n));
 }

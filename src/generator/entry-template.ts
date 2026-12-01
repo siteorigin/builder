@@ -9,7 +9,7 @@ import type { Collection, EntryBinding, EntryDoc, GraphNode, ImageValue, Instanc
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop } from '@shared/types';
 import { asType } from '@shared/collection-rows';
 import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, shownNumber, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
-import { entryListField, listBindingItems, listBindingMap } from '@shared/entry-list-binding';
+import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
 import { collectionLanguage } from '@shared/languages';
 import { isDraftEntry, siteEntries } from './index';
 import { collectionHasBody } from '@shared/collections';
@@ -134,10 +134,12 @@ function boundValue(read: EntryReadContext, node: GraphNode, field: string, entr
 /**
  * A list property showing a list field's rows, as one entry's page has them: one item for each of the entry's rows,
  * with its ID, each item field filled from the cell the binding's map names (shared/entry-list-binding.ts). None for an
- * entry without rows, and none where it reads them into something that is no list (reported with the project's checks).
+ * entry without rows, and none while the binding cannot show them (a cell since removed, a list that fills itself):
+ * the project's checks say why, and no row shows half its words meanwhile.
  */
 function listRowsValue(read: EntryReadContext, field: ListFieldSchema, to: PropSchema | undefined, binding: EntryBinding): unknown {
-  if (!to || to.type !== 'list' || to.feed || to.pageTeaser) return to ? to.default : undefined;
+  if (!to || to.type !== 'list') return to?.default;
+  if (to.feed || listBindingProblem(field, to, storedListMap(field, to, binding))) return [];
   const rows = entryFieldValue(read, binding.$entry, 'shown');
   if (!Array.isArray(rows) || !rows.length) return [];
   const language = collectionLanguage(read.state, read.collection.settings);

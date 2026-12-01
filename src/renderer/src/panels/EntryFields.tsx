@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { cellFills, cellFitProblem, defaultListMap, entryListField, listBindingMap, listBindingProblem } from '@shared/entry-list-binding';
+import { cellFills, cellFitProblem, defaultListMap, entryListField, listBindingMap, listBindingProblem, nextListMap, storedListMap } from '@shared/entry-list-binding';
 import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
@@ -189,21 +189,30 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
  * (removed, or of another kind) stays shown until another is chosen.
  */
 function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRef; node: GraphNode; prop: string; to: PropSchema | undefined; rows: ListFieldSchema; binding: EntryBinding }) {
+  // A choice made while the one before is still being saved builds on that one, not on the map shown a moment ago.
+  const pending = useRef<Record<string, string> | null>(null);
+  const saved = JSON.stringify(binding.fields ?? null);
+  useEffect(() => {
+    pending.current = null;
+  }, [saved]);
   if (!to || to.type !== 'list' || !to.fields || typeof to.fields !== 'object') return null;
+  const list = to;
   const items = to.fields;
   const map = listBindingMap(rows, to, binding);
   const cells = rows.fields && typeof rows.fields === 'object' ? rows.fields : {};
-  const problem = listBindingProblem(rows, to, map);
+  const problem = listBindingProblem(rows, to, storedListMap(rows, to, binding));
   const pick = (item: string, cell: string) => {
-    const next = { ...map };
-    if (cell) next[item] = cell;
-    else delete next[item];
+    // Pairs that no longer work go with the choice, so either of two broken ones can be mended first.
+    const next = nextListMap(rows, list, pending.current ?? map, item, cell);
+    pending.current = next;
     const label = (Object.hasOwn(items, item) ? items[item].label : item).toLowerCase();
     const words = cell ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}` : `Show the default ${label}`;
-    void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words);
+    void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words).then((r) => {
+      if (!r) pending.current = null;
+    });
   };
   return (
-    <div className="insp-list-map" data-testid={`entry-list-map-${prop}`}>
+    <div className="insp-list-map" role="group" aria-label={`What fills each item of ${to.label}`} data-testid={`entry-list-map-${prop}`}>
       <p className="faint insp-note">Each of the entry’s rows shows as one item. Choose what fills each part of it.</p>
       {Object.entries(items).map(([item, target]) => {
         const id = `entry-list-map-${node.id}-${prop}-${item}`;

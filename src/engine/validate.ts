@@ -17,7 +17,7 @@ import { effectiveItem, followsPage } from '@shared/page-teasers';
 import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isRowLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { entryListField, listBindingMap, listBindingProblem, mappedListProp } from '@shared/entry-list-binding';
+import { entryListField, isListMap, listBindingProblem, mappedListProp, storedListMap } from '@shared/entry-list-binding';
 import { validateRoute } from '@shared/routes';
 import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
@@ -1293,7 +1293,8 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
       out.push(`names the cells that fill its ${slot.field === 'prop' ? `"${slot.prop}"` : slot.field} from "${String(b.$entry).slice(0, 60)}", which is no list field: only a list showing a list field's rows names them.`);
       continue;
     }
-    if (condition ? !conditionShapeValid(slot.value) : !plainBinding(mapped ? { $entry: b.$entry } : b)) {
+    // `{ $entry, fields }` and nothing else, its map judged with the rest of the binding below.
+    if (condition ? !conditionShapeValid(slot.value) : mapped ? Object.keys(b).length !== 2 : !plainBinding(b)) {
       out.push(`reads the entry field "${String(b.$entry).slice(0, 60)}" together with something else as its ${slot.field}; read one of them.`);
       continue;
     }
@@ -1329,7 +1330,7 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     }
     // A list field's rows fill a list through its map, and a gallery's photos a list of pictures (see
     // shared/entry-list-binding.ts and shared/gallery-field.ts), not one a collection fills.
-    const map = rows ? listBindingMap(rows, nested?.[slot.prop!], b) : undefined;
+    const map = rows ? storedListMap(rows, nested?.[slot.prop!], b) : undefined;
     const fit = slot.field === 'prop' && schema.type === 'list' ? (rows ? listBindingProblem(rows, nested?.[slot.prop!], map) : galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows "${schema.label}" in "${slot.prop}", but ${fit}`);
@@ -1345,7 +1346,7 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
       out.push(`compares ${compared}`);
       continue;
     }
-    const problem = bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, rows && map ? mappedListProp(rows, nested?.[slot.prop!], map) : schema);
+    const problem = bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, rows && isListMap(map) ? mappedListProp(rows, nested?.[slot.prop!], map) : schema);
     if (problem) out.push(problem);
   }
   return out;

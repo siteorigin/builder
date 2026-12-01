@@ -4,7 +4,7 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
-import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
+import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, ScalarPropSchema, SiteRedirect } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
@@ -33,7 +33,7 @@ import {
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
-import { entryListField, listBindingMap } from '@shared/entry-list-binding';
+import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shared/entry-list-binding';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
@@ -975,8 +975,12 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (before?.type !== 'list' || after?.type !== 'list') continue;
       const was = own(before.fields ?? {}, read.cell);
       const now = own(after.fields ?? {}, read.cell);
-      if (was && (!now || now.type !== was.type))
-        fail(`The ${name} layout shows ${was.label} of ${before.label} as “${read.label}”. Fill it from another cell, or unbind it in the layout, before ${now ? 'changing its kind' : 'removing it'}.`);
+      if (!was) continue;
+      const shows = `The ${name} layout shows ${was.label} of ${before.label} as “${read.label}”. Fill it from another cell, or unbind it in the layout, before`;
+      if (!now || now.type !== was.type) fail(`${shows} ${now ? 'changing its kind' : 'removing it'}.`);
+      // Nor change so it no longer fills that item field (a choice it lacks, a required one left optional), even if
+      // a later change in the same batch puts it back: rows could be emptied or given that choice meanwhile.
+      if (read.target && cellFills(was, read.target) && !cellFills(now, read.target)) fail(`${shows} changing it so: ${cellFitProblem(now, read.target) ?? `“${read.label}” is required, and every row must fill ${was.label}`}.`);
     }
     // A grouping likewise, while the layout shows its terms.
     for (const f of follows ? [] : layoutReads(c)) {
@@ -1131,8 +1135,8 @@ function layoutReads(c: Collection): Set<string> {
  * The cells of list fields a collection's layout fills a placed section's list items from: each field and cell, and
  * the item field it fills, by its label.
  */
-function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: string; cell: string; label: string }> {
-  const out: Array<{ field: string; cell: string; label: string }> = [];
+function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: string; cell: string; label: string; target?: ScalarPropSchema }> {
+  const out: Array<{ field: string; cell: string; label: string; target?: ScalarPropSchema }> = [];
   const nodes = c.settings.template?.nodes;
   for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {})) {
     if (!n || typeof n !== 'object' || n.kind !== 'instance' || !n.props || typeof n.props !== 'object') continue;
@@ -1143,7 +1147,7 @@ function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: str
       if (!list) continue;
       const to = own(props ?? {}, prop);
       const items = to?.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {};
-      for (const [item, cell] of Object.entries(listBindingMap(list, to, v))) out.push({ field: v.$entry.slice(6), cell, label: own(items, item)?.label ?? item });
+      for (const [item, cell] of Object.entries(listBindingMap(list, to, v))) out.push({ field: v.$entry.slice(6), cell, label: own(items, item)?.label ?? item, target: own(items, item) });
     }
   }
   return out;

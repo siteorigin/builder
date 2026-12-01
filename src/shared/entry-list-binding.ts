@@ -73,6 +73,32 @@ export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
   return binding.fields === undefined ? defaultListMap(field, to) : isListMap(binding.fields) ? binding.fields : {};
 }
 
+/** The map a list binding is judged by: its own as it is stored (a damaged one included), or the one worked out for it. */
+export const storedListMap = (field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined, binding: { fields?: unknown }): unknown => (binding.fields === undefined ? defaultListMap(field, to) : binding.fields);
+
+/**
+ * `map` with `item` filled from `cell` (or, with none, left at its default), and every other pair that no longer works
+ * dropped: one naming an item field the list lacks, or a cell the rows lack or that cannot fill it. An item field an
+ * item must have that is then unfilled takes the first cell that can fill it. What an author's one choice saves, so
+ * a map with two broken pairs is mended by either choice rather than refused for the other.
+ */
+export function nextListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema, map: Record<string, string>, item: string, cell: string): Record<string, string> {
+  const cells = cellsOf(field);
+  const items = itemFieldsOf(to);
+  const out: Record<string, string> = {};
+  for (const [name, source] of Object.entries({ ...map, [item]: cell })) {
+    const target = own(items, name);
+    const from = source ? own(cells, source) : undefined;
+    if (target && from && (target.required ? cellFills(from, target) : !cellFitProblem(from, target))) out[name] = source;
+  }
+  for (const [name, target] of Object.entries(items)) {
+    if (!target.required || Object.hasOwn(out, name)) continue;
+    const first = Object.entries(cells).find(([, c]) => cellFills(c, target));
+    if (first) out[name] = first[0];
+  }
+  return out;
+}
+
 /**
  * Why a list property `to` cannot show the rows of a list field `field` through `map`, or null when it can: a property
  * that is no list, a list that fills itself, an item field it does not have, a cell the field does not have (one since
@@ -82,7 +108,9 @@ export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
 export function listBindingProblem(field: ListFieldSchema, to: PropSchema | undefined, map: unknown): string | null {
   const label = typeof field.label === 'string' ? field.label : '';
   if (!to || to.type !== 'list') return `“${label}” is a list of rows, which only a list shows.`;
-  if (to.feed || to.pageTeaser) return `“${to.label}” fills itself from the site's pages, so it takes no rows.`;
+  // A list of page cards (a Page list) takes rows: each card's own words, and its page's where it leaves them empty.
+  if (to.feed) return `“${to.label}” fills itself from the site's pages, so it takes no rows.`;
+  if (to.required && !field.required) return `“${to.label}” is required, but an entry's “${label}” can have no rows: make it required in the collection's settings, or unbind it.`;
   if (!isListMap(map)) return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;
   const cells = cellsOf(field);
   const items = itemFieldsOf(to);
@@ -146,5 +174,5 @@ export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefine
     const cell = own(cells, source);
     if (cell && Object.hasOwn(items, name)) fields[name] = cell;
   }
-  return { ...listFieldProp(field), fields };
+  return { ...listFieldProp(field), ...(field.required ? { required: true } : {}), fields };
 }

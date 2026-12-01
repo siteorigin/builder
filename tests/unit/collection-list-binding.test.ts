@@ -13,7 +13,10 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
-import { defaultListMap, listBindingItems, listBindingProblem } from '@shared/entry-list-binding';
+import { defaultListMap, listBindingItems, listBindingProblem, nextListMap } from '@shared/entry-list-binding';
+import { bindingSource } from '@engine/required';
+import { requiredGap } from '@shared/required';
+import { usedIcons } from '@generator/runtime-files';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -140,6 +143,34 @@ describe('binding a section list to a list field', () => {
     expect(defaultListMap(FACTS as never, to as never)).toEqual({ question: 'name', answer: 'answer' });
   });
 
+  it('mends a map with two broken pairs from either choice, and fills a list of page cards or a required list only as it can', () => {
+    const to = { type: 'list', label: 'FAQ', itemLabel: 'Question', default: [], fields: { question: { type: 'string', label: 'Question', required: true }, answer: { type: 'string', label: 'Answer', required: true }, note: { type: 'string', label: 'Note' } } };
+    // Both required pairs name cells since removed, and one item field the list no longer has.
+    const broken = { question: 'gone', answer: 'lost', colour: 'name', note: 'level' };
+    expect(nextListMap(FACTS as never, to as never, broken, 'question', 'answer')).toEqual({ question: 'answer', answer: 'name', note: 'level' });
+    expect(listBindingProblem(FACTS as never, to as never, nextListMap(FACTS as never, to as never, broken, 'note', ''))).toBeNull();
+    // A Page list's cards take rows; a list that fills itself does not.
+    const p = placed('content.pages');
+    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { title: 'name', pageLink: 'more' } }));
+    expect(errors(s)).toEqual([]);
+    expect(items(s, p.id, 'en_paint').map((i) => i.title)).toEqual(['Fee', 'Time on site']);
+    // A required list takes only a list field that every entry fills.
+    expect(listBindingProblem(FACTS as never, { ...to, required: true } as never, { question: 'name', answer: 'answer' })).toMatch(/can have no rows/);
+    expect(listBindingProblem({ ...FACTS, required: true } as never, { ...to, required: true } as never, { question: 'name', answer: 'answer' })).toBeNull();
+  });
+
+  it('judges a required item field by the cell its map names, and bundles an icon a choice names', () => {
+    const p = placed('block.facts');
+    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { label: 'name' } }));
+    const to = s.components[node(s, p.id).definitionId].properties.items;
+    const source = bindingSource(s, SERVICES, node(s, p.id), node(s, p.id).props.items, to);
+    expect(source?.type === 'list' && Object.keys(source.fields)).toEqual(['label']);
+    expect(requiredGap(source!, to)).toBeNull();
+    const camp = run(studio(), { type: 'collection.update', collectionId: 'services', fields: { facts: { ...FACTS, fields: { ...FACTS.fields, kind: { type: 'enum', label: 'Kind', options: [{ value: 'tent', label: 'Camping' }] } } } } } as unknown as EditOperation);
+    expect(usedIcons(studio())).not.toContain('tent');
+    expect(usedIcons(camp)).toContain('tent');
+  });
+
   it("hands an icon a choice's value, and text its words", () => {
     const to = { type: 'list', label: 'Steps', itemLabel: 'Step', default: [], fields: { icon: { type: 'icon', label: 'Icon', default: 'star' }, title: { type: 'string', label: 'Title', default: '' } } };
     const field = { ...FACTS, fields: { kind: { type: 'enum', label: 'Kind', options: [{ value: 'phone', label: 'Telephone' }] } } };
@@ -179,6 +210,15 @@ describe('an entry page showing a list field through a section', () => {
     // "Value" is a Key facts item's sample words: left unfilled, it shows nothing rather than "Value" on every row.
     const u = run(s, bind(id, 'items', { $entry: 'field.facts', fields: { label: 'name' } }));
     expect(items(u, id, 'en_paint').map((i) => i.value)).toEqual(['', '']);
+    // A default that is no sample (a download's format) shows on every row.
+    const d = placed('block.download');
+    const files = run(d.s, bind(d.id, 'files', { $entry: 'field.facts', fields: { title: 'name' } }));
+    const c = files.collections.services;
+    const tree = materializeTemplate(files, c, c.entries.en_paint, entryNeighbours(files, 'services', 'en_paint'));
+    expect(((tree.nodes[d.id] as InstanceNode).props.files as ListItem[]).map((i) => [i.title, i.format])).toEqual([
+      ['Fee', 'PDF'],
+      ['Time on site', 'PDF']
+    ]);
   });
 
   it('writes each entry its own rows in the website, and leaves the section out on an entry without any', async () => {
@@ -187,15 +227,21 @@ describe('an entry page showing a list field through a section', () => {
     expect(errors(s)).toEqual([]);
     const files = generateProject(publishedState(s));
     const paint = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/painting/+page.svelte');
+    const HEADING = 'What clients ask before we start';
+    expect(paint).toContain(HEADING);
     expect(paint).toContain('Time on site');
     expect(paint).toContain('Two days');
+    expect(paint.indexOf('Fee')).toBeGreaterThan(-1);
     expect(paint.indexOf('Fee')).toBeLessThan(paint.indexOf('Time on site'));
     expect(paint).not.toContain('Plaster fee');
     const plaster = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/plastering/+page.svelte');
+    expect(plaster).toContain(HEADING);
     expect(plaster).toContain('Plaster fee');
     expect(plaster).toContain('By the wall');
     expect(plaster).not.toContain('Time on site');
     const tile = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/tiling/+page.svelte');
+    // The presence condition leaves the whole section out, its heading too, not just its items.
+    expect(tile).not.toContain(HEADING);
     expect(tile).not.toContain('Plaster fee');
     expect(tile).not.toContain('What happens at a consultation visit?');
     expect(tile).not.toContain('Question?');
@@ -214,6 +260,8 @@ describe('the collection changing a cell a section shows', () => {
     // Removed and brought back in one batch: refused at the removal, so no row loses its value.
     expect(refusal(s, update(withoutDetail), update(FACTS.fields))).toMatch(/before removing it/);
     expect(s.collections.services.entries.en_paint.values.facts).toEqual(studio().collections.services.entries.en_paint.values.facts);
+    // Nor may a cell filling a required item field stop being required, even if put back later in the batch.
+    expect(refusal(s, update({ ...FACTS.fields, name: { type: 'string', label: 'Name' } }), update(FACTS.fields))).toMatch(/before changing it so: “Label” is required/);
     // A cell no item field reads goes freely, and every row keeps the rest.
     const { years: _years, ...withoutYears } = FACTS.fields;
     const t = run(s, update(withoutYears));
@@ -221,17 +269,25 @@ describe('the collection changing a cell a section shows', () => {
     expect(errors(t)).toEqual([]);
   });
 
-  it('reports a binding whose cell was removed or retyped by hand, and shows that item field at its default', () => {
+  it('reports a binding whose cell was removed or retyped by hand, and shows no row half filled meanwhile', () => {
     const p = placed('block.facts');
     const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { label: 'name', value: 'detail' } }));
     const gone = structuredClone(s);
     const facts = gone.collections.services.settings.fields.facts as { fields: Record<string, unknown> };
     delete facts.fields.detail;
     expect(validateState(gone).some((d) => d.nodeId === p.id && /is filled from "detail", which the rows of “Facts” no longer have/.test(d.message))).toBe(true);
-    expect(items(gone, p.id, 'en_paint').map((i) => i.value)).toEqual(['', '']);
+    expect(items(gone, p.id, 'en_paint')).toEqual([]);
     const retyped = structuredClone(s);
     (retyped.collections.services.settings.fields.facts as { fields: Record<string, unknown> }).fields.detail = { type: 'image', label: 'Detail', default: { assetId: null, alt: '' } };
-    expect(validateState(retyped).some((d) => d.nodeId === p.id && /cannot fill it/.test(d.message))).toBe(true);
+    expect(validateState(retyped).some((d) => d.nodeId === p.id && d.severity === 'error' && /cannot fill it/.test(d.message))).toBe(true);
+    expect(items(retyped, p.id, 'en_paint')).toEqual([]);
+    // A map damaged on disk, or a binding with something else beside it, is reported rather than read as no map.
+    const damaged = structuredClone(s);
+    damaged.collections.services.settings.template.nodes[p.id] = { ...node(s, p.id), props: { ...node(s, p.id).props, items: { $entry: 'field.facts', fields: { label: 'name', value: 42 } } } } as InstanceNode;
+    expect(validateState(damaged).some((d) => d.nodeId === p.id && /in a form that cannot be read/.test(d.message))).toBe(true);
+    const extra = structuredClone(s);
+    extra.collections.services.settings.template.nodes[p.id] = { ...node(s, p.id), props: { ...node(s, p.id).props, items: { $entry: 'field.facts', fields: { label: 'name' }, field: 'x' } } } as InstanceNode;
+    expect(validateState(extra).some((d) => d.nodeId === p.id && /together with something else/.test(d.message))).toBe(true);
     // A map on a binding that reads no list field is reported too.
     const stray = structuredClone(s);
     const title = Object.values(stray.collections.services.settings.template.nodes).find((n) => n.kind === 'text')! as unknown as { text: unknown };

@@ -261,7 +261,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       if (from && (from.type !== schema.type || (from.type === 'token' && schema.type === 'token' && from.tokenGroup !== schema.tokenGroup)))
         fail(`"${parent!.name}" passes its ${typeName(from)} property to "${name}". Change both together, or unbind it there first.`);
       // What arrives through the binding must never be empty where the property now requires a value.
-      const source = from ?? bindingSource(state, owner, node, v);
+      const source = from ?? bindingSource(state, owner, node, v, schema);
       const gap = source ? requiredGap(source, schema) : null;
       if (gap) fail(`${label}: ${describeNode(node)} takes “${source!.label}” as “${schema.label}”: ${gap}. Make it required there first, or unbind it.`);
       continue;
