@@ -18,7 +18,8 @@
  * short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { redactSecrets } from '../sources/redact';
@@ -53,6 +54,8 @@ export interface NetlifyAdapterOptions {
   concurrency?: number;
   /** Netlify's function runtime, put in each function's bundle: the one the app ships, unless a test gives another. */
   bootstrap?: () => Promise<NetlifyBootstrap>;
+  /** Whether a custom domain answers over HTTPS (production-address.ts). */
+  probe?: HttpsProbe;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -167,6 +170,7 @@ const MESSAGES = {
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
+  noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.'
 };
 
@@ -229,6 +233,14 @@ const deployOf = (v: unknown): Deploy | null => {
   };
 };
 
+/** Whether Netlify's certificate for a site names `host`, itself or by a wildcard, and has not expired. */
+function certificateCovers(v: unknown, host: string): boolean {
+  if (!isRecord(v) || !Array.isArray(v.domains)) return false;
+  if (typeof v.expires_at === 'string' && Date.parse(v.expires_at) <= Date.now()) return false;
+  const parent = host.slice(host.indexOf('.') + 1);
+  return v.domains.some((d) => typeof d === 'string' && (d.toLowerCase() === host || d.toLowerCase() === `*.${parent}`));
+}
+
 /** States in which Netlify has said which contents it needs. */
 const DIFFED = new Set(['prepared', 'uploading']);
 /** States past uploading: Netlify needs nothing more. */
@@ -254,6 +266,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const cleanupMs = options.cleanupMs ?? 5_000;
   const retryWaitMs = options.retryWaitMs ?? 30_000;
   const concurrency = Math.max(1, options.concurrency ?? 4);
+  const probe = options.probe ?? httpsProbe();
   const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
 
   /**
@@ -409,6 +422,35 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         return { ...who, accounts: shown(teams), sites };
       } catch (e) {
         throw failure(e);
+      }
+    },
+
+    async readProductionUrl(token, target, signal) {
+      let fallback: string | null = null;
+      try {
+        const path = `/sites/${encodeURIComponent(target.siteId)}`;
+        const site = await api(token, path, signal);
+        if (!isRecord(site) || !str(site.name)) throw new HostingError('failed', MESSAGES.noAddress);
+        // The site's own address as Netlify names it (a team may have its own form of it), else the one its name makes.
+        const given = hostName(site.default_domain);
+        const named = given?.endsWith('.netlify.app') ? given : NETLIFY_SITE_NAME_RE.test(site.name as string) ? `${site.name as string}.netlify.app` : null;
+        fallback = named && `https://${named}/`;
+        // The primary domain alone: an alias may only redirect elsewhere, which Netlify does not say.
+        const own = hostName(site.custom_domain);
+        if (!own || own.endsWith('.netlify.app')) return fallback;
+        // `ssl_url` names the domain from the moment it is added: only a certificate naming it says it serves HTTPS,
+        // and Netlify issues one only once the domain's DNS leads to it.
+        let certificate: unknown;
+        try {
+          certificate = await api(token, `${path}/ssl`, signal);
+        } catch (e) {
+          if (e instanceof NetlifyHttpError && e.status === 404) return fallback;
+          throw e;
+        }
+        // The certificate stays when the domain's DNS is taken away, so the name is asked too.
+        return certificateCovers(certificate, own) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
+      } catch (e) {
+        throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e), fallback);
       }
     },
 

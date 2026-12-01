@@ -26,7 +26,8 @@
  * word that it called the deployment off, makes it definite; anything short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { firstServing, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
 export const VERCEL_API = 'https://api.vercel.com';
@@ -61,6 +62,8 @@ export interface VercelAdapterOptions {
   retryWaitMs?: number;
   /** Files uploaded at once. */
   concurrency?: number;
+  /** Whether a custom domain answers over HTTPS yet (production-address.ts). */
+  probe?: HttpsProbe;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -264,6 +267,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   const cleanupMs = options.cleanupMs ?? 5_000;
   const retryWaitMs = options.retryWaitMs ?? 30_000;
   const concurrency = Math.max(1, options.concurrency ?? 6);
+  const probe = options.probe ?? httpsProbe();
 
   /**
    * One request to Vercel's API with `token`, tried again on a refusal for too many requests, a server error or no
@@ -449,6 +453,37 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         return { accounts: reached, sites };
       } catch (e) {
         throw failure(e, token, MESSAGES.teamGone);
+      }
+    },
+
+    async readProductionUrl(token, target, signal) {
+      let fallback: string | null = null;
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const id = encodeURIComponent(target.siteId);
+        const project = await api(token, withScope(`/v9/projects/${id}`, scope), signal);
+        if (!isRecord(project) || !str(project.name)) throw new HostingError('failed', MESSAGES.unreadable);
+        const production = isRecord(project.targets) && isRecord(project.targets.production) && Array.isArray(project.targets.production.alias) ? project.targets.production.alias : [];
+        const own = (names: unknown[]) => names.filter((d): d is string => typeof d === 'string' && d.toLowerCase().endsWith('.vercel.app'));
+        fallback = productionUrl(own(production), project.name as string);
+        const listed = (await pages(token, withScope(`/v9/projects/${id}/domains`, scope), 'domains', signal)).filter(isRecord);
+        // The project's names that serve production: verified, and not a redirect, a branch's or another environment's.
+        const serving = (d: Record<string, unknown>) => d.verified === true && !str(d.redirect) && !str(d.gitBranch) && !str(d.customEnvironmentId);
+        const nameOf = (d: Record<string, unknown>) => (typeof d.name === 'string' && domainUrl(d.name) ? [d.name.toLowerCase()] : []);
+        const live = listed.filter(serving).flatMap(nameOf);
+        const elsewhere = new Set(listed.filter((d) => !serving(d)).flatMap(nameOf));
+        // A project not deployed yet has no production target, only the names it was given.
+        fallback = productionUrl(own(production).filter((d) => !elsewhere.has(d.toLowerCase())), project.name as string) ?? productionUrl(own(live), project.name as string);
+        // Pointed at Vercel, and, since whether a certificate is issued yet shows only by asking the name, answering.
+        const serves = async (name: string) => {
+          const config = await api(token, withScope(`/v6/domains/${encodeURIComponent(name)}/config?projectIdOrName=${id}`, scope), signal);
+          if (!isRecord(config) || typeof config.misconfigured !== 'boolean') throw new HostingError('failed', MESSAGES.unreadable);
+          return !config.misconfigured && probe(name, signal);
+        };
+        const custom = await firstServing(live.filter((d) => !d.endsWith('.vercel.app')), serves, signal);
+        return custom ? domainUrl(custom) : fallback;
+      } catch (e) {
+        throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e, token), fallback);
       }
     },
 

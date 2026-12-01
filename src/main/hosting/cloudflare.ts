@@ -24,7 +24,8 @@
  */
 import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
   assetKey,
@@ -109,6 +110,17 @@ const deploymentOf = (v: unknown): PagesDeployment | null => {
   };
 };
 
+/**
+ * A Pages custom domain that serves the site: `active`, with neither its ownership check nor its certificate check
+ * said to be anything else. One still initializing or pending, blocked, in error or deactivated is none.
+ */
+const activeDomain = (v: unknown): string | null => {
+  if (!isObject(v) || v.status !== 'active') return null;
+  if ([v.verification_data, v.validation_data].some((d) => isObject(d) && typeof d.status === 'string' && d.status !== 'active')) return null;
+  const name = hostName(v.name);
+  return name && !name.endsWith('.pages.dev') ? name : null;
+};
+
 /** When an upload token stops being accepted (ms since 1970), or null when it does not say. */
 function jwtExpiry(jwt: string): number | null {
   try {
@@ -126,7 +138,7 @@ function jwtExpiry(jwt: string): number | null {
 export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingProviderAdapter {
   const api = cloudflareClient(opts);
   const { call, retried, listAll, accountPath, accounts, sleep, now } = api;
-  const workers = cloudflareWorkers(api);
+  const workers = cloudflareWorkers(api, opts.probe ?? httpsProbe());
 
   const projectPath = (accountId: string, name: string) => {
     if (!PAGES_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
@@ -195,6 +207,33 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!reached.length) throw new HostingError('auth-rejected', NEEDS_EITHER);
     return reached;
   }
+
+  /**
+   * Where a Pages project is served: a custom domain Cloudflare says is active (verified, with its certificate), else
+   * its pages.dev subdomain.
+   */
+  async function pagesAddress(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
+    const path = projectPath(target.accountId, target.siteId);
+    let hostUrl: string | null = null;
+    try {
+      const project = projectOf((await retried<unknown>(path, { auth: token, signal })).result);
+      if (!project || project.name !== target.siteId) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+      hostUrl = siteUrl(project.subdomain);
+      // Answered in one page: a project has at most a few hundred domains, and this list takes no paging.
+      const domains = (await retried<unknown>(`${path}/domains`, { auth: token, signal })).result;
+      if (!Array.isArray(domains)) throw new HostingError('failed', 'Cloudflare’s list of the project’s domains could not be read. Try again.');
+      const own = byLength(domains.flatMap((d) => activeDomain(d) ?? []));
+      return own.length ? siteUrl(own[0]) : hostUrl;
+    } catch (e) {
+      throw new UnconfirmedAddressError(hostingErrorOf(e, 'read the Pages project’s address', 'Cloudflare has no such Pages project in this account. Choose its site again.'), hostUrl);
+    }
+  }
+
+  const readProductionUrl = async (token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> => {
+    if (target.kind === 'worker') return workers.productionAddress(token, target, signal);
+    if (target.kind !== 'pages') throw new HostingError('unsupported-target', 'Cloudflare serves a site from a Pages project or a Worker.');
+    return pagesAddress(token, target, signal);
+  };
 
   const siteOf = (accountId: string, p: PagesProject): HostingSite => ({ id: p.name, name: p.name, accountId, kind: 'pages', url: siteUrl(p.subdomain) });
 
@@ -452,6 +491,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     createSite,
     deployFiles,
     deployServer: workers.deployServer,
+    readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv
   };
