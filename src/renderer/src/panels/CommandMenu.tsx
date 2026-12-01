@@ -471,6 +471,7 @@ export function CommandMenu() {
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     if (c.id === `panel:${leftTab}`) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
+    if (c.id === 'newpage' && readOnly) return 'Read-only';
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
     return undefined;
   };

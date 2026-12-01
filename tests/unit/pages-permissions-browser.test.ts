@@ -1,0 +1,327 @@
+/**
+ * What Pages offers each person (#2723), in a real browser: the owner everything; a live session's collaborator what the
+ * host takes from them; a viewer, a copy editor, a collaborator whose editing is paused and anyone with a read-only
+ * project only browsing, by pointer, keyboard, menu or event.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { checkEditBatch } from '@shared/live/capabilities';
+import { remoteReadOnly, type AdmittedRemote } from '../../src/renderer/src/lib/remote-snapshot';
+import type { LiveProjectSnapshot } from '@shared/live/snapshot';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://pages-permissions.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PagesPanel } from ${renderer('panels/PagesPanel')};`,
+  `import { FirstSteps } from ${renderer('panels/FirstSteps')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  'const state = window.__project;',
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, remote: window.__remote, snapshot: { state, dir: window.__remote.joinId ? '' : '/sites/one', revision: 1, workspaceKey: window.__remote.joinId ? 'remote:' + window.__remote.joinId : 'w1', readOnly: window.__readOnly, conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: 280, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(FirstSteps), h(PagesPanel)))));",
+  'window.store = useStore;'
+].join('\n');
+
+/** The preload bridge: every call answers nothing and is recorded; an edit is answered as made. */
+const BRIDGE = `
+  window.edits = [];
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path !== 'project.apply') return any('');
+      window.edits.push(args[0].operations);
+      return Promise.resolve({ ok: true, revision: 2, results: [{}] });
+    }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'pages-permissions', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
+  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+}
+
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+const starter = createStarterState('business', 'Harbour Lane Studio', false);
+/** Enough pages for Find, with one inside another to fold. */
+const extra: EditOperation[] = [
+  { type: 'page.create', title: 'Design', route: `${starter.pages[starter.site.pageOrder[1]].route}design/`, starter: 'empty', afterPageId: starter.site.pageOrder[1] },
+  ...Array.from({ length: 6 }, (_, i): EditOperation => ({ type: 'page.create', title: `Extra ${i + 1}`, route: `/extra-${i + 1}/`, starter: 'empty' })),
+  { type: 'page.create', title: 'Unfinished', route: '/unfinished/', starter: 'empty', draft: true }
+];
+const state = applyOperations(starter, extra).state;
+const [home, second] = state.site.pageOrder;
+const third = starter.site.pageOrder[2];
+const draftPage = state.site.pageOrder.find((id) => state.pages[id].title === 'Unfinished')!;
+
+interface Who {
+  remote: Record<string, unknown>;
+  readOnly: ReturnType<typeof remoteReadOnly>;
+}
+const idle = { phase: 'idle', ended: null };
+/** A guest as the editor holds one: its snapshot says what the live session's own rule says of its role. */
+const guest = (role: 'viewer' | 'collaborator' | 'copy-editor', aiBusy = false): Who => {
+  const remote = { phase: 'admitted', joinId: 'join-1', role, projectName: 'Harbour', participants: [], hostConnected: true };
+  return { remote, readOnly: remoteReadOnly(remote as unknown as AdmittedRemote, { readOnly: false, aiBusy, copyEditable: {} } as unknown as LiveProjectSnapshot) };
+};
+const held = (reason: string) => ({ reason, canUnlock: false });
+const OWNER: Who = { remote: idle, readOnly: null };
+const COLLABORATOR = guest('collaborator');
+const BROWSERS: Array<[string, Who]> = [
+  ['a read-only project', { remote: idle, readOnly: held('This project is read-only.') }],
+  ['a viewer', guest('viewer')],
+  ['a copy editor', guest('copy-editor')],
+  ['a paused collaborator', guest('collaborator', true)]
+];
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const row = (p: Page, id: string) => p.locator(`.pages-list [data-page="${id}"]`);
+const addButton = (p: Page) => p.locator('.pages-head-add');
+const renameField = (p: Page) => p.locator('.pages-rename');
+const form = (p: Page) => p.locator('#pages-add-form');
+const edits = (p: Page) => p.evaluate<unknown[][]>('window.edits');
+const addEvent = (p: Page) => p.evaluate("window.dispatchEvent(new Event('builder-add-page'))");
+const setReadOnly = (p: Page, readOnly: Who['readOnly']) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${json(readOnly)} } }))`);
+const openMenu = async (p: Page, id: string) => {
+  await row(p, id).click({ button: 'right' });
+  await p.getByRole('menu').waitFor();
+};
+/** The labels of the open row menu's items, without their hints and shortcuts. */
+const menuItems = async (p: Page, id: string) => {
+  await openMenu(p, id);
+  const labels = await p.getByRole('menuitem').allTextContents();
+  await p.keyboard.press('Escape');
+  await p.getByRole('menu').waitFor({ state: 'detached' });
+  return labels;
+};
+const frames = (p: Page) => p.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+/** Whether the host takes every batch sent from a collaborator. */
+const taken = (batches: unknown[][]) => batches.map((operations) => checkEditBatch('collaborator', { operations }).ok);
+const drag = (p: Page, from: string, to: string) =>
+  p.evaluate(`(() => {
+    window.drag ??= new DataTransfer();
+    const from = document.querySelector('[data-page="${from}"]');
+    const to = document.querySelector('[data-page="${to}"]');
+    const clientY = to.getBoundingClientRect().top + 1;
+    for (const type of ['dragover', 'drop']) to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: window.drag, clientY }));
+  })()`);
+const startDrag = async (p: Page, id: string) => {
+  await p.evaluate(`window.drag = new DataTransfer(); document.querySelector('[data-page="${id}"]').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: window.drag }))`);
+  await p.locator('.page-row.dragging').first().waitFor();
+};
+const EDITS = ['Edit with AI', 'Rename', 'Add page inside', 'Duplicate', 'Make home page', 'Publish page', 'Make draft', 'Move up', 'Move down', 'Delete page'];
+const offered = (labels: string[]) => EDITS.filter((e) => labels.some((l) => l.startsWith(e)));
+
+describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+
+  beforeAll(async () => {
+    [built] = await Promise.all([bundle(), chromium.launch({ headless: true }).then((b) => (browser = b))]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  async function withPanel(who: Who, run: (page: Page) => Promise<void>) {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__remote = ${json(who.remote)}; window.__readOnly = ${json(who.readOnly)};</script><script src="/app.js"></script>`
+      });
+    });
+    try {
+      await page.goto(`${SITE}/`);
+      await row(page, home).waitFor();
+      await run(page);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  it('offers the owner every edit', () =>
+    withPanel(OWNER, async (page) => {
+      expect(await addButton(page).count()).toBe(1);
+      expect(offered(await menuItems(page, second))).toEqual(EDITS.filter((e) => e !== 'Publish page'));
+      expect(await row(page, second).getAttribute('draggable')).toBe('true');
+      expect(await menuItems(page, draftPage)).toEqual(expect.arrayContaining([expect.stringMatching(/^Publish page/)]));
+      await row(page, second).press('F2');
+      expect(await renameField(page).count()).toBe(1);
+      await page.keyboard.press('Escape');
+      await row(page, third).dblclick();
+      await renameField(page).waitFor();
+      await page.keyboard.press('Escape');
+      await addEvent(page);
+      await form(page).waitFor();
+    }));
+
+  it('offers a collaborator what the host takes from them, never publishing or drafts', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      expect(await addButton(page).count()).toBe(1);
+      // Edit with AI waits for the host to allow it.
+      const labels = await menuItems(page, second);
+      expect(offered(labels)).toEqual(['Rename', 'Add page inside', 'Duplicate', 'Make home page', 'Move up', 'Move down', 'Delete page']);
+      expect(labels.some((l) => l.startsWith('Duplicate as draft'))).toBe(false);
+      await page.evaluate("window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })");
+      expect(offered(await menuItems(page, second))).toContain('Edit with AI');
+      await openMenu(page, second);
+      await page.getByRole('menuitem', { name: /^Duplicate/ }).click();
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+      await addEvent(page);
+      await page.getByRole('textbox', { name: 'New page title' }).fill('Journal');
+      await form(page).getByRole('button', { name: 'Add page', exact: true }).click();
+      await expect.poll(async () => (await edits(page)).length).toBe(2);
+      expect(taken(await edits(page))).toEqual([true, true]);
+    }));
+
+  it('closes an open row menu when what it offers changes', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      const closed = () => page.getByRole('menu').waitFor({ state: 'detached' });
+      await openMenu(page, second);
+      await page.evaluate("window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })");
+      await closed();
+      await openMenu(page, second);
+      await page.evaluate("window.store.setState((s) => ({ remote: { ...s.remote, role: 'viewer' } }))");
+      await closed();
+    }));
+
+  it('holds the checklist’s Add a page over a read-only project only', () =>
+    withPanel(OWNER, async (page) => {
+      await page.evaluate("window.store.setState({ firstSteps: { start: { name: 'Harbour', themeId: '', colors: '', colorIds: [], pages: [], headings: [] } } })");
+      const step = page.locator('.gs-step', { hasText: 'Add a page' });
+      expect(await step.isEnabled()).toBe(true);
+      await setReadOnly(page, held('Read-only.'));
+      await expect.poll(() => step.isDisabled()).toBe(true);
+    }));
+
+  it('offers a collaborator the header menu’s one-off match, not the site setting', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      await row(page, third).press(`${MOD}+Shift+ArrowUp`);
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+      expect(taken(await edits(page))).toEqual([true]);
+      const [op] = (await edits(page))[0] as Array<{ pageIds: string[] }>;
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(op.pageIds)} } } } }))`);
+      await page.getByRole('button', { name: 'Match header menu' }).waitFor();
+      expect(await page.getByRole('button', { name: 'Always follow page order' }).count()).toBe(0);
+      await page.getByRole('button', { name: 'Match header menu' }).click();
+      await expect.poll(async () => (await edits(page)).length).toBe(2);
+      expect(taken(await edits(page))).toEqual([true, true]);
+      await setReadOnly(page, held('Paused.'));
+      await expect.poll(() => page.locator('.pages-order-note').count()).toBe(0);
+    }));
+
+  it.each(BROWSERS)('lets %s browse, open, find and fold, and offers no edit', (_, who) =>
+    withPanel(who, async (page) => {
+      expect(await addButton(page).count()).toBe(0);
+      expect(offered(await menuItems(page, second))).toEqual([]);
+      expect(await menuItems(page, second)).toContain('Page settings');
+      expect(await row(page, second).getAttribute('draggable')).toBe('false');
+      expect(await row(page, second).getAttribute('aria-keyshortcuts')).not.toContain('F2');
+      expect(offered(await menuItems(page, draftPage))).toEqual([]);
+      await row(page, second).press('F2');
+      await frames(page);
+      expect(await renameField(page).count()).toBe(0);
+      await row(page, third).press(`${MOD}+Shift+ArrowUp`);
+      await addEvent(page);
+      await frames(page);
+      expect(await form(page).count()).toBe(0);
+      // A double click opens the page rather than renaming it.
+      await row(page, third).dblclick();
+      await expect.poll(() => row(page, third).getAttribute('aria-selected')).toBe('true');
+      expect(await renameField(page).count()).toBe(0);
+      expect(await form(page).count()).toBe(0);
+      // A parent folds and unfolds, and a find that matches nothing offers no page to add.
+      const fold = page.locator('.pages-list .page-fold').first();
+      await fold.click();
+      expect(await fold.getAttribute('aria-expanded')).toBe('false');
+      await fold.click();
+      await expect.poll(() => fold.getAttribute('aria-expanded')).toBe('true');
+      const find = page.getByRole('textbox', { name: 'Find a page by title or address' });
+      await find.fill('Unfinished');
+      await expect.poll(() => page.locator('.pages-list [data-page]').count()).toBe(1);
+      await find.fill('zzz nothing');
+      await page.locator('.pages-empty').waitFor();
+      expect(await page.locator('.pages-empty button').count()).toBe(0);
+      expect(await edits(page)).toEqual([]);
+    }));
+
+  it('drops nothing from a drag that editing paused during, even once it resumes', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      await startDrag(page, third);
+      await setReadOnly(page, held('Paused.'));
+      await page.locator('.page-row.dragging').waitFor({ state: 'detached' });
+      await drag(page, third, second);
+      await setReadOnly(page, null);
+      await frames(page);
+      await drag(page, third, second);
+      await frames(page);
+      expect(await edits(page)).toEqual([]);
+      // The same gesture with nothing in its way does move the page.
+      await startDrag(page, third);
+      await drag(page, third, second);
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+    }));
+
+  it('closes an open row menu and an empty form when editing pauses', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      await addButton(page).click();
+      await form(page).waitFor();
+      await setReadOnly(page, held('Paused.'));
+      await form(page).waitFor({ state: 'detached' });
+      await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('role')")).toBe('treeitem');
+      await setReadOnly(page, null);
+      await openMenu(page, second);
+      await setReadOnly(page, held('Paused.'));
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+    }));
+
+  it('keeps a typed new page while editing is paused, to add once it resumes', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      await addButton(page).click();
+      const title = page.getByRole('textbox', { name: 'New page title' });
+      await title.fill('Journal');
+      await setReadOnly(page, held('The host’s AI is making changes.'));
+      const add = form(page).getByRole('button', { name: 'Add page', exact: true });
+      await expect.poll(() => add.isDisabled()).toBe(true);
+      expect(await title.getAttribute('readonly')).not.toBeNull();
+      expect(await form(page).textContent()).toContain('The host’s AI is making changes.');
+      await title.press('Enter');
+      expect(await edits(page)).toEqual([]);
+      await setReadOnly(page, null);
+      expect(await title.inputValue()).toBe('Journal');
+      await add.click();
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+    }));
+});
