@@ -3091,6 +3091,14 @@ describe('page scope (#513)', () => {
     // The open page named before a slash is named.
     expect(singlePageChoice(state, onHome, 'Update Home/Contact with the new phone number')).toBeNull();
     expect(singlePageChoice(state, onHome, 'Update Home/hero and fix the Contact page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Contact/Home')).toBeNull();
+    // From the review of #2905: a second action, a shared part named plainly, an address however written.
+    expect(singlePageChoice(state, onHome, 'Add a map to Contact and create an Appeal page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add Contact to the menu')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the footer and fix Contact')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the Committee & Contact pages')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to route:/appeal/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to /appeal_final/')).toBeNull();
     // A request for one other page still gets it.
     expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Add a map to the Contact page')?.pageId).toBe(contact.id);
@@ -3100,6 +3108,10 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, onHome, 'Add a dinner menu to Contact')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Hide the header on the Contact page')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Change the Contact heading to “Helpful pages”')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Make the Contact page easier to scan')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add an FAQ for the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Point the button to /contact/?from=/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate-about/')?.pageId).toBe(contact.id);
   });
 
   it('refuses a request whose scope does not match what it carries', async () => {

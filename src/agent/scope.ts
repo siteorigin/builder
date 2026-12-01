@@ -13,7 +13,7 @@ import { entryLabel, entryNoun, entryNounLower, keptPublishedAddresses, POSTS_CO
 import type { EditOperation, OperationType } from '@shared/ops';
 import { allTrees, displayName, enclosingRepeatProp, findParent, getTree, instancesOf, itemLinkPairs, settledRoot, subtreeIds } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { normalizeRoute, validateRoute } from '@shared/routes';
+import { normalizeRoute } from '@shared/routes';
 import { repeatedPartList } from '@shared/item-styles';
 import { bindingSites } from '@engine/schema';
 import { sourceHash, walkOperations } from '@engine/apply';
@@ -1127,16 +1127,20 @@ const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** An external link, whose path names no page of this site. */
 const EXTERNAL_URL = /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>()]+/giu;
 /** An address as written in a request: from a slash that does not continue a word, an address or a link. */
-const ADDRESS = /(?<![\p{L}\p{N}\p{M}_/.:-])\/[\p{L}\p{N}\p{M}_%/-]*/gu;
+const ADDRESS = /(?<![\p{L}\p{N}\p{M}_/.=?&#-])\/[\p{L}\p{N}\p{M}_%/-]*/gu;
 /** Words between a creating verb and “page” that place something on a page rather than make one. */
-const ON_A_PAGE = /\b(?:to|on|onto|in|into|inside|within|at|from)\b/iu;
+const ON_A_PAGE = /\b(?:to|on|onto|in|into|inside|within|at|from|for)\b/iu;
 /**
  * A request that reaches beyond any one existing page (#2905): it makes a page (“Create an Appeal page”, “a new page”,
  * “its own page”), changes the navigation, the shared header or footer or the whole site, or names several pages.
  */
 function beyondOnePage(text: string): boolean {
-  for (const m of text.matchAll(/\b(?:create|add|make|build|set\s+up|start|publish|draft)\b([^.;!?\n]{0,80}?)\bpages?\b/giu)) {
-    if (!ON_A_PAGE.test(m[1])) return true;
+  // Each action on its own: “Add a map to Contact and create an Appeal page” still makes a page. “The” page is one
+  // that is there already.
+  for (const clause of text.split(/[.;!?\n,]|\b(?:and|then|also)\b/iu)) {
+    for (const m of clause.matchAll(/\b(?:create|add|make|build|set\s+up|start|publish|draft)\b(?!\s+the\b)(.{0,80}?)\bpages?\b/giu)) {
+      if (!ON_A_PAGE.test(m[1])) return true;
+    }
   }
   return [
     /\bnew\s+pages?\b/iu,
@@ -1145,8 +1149,9 @@ function beyondOnePage(text: string): boolean {
     /\b(?:main|site|top|navigation|header|footer)\s+menu\b/iu,
     /\bshared\s+(?:header|footer)\b/iu,
     /\b(?:in|to|into|from|on)\s+the\s+(?:site['’]?s?\s+)?(?:header|footer)\b/iu,
+    /\bthe\s+(?:site['’]?s?\s+|shared\s+|main\s+)?(?:footer|menu)\b/iu,
     /\b(?:both|these|those|several|other|multiple)\s+pages\b/iu,
-    /\b(?:and|&)\s+[^.;!?\n]{1,40}?\s+pages\b/iu
+    /(?:\band\b|&)\s*[^.;!?\n]{1,40}?\s+pages\b/iu
   ].some((re) => re.test(text));
 }
 
@@ -1179,20 +1184,20 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
     const after = text.slice(m.index + m[0].length);
     if (/^\.[\p{L}\p{N}]/u.test(after)) continue;
     const route = normalizeRoute(m[0]);
-    if (route === '/' || validateRoute(route)) continue;
+    if (route === '/') continue;
     const id = byRoute.get(route);
     if (!id) return null;
     ids.add(id);
   }
-  // A title inside an address (/team/about/) is that address, not the page.
-  text = text.replace(ADDRESS, ' ');
+  // A title inside an address (/team/about/) is that address, not the page. A slash alone (“Rates / Fees”) is no address.
+  text = text.replace(ADDRESS, (a) => (a.length > 1 ? ' ' : a));
   if (beyondOnePage(text)) return null;
   for (const id of state.site.pageOrder) {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     if (!page) continue;
     const title = typeof page.title === 'string' ? page.title.trim() : '';
-    // A title before a slash is still named: “Home/navigation” names Home.
-    if (title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}/])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(text)) ids.add(id);
+    // A title beside a slash is still named: “Home/navigation” names Home, “About/Home” both.
+    if (title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(text)) ids.add(id);
   }
   if (ids.size !== 1) return null;
   const [pageId] = ids;
