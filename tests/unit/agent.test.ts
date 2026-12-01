@@ -1843,7 +1843,8 @@ describe('read-only questions (#203)', () => {
     const questions = [
       'Explain whether importing another WordPress export updates existing content or creates new items in this build. Do not import or edit anything.',
       'Will a second Markdown import overwrite my edits?',
-      'If I re-import my blog, do I get duplicates?'
+      'If I re-import my blog, do I get duplicates?',
+      'If I import the same folder again, will it duplicate my entries?'
     ];
     for (const text of questions) {
       const { run, adapter } = await setup([() => finish('Answered.')]);
@@ -1855,6 +1856,11 @@ describe('read-only questions (#203)', () => {
       expect(system, text).toMatch(/Update them from the export \(from the folder, for Markdown\)/);
       expect(system, text).toMatch(/Nothing is imported until the author confirms the review, and one Undo takes the whole import back/);
       expect(system, text).toMatch(/never item by item/);
+      expect(system, text).toMatch(/never merges the author's edits with the source's/);
+      expect(system, text).toMatch(/a WordPress post \(or page\) by its site and post ID, a Markdown post by its file's place in the same folder/);
+      expect(system, text).toMatch(/sections the author added to a page stay/);
+      expect(system, text).toMatch(/a copy of the folder in another place comes in as new/);
+      expect(system, text).toMatch(/Asked how importing works, answer it: open the import only when the author asks to import/);
     }
     const { run, adapter } = await setup([() => finish('Monday to Friday.')]);
     await run('What are the studio hours?', { mode: 'ask' });

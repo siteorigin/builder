@@ -58,7 +58,7 @@ const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles
 export const asksToImportPosts = (text: string): boolean => IMPORT_POSTS.test(text);
 /** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
 const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
-const POSTS_WORD = String.raw`\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b`;
+const POSTS_WORD = String.raw`\b(?:posts?|blog|articles?|wordpress|markdown|wxr|exports?|folders?)\b`;
 const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_WORD}|${POSTS_WORD}[^.?!\n]{0,60}?${IMPORT_WORD}`, 'iu');
 /**
  * Whether a request is about importing posts from a WordPress export or a folder of Markdown posts at all, a question
