@@ -3090,12 +3090,16 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, onHome, 'Update the Committee and Contact pages')).toBeNull();
     // The open page named before a slash is named.
     expect(singlePageChoice(state, onHome, 'Update Home/Contact with the new phone number')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Home/hero and fix the Contact page')).toBeNull();
     // A request for one other page still gets it.
     expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Add a map to the Contact page')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Add an FAQ to the Contact page')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Create a booking form on /contact/')?.pageId).toBe(contact.id);
     expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add a dinner menu to Contact')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Hide the header on the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Change the Contact heading to “Helpful pages”')?.pageId).toBe(contact.id);
   });
 
   it('refuses a request whose scope does not match what it carries', async () => {
