@@ -417,6 +417,104 @@ describe('heading outline', () => {
   });
 });
 
+describe('a release section’s item titles under its heading (#2884)', () => {
+  /** The release's card, list and plan sections, each with two items and the words of the titles its markup makes headings. */
+  const SECTIONS: Array<{ componentId: string; props: Record<string, unknown>; titles: string[] }> = [
+    { componentId: 'features.grid', props: { items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    {
+      componentId: 'features.bento',
+      props: { featured: { title: 'Studio', description: 'Ours.' }, items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] },
+      titles: ['Studio', 'Circle', 'Square']
+    },
+    { componentId: 'features.alternating', props: { items: [{ id: 'a', title: 'Circle', text: 'Round.' }, { id: 'b', title: 'Square', text: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    // Only the first tab's panel shows until another is chosen.
+    { componentId: 'tabs.showcase', props: { tabs: [{ id: 'a', label: 'One', heading: 'Circle', copy: '' }, { id: 'b', label: 'Two', heading: 'Square', copy: '' }] }, titles: ['Circle'] },
+    { componentId: 'content.steps', props: { steps: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    // A name with a profile to go to is a link inside the heading every name has.
+    { componentId: 'team.grid', props: { people: [{ id: 'a', name: 'Circle', role: 'Lead' }, { id: 'b', name: 'Square', role: 'Lead', link: { type: 'url', target: 'https://example.com/square' } }] }, titles: ['Circle', 'Square'] },
+    { componentId: 'pricing.plans', props: { plans: [{ id: 'a', name: 'Circle' }, { id: 'b', name: 'Square' }] }, titles: ['Circle', 'Square'] },
+    { componentId: 'pricing.toggle', props: { plans: [{ id: 'a', name: 'Circle' }, { id: 'b', name: 'Square' }] }, titles: ['Circle', 'Square'] }
+  ];
+
+  /** The About page holding only `sections`, placed in turn. */
+  const pageWith = (...sections: Array<{ componentId: string; props: Record<string, unknown> }>) => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, []);
+    const r = applyOperations(
+      s,
+      sections.map(({ componentId, props }) => ({ type: 'node.insert' as const, owner: { kind: 'page' as const, id: about.id }, componentId, props }))
+    ).state;
+    return { s: r, pageId: about.id };
+  };
+
+  it('opens a page with a Services grid at Heading 1 and its cards at Heading 2, with no skipped level', async () => {
+    const { s, pageId } = pageWith({ componentId: 'features.grid', props: { heading: 'Shapes', headingLevel: 'h1', items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }, { id: 'c', title: 'Triangle', description: 'Sharp.' }] } });
+    expect(rows(s, pageId)).toEqual([
+      [1, 'Shapes'],
+      [2, 'Circle'],
+      [2, 'Square'],
+      [2, 'Triangle']
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+    // The exported page renders the same levels, the cards keeping their own look.
+    const html = (await serverHtml(generateProject(s), 'heading-outline-', 'src/routes/about/+page.svelte')).replace(/<!--[\s\S]*?-->/g, '');
+    expect([...html.matchAll(/<(h[1-6])\b[^>]*>([^<]*)<\/h[1-6]>/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['h1', 'Shapes'],
+      ['h2', 'Circle'],
+      ['h2', 'Square'],
+      ['h2', 'Triangle']
+    ]);
+    expect(html).toMatch(/<h2 class="[^"]*\bfeatures__title\b[^"]*"[^>]*>Circle<\/h2>/);
+  });
+
+  it.each(SECTIONS)('puts $componentId’s titles one level below its heading, at Heading 6 at most', ({ componentId, props, titles }) => {
+    for (const [chosen, section, item] of [
+      [undefined, 2, 3],
+      ['h1', 1, 2],
+      ['h3', 3, 4],
+      ['h5', 5, 6],
+      ['h6', 6, 6]
+    ] as const) {
+      const { s, pageId } = pageWith({ componentId, props: { ...props, heading: 'Shapes', ...(chosen ? { headingLevel: chosen } : {}) } });
+      expect(rows(s, pageId), `${componentId} at ${chosen ?? 'its default'}`).toEqual([[section, 'Shapes'], ...titles.map((t) => [item, t])]);
+    }
+  });
+
+  it('follows each placement’s own level, and a heading left empty', () => {
+    const items = [{ id: 'a', title: 'Circle', description: 'Round.' }];
+    const { s, pageId } = pageWith(
+      { componentId: 'features.grid', props: { heading: '', headingLevel: 'h1', items } },
+      { componentId: 'features.grid', props: { heading: 'More', headingLevel: 'h3', items: [{ id: 'b', title: 'Square', description: 'Even.' }] } }
+    );
+    // The first grid's heading has no words, so nothing renders for it; its cards still sit below the level it chooses.
+    expect(rows(s, pageId)).toEqual([
+      [2, 'Circle'],
+      [3, 'More'],
+      [4, 'Square']
+    ]);
+  });
+
+  it('changes the titles with the section’s level, and offers no level of their own to change', () => {
+    const { s, pageId } = pageWith({ componentId: 'features.grid', props: { heading: 'Shapes', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } });
+    const [heading, card] = own(s, pageId);
+    // The card's title is selected for that card, but its level is the section's: only the section's heading sets it.
+    expect(card).toMatchObject({ level: 3, text: 'Circle', partId: 'cardTitle', itemPath: ['a'] });
+    expect(card.levelSource).toBeUndefined();
+    expect(headingLevelOps(card, 2)).toBeNull();
+    const raised = applyOperations(s, headingLevelOps(heading, 1)!).state;
+    expect(rows(raised, pageId)).toEqual([
+      [1, 'Shapes'],
+      [2, 'Circle']
+    ]);
+  });
+
+  it('leaves out the step titles a tour shows as buttons, whatever its level', () => {
+    const { s, pageId } = pageWith({ componentId: 'content.steps-media', props: { heading: 'Shapes', headingLevel: 'h1', steps: [{ id: 'a', title: 'Circle', description: 'Round.' }] } });
+    expect(rows(s, pageId)).toEqual([[1, 'Shapes']]);
+  });
+});
+
 describe('headings as the generated site renders them', () => {
   it('reads a level a design hands on the way the nested heading renders it, and offers only levels it can render', () => {
     const s = fresh();

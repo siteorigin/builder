@@ -41,7 +41,7 @@ import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-sty
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
-import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
 
@@ -4112,6 +4112,9 @@ const hiddenEverywhere = (...layers: Array<ResponsiveStyles | undefined>) => {
 
 /** The tag a text node renders, as the generator decides it: a bound tag's value when it is one of its choice's text tags, else the choice's default. */
 function renderedTag(n: GraphNode & { kind: 'text' }, scope: Scope, def: ComponentDefinition | undefined): { tag: string; levels?: number[] } {
+  // An item's title in a shipped section's design: one level below the heading its placement chooses.
+  const item = itemHeadingTag(n, scope.props);
+  if (item) return { tag: item };
   if (!isBinding(n.tag)) return { tag: TEXT_TAG_SET.has(n.tag) ? n.tag : 'p' };
   const b = n.tag;
   const schema = '$prop' in b ? (def ? propBindingSchema(def.properties, b) : undefined) : '$item' in b ? scope.fields?.[b.$item] : undefined;
@@ -4180,6 +4183,24 @@ function mayShowHeadings(tree: NodeTree, n: GraphNode, seen = new Set<string>())
   return kids.some((id) => Object.hasOwn(tree.nodes, id) && mayShowHeadings(tree, tree.nodes[id], seen));
 }
 
+/** Where a heading of the outline is selected and its words edited from: the node it is, and its part and item in a design. */
+function located(owner: OwnerRef, n: GraphNode, scope: Scope, reportId: string, inDef: boolean, def: ComponentDefinition | undefined, outlined: boolean) {
+  const where: Pick<OutlineHeading, 'owner' | 'nodeId' | 'defNodeId' | 'itemPath' | 'direct' | 'instancePath' | 'partId'> = { owner, nodeId: reportId };
+  if (inDef) {
+    where.defNodeId = n.id;
+    where.direct = !!scope.placement;
+    if (scope.placement && scope.path?.length) where.itemPath = scope.path;
+    // A heading in a component inside the placed one is selected through the placements between, when no list
+    // item is on the way (those are named by the item, not by the path).
+    const trail = (scope.trail ?? '').split('/').filter(Boolean);
+    // A shipped section's code has none of the design's nodes to select: its placement is selected instead.
+    if (!outlined && !scope.placement && trail.length > 1 && !trail.some((t) => t.includes('[')) && !scope.path?.length) where.instancePath = trail;
+    const partId = def && (outlined ? enclosingPart(def, n.id) : Object.entries(def.parts).find(([, part]) => part.nodeId === n.id)?.[0]);
+    if (partId) where.partId = partId;
+  }
+  return where;
+}
+
 /** The headings `trees` render in turn, as collectHeadings reads them, and whether code among them shows headings that cannot be read. */
 function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean; breaks: number[] } {
   const out: OutlineHeading[] = [];
@@ -4237,24 +4258,20 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           if (f) conditions.add(fieldKey(owner, reportId, f));
         }
       },
+      // A team member's name with a profile to go to: a link inside the heading the markup gives every name.
+      link: (n, scope, reportId, inDef, _ownId, def) => {
+        const tag = hidden ? undefined : itemHeadingTag(n, scope.props);
+        const level = tag ? levelOf(tag) : 0;
+        const label = level ? evaluate(n.label, scope) : undefined;
+        if (!level || (typeof label !== 'string' && typeof label !== 'number')) return;
+        add({ level, text: String(label).replace(/\s+/g, ' ').trim(), ...located(owner, n, scope, reportId, inDef, def, true) }, scope);
+      },
       text: (n, scope, reportId, inDef, def) => {
         if (hidden) return;
         // The design read for a shipped section, not the definition itself: its markup is what the page shows.
         const outlined = !!def && state.components[def.id] !== def;
         if (outlined && headingInMarkdownOnly(def.componentId, n.id)) return;
-        const where: Pick<OutlineHeading, 'owner' | 'nodeId' | 'defNodeId' | 'itemPath' | 'direct' | 'instancePath' | 'partId'> = { owner, nodeId: reportId };
-        if (inDef) {
-          where.defNodeId = n.id;
-          where.direct = !!scope.placement;
-          if (scope.placement && scope.path?.length) where.itemPath = scope.path;
-          // A heading in a component inside the placed one is selected through the placements between, when no list
-          // item is on the way (those are named by the item, not by the path).
-          const trail = (scope.trail ?? '').split('/').filter(Boolean);
-          // A shipped section's code has none of the design's nodes to select: its placement is selected instead.
-          if (!outlined && !scope.placement && trail.length > 1 && !trail.some((t) => t.includes('[')) && !scope.path?.length) where.instancePath = trail;
-          const partId = def && (outlined ? enclosingPart(def, n.id) : Object.entries(def.parts).find(([, part]) => part.nodeId === n.id)?.[0]);
-          if (partId) where.partId = partId;
-        }
+        const where = located(owner, n, scope, reportId, inDef, def, outlined);
         if (n.rich) {
           const v = evaluate(n.text, scope);
           if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
