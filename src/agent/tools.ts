@@ -778,6 +778,25 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
     });
 }
 
+/**
+ * Tools made from the project as it is now that a step of the run can change, add or take away (#2072): the page tool
+ * types each component and collection the site has, the brand tool its fonts; a collection's index and terms tools
+ * come with the first collection, the source tools with a source, and the theme update tool while an update applies.
+ * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
+ * collection ID, and a run offered none of them cannot make a collection.
+ */
+const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
+
+/**
+ * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the
+ * tools that stay as they are first, in their own order, then those made from the project now, in theirs. A provider
+ * caches the first ones apart (anthropic.ts), and reads them back when a new component or font changes the rest.
+ */
+export function wireOrder(tools: ToolDefinition[]): { tools: ToolDefinition[]; stableTools: number } {
+  const stable = tools.filter((t) => !LIVE_TOOLS.has(t.name));
+  return stable.length === tools.length ? { tools, stableTools: tools.length } : { tools: [...stable, ...tools.filter((t) => LIVE_TOOLS.has(t.name))], stableTools: stable.length };
+}
+
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'replace_site_text']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_pages', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];

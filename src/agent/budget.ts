@@ -9,6 +9,7 @@
 import { estimateTokens } from '@shared/tokens';
 import type { CanonicalItem, ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
 import { envelopeInstructions } from './constrained';
+import { wireSchema } from './wire-schema';
 import { layoutScope } from './layout-targets';
 import { readsBriefNotes } from './brief-tools';
 
@@ -36,10 +37,11 @@ function itemTokens(item: CanonicalItem): number {
 
 /**
  * `constrained`: the tools go out as they are sent to a grammar-constrained model, as signatures in the system prompt
- * (see constrained.ts), not as their JSON schemas, which only the grammar reads.
+ * (see constrained.ts), not as their JSON schemas, which only the grammar reads. `shared`: their schemas go out with
+ * each repeated shape written once, as the cloud adapters send them (wire-schema.ts).
  */
-export function estimateRequestTokens(system: string, tools: ToolDefinition[], items: CanonicalItem[], constrained = false): number {
-  const toolTokens = constrained ? estimateTokens(envelopeInstructions(tools)) : tools.reduce((n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(t.parameters)), 0);
+export function estimateRequestTokens(system: string, tools: ToolDefinition[], items: CanonicalItem[], constrained = false, shared = false): number {
+  const toolTokens = constrained ? estimateTokens(envelopeInstructions(tools)) : tools.reduce((n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)), 0);
   return estimateTokens(system) + toolTokens + items.reduce((n, i) => n + itemTokens(i), 0);
 }
 
@@ -325,7 +327,7 @@ export function applyContextBudget(
   opts: {
     system: string;
     tools: ToolDefinition[];
-    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling'>>;
+    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling' | 'sharedSchemas'>>;
     isMutation: (toolName: string) => boolean;
     /** A call's arguments as its tool read them, where that differs from the text the model sent. */
     argumentsOf?: (call: { name: string; arguments: string }) => string;
@@ -340,7 +342,7 @@ export function applyContextBudget(
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
   const available = window - Math.min(maxOutputTokens, Math.floor(window / 4));
-  let estimate = estimateRequestTokens(opts.system, opts.tools, items, opts.capabilities.toolCalling === 'constrained-json');
+  let estimate = estimateRequestTokens(opts.system, opts.tools, items, opts.capabilities.toolCalling === 'constrained-json', !!opts.capabilities.sharedSchemas);
   let tombstoned = 0;
 
   if (estimate > available * SOFT_LIMIT) {
@@ -502,13 +504,13 @@ export interface ContextVerdict {
  * own work. The server's count of the whole request, when its error gave one, scales the estimate of each part; how
  * the count splits between them is still an estimate.
  */
-export function contextVerdict(o: { system: string; tools: ToolDefinition[]; items: CanonicalItem[]; current: CanonicalItem; windowTokens?: number; maxOutputTokens: number; reported?: ContextOverflow; rejected: boolean; constrained?: boolean }): ContextVerdict {
+export function contextVerdict(o: { system: string; tools: ToolDefinition[]; items: CanonicalItem[]; current: CanonicalItem; windowTokens?: number; maxOutputTokens: number; reported?: ContextOverflow; rejected: boolean; constrained?: boolean; shared?: boolean }): ContextVerdict {
   const at = Math.max(0, o.items.indexOf(o.current));
-  const whole = estimateRequestTokens(o.system, o.tools, o.items, o.constrained);
+  const whole = estimateRequestTokens(o.system, o.tools, o.items, o.constrained, o.shared);
   const counted = o.reported?.promptTokens;
   const scale = counted && whole > 0 ? counted / whole : 1;
   const reply = Math.min(MIN_OUTPUT_TOKENS, o.maxOutputTokens);
-  const size = (items: CanonicalItem[]) => Math.ceil(estimateRequestTokens(o.system, o.tools, items, o.constrained) * scale) + reply;
+  const size = (items: CanonicalItem[]) => Math.ceil(estimateRequestTokens(o.system, o.tools, items, o.constrained, o.shared) * scale) + reply;
   const history = at > 0;
   // The request that was measured or refused held nothing but this message.
   const onlyThisMessage = !history && o.items.length === 1;

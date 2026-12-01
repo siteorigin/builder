@@ -13,15 +13,22 @@
  * have yet (`required_functions`), and only those are uploaded. The site's environment variables are read as names
  * only, and set or replaced one at a time on the site; a value goes in the request that sets it and nowhere else.
  *
+ * The author's own domains (#2648) are the site's `custom_domain` and its `domain_aliases` (netlify-domains.ts says
+ * what they need and how far they are). Both are changed by writing them back whole, so changes to one site's domains
+ * take turns, each from the site as it is then, and a change is sent once: after a lost answer the site is read again
+ * rather than written over.
+ *
  * Whether a deployment can still go live once it was asked for decides what a stop is reported as (provider.ts): it
  * cannot when some content Netlify asked for was never sent, or Netlify confirms it called the deployment off. Anything
  * short of that is `outcome-unknown`.
  */
-import type { HostingAccount, HostingSite } from '@shared/hosting';
+import { Resolver } from 'node:dns/promises';
+import { hostingDomainName, type HostingAccount, type HostingDomain, type HostingSite } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
+import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
 import { redactSecrets } from '../sources/redact';
 
 export const NETLIFY_API = 'https://api.netlify.com/api/v1';
@@ -56,6 +63,16 @@ export interface NetlifyAdapterOptions {
   bootstrap?: () => Promise<NetlifyBootstrap>;
   /** Whether a custom domain answers over HTTPS (production-address.ts). */
   probe?: HttpsProbe;
+  /** Whether `name`, a subdomain, has a DNS zone of its own, where no CNAME can go: asked of DNS unless a test says. */
+  ownsZone?: (name: string) => Promise<boolean>;
+}
+
+/** A name with an SOA record of its own and no CNAME. A lookup that fails says no: most subdomains have no zone. */
+async function dnsOwnsZone(name: string): Promise<boolean> {
+  const resolver = new Resolver({ timeout: 2_000, tries: 1 });
+  // An SOA lookup follows a CNAME to its target's, which says nothing of this name.
+  const alias = await resolver.resolveCname(name).then((to) => to.length > 0, () => false);
+  return !alias && (await resolver.resolveSoa(name).then(() => true, () => false));
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -175,7 +192,10 @@ const MESSAGES = {
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
   noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
-  noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.'
+  noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.',
+  domainLimited: 'Netlify is limiting requests just now. Wait a few minutes, then try again.',
+  noDomains: 'Netlify’s answer about the site’s domains could not be read. Try again in a few minutes.',
+  domainLocked: 'Netlify is setting up the site’s certificate and cannot change its domains until that is done. Try again in a few minutes.'
 };
 
 /** What a refused or failed request tells the author, as a definite HostingError. */
@@ -237,12 +257,11 @@ const deployOf = (v: unknown): Deploy | null => {
   };
 };
 
-/** Whether Netlify's certificate for a site names `host`, itself or by a wildcard, and has not expired. */
-function certificateCovers(v: unknown, host: string): boolean {
-  if (!isRecord(v) || !Array.isArray(v.domains)) return false;
-  if (typeof v.expires_at === 'string' && Date.parse(v.expires_at) <= Date.now()) return false;
-  const parent = host.slice(host.indexOf('.') + 1);
-  return v.domains.some((d) => typeof d === 'string' && (d.toLowerCase() === host || d.toLowerCase() === `*.${parent}`));
+/** The site's own netlify.app address as Netlify names it (a team may have its own form of it), else the one its name makes. */
+function ownAddress(site: Record<string, unknown>): string | null {
+  const given = hostName(site.default_domain);
+  if (given?.endsWith('.netlify.app')) return given;
+  return typeof site.name === 'string' && NETLIFY_SITE_NAME_RE.test(site.name) ? `${site.name}.netlify.app` : null;
 }
 
 /** States in which Netlify has said which contents it needs. */
@@ -272,6 +291,14 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const concurrency = Math.max(1, options.concurrency ?? 4);
   const probe = options.probe ?? httpsProbe();
   const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
+  const ownsZone = options.ownsZone ?? dnsOwnsZone;
+  /**
+   * The names Netlify wants its TXT record for before it takes them, by site: the site does not have them yet, so
+   * they are kept only here, for as long as the app runs. After that, adding one again finds the same record.
+   */
+  const unverified = new Map<string, Set<string>>();
+  /** Each site's last change of its domains, which the next waits for. */
+  const turns = new Map<string, Promise<unknown>>();
 
   /**
    * One request to Netlify's API with `token`, tried again on a refusal for too many requests, a server error or no
@@ -391,7 +418,58 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   return {
     id: 'netlify',
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+
+    async addDomain(token, target, name, signal) {
+      const siteId = domainTarget(target);
+      const apex = domainApex(name);
+      return domainCall(() =>
+        inTurn(siteId, async () => {
+          const site = await attach(token, siteId, name, apex, signal);
+          if (!site) return waitingForTxt(siteId, name, apex);
+          // The site has the name now, so it is reported as added even when how far it is cannot be read, or the
+          // caller stopped meanwhile: asking after it reads that again.
+          return domainOn(token, siteId, site, name, apex, signal).catch(() => describe(site, null, name, apex));
+        })
+      );
+    },
+
+    async listDomains(token, target, signal) {
+      const siteId = domainTarget(target);
+      return domainCall(async () => {
+        // Read in the site's turn, so what is read of it and the names still waiting are of one moment.
+        const { site, names, waiting } = await inTurn(siteId, async () => {
+          const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
+          const names = siteDomains(site);
+          // A name added by now, at Netlify or here, waits for no TXT record any more.
+          for (const name of names) unverified.get(siteId)?.delete(name);
+          return { site, names, waiting: [...(unverified.get(siteId) ?? [])] };
+        });
+        const certificate = names.length ? await readCertificate(token, siteId, signal) : null;
+        const attached = await Promise.all(names.map((name) => describe(site, certificate, name, registrableDomain(name) ?? name, signal)));
+        return [...attached, ...waiting.map((name) => waitingForTxt(siteId, name, domainApex(name)))];
+      });
+    },
+
+    async getDomain(token, target, name, signal) {
+      const siteId = domainTarget(target);
+      return domainCall(async () => {
+        const site = await inTurn(siteId, async () => {
+          // Asking after a name that waits for its TXT record is how the author checks it: it is added again.
+          if (unverified.get(siteId)?.has(name)) return attach(token, siteId, name, domainApex(name), signal);
+          const now = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
+          if (!siteDomains(now).includes(name)) throw new HostingError('not-found', `This Netlify site does not have ${name}.`);
+          return now;
+        });
+        if (!site) return waitingForTxt(siteId, name, domainApex(name));
+        return domainOn(token, siteId, site, name, registrableDomain(name) ?? name, signal);
+      });
+    },
+
+    async removeDomain(token, target, name, signal) {
+      const siteId = domainTarget(target);
+      await domainCall(() => inTurn(siteId, () => detach(token, siteId, name, signal)));
+    },
 
     async verifyToken(token, signal) {
       try {
@@ -436,8 +514,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const site = await api(token, path, signal);
         if (!isRecord(site) || !str(site.name)) throw new HostingError('failed', MESSAGES.noAddress);
         // The site's own address as Netlify names it (a team may have its own form of it), else the one its name makes.
-        const given = hostName(site.default_domain);
-        const named = given?.endsWith('.netlify.app') ? given : NETLIFY_SITE_NAME_RE.test(site.name as string) ? `${site.name as string}.netlify.app` : null;
+        const named = ownAddress(site);
         fallback = named && `https://${named}/`;
         // The primary domain alone: an alias may only redirect elsewhere, which Netlify does not say.
         const own = hostName(site.custom_domain);
@@ -452,7 +529,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           throw e;
         }
         // The certificate stays when the domain's DNS is taken away, so the name is asked too.
-        return certificateCovers(certificate, own) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
+        return certificateNames(certificate, own, Date.now()) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
       } catch (e) {
         throw new UnconfirmedAddressError(signal?.aborted ? new HostingError('cancelled', 'Canceled.') : failure(e), fallback);
       }
@@ -582,6 +659,175 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
     }
   };
+
+  /** The site a domain's target is, as it goes in an address. */
+  function domainTarget(target: EnvTarget): string {
+    if (target.kind !== 'site') throw new HostingError('unsupported-target', 'Netlify keeps domains on a site.');
+    return target.siteId;
+  }
+
+  function sitePath(siteId: string): string {
+    return `/sites/${encodeURIComponent(siteId)}`;
+  }
+
+  /** The registered domain a name to attach is, or is under. */
+  function domainApex(name: string): string {
+    if (hostingDomainName(name) !== name) throw new HostingError('invalid', 'That is not a domain name, such as example.com or www.example.com.');
+    if (isNetlifyAddress(name)) throw new HostingError('invalid', `${name} is a Netlify address, not a domain of your own. Enter a domain you have registered.`);
+    const apex = registrableDomain(name);
+    if (!apex) throw new HostingError('invalid', `${name} is an ending that domains are registered under, not a domain of your own.`);
+    return apex;
+  }
+
+  async function domainCall<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      // As failure() says it of a deployment, the limit would name deployments.
+      if (e instanceof NetlifyHttpError && e.status === 429) throw new HostingError('failed', MESSAGES.domainLimited);
+      throw failure(e);
+    }
+  }
+
+  function inTurn<T>(siteId: string, work: () => Promise<T>): Promise<T> {
+    const turn = (turns.get(siteId) ?? Promise.resolve()).then(work);
+    const settled = turn.catch(() => undefined);
+    turns.set(siteId, settled);
+    void settled.then(() => {
+      if (turns.get(siteId) === settled) turns.delete(siteId);
+    });
+    return turn;
+  }
+
+  async function readDomains(token: string, siteId: string, opts: CallOptions): Promise<NetlifyDomainSite> {
+    const site = domainSite(await call(token, sitePath(siteId), opts));
+    if (!site) throw new HostingError('failed', MESSAGES.noDomains);
+    return site;
+  }
+
+  /** The site's certificate, or null while it has none: asked only of a site just read, so a 404 is of the certificate. */
+  async function readCertificate(token: string, siteId: string, signal?: AbortSignal): Promise<unknown> {
+    try {
+      return await api(token, `${sitePath(siteId)}/ssl`, signal);
+    } catch (e) {
+      if (e instanceof NetlifyHttpError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  async function describe(site: NetlifyDomainSite, certificate: unknown, name: string, apex: string, signal?: AbortSignal): Promise<HostingDomain> {
+    let state: Parameters<typeof attachedDomain>[3] = certificateFor(certificate, name, Date.now());
+    if (state === 'issued') {
+      // The certificate stays when the domain's DNS is taken away, so the name is asked too (production-address.ts).
+      const served = await probe(name, signal).catch(() => {
+        if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+        return null;
+      });
+      if (served !== true) state = served === false ? 'none' : 'unconfirmed';
+    }
+    // A subdomain with a zone of its own takes a bare domain's records. Asked only when records are to be listed.
+    const bare = state === 'none' && name !== apex && (await ownsZone(name).catch(() => false));
+    return attachedDomain(name, bare ? name : apex, site.address, state);
+  }
+
+  async function domainOn(token: string, siteId: string, site: NetlifyDomainSite, name: string, apex: string, signal?: AbortSignal): Promise<HostingDomain> {
+    return describe(site, await readCertificate(token, siteId, signal), name, apex, signal);
+  }
+
+  /**
+   * A name Netlify will not take yet. Only the TXT record is listed: sent to Netlify now, the name's visitors would
+   * reach a host that does not serve it.
+   */
+  function waitingForTxt(siteId: string, name: string, apex: string): HostingDomain {
+    return { name, status: 'waiting-dns', records: [challengeRecord(siteId, apex)], needsManagedDns: false };
+  }
+
+  /**
+   * Add `name` to the site, in its turn: its primary domain when it has none, else an alias. Resolves with the site
+   * once it has the name, or null while Netlify wants the TXT record first.
+   */
+  async function attach(token: string, siteId: string, name: string, apex: string, signal?: AbortSignal): Promise<NetlifyDomainSite | null> {
+    const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
+    const has = (s: NetlifyDomainSite) => siteDomains(s).includes(name);
+    if (has(site)) {
+      unverified.get(siteId)?.delete(name);
+      return site;
+    }
+    const change = site.primary ? { domain_aliases: [...site.aliases, name] } : { custom_domain: name };
+    try {
+      const changed = await writeDomains(token, siteId, { ...change, txt_record_value: challengeRecord(siteId, apex).value }, has, signal);
+      unverified.get(siteId)?.delete(name);
+      return changed;
+    } catch (e) {
+      if (!(e instanceof NetlifyHttpError) || ![400, 409, 422].includes(e.status)) throw e;
+      const why = domainRefusal(e.body, name);
+      if (why === 'verification') {
+        if (!unverified.has(siteId)) unverified.set(siteId, new Set());
+        unverified.get(siteId)!.add(name);
+        return null;
+      }
+      if (why === 'locked') throw new HostingError('failed', MESSAGES.domainLocked);
+      // Refused for good: it waits for no record any more.
+      unverified.get(siteId)?.delete(name);
+      if (why === 'in-use') throw new HostingError('domain-in-use', `${name} is already used by another Netlify site or account. Remove it there, then add it again.`);
+      throw new HostingError('invalid', `Netlify did not accept ${name} (error ${e.status}). Check the name, or add it in the site’s domain settings at Netlify.`);
+    }
+  }
+
+  /**
+   * Take `name` off the site, in its turn. Netlify keeps aliases only beside a primary domain, so removing the primary
+   * puts the first alias in its place: not the name's www or bare twin if another can, as Netlify serves a primary's
+   * twin with it, which would bring the removed name back.
+   */
+  async function detach(token: string, siteId: string, name: string, signal?: AbortSignal): Promise<void> {
+    // A name still waiting is forgotten only once Netlify is known not to have it.
+    const forget = () => void unverified.get(siteId)?.delete(name);
+    const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
+    if (!siteDomains(site).includes(name)) return forget();
+    const kept = site.aliases.filter((a) => netlifyDomainName(a) !== name);
+    let change: Record<string, unknown> = { domain_aliases: kept };
+    if (site.primary && netlifyDomainName(site.primary) === name) {
+      const twin = (other: string) => other === `www.${name}` || name === `www.${other}`;
+      const own = kept.filter((a) => !isNetlifyAddress(netlifyDomainName(a)));
+      const next = own.find((a) => !twin(netlifyDomainName(a))) ?? own[0];
+      change = next
+        ? { custom_domain: next, domain_aliases: kept.filter((a) => a !== next), txt_record_value: challengeRecord(siteId, registrableDomain(netlifyDomainName(next)) ?? netlifyDomainName(next)).value }
+        : { custom_domain: null, domain_aliases: kept };
+    }
+    try {
+      await writeDomains(token, siteId, change, (s) => !siteDomains(s).includes(name), signal);
+      forget();
+    } catch (e) {
+      if (!(e instanceof NetlifyHttpError) || ![400, 409, 422].includes(e.status)) throw e;
+      if (domainRefusal(e.body, name) === 'locked') throw new HostingError('failed', MESSAGES.domainLocked);
+      throw new HostingError('failed', `Netlify did not remove ${name} (error ${e.status}). Remove it in the site’s domain settings at Netlify.`);
+    }
+  }
+
+  /**
+   * Write the site's domains, once, and resolve with the site as it then is, which `done` accepts. When no answer
+   * says whether Netlify made the change, the site is read again: `outcome-unknown` unless it shows the change.
+   * Throws NetlifyHttpError for Netlify's refusal.
+   */
+  async function writeDomains(token: string, siteId: string, change: Record<string, unknown>, done: (site: NetlifyDomainSite) => boolean, signal?: AbortSignal): Promise<NetlifyDomainSite> {
+    const track: Track = { sent: false, ambiguous: false };
+    let answer: NetlifyDomainSite | null = null;
+    try {
+      answer = domainSite(await call(token, sitePath(siteId), { signal, timeoutMs: requestMs, attempts: 1, once429: true, method: 'PATCH', json: change, track }));
+    } catch (e) {
+      if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) throw e;
+      // Never sent, or only ever refused: Netlify has no change.
+      if (!track.sent || (track.refused && !track.ambiguous)) throw e;
+    }
+    if (answer) {
+      if (done(answer)) return answer;
+      throw new HostingError('failed', 'Netlify did not change the site’s domains. Change them in the site’s domain settings at Netlify.');
+    }
+    // Asked apart from the caller's signal, which may be what cut the answer off.
+    const now = await readDomains(token, siteId, { timeoutMs: cleanupMs, attempts: 2 }).catch(() => null);
+    if (now && done(now)) return now;
+    throw new HostingError('outcome-unknown', 'Netlify may or may not have changed the site’s domains. Check them again in a moment.');
+  }
 
   /** A target's account and site as they go in a variable's address: Netlify takes the team's ID for its account. */
   function envPath(target: EnvTarget): { account: string; site: string } {

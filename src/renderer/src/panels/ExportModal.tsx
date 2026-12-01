@@ -17,6 +17,7 @@ import type { SampleContactGroup, SampleIdentityField } from '../lib/find-conten
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
+import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { holdingMode, holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
@@ -849,6 +850,11 @@ export function ExportModal() {
   // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web, for a
   // static site and a full site alike (#2525). It stays for this opening.
   const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'));
+  // The forms whose service can't work on the host this project publishes to (#2657), with those visitors can't send:
+  // on Publish to web, which goes there. Files exported go wherever the author puts them.
+  const boundHost = tab === 'publish' ? hosting.binding?.provider : undefined;
+  const hostNotes = useMemo(() => (state ? hostFormNotes(state, boundHost) : []), [state, boundHost]);
+  const visitorForms = useMemo(() => withHostFormNotes(formNotes, hostNotes), [formNotes, hostNotes]);
   const tabsId = useId();
   const chooseTab = (next: PublishTab) => void (!locked && setTab(next));
   useEffect(() => {
@@ -1575,7 +1581,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
+          {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
             <p className="export-health" data-testid="export-tasks-summary">

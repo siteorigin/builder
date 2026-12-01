@@ -34,6 +34,8 @@ export interface RenderedRequest {
   /** Where the request's parts begin: its system or instructions, and its messages or input. */
   systemAt: number;
   messagesAt: number;
+  /** Where instructions read after the messages begin (a Responses request's top-level `instructions`), if any. */
+  trailingAt?: number;
 }
 
 type Json = Record<string, unknown>;
@@ -89,16 +91,24 @@ export function renderMessages(body: Json): RenderedRequest {
   return rendered(String(body.model ?? ''), parts, systemAt, messagesAt, body.cache_control != null);
 }
 
-/** A Responses API request body, in the order its prompt is put together: tools, instructions, input. */
+/**
+ * A Responses API request body, in the order its prompt is put together for the bench's model (GPT-6.2 and later):
+ * tools, the input (its leading developer messages read as the instructions), and then the top-level `instructions`,
+ * which those models take after the input, so no cached prefix holds them.
+ */
 export function renderResponses(body: Json): RenderedRequest {
   const parts: Array<{ json: string; marked: boolean }> = [];
   for (const t of (body.tools as unknown[] | undefined) ?? []) parts.push({ json: JSON.stringify(['tool', t]), marked: false });
   const systemAt = parts.length;
-  if (body.instructions !== undefined) parts.push({ json: JSON.stringify(['instructions', body.instructions]), marked: false });
-  const messagesAt = parts.length;
   const input = typeof body.input === 'string' ? [{ role: 'user', content: body.input }] : ((body.input as unknown[] | undefined) ?? []);
-  for (const item of input) parts.push({ json: JSON.stringify(['input', item]), marked: false });
-  return rendered(String(body.model ?? ''), parts, systemAt, messagesAt, false);
+  const lead = input.findIndex((i) => (i as Json)?.role !== 'developer');
+  const developer = lead < 0 ? input.length : lead;
+  for (const item of input.slice(0, developer)) parts.push({ json: JSON.stringify(['input', item]), marked: false });
+  const messagesAt = parts.length;
+  for (const item of input.slice(developer)) parts.push({ json: JSON.stringify(['input', item]), marked: false });
+  const trailingAt = parts.length;
+  if (body.instructions !== undefined) parts.push({ json: JSON.stringify(['instructions', body.instructions]), marked: false });
+  return { ...rendered(String(body.model ?? ''), parts, systemAt, messagesAt, false), trailingAt };
 }
 
 const total = (r: RenderedRequest) => r.bytes.reduce((n, b) => n + b, 0);
@@ -115,10 +125,11 @@ export function commonPrefix(prev: RenderedRequest | null, next: RenderedRequest
 /** Whether `next` changed a part of `prev`: its tools, its system or instructions, or a message `prev` already had. */
 export function changedParts(prev: RenderedRequest, next: RenderedRequest): { tools: boolean; system: boolean; history: boolean } {
   const slice = (r: RenderedRequest, from: number, to: number) => r.blocks.slice(from, to).join('\n');
+  const end = (r: RenderedRequest) => r.trailingAt ?? r.blocks.length;
   const tools = slice(prev, 0, prev.systemAt) !== slice(next, 0, next.systemAt);
-  const system = slice(prev, prev.systemAt, prev.messagesAt) !== slice(next, next.systemAt, next.messagesAt);
-  const had = prev.blocks.length - prev.messagesAt;
-  const history = slice(prev, prev.messagesAt, prev.blocks.length) !== slice(next, next.messagesAt, next.messagesAt + had);
+  const system = slice(prev, prev.systemAt, prev.messagesAt) + slice(prev, end(prev), prev.blocks.length) !== slice(next, next.systemAt, next.messagesAt) + slice(next, end(next), next.blocks.length);
+  const had = end(prev) - prev.messagesAt;
+  const history = slice(prev, prev.messagesAt, end(prev)) !== slice(next, next.messagesAt, next.messagesAt + had);
   return { tools, system, history };
 }
 

@@ -850,7 +850,7 @@ const FULL_ASSETS = {
 
 describe('Netlify: full sites', () => {
   it('says it takes a full site and the site’s variables', () => {
-    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
   });
 
   it('sends the files and the function with its routes, uploads only the files and functions Netlify needs, and waits until it is live', async () => {

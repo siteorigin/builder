@@ -6,6 +6,7 @@
  * (#2525): a static site, or a full site with its own server code, the same setting as Site settings › Deployment.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
+import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
 import { HOSTING_CANCELLED, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS, runsOnNode } from '@shared/deploy-target';
@@ -128,7 +129,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
  * upload whose outcome was unknown.
  */
 export type PublishOutcome =
-  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string }
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[] }
   | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string }
   | { kind: 'cancelled'; message: string }
   | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string }
@@ -427,7 +428,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         if (!r) return;
         // Live is online, whether or not this dialog is still there to say so.
         if (r.ok || r.code === 'smoke-failed') noteSiteOnline(at);
-        const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: j.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, laterEdits: !!l.laterEdits });
+        const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: j.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits });
         if (r.ok) say(receiptOutcome(r));
         // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
         else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
@@ -587,7 +588,7 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
 }
 
 /** What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address. */
-function FirstPublishSteps({ host, form, disabled, onLeave }: { host: string; form: 'contact' | 'signup' | null; disabled: boolean; onLeave: () => void }) {
+function FirstPublishSteps({ host, form, formTests, disabled, onLeave }: { host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void }) {
   const titleId = useId();
   const domainId = useId();
   return (
@@ -597,9 +598,10 @@ function FirstPublishSteps({ host, form, disabled, onLeave }: { host: string; fo
         <li>
           <strong>Open the live site</strong> and look through its pages, on a phone too.
         </li>
-        {form && (
+        {/* Only from a form that can send there: one with no service yet, or Netlify's elsewhere, reaches no one. */}
+        {form && formTests.length > 0 && (
           <li>
-            <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
+            <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from {listedPages(formTests)} on the live site, and check that it reaches you.
           </li>
         )}
         <li>
@@ -794,6 +796,12 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                     {outcome.unverified}
                   </span>
                 )}
+                {!outcome.firstPublish && outcome.formTests.length > 0 && (
+                  <span className="export-note-line" data-testid="publish-form-test">
+                    <Info aria-hidden />
+                    {formTestLine(outcome.formTests, outcome.form, !!outcome.unverified)}
+                  </span>
+                )}
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />
@@ -850,7 +858,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                 </span>
               ))}
             {live && live.notes.length > 0 && <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />}
-            {live?.firstPublish && <FirstPublishSteps host={live.host} form={live.form} disabled={locked} onLeave={hosting.keep} />}
+            {live?.firstPublish && <FirstPublishSteps host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} />}
           </div>
         </div>
       )}

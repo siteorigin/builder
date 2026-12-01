@@ -1,0 +1,172 @@
+/**
+ * Forms that won't work on the chosen host (#2657): the readiness area names each form whose service can't take its
+ * messages where the site is published (Netlify Forms anywhere but Netlify), leading to its choice of service, and a
+ * publish's receipt asks for a test inquiry from the pages of the forms new or changed since the last one.
+ */
+import { describe, expect, it } from 'vitest';
+import type { InstanceNode, NodeTree, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { installComponent, makeInstance } from '@engine/install';
+import { applyOperations } from '@engine/apply';
+import { websiteFormNotes } from '@engine/validate';
+import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes, type WebsiteForm } from '@engine/website-forms';
+import { publishedState } from '@generator/index';
+import { formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
+import { receiptFormsOk } from '../../src/main/hosting/binding';
+import { formTestLine } from '../../src/renderer/src/lib/form-tests';
+
+const NETLIFY = { provider: 'netlify', formName: 'enquiries' };
+const ENDPOINT = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc' };
+
+/** A blank site with a Lookbook page holding one contact form with `props`. */
+function lookbook(props: Record<string, unknown>): { s: ProjectState; node: InstanceNode } {
+  const s = applyOperations(createStarterState('blank', 'Test Studio', false), [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+  return { s, node: place(s, s.pages.pg_lookbook, props) };
+}
+
+function place(s: ProjectState, tree: NodeTree, props: Record<string, unknown>): InstanceNode {
+  const def = s.components[installComponent(s, 'contact.form')];
+  const node = makeInstance(def, props);
+  tree.nodes[node.id] = node;
+  tree.rootIds.push(node.id);
+  return node;
+}
+
+const prints = (s: ProjectState) => websiteForms(publishedState(s)).map((form) => ({ form, print: formPrint(form) }));
+const before = (s: ProjectState) => Object.fromEntries(prints(s).map(({ form, print }) => [form.key, print]));
+
+describe('a form whose service can’t work on the bound host', () => {
+  it.each(['cloudflare', 'vercel'] as const)('is named on %s, leading to its choice of service', (host) => {
+    const { s, node } = lookbook(NETLIFY);
+    const name = host === 'cloudflare' ? 'Cloudflare' : 'Vercel';
+    expect(hostFormNotes(s, host)).toEqual([
+      {
+        message: `Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${name}. Choose another form service in its settings.`,
+        destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
+      }
+    ]);
+  });
+
+  it('is fine on Netlify, and says nothing without a target', () => {
+    const { s } = lookbook(NETLIFY);
+    expect(hostFormNotes(s, 'netlify')).toEqual([]);
+    expect(hostFormNotes(s, null)).toEqual([]);
+    expect(hostFormNotes(s, undefined)).toEqual([]);
+  });
+
+  it.each(['netlify', 'cloudflare', 'vercel'] as const)('says nothing of a form posting to an endpoint of its own on %s', (host) => {
+    const { s } = lookbook(ENDPOINT);
+    expect(hostFormNotes(s, host)).toEqual([]);
+  });
+
+  it('leaves out a form on a draft page, which the website leaves out', () => {
+    const { s } = lookbook(NETLIFY);
+    const draft = applyOperations(s, [{ type: 'page.update', pageId: 'pg_lookbook', draft: true }]).state;
+    expect(hostFormNotes(draft, 'cloudflare')).toEqual([]);
+  });
+
+  it('names a form in the shared header by where it is', () => {
+    const s = createStarterState('blank', 'Test Studio', false);
+    place(s, s.site.shell.header, NETLIFY);
+    expect(hostFormNotes(s, 'vercel').map((n) => n.message)).toEqual([expect.stringMatching(/^Header: the contact form “enquiries” sends to Netlify Forms/)]);
+  });
+
+  it('is said once with the forms visitors can’t send: as the host’s, whose fix is another service', () => {
+    // A Netlify form with no name yet is not connected either: its fix there (a form name) would not help on Cloudflare.
+    const { s, node } = lookbook({ provider: 'netlify', formName: '' });
+    const unsent = websiteFormNotes(s);
+    expect(unsent.map((n) => n.destination?.kind === 'form' && n.destination.nodeId)).toContain(node.id);
+    const host = hostFormNotes(s, 'cloudflare');
+    expect(host).toHaveLength(1);
+    expect(host[0].message).toMatch(/^Lookbook: the contact form sends to Netlify Forms/);
+    const both = withHostFormNotes(unsent, host);
+    expect(both.filter((n) => n.destination?.kind === 'form' && n.destination.nodeId === node.id)).toEqual(host);
+    // On Netlify, the form name is what it needs.
+    expect(withHostFormNotes(unsent, hostFormNotes(s, 'netlify'))).toEqual(unsent);
+  });
+
+  it('stays open on a receipt until the form sends with another service', () => {
+    const { s, node } = lookbook(NETLIFY);
+    const [note] = hostFormNotes(s, 'cloudflare');
+    expect(noteState(s, note, websiteFormNotes(s))).toBe('open');
+    const owner = { kind: 'page' as const, id: 'pg_lookbook' };
+    // Another service with nothing set for it can't send either.
+    const moved = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'endpoint' }]).state;
+    expect(noteState(moved, note, websiteFormNotes(moved))).toBe('open');
+    const connected = applyOperations(moved, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'endpoint', value: ENDPOINT.endpoint }]).state;
+    expect(noteState(connected, note, websiteFormNotes(connected))).toBe('fixed');
+  });
+
+  it('opens the form’s Form service setting', () => {
+    const { s, node } = lookbook(NETLIFY);
+    const dest = hostFormNotes(s, 'cloudflare')[0].destination!;
+    if (dest.kind !== 'form') throw new Error('not a form');
+    expect(formDestinationField(s, dest)).toEqual({ prop: 'provider', label: s.components[node.definitionId].properties.provider.label });
+  });
+});
+
+describe('the receipt’s test inquiry', () => {
+  it('names the page of every form that can send on a first publish', () => {
+    const { s } = lookbook(ENDPOINT);
+    expect(formTestPages(prints(s), null, 'cloudflare', s.site)).toEqual(['Lookbook (/lookbook/)']);
+    // Netlify Forms sends on Netlify alone.
+    const netlify = lookbook(NETLIFY).s;
+    expect(formTestPages(prints(netlify), null, 'netlify', netlify.site)).toEqual(['Lookbook (/lookbook/)']);
+    expect(formTestPages(prints(netlify), null, 'cloudflare', netlify.site)).toEqual([]);
+  });
+
+  it('says nothing when no form changed since the last publish, and names the page again once one did', () => {
+    const { s, node } = lookbook(ENDPOINT);
+    const last = before(s);
+    expect(formTestPages(prints(s), last, 'vercel', s.site)).toEqual([]);
+    const changed = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, prop: 'endpoint', value: 'https://forms.example.com/f/new' }]).state;
+    expect(formTestPages(prints(changed), last, 'vercel', changed.site)).toEqual(['Lookbook (/lookbook/)']);
+    // A form added elsewhere is new: only its page is named.
+    const added = applyOperations(s, [{ type: 'page.create', pageId: 'pg_quote', title: 'Quote', route: '/quote/' }]).state;
+    place(added, added.pages.pg_quote, ENDPOINT);
+    expect(formTestPages(prints(added), last, 'vercel', added.site)).toEqual(['Quote (/quote/)']);
+  });
+
+  it('leaves out a form that can’t send yet, and names a header form by a page that shows it', () => {
+    const s = createStarterState('blank', 'Test Studio', false);
+    place(s, s.site.shell.header, ENDPOINT);
+    const home = s.pages[s.site.homePageId];
+    expect(formTestPages(prints(s), null, 'netlify', s.site)).toEqual([`the header on ${home.title} (${home.route})`]);
+    const { s: unsent } = lookbook({ provider: 'endpoint', endpoint: '' });
+    expect(formTestPages(prints(unsent), null, 'netlify', unsent.site)).toEqual([]);
+  });
+
+  it('leaves out a connected form that still refuses to send: two fields sent under one name', () => {
+    const { s, node } = lookbook(ENDPOINT);
+    const fields = s.components[node.definitionId].properties.fields.default as Array<Record<string, unknown>>;
+    expect(fields.length).toBeGreaterThan(0);
+    node.props.fields = [...fields, { ...fields[0], id: 'twin' }];
+    expect(formTestPages(prints(s), null, 'netlify', s.site)).toEqual([]);
+  });
+
+  it('keeps a fingerprint the same whatever order the settings are in', () => {
+    const { s } = lookbook(ENDPOINT);
+    const [form] = websiteForms(publishedState(s));
+    const reordered: WebsiteForm = { ...form, props: Object.fromEntries(Object.entries(form.props).reverse()) };
+    expect(formPrint(reordered)).toBe(formPrint(form));
+  });
+
+  it('says where to send it from', () => {
+    expect(formTestLine([])).toBe('');
+    expect(formTestLine(['Contact (/contact/)'])).toBe('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
+    expect(formTestLine(['Newsletter (/news/)'], 'signup')).toBe('Send a test signup from Newsletter (/news/) on the live site, and check that it reaches you.');
+    expect(formTestLine(['Contact (/contact/)', 'Quote (/quote/)', 'the header on Home (/)'], 'contact', true)).toBe('Once the live site answers, send a test inquiry from Contact (/contact/), Quote (/quote/) and the header on Home (/) on the live site, and check that it reaches you.');
+  });
+
+  it('is kept on the receipt as the app writes it', () => {
+    expect(receiptFormsOk({})).toBe(true);
+    const print = (i: number) => i.toString(16).padStart(16, '0');
+    expect(receiptFormsOk({ [print(1)]: print(2) })).toBe(true);
+    expect(receiptFormsOk({ [print(1)]: 'not-a-print' })).toBe(false);
+    // A form's place is kept by its fingerprint, never as written, so the file stays small however long its IDs are.
+    expect(receiptFormsOk({ 'page:pg_contact:n_1': print(2) })).toBe(false);
+    expect(receiptFormsOk(Object.fromEntries(Array.from({ length: 500 }, (_, i) => [print(i), print(i)])))).toBe(true);
+    expect(receiptFormsOk(Object.fromEntries(Array.from({ length: 501 }, (_, i) => [print(i), print(i)])))).toBe(false);
+    expect(receiptFormsOk(undefined)).toBe(false);
+  });
+});
