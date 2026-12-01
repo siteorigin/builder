@@ -660,6 +660,9 @@ describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
     expect(thumbKey(other, card)).not.toBe(thumbKey(css, card));
     expect(brandFingerprint(css, READS)).not.toBe(brandFingerprint(state, READS));
     expect(brandFingerprint(other, READS)).not.toBe(brandFingerprint(css, READS));
+    // The base a page's reads are kept under (every colour left out), and a picture drawn in the dark palette.
+    expect(brandFingerprint(css, [])).not.toBe(brandFingerprint(state, []));
+    expect(brandFingerprint(css, READS, 'dark')).not.toBe(brandFingerprint(state, READS, 'dark'));
   });
 
   it('keeps the keys of a site with no Custom CSS as they were', () => {
@@ -668,6 +671,7 @@ describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
     expect(parts.globalCss).toBe('');
     expect(brandFingerprint(parts)).toBe(without(parts));
     expect(brandFingerprint(parts, READS)).toBe(without(parts, READS));
+    expect(brandFingerprint(parts, [])).toBe(without(parts, []));
     // Custom CSS added, then taken away, is the site as it was.
     const cleared = styled(styled(state, 'body { color: red; }'), '');
     expect(thumbKey(cleared, card)).toBe(thumbKey(state, card));
