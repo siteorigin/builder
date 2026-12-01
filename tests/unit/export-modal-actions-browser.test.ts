@@ -1970,7 +1970,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       await page.evaluate("window.__settlePublish({ ok: false, code: 'build-failed', message: 'The website did not build.', warnings: [] })");
       await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('build-failed');
-      expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables set from this dialog aren’t undone: LOCAL_KEY stays as set on Netlify, and the live site may already use it.');
+      expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables set from this dialog aren’t undone: LOCAL_KEY stays as set on Netlify.');
     });
 
     it('shows the host’s own remedy when a variable can’t be set, and keeps a read asked before a set from undoing it', async () => {
@@ -2013,6 +2013,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await page.context().close();
       }
       await open({ state: full(), setup: ENV });
+    });
+
+    it('chooses a Netlify site for the full site, holding the way it goes out until the target is chosen', async () => {
+      await open({ state: full(), setup: ENV.replace("mode: 'full' }", "mode: 'static' }") });
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Choose a site for the full site below to publish it.');
+      const netlify = page.getByTestId('publish-netlify');
+      // The static site's site is not in use for the full site: it is chosen again, here the same one.
+      await expect.poll(() => netlify.getByLabel('Site', { exact: true }).innerText()).toContain('test-studio');
+      await netlify.getByLabel('Site', { exact: true }).selectOption('site-1');
+      await netlify.getByRole('button', { name: 'Use this site' }).click();
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'bind').length")).toBe(1);
+      expect(await page.evaluate("window.__calls.find((c) => c[0] === 'bind')[1]")).toMatchObject({ provider: 'netlify', siteId: 'site-1', mode: 'full' });
+      // While it is chosen, the way it goes out can't change under it.
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
+      await radio('Static site').click({ force: true });
+      expect(await page.evaluate('window.__applied.length')).toBe(0);
+      await page.evaluate('window.__settleBind()');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
+      await expect.poll(() => radio('Static site').isDisabled()).toBe(false);
+      await expect.poll(() => place('MISSING_A')).toBe('none');
     });
 
     it('asks nothing when a publish is called off while its variables are read', async () => {

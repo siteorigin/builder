@@ -579,12 +579,13 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
     <div className="publish-panel">
       <p className="export-intro">Put your website online at a host, straight from SiteOrigin Builder. It runs there without SiteOrigin Builder.</p>
       <section className="publish-mode" data-testid="publish-mode" data-mode={mode}>
-        <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked}>
+        {/* Not while a host's controls change the target: one they choose is chosen for the way it goes out now (#2526). */}
+        <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
           <ChoiceField<HostingPublishMode>
             label="Publish as"
             full
             value={mode}
-            onChange={(m) => !choice.disabled && !choice.saving && !locked && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
+            onChange={(m) => !choice.disabled && !choice.saving && !locked && !working && !hosting.held && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
             options={[
               { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
               { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
@@ -688,7 +689,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               connection={shownConnection}
               mode={mode}
               binding={binding?.provider === shown ? binding : null}
-              disabled={locked || hosting.held}
+              disabled={locked || hosting.held || choice.saving}
               refresh={() => {
                 setChosen(shown);
                 return hosting.refresh();

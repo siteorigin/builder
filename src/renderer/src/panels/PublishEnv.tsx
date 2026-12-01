@@ -29,7 +29,7 @@ export const missingTitle = (names: readonly string[], host: string): string => 
 /** What the dialog says of the variables set on the host from it, which a publish that fails or is canceled leaves set. */
 export const changedText = (names: readonly string[], host: string): string => `${listNames(names)} ${names.length === 1 ? 'was' : 'were'} set on ${host} from this dialog, and ${names.length === 1 ? 'stays' : 'stay'} as set.`;
 /** The same, after a publish that didn't go live: the variables aren't put back, and a host may already serve them. */
-export const keptText = (names: readonly string[], host: string): string => `The variables set from this dialog aren’t undone: ${listNames(names)} ${names.length === 1 ? 'stays' : 'stay'} as set on ${host}, and the live site may already use ${names.length === 1 ? 'it' : 'them'}.`;
+export const keptText = (names: readonly string[], host: string): string => `The variables set from this dialog aren’t undone: ${listNames(names)} ${names.length === 1 ? 'stays' : 'stay'} as set on ${host}.`;
 
 export interface HostingEnvState {
   /** The target is a full site's, at a connected host that can read and set its variables: the review applies. */
@@ -191,6 +191,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         r = await api.project.hostingEnv(bindingId).catch(() => null);
         if (apply(at, n, r)) break;
         r = null;
+        if (!mounted.current || stopping.current || live.current !== at) break;
       }
       // Called off, closed, or another target meanwhile: nothing is asked, and nothing goes out.
       if (!mounted.current || stopping.current || live.current !== at) return false;
