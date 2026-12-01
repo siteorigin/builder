@@ -194,6 +194,17 @@ export function Canvas() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
+  // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
+  const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
+  const measureScrollView = () => {
+    const el = scrollRef.current;
+    const wrap = wrapRef.current;
+    const left = el && wrap ? el.scrollLeft - wrap.offsetLeft + nudge.x : 0;
+    const next = el && wrap ? { left, right: left + el.clientWidth } : null;
+    setScrollView((prev) => (prev === next || (prev && next && prev.left === next.left && prev.right === next.right) ? prev : next));
+  };
+  // After every render, so a change of the frame's width or the pane's size is met by the chip in the same paint.
+  useLayoutEffect(measureScrollView);
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
   /** Whether the picture kept of the first page stands in for it now (#1766), for the frame's messages to read. */
@@ -3636,7 +3647,8 @@ export function Canvas() {
   // then not at all, whichever fits beside the chip. While the frame is being resized it always shows in full.
   // The same goes for what the strip says on its left (a page opening, a section moving), which never takes more
   // room than leaves the width itself.
-  const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW) + chipW + 12 : 0;
+  const chipView = scrollView;
+  const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
   const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
   const labelMode = resizing || leftEnd + labelW.full <= frameW ? 'full' : scalePct !== 100 && leftEnd + labelW.mid <= frameW ? 'mid' : leftEnd + labelW.short <= frameW ? 'short' : 'gone';
   const stripRoom = Math.max(80, frameW - labelW.short - 12);
@@ -3928,6 +3940,7 @@ export function Canvas() {
         className="canvas-scroll"
         style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
         ref={scrollRef}
+        onScroll={measureScrollView}
         // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
         onMouseDown={(e) => e.target === e.currentTarget && !keptShownRef.current && setState({ selection: null })}
       >
@@ -4209,6 +4222,7 @@ export function Canvas() {
                 <SelectionChip
                   box={firstSel}
                   frameWidth={viewport * z}
+                  view={chipView}
                   name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
                   icon={kindIcon(state, selection)}
                   parent={isPart && !definitionMode ? chromeLabel(state, { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] }) : null}
@@ -4412,7 +4426,7 @@ function stepKey(s: ReturnType<typeof getState>): string {
  * (WAI-ARIA APG toolbar); the drag handle is pointer-only, with Move up and Move down as its keyboard
  * equivalent. Delete is not here: it lives at the end of More actions, in red, and on the Delete key.
  */
-function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
+function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
   const askKeys = useAskAiKeys();
   const selection = useStore((s) => s.selection);
   const layerSet = useStore((s) => s.layerSet);
@@ -4471,7 +4485,7 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
   // Locked where it can't be unlocked from here (read-only, Content mode, a guest): said all the same.
   const lockedOnly = !lock && !!snapState && !!selectionLock(snapState, selection);
   const top = -CHIP_H - 6;
-  const left = chipLeft(box.left, w, frameWidth);
+  const left = chipLeft(box.left, w, frameWidth, view);
   const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
   const structural = !!t && !selection?.instancePath.length;
   // Not inside a locked layer (#2404), which takes no copy.
@@ -4532,7 +4546,7 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
   if (editing) {
     const what = /^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
     return (
-      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: frameWidth }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
@@ -4551,7 +4565,7 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
     <div
       ref={ref}
       className="ov-chip strip"
-      style={{ left, top, maxWidth: frameWidth }}
+      style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
       role="toolbar"
       // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
       aria-label={`${name}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}
