@@ -84,7 +84,7 @@ import { checkTarget, TARGET_CHECK_MS } from './hosting/target-check';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
-import { publicUrl } from '@shared/public-url';
+import { publicUrl, siteMount } from '@shared/public-url';
 import { credentialSecrets, listWebServerFolders, reasonOf, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
@@ -10218,6 +10218,10 @@ export class Controller {
   private static webServerUrlStop(site: Parameters<typeof publicUrl>[0], server: WebServerFolder): string | null {
     const own = publicUrl(site) ?? '';
     if (own === server.publicUrl) return null;
+    // A folder set alone (#2916) is a Public URL with no address in it.
+    const folder = own ? '' : siteMount(site);
+    if (folder)
+      return `This website is built for the folder ${folder} with no address (Site details › Public URL), and the web server folder is reached at ${server.publicUrl}, so nothing was published. Set the Public URL to ${server.publicUrl}, then publish again.`;
     return own
       ? `This website is built for ${own} (Site details › Public URL), but the web server folder is reached at ${server.publicUrl}, so nothing was published. Make them the same, then publish again.`
       : `This website has no Public URL (Site details), and the web server folder is reached at ${server.publicUrl}, so nothing was published. Set the Public URL to it, then publish again.`;
@@ -11922,6 +11926,7 @@ export class Controller {
     const targets: PublishTargets = {
       host: host && {
         bindingId: host.id,
+        provider: host.provider,
         label: HOSTING_PROVIDER_LABELS[host.provider],
         siteName: host.siteName,
         url: host.receipt?.url ?? null,

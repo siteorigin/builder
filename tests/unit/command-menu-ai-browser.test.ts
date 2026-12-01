@@ -29,8 +29,8 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, conversation: { id: 'c1', messages: [] }, runStatus: null, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, rightTab: s.rightTab, dockOpen: s.dockOpen, chatMode: s.chatMode, chatCommand: s.chatCommand && s.chatCommand.kind, scope: s.chatContextEnabled.scope, draft: s.chatDrafts.c1 ?? null }; };',
-  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, chatMode: 'edit', chatCommand: null, chatDrafts: {} }));",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, rightTab: s.rightTab, dockOpen: s.dockOpen, aiOpen: s.aiOpen, chatMode: s.chatMode, chatCommand: s.chatCommand && s.chatCommand.kind, scope: s.chatContextEnabled.scope, draft: s.chatDrafts.c1 ?? null }; };',
+  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, aiOpen: false, chatMode: 'edit', chatCommand: null, chatDrafts: {} }));",
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
   // The sections asked to open (Site styles' own sections take the request; it is not drawn here).
@@ -67,7 +67,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 }
 
 
-type Seen = { modal: { kind: string } | null; rightTab: string; dockOpen: boolean; chatMode: string; chatCommand: string | null; scope: string; draft: string | null };
+type Seen = { modal: { kind: string } | null; rightTab: string; dockOpen: boolean; aiOpen: boolean; chatMode: string; chatCommand: string | null; scope: string; draft: string | null };
 
 describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -110,18 +110,18 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     await type('New AI conversation');
     await page.keyboard.press('Enter');
     await settle();
-    expect(await seen()).toMatchObject({ modal: null, rightTab: 'chat', dockOpen: true, chatCommand: 'new' });
+    expect(await seen()).toMatchObject({ modal: null, aiOpen: true, rightTab: 'inspect', chatCommand: 'new' });
   });
 
   it('Ask AI a question switches to Ask, and Edit whole site with AI to Edit on the whole site', async () => {
     await type('Ask AI a question');
     await page.keyboard.press('Enter');
     await settle();
-    expect(await seen()).toMatchObject({ rightTab: 'chat', dockOpen: true, chatMode: 'ask' });
+    expect(await seen()).toMatchObject({ aiOpen: true, rightTab: 'inspect', chatMode: 'ask' });
     await type('Edit whole site');
     await page.keyboard.press('Enter');
     await settle();
-    expect(await seen()).toMatchObject({ rightTab: 'chat', chatMode: 'edit', scope: 'site' });
+    expect(await seen()).toMatchObject({ aiOpen: true, chatMode: 'edit', scope: 'site' });
   });
 
   it('offers typed text that matches nothing to the AI as a change or a question', async () => {
@@ -130,7 +130,7 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     await expect.poll(() => page.getByRole('option', { name: /Ask AI: “Make all buttons pill-shaped”/ }).isVisible()).toBe(true);
     await page.getByRole('option', { name: /Edit with AI:/ }).click();
     await expect.poll(async () => (await seen()).draft).toBe('Make all buttons pill-shaped');
-    expect(await seen()).toMatchObject({ modal: null, rightTab: 'chat', chatMode: 'edit', scope: 'site' });
+    expect(await seen()).toMatchObject({ modal: null, aiOpen: true, chatMode: 'edit', scope: 'site' });
     await type('Where do I edit the favicon?');
     await page.getByRole('option', { name: /Ask AI:/ }).click();
     await expect.poll(async () => (await seen()).draft).toBe('Where do I edit the favicon?');

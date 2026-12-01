@@ -117,7 +117,10 @@ export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagno
  */
 export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'source-sync' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
 
-/** One thing in a publish's way: a blocker stops it anywhere; one to review stops only Publish changes, which shows none of them. */
+/**
+ * One thing in a publish's way: a blocker stops it, in the dialog and from the toolbar alike; one to review is worth
+ * checking, counted in the toolbar's popover with Review (#2898) and listed in the dialog, and stops neither.
+ */
 export interface PublishStop {
   at: PublishFocus;
   kind: 'blocker' | 'review';
@@ -156,6 +159,12 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.sourceSyncs > 0, 'source-sync', 'review');
   return stops;
 }
+
+/** The first thing that stops a publish, leaving what is only worth checking (#2898). */
+export const firstBlocker = (stops: readonly PublishStop[]): PublishStop | undefined => stops.find((s) => s.kind === 'blocker');
+
+/** What is worth checking, one per kind (forms, search, sample details, notices, a failed source sync), in the dialog's order. */
+export const worthChecking = (stops: readonly PublishStop[]): PublishStop[] => stops.filter((s) => s.kind === 'review');
 
 /** The facts the dialog reads from the store, as it reads them: an AI question that changes nothing doesn't count. */
 export function storeFacts(s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' | 'runMode'>): Pick<ReadinessFacts, 'readOnly' | 'aiBusy' | 'heldBack' | 'toolsSettingUp'> {

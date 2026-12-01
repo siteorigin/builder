@@ -14,7 +14,7 @@ import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
-import { checkPublicUrl, publicUrl } from '@shared/public-url';
+import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { findTheme, getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
@@ -2565,8 +2565,8 @@ export function publicUrlWarning(state: ProjectState): string | null {
   // A value of another kind (a number written by hand) is a URL that can't be used, not a missing one.
   const raw: unknown = state.site.baseUrl;
   const saved = typeof raw === 'string' ? raw.trim() : raw == null ? '' : JSON.stringify(raw);
-  const check = checkPublicUrl(saved);
-  if (check.ok && check.url) return null;
+  const check = checkSiteUrl(saved);
+  if (check.ok && check.url && !check.url.startsWith('/')) return null;
   // Search engines read a page's translations only at full addresses, and a feed reader needs each post's, so a site
   // with translated pages loses those links and a site that publishes posts loses its feed.
   const live = publishedState(state);
@@ -2575,6 +2575,7 @@ export function publicUrlWarning(state: ProjectState): string | null {
   const omitted = `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   if (!check.ok) return `The public site URL “${saved}” can’t be used, so ${omitted} were omitted. ${check.message} Correct the Public URL in Site settings › Site details.`;
   // Optional: a site handed over without a domain of its own is still a whole website.
+  if (check.url) return `The public site URL names only the folder ${check.url}, so ${omitted} were omitted. If the site will have its own address, add it before the folder in Site settings › Site details.`;
   return `No public site URL is set, so ${omitted} were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.`;
 }
 

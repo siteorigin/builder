@@ -282,7 +282,7 @@ try {
     const ref = JSON.parse((await gw.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null');
     assert.equal(ref?.instancePath[0] ?? ref?.nodeId, heroId, 'the collaborator selected the Split hero');
   });
-  await gw.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await gw.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await gw.locator('.toolbar .ai-toggle').click();
   await gw.locator('.remote-chat-off', { hasText: 'AI editing is off' }).waitFor();
   dialog = await openShare();
   const aiSwitch = () => popover().locator('.live-row', { has: hw.getByLabel('Role for Ann') }).getByRole('switch', { name: 'Allow AI editing' });

@@ -144,6 +144,11 @@ describe('the handover section of an exported README', () => {
     expect(text).toContain('None: the site’s content is all in this folder.');
   });
 
+  it('names the folder the site is served from when only a folder is set (#2916)', () => {
+    const s = apply(createStarterState('business', 'Handbook', false), [{ type: 'site.update', baseUrl: '/handbook' }]);
+    expect(projectHandover(s, trees(s))).toContain('- Public URL: no address yet; the site is served from the folder `/handbook` (Site settings › Site details)\n');
+  });
+
   it('goes into the README before the notices and leaves it one the app wrote', () => {
     const s = handoverSite();
     const readme = projectReadme('Harbour Studio', false, undefined, false, 'cloudflare', true, null, false, false, projectHandover(s, trees(s)));

@@ -15,6 +15,7 @@ interface EditorState {
   selection: ElementRef | null;
   rightTab: string;
   dockOpen: boolean;
+  aiOpen: boolean;
   chatMode: ChatMode;
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
   chatFocus: ChatFocusRequest | null;
@@ -39,6 +40,7 @@ beforeEach(async () => {
     selection: headerRef,
     rightTab: 'inspect',
     dockOpen: false,
+    aiOpen: false,
     chatMode: 'ask',
     chatContextEnabled: { page: false, scope: 'site' }
   });
@@ -49,7 +51,7 @@ describe('Write with AI', () => {
     actions.writePageWithAi(about);
     const s = store.getState();
     expect(s.selection).toBeNull();
-    expect([s.rightTab, s.dockOpen]).toEqual(['chat', true]);
+    expect([s.aiOpen, s.rightTab]).toEqual([true, 'inspect']);
     expect(s.chatMode).toBe('edit');
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
     expect(s.chatFocus).toEqual({ workspaceKey: 'opening#1', pageId: about, at: expect.any(Number) });
@@ -61,7 +63,7 @@ describe('Write with AI', () => {
     actions.writePageWithAi(home);
     const s = store.getState();
     expect(s.selection).toEqual(headerRef);
-    expect([s.rightTab, s.dockOpen, s.chatFocus]).toEqual(['inspect', false, null]);
+    expect([s.aiOpen, s.rightTab, s.chatFocus]).toEqual([false, 'inspect', null]);
     expect(s.chatContextEnabled).toEqual({ page: false, scope: 'site' });
     expect(s.chatMode).toBe('ask');
     expect(saved).toEqual([]);

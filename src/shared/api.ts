@@ -83,7 +83,7 @@ export interface RecentProject {
 }
 
 /** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
-export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'viewport' | 'zoom'>;
+export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'aiWidth' | 'aiOpen' | 'viewport' | 'zoom'>;
 
 export interface AppSettings {
   appearance: Appearance;
@@ -525,9 +525,12 @@ export interface LocalWorkspaceState {
   zoom?: number | 'fit';
   leftTab?: string;
   rightTab?: string;
-  /** The widths the sidebar and right panel were last given; a small window draws them narrower. */
+  /** The widths the sidebar, right panel and AI column were last given; a small window draws them narrower. */
   leftWidth?: number;
   rightWidth?: number;
+  aiWidth?: number;
+  /** Whether the AI column was showing (#2895). */
+  aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
@@ -928,9 +931,10 @@ export interface PublishStatus {
   branch?: string;
   /**
    * The host the project publishes to, whichever target this status speaks of (#2650): Publish changes publishes there,
-   * and only while that binding is still the one bound.
+   * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
+   * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string };
+  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
 }

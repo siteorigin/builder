@@ -99,6 +99,11 @@ describe('View menu transport routing (#2889)', () => {
 
 describe('View menu state derivation and dispatch (#2889)', () => {
   let state: ProjectState;
+  /** View > AI Assistant chosen with the AI column hidden, so it opens (#2895: checked, it hides the column). */
+  const openAi = (at = 'w1') => {
+    store.setState({ aiOpen: false });
+    return viewMenu.runViewMenuAction('ai', at);
+  };
   let realNodeId: string;
   const target = 'w1';
 
@@ -109,8 +114,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const doc = {
       body,
       activeElement: initialActive ?? body,
-      querySelector: (sel: string) => (sel === '.composer textarea' ? composer : null),
-      getElementById: (id: string) => (id === 'dock-tab-chat' ? chatTab : null)
+      querySelector: (sel: string) => (sel === '#editor-ai .composer textarea' ? composer : sel === '#editor-ai .ai-column-title' ? chatTab : null),
+      getElementById: () => null
     };
     vi.stubGlobal('document', doc);
     return { doc, body, composer, chatTab };
@@ -131,6 +136,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       leftTab: 'pages',
       rightTab: 'inspect',
       dockOpen: true,
+      aiOpen: false,
+      dockYielded: false,
       mode: 'edit',
       selection: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: realNodeId },
       chatMode: 'ask',
@@ -175,7 +182,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       ai: false,
       mode: 'edit'
     });
-    store.setState({ leftTab: null, mode: 'preview', rightTab: 'chat', dockOpen: false });
+    store.setState({ leftTab: null, mode: 'preview', aiOpen: false, dockOpen: false });
     expect(viewMenu.editorViewMenuSnapshot(store.getState())).toEqual({
       target,
       sidebar: false,
@@ -183,11 +190,12 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       ai: false,
       mode: 'preview'
     });
-    store.setState({ dockOpen: true, leftTab: 'seo', mode: 'preview' });
+    // The AI column shows beside the right panel, or in its place (#2895).
+    store.setState({ dockOpen: true, aiOpen: true, leftTab: 'seo', mode: 'preview' });
     expect(viewMenu.editorViewMenuSnapshot(store.getState())).toEqual({
       target,
       sidebar: true,
-      rightPanel: true,
+      rightPanel: store.getState().dockOpen,
       ai: true,
       mode: 'other'
     });
@@ -223,10 +231,10 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const beforeSel = store.getState().selection;
     const { composer } = stubDocument({ hasComposer: true });
     store.setState({ dockOpen: false, rightTab: 'inspect' });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     expect(store.getState()).toMatchObject({
-      dockOpen: true,
-      rightTab: 'chat',
+      aiOpen: true,
+      rightTab: 'inspect',
       selection: beforeSel,
       chatMode: 'ask',
       chatContextEnabled: { page: false, scope: 'page' }
@@ -235,15 +243,15 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     vi.advanceTimersByTime(50);
     expect(composer!.focus).toHaveBeenCalledTimes(1);
 
-    // Without a composer (e.g. Connect an AI provider), focus falls back to the AI tab.
+    // Without a composer (e.g. Connect an AI provider), focus falls back to the AI column's heading.
     const { chatTab } = stubDocument({ hasComposer: false });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     vi.advanceTimersByTime(50);
     expect(chatTab.focus).toHaveBeenCalledWith({ focusVisible: true });
 
     // A waiting Ask run does not switch conversations (editRunStatus ignores ask runs).
     store.setState({ runStatus: 'awaiting-input', runMode: 'ask', runConversationId: 'conv_ask' });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     expect(openConversation).not.toHaveBeenCalled();
 
     // A waiting Edit run opens its conversation and focuses the composer once loaded.
@@ -251,7 +259,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     openConversation.mockImplementationOnce(() => new Promise<Conversation>((r) => (resolveConv = r)));
     const { composer: askComposer } = stubDocument({ hasComposer: true });
     store.setState({ dockOpen: false, rightTab: 'inspect', runStatus: 'awaiting-input', runMode: 'edit', runConversationId: 'conv_run' });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     expect(openConversation).toHaveBeenCalledWith('conv_run');
     expect(askComposer!.focus).not.toHaveBeenCalled();
     resolveConv(makeConversation('conv_run', 'Waiting'));
@@ -262,7 +270,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     // If the user moves focus to another field while openRunThread is pending, focus is not stolen back.
     openConversation.mockImplementationOnce(() => new Promise<Conversation>((r) => (resolveConv = r)));
     const { doc, composer: lateComposer } = stubDocument({ hasComposer: true });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     doc.activeElement = { id: 'other-field' };
     resolveConv(makeConversation('conv_run', 'Waiting'));
     await vi.runAllTimersAsync();
@@ -274,12 +282,12 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const { doc: compactDoc, composer: compactComposer } = stubDocument({ hasComposer: true, initialActive: sidebarControl });
     store.setState({ leftTab: 'pages', dockOpen: false, rightTab: 'inspect', runStatus: null, runMode: null, runConversationId: null });
     const offCompact = store.useStore.subscribe((next, prev) => {
-      if (prev.dockOpen === false && next.dockOpen === true && next.leftTab) {
+      if (prev.aiOpen === false && next.aiOpen === true && next.leftTab) {
         store.setState({ leftTab: null });
         compactDoc.activeElement = railButton;
       }
     });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     offCompact();
     vi.advanceTimersByTime(50);
     expect(compactComposer!.focus).toHaveBeenCalledTimes(1);
@@ -287,10 +295,22 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     // Cancelling on unmount suppresses pending focus too.
     const { composer: cancelledComposer } = stubDocument({ hasComposer: true });
     store.setState({ runStatus: null, runMode: null, runConversationId: null });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(openAi()).toBe(true);
     viewMenu.cancelPendingAiFocus();
     vi.advanceTimersByTime(50);
     expect(cancelledComposer!.focus).not.toHaveBeenCalled();
+  });
+
+  it('hides the AI column when AI Assistant is chosen while it shows, leaving the right panel as it was (#2895)', () => {
+    store.setState({ aiOpen: true, dockOpen: true, rightTab: 'styles' });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())?.ai).toBe(true);
+    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'styles' });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())?.ai).toBe(false);
+    // And gives back the right panel it had put away in a window without room for both.
+    store.setState({ aiOpen: true, dockOpen: false, dockYielded: true });
+    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, dockYielded: false, rightTab: 'styles' });
   });
 
   it('blocks AI Assistant for viewer and copy-editor guests with role-specific notices, and allows collaborators even with no turns left', () => {
@@ -302,7 +322,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       remote: { phase: 'admitted', joinId: 'join1', role: 'viewer', hostConnected: true, reconnecting: false, tooLarge: false }
     });
     expect(viewMenu.runViewMenuAction('ai', remoteTarget)).toBe(true);
-    expect(store.getState()).toMatchObject({ dockOpen: false, rightTab: 'inspect' });
+    expect(store.getState()).toMatchObject({ dockOpen: false, aiOpen: false, rightTab: 'inspect' });
     expect(store.getState().toasts.map((t: { text: string }) => t.text)).toEqual([expect.stringMatching(/viewer/i)]);
 
     store.setState({
@@ -310,7 +330,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       remote: { phase: 'admitted', joinId: 'join1', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false }
     });
     expect(viewMenu.runViewMenuAction('ai', remoteTarget)).toBe(true);
-    expect(store.getState()).toMatchObject({ dockOpen: false, rightTab: 'inspect' });
+    expect(store.getState()).toMatchObject({ dockOpen: false, aiOpen: false, rightTab: 'inspect' });
     expect(store.getState().toasts.map((t: { text: string }) => t.text)).toEqual([expect.stringMatching(/copy editor/i)]);
 
     for (const access of [
@@ -324,8 +344,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
         remote: { phase: 'admitted', joinId: 'join1', role: 'collaborator', hostConnected: true, reconnecting: false, tooLarge: false },
         remoteAi: { joinId: 'join1', access, turns: [], activeRunId: null }
       });
-      expect(viewMenu.runViewMenuAction('ai', remoteTarget)).toBe(true);
-      expect(store.getState()).toMatchObject({ dockOpen: true, rightTab: 'chat', toasts: [] });
+      expect(openAi(remoteTarget)).toBe(true);
+      expect(store.getState()).toMatchObject({ aiOpen: true, toasts: [] });
     }
   });
 

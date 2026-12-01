@@ -22,7 +22,7 @@ describe('the SEO icon', () => {
   // These places are inside whole panels, so their markup is read where it is written.
   it.each([
     ['the SEO view’s header', 'SeoView', /<SearchCheck aria-hidden="true" \/>\s*<h2 className="seo-title">SEO<\/h2>/],
-    ['the toolbar’s breadcrumb', 'Toolbar', /\{seo \? \(\s*<SearchCheck aria-hidden="true" \/>/],
+    ['the toolbar’s breadcrumb', 'Toolbar', /const placeGlyph = seo \? \(\s*<SearchCheck aria-hidden="true" \/>/],
     ['the Inspector’s header', 'Inspector', /<Header title=\{doc\?\.title \?\? 'SEO'\} kind=\{kind\} icon=\{<SearchCheck \/>\} \/>/],
     ['the Inspector’s empty state', 'Inspector', /<div className="insp-empty">\s*<SearchCheck aria-hidden="true" \/>/],
     ['Open in SEO view', 'SeoPreview', /<SearchCheck aria-hidden \/> Open in SEO view/]

@@ -16,7 +16,7 @@ import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
-import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
+import { PANEL_DEFAULTS, aiBesideDock, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
@@ -64,22 +64,26 @@ export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo' | 'site';
 const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'site'];
 export type { PostRef };
-export type RightTab = 'chat' | 'inspect' | 'styles' | 'project';
-/** Every view of the right panel, in the order the dock shows them: the AI first, as the view a new window opens on. */
-export const RIGHT_TABS: readonly RightTab[] = ['chat', 'inspect', 'styles', 'project'];
-/** The view remembered from an earlier opening, or the AI when there is none or it names a view this version does not have. */
-export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'chat';
+export type RightTab = 'inspect' | 'styles' | 'project';
+/** Every view of the right panel, in the order the dock shows them: the Inspector first, as the view a new window opens on. The AI has a column of its own (#2895). */
+export const RIGHT_TABS: readonly RightTab[] = ['inspect', 'styles', 'project'];
+/** The view remembered from an earlier opening, or the Inspector when there is none or it names a view this version does not have. */
+export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'inspect';
 /**
  * The sidebar, the panel widths and the page's width and zoom a project opens with, from its saved workspace state (or
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
   // Every project opens with its own panel widths (or the defaults), never the last project's.
   leftWidth: restorePanelWidth('left', saved.leftWidth),
   rightWidth: restorePanelWidth('right', saved.rightWidth),
+  aiWidth: restorePanelWidth('ai', saved.aiWidth),
+  // The AI column as it was left (#2895). A project opened for the first time shows it where the window has room for it
+  // beside the Inspector; in a smaller window the Inspector shows alone, and the AI is a click or Cmd/Ctrl+J away.
+  aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : typeof window !== 'undefined' && aiBesideDock(window.innerWidth),
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
@@ -382,11 +386,19 @@ export interface State {
   leaving: boolean;
   /** A problem the preview page itself reported (a component that failed to render), in plain words. */
   previewIssue: string | null;
-  /** Whether the right dock (Inspector / AI / Site styles) is shown. */
+  /** Whether the right dock (Inspector / Site styles / Project) is shown. */
   dockOpen: boolean;
-  /** The widths the panels were given (lib/layout fits them to the window when it is too small for both). */
+  /** Whether the AI column at the window's right edge is shown (#2895). */
+  aiOpen: boolean;
+  /**
+   * The dock was put away for the AI column, in a window without room for both (lib/layout aiBesideDock): hiding the
+   * AI brings it back, as does a window that grows to fit both. Any other change to the dock makes it the author's again.
+   */
+  dockYielded: boolean;
+  /** The widths the panels were given (lib/layout fits them to the window when it is too small for all of them). */
   leftWidth: number;
   rightWidth: number;
+  aiWidth: number;
   /** Where the Style section's changes go: every size, one screen size, or one width range of the container around it. */
   styleScope: StyleScope;
   /**
@@ -432,9 +444,10 @@ export interface State {
   hostingRun: HostingRunView | null;
   /**
    * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
-   * after it was put away), or closed.
+   * after it was put away), open on the site as it stands without publishing (`inspect`, from the state beside the
+   * button or Published, #2898), or closed.
    */
-  publishOpen: false | 'focus' | 'quiet';
+  publishOpen: false | 'focus' | 'quiet' | 'inspect';
   /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
@@ -668,7 +681,7 @@ const live = create<State>((set) => ({
   leftTab: 'pages',
   workspace: null,
   layersView: 'layers',
-  rightTab: 'chat',
+  rightTab: 'inspect',
   frameReady: false,
   frameStudio: false,
   drafting: 0,
@@ -677,8 +690,11 @@ const live = create<State>((set) => ({
   leaving: false,
   previewIssue: null,
   dockOpen: true,
+  aiOpen: false,
+  dockYielded: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
+  aiWidth: PANEL_DEFAULTS.ai,
   styleScope: 'base',
   styleState: null,
   styleStatePart: null,
@@ -877,9 +893,9 @@ export const shownRun = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRu
  * The question the AI waits on is on screen: the dock shows the Chat tab, on the thread that asked. The canvas's notice
  * ("The AI has a question for you", Answer in chat) then has nothing to point at, and leaves.
  */
-export const questionShownInChat = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'dockOpen' | 'rightTab'>): boolean =>
+export const questionShownInChat = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'aiOpen'>): boolean =>
   // The status can arrive before the question's message does: until the card exists, the notice stays.
-  s.runStatus === 'awaiting-input' && s.dockOpen && s.rightTab === 'chat' && shownRun(s) !== null && waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
+  s.runStatus === 'awaiting-input' && s.aiOpen && shownRun(s) !== null && waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
 
 /** What the Inspector shows its fields for, as it keys them: the selection in the component edited, or with nothing
  *  selected the page, the component or the layout. */
@@ -947,13 +963,45 @@ export function toggleSidebar() {
   setState({ leftTab: s.leftTab ? null : sidebarList(s) });
 }
 
+/**
+ * The AI column and the dock in a window without room for both (#2895, lib/layout aiBesideDock): the one brought
+ * forward takes the other's place. AI opening puts the dock away and remembers it (`dockYielded`), so hiding the AI
+ * brings it back; the dock brought forward (its toggle, Inspect) hides the AI. A change to the dock that does not say
+ * otherwise makes it the author's again. Pure, for the tests: `room` is whether both fit.
+ */
+export function aiDockRoom(before: Pick<State, 'aiOpen' | 'dockOpen' | 'dockYielded'>, p: Partial<State>, room: boolean): Partial<State> {
+  if ('dockOpen' in p && !('dockYielded' in p)) p = { ...p, dockYielded: false };
+  // Whatever the window holds now: one that has just grown may not have given the dock back yet (Editor).
+  if (p.aiOpen === false && before.aiOpen && before.dockYielded && p.dockOpen === undefined) return { ...p, dockOpen: true, dockYielded: false };
+  if (room) return p;
+  const ai = p.aiOpen ?? before.aiOpen;
+  const dock = p.dockOpen ?? before.dockOpen;
+  if (p.aiOpen === true && !before.aiOpen && dock) return { ...p, dockOpen: false, dockYielded: true };
+  if (p.dockOpen === true && ai) return { ...p, aiOpen: false };
+  return p;
+}
+
+/** Whether the update being applied asked for the AI column itself, rather than moving it to make room (aiOpenAsked). */
+let aiAsked = false;
+/**
+ * Read by a subscriber while an update is applied: whether that update named `aiOpen` itself, so a choice of the author's
+ * is kept with the project and the AI column given way for another panel is not (#2895).
+ */
+export const aiOpenAsked = (): boolean => aiAsked;
+
 export const setState = (p: Partial<State>) => {
   const before = getState();
+  // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
+  const outerAsked = aiAsked;
+  aiAsked = 'aiOpen' in p;
   p = withWorkspace(p);
-  if (!p.screen && (p.leftTab || p.dockOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
-    if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && (p.dockOpen ?? before.dockOpen)) {
+  if (!p.screen && typeof window !== 'undefined' && ('aiOpen' in p || 'dockOpen' in p)) p = aiDockRoom(before, p, aiBesideDock(window.innerWidth));
+  if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
+    // The dock and the AI column are both on the right: whichever shows is the one panel there.
+    const right = (p.dockOpen ?? before.dockOpen) || (p.aiOpen ?? before.aiOpen);
+    if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && right) {
       // Bringing a panel forward in a compact window gives it the other panel's room.
-      p = p.dockOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false };
+      p = p.dockOpen || p.aiOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false, aiOpen: false, dockYielded: false };
     }
   }
 
@@ -963,7 +1011,11 @@ export const setState = (p: Partial<State>) => {
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
-  useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  try {
+    useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  } finally {
+    aiAsked = outerAsked;
+  }
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
@@ -1404,8 +1456,8 @@ export function attachToChat(opening: string, assetId: string) {
   const r = attachImage(s.chatImages, s.conversation.id, assetId);
   if (r.outcome === 'full') toast('A message can carry up to 4 images. Remove one from the message first.', 'info');
   else if (r.outcome === 'already') toast(`${(typeof asset.name === 'string' && asset.name.trim()) || 'This image'} is already in your message.`, 'info');
-  setState({ chatImages: r.images, rightTab: 'chat', dockOpen: true });
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+  setState({ chatImages: r.images, aiOpen: true });
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus());
 }
 
 /** Save drafts and the open conversation to the project they belong to, as they change. */

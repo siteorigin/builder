@@ -247,6 +247,7 @@ interface EditorState {
   selection: ElementRef | null;
   rightTab: string;
   dockOpen: boolean;
+  aiOpen: boolean;
   modal: unknown;
   mode: 'edit' | 'preview';
   definitionMode: { definitionId: string; returnPageId: string } | null;
@@ -283,6 +284,7 @@ describe('opening the chat with the request', () => {
       selection: headerRef,
       rightTab: 'inspect',
       dockOpen: false,
+      aiOpen: false,
       modal: { kind: 'health', section: 'seo' },
       mode: 'edit',
       chatMode: 'ask',
@@ -300,7 +302,7 @@ describe('opening the chat with the request', () => {
     const s = store.getState();
     expect(s.mode).toBe('edit');
     expect([s.pageId, s.selection, s.modal]).toEqual([about, null, null]);
-    expect([s.rightTab, s.dockOpen, s.chatMode]).toEqual(['chat', true, 'edit']);
+    expect([s.aiOpen, s.rightTab, s.chatMode]).toEqual([true, 'inspect', 'edit']);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
     expect(s.chatDrafts).toEqual({ c_1: toAbout.text });
     expect(s.chatFocus).toEqual({ workspaceKey: 'opening#1', pageId: about, at: expect.any(Number) });
@@ -312,7 +314,7 @@ describe('opening the chat with the request', () => {
   it('asks for a change to the whole site from the page on screen, leaving what is selected there', async () => {
     expect(await actions.openSeoChat(toSite)).toBe(true);
     const s = store.getState();
-    expect([s.pageId, s.selection, s.modal, s.chatMode, s.rightTab, s.dockOpen]).toEqual([home, headerRef, null, 'edit', 'chat', true]);
+    expect([s.pageId, s.selection, s.modal, s.chatMode, s.aiOpen, s.rightTab]).toEqual([home, headerRef, null, 'edit', true, 'inspect']);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'site' });
     expect(s.chatDrafts).toEqual({ c_1: toSite.text });
   });
@@ -392,7 +394,7 @@ describe('opening the chat with the request', () => {
     const meanwhile = actions.openSeoChat(toAbout);
     store.setState({ modal: { kind: 'settings', tab: 'ai' } });
     expect(await meanwhile).toBe(false);
-    expect([store.getState().modal, store.getState().rightTab, store.getState().conversation]).toEqual([{ kind: 'settings', tab: 'ai' }, 'inspect', { id: 'c_4' }]);
+    expect([store.getState().modal, store.getState().aiOpen, store.getState().conversation]).toEqual([{ kind: 'settings', tab: 'ai' }, false, { id: 'c_4' }]);
     store.setState({ snapshot: { state: gone, revision: 2, workspaceKey: 'opening#2' } as unknown as ProjectSnapshot, modal: { kind: 'health', section: 'seo' } });
     // Gone before it is asked for: nothing opens at all.
     newConversation.mockReset();
@@ -409,7 +411,7 @@ describe('opening the chat with the request', () => {
     store.setState({ activeRunId: null, runStatus: null, conversation: null });
     expect(await actions.openSeoChat(toAbout)).toBe(false);
     const s = store.getState();
-    expect([s.pageId, s.rightTab, s.chatDrafts]).toEqual([home, 'inspect', {}]);
+    expect([s.pageId, s.aiOpen, s.chatDrafts]).toEqual([home, false, {}]);
     expect(s.toasts.map((t) => t.text)).toEqual(['The AI is working. You can try again once it finishes.', 'The AI conversation is still loading. Try again in a moment.']);
   });
 
@@ -584,7 +586,7 @@ describe('Optimize with AI on a picked document', () => {
     expect(await handoff.openSeoChat(h)).toBe(true);
     const s = view.getState();
     // The page is on the canvas, so the request stays with it whatever the view shows next.
-    expect([s.leftTab, s.pageId, s.mode, s.rightTab, s.dockOpen, s.chatMode]).toEqual(['pages', about, 'edit', 'chat', true, 'edit']);
+    expect([s.leftTab, s.pageId, s.mode, s.aiOpen, s.rightTab, s.chatMode]).toEqual(['pages', about, 'edit', true, 'inspect', 'edit']);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
     expect(s.chatDrafts).toEqual({ c_1: h.text });
   });
@@ -676,7 +678,7 @@ describe('opening the chat on an entry or an element', () => {
     expect(await open(toPost)).toBe(true);
     const s = view.getState();
     expect([s.leftTab, s.postView, s.post, s.modal]).toEqual(['posts', 'write', { collectionId: 'posts', entryId: 'en_spring' }, null]);
-    expect([s.rightTab, s.dockOpen, s.chatMode, s.chatDrafts]).toEqual(['chat', true, 'edit', { c_1: toPost.text }]);
+    expect([s.aiOpen, s.rightTab, s.chatMode, s.chatDrafts]).toEqual([true, 'inspect', 'edit', { c_1: toPost.text }]);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -735,7 +737,7 @@ describe('opening the chat on an entry or an element', () => {
     }
     expect(await open({ ...toPost, entryId: 'en_gone' } as SeoHandoff)).toBe(false);
     const s = view.getState();
-    expect([s.leftTab, s.post, s.chatDrafts, s.rightTab]).toEqual(['pages', null, {}, 'inspect']);
+    expect([s.leftTab, s.post, s.chatDrafts, s.aiOpen]).toEqual(['pages', null, {}, false]);
   });
 
   it('selects the element a request is about on its page', async () => {

@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const page = await open(business, 280, 820, false, wide);
       try {
         await page.evaluate(
-          `window.store.setState({ rightTab: 'chat' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+          `window.store.setState({ rightTab: 'project' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
         );
         await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
         const heading = firstStepsStart(business, colorIds(business)).heading!;

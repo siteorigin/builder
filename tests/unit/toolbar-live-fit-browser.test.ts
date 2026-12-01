@@ -231,7 +231,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   });
 
   it('keeps Publish changes inside the window beside the live site’s state, at every width (#2650)', async () => {
-    const bound = { ...publish, hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Cloudflare', site: publish.site } };
+    const bound = { ...publish, hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Cloudflare', site: publish.site, provider: 'cloudflare', state: publish.state } };
     for (const session of [{ publish: bound }, { ...host(), publish: bound }]) {
       const full = TOOLBAR_FULL_MIN[session.live ? 'hosting' : 'local'];
       for (const palettes of ['single', 'dual'] as const) {

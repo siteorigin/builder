@@ -8,7 +8,7 @@ import { publicationSummary } from '@shared/handover-note';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } from '@shared/hosting';
 import { walkRendered } from '@generator/checks';
 import { redirectHost } from '@generator/host-redirects';
-import { publicUrl } from '@shared/public-url';
+import { publicUrl, siteMount } from '@shared/public-url';
 import { runsOnNode } from '@shared/deploy-target';
 import { isFormContract } from '@shared/form-contract';
 import { isEmbedContract, parseEmbedUrl } from '@shared/embed';
@@ -154,7 +154,8 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     ''
   );
   const url = publicUrl(site);
-  lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site settings › Site details)'}`);
+  const folder = url ? '' : siteMount(site);
+  lines.push(`- Public URL: ${url ? code(url) : folder ? `no address yet; the site is served from the folder ${code(folder)} (Site settings › Site details)` : 'not set yet (Site settings › Site details)'}`);
   lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
   if (bound) {
     const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;

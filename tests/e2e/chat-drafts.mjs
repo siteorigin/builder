@@ -22,7 +22,7 @@ const suggestions = () => win.getByRole('group', { name: 'Pick one to fill the b
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
 const openAiTab = async () => {
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await message().waitFor();
 };
 const composerIs = (text) => eventually(async () => assert.equal(await message().inputValue(), text));

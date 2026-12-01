@@ -953,7 +953,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(
       await page.evaluate('(() => { const s = window.__store.getState(); return { modal: s.modal, rightTab: s.rightTab, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()')
-    ).toEqual({ modal: null, rightTab: 'chat', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
+    ).toEqual({ modal: null, rightTab: 'inspect', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
   });
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
@@ -2649,6 +2649,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://old.test-studio.org/studio' } })");
     await expect.poll(() => note.count()).toBe(1);
     expect(await page.getByTestId('publish-url-set').count()).toBe(0);
+  });
+
+  it('never publishes a site built for a folder to a host that serves it from its root, nor offers to keep that Public URL (#2916)', async () => {
+    await open({ state: unset('/handbook') });
+    const note = page.getByTestId('publish-url-mismatch');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('names only a folder');
+    expect(await note.innerText()).toContain('not the /handbook folder it is built for');
+    expect(await note.getByRole('button', { name: /^Keep / }).count()).toBe(0);
+    // Shown and asked again: still nothing is published with it.
+    await publishWhenReady();
+    await publishWhenReady();
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(1);
+    expect(await publishes()).toBe(0);
+    expect(await applied()).toEqual([]);
+    await note.getByRole('button', { name: /^Use / }).click();
+    await expect.poll(() => note.count()).toBe(0);
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await builtWith()).toEqual([LIVE]);
   });
 
   it('says a Public URL is another address before publishing over it, when Publish is asked before the host answers (#2641)', async () => {
@@ -4891,7 +4911,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   describe('Publish changes (#2650)', () => {
     /** The toolbar's state of the bound host, as the main process says it (#2649), naming the binding the bridge has. */
-    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' } } } }))`;
+    const BOUND = `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app', provider: 'netlify', state: 'changes' } } } }))`;
     const focused = () => page.evaluate(`(() => { const a = document.activeElement; return a?.closest('[data-testid]')?.dataset.testid ?? a?.tagName; })()`);
 
     it('opens at the sample details to review, open, with focus on the first choice', async () => {

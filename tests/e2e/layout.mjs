@@ -21,6 +21,13 @@ await win.evaluate((t) => window.builder.project.apply({ operations: [{ type: 'p
 await win.locator('.pages-list [data-page]', { hasText: title }).click();
 await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open'));
 
+step('a new project in the default window shows the AI column beside the right panel (#2895); hidden here, so the panels measured below are the sidebar and the right panel');
+const aiToggle = win.locator('.toolbar .ai-toggle');
+await eventually(async () => assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'the AI column shows'));
+assert.ok((await win.locator('#editor-dock').isVisible()) && (await win.locator('#editor-ai').isVisible()), 'beside the right panel');
+await aiToggle.click();
+await eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), false, 'the AI column is hidden'));
+
 const toolbar = win.locator('.toolbar');
 // Width and mode are radios; everything else in the toolbar is a button.
 const button = (n) => toolbar.getByRole(['Edit', 'Preview', 'Desktop', 'Tablet', 'Phone'].includes(n) ? 'radio' : 'button', { name: n, exact: typeof n === 'string' });

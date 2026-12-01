@@ -3108,13 +3108,13 @@ describe('whether the live site is up to date (#2649)', () => {
 
   it('goes from never published to live, to changes not published after an edit, and lists a version for every delivery', async () => {
     const { c, dir } = await bound();
-    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: 'bookshop' } });
+    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: 'bookshop', provider: 'netlify', state: 'never' } });
     expect(published(c)).toEqual([]);
 
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.warnings.join(' ')).not.toContain('Saved versions');
-    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String) }, publishedAt: first.receipt.publishedAt });
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String), provider: 'netlify', state: 'live', publishedAt: first.receipt.publishedAt }, publishedAt: first.receipt.publishedAt });
     expect(published(c)).toEqual([ROW]);
     const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
 

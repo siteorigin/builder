@@ -23,7 +23,7 @@ import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { detailPlaces } from '@engine/business-details';
 import { isLanguageCode, siteLanguage, translationGroup } from '@shared/languages';
 import { NOT_FOUND_LIMITS, NOT_FOUND_TEXT_KEYS, ownVisitorText, ownVisitorTextFor } from '@shared/visitor-text';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkSiteUrl } from '@shared/public-url';
 import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText, taglinePlacements } from '@shared/site-name';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
@@ -125,7 +125,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
-      baseUrl: { type: 'string', maxLength: 200, description: 'Public https:// address. "" clears it.' },
+      baseUrl: { type: 'string', maxLength: 200, description: 'Public URL or /folder. "" clears it.' },
       language: { type: 'string', maxLength: 20, description: 'Language code, such as "en".' },
       socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' },
       ...(focused
@@ -449,7 +449,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   if (args.baseUrl !== undefined) {
     // Checked first and compared as the site keeps it, so a spelling of the same address changes nothing, and an
     // address that cannot be used is refused even when the site already has it.
-    const url = checkPublicUrl(args.baseUrl);
+    const url = checkSiteUrl(args.baseUrl);
     if (!url.ok) issues.push({ field: 'baseUrl', message: url.message });
     else if (url.url !== (state.site.baseUrl ?? '')) seo.baseUrl = url.url;
   }

@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -14,7 +14,6 @@ import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
-import { PUBLISH_STATE_LABELS, publishedWhen, publishStateDetail } from '../lib/publish-state';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -25,10 +24,34 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { aiChatOffered, confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
+import { useAskAiKeys } from '../lib/ask-ai-key';
+import { useAiRunMark } from '../lib/ai-run-mark';
 import { shownLive } from '../lib/live-host';
-import { PublishButton } from './PublishChanges';
+import { PublishControls } from './PublishChanges';
+
+/**
+ * The AI column's toggle (#2895), beside the right panel's: it shows and hides the column, and carries the run's state
+ * the column's own head does, so a run working or waiting for an answer is seen with the column hidden: a solid pulse
+ * while it works, a ring while it waits for the author. Only where the editor offers the AI (a guest viewer or copy
+ * editor has none).
+ */
+function AiToggle() {
+  const offered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
+  const { hint, aria } = useAskAiKeys();
+  const run = useAiRunMark();
+  if (!offered) return null;
+  // The key shows the column from anywhere, and hides it only from inside: the toggle names it where it does the same.
+  const title = `${aiOpen ? 'Hide AI' : `Show AI (${shortcutLabel(hint, api.platform)})`}${run ? `. AI: ${run.label}` : ''}`;
+  return (
+    <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} title={title} aria-label="AI" aria-description={run ? `AI: ${run.label}` : undefined} data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
+      <Sparkles />
+      {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+    </button>
+  );
+}
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -313,9 +336,9 @@ export function Toolbar() {
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
-    setState({ dockOpen: true, rightTab: 'chat' });
-    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()));
-    else requestAnimationFrame(() => document.getElementById('dock-tab-chat')?.focus({ focusVisible: true }));
+    setState({ aiOpen: true });
+    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus()));
+    else requestAnimationFrame(() => document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true }));
   };
   // An edit on hold: its row's first choice, with a visible ring even after a click.
   const goToHeld = () => {
@@ -641,6 +664,7 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
+        <AiToggle />
         {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
         {tier === 'overflow' && !covered && (
           <button
@@ -663,28 +687,9 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
             <ShareControl compact={tier !== 'full'} />
-            {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
-            {publish && (
-              <button
-                className="publish-state"
-                data-testid="publish-state"
-                data-state={publish.state}
-                data-compact={!roomForState || undefined}
-                title={publishStateDetail(publish)}
-                aria-label={publishStateDetail(publish)}
-                onClick={() => setState({ modal: { kind: 'export' } })}
-              >
-                {publish.state === 'live' ? <CircleCheck aria-hidden /> : publish.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-                {roomForState && (
-                  <span className="publish-state-words">
-                    <strong>{PUBLISH_STATE_LABELS[publish.state]}</strong>
-                    <small>{publish.publishedAt ? `${publishedWhen(publish.publishedAt)} · ${publish.host}` : publish.host}</small>
-                  </span>
-                )}
-              </button>
-            )}
-            {/* Publish, or once the project publishes to a host, Publish changes in one click (#2650). */}
-            <PublishButton keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} />
+            {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
+                click (#2650), which share a popover (#2898). */}
+            <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
           </>
         )}
       </div>

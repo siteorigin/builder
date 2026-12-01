@@ -33,7 +33,7 @@ import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode } from '../lib/content-mode';
 import { openSiteSettings } from '../lib/site-settings';
 import type { SiteDetailsField } from '@shared/api';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteRightTabs, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
@@ -551,7 +551,7 @@ export function CommandMenu() {
     ? [
         ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
         { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
-      ].filter((c) => !role || (remoteRightTabs(role).has('chat') && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
+      ].filter((c) => !role || (remoteAiOffered(role) && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
     : [];
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
