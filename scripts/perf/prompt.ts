@@ -463,27 +463,30 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
     const ends: number[] = [];
     /** The cached input tokens each request's record says it was given. */
     let recordedCached = 0;
-    for (const request of requests) {
-      result = undefined;
-      const started = await orch.send(request.text, request.context(session.state));
-      expect(started.ok, `the request did not start: ${JSON.stringify(started)}`);
-      const deadline = Date.now() + 120_000;
-      while (orch.busy || busy) {
-        expect(Date.now() < deadline, 'the run did not end within two minutes');
-        await new Promise((r) => setTimeout(r, 5));
+    try {
+      for (const request of requests) {
+        result = undefined;
+        const started = await orch.send(request.text, request.context(session.state));
+        expect(started.ok, `the request did not start: ${JSON.stringify(started)}`);
+        const deadline = Date.now() + 120_000;
+        while (orch.busy || busy) {
+          expect(Date.now() < deadline, 'the run did not end within two minutes');
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        const summary = request.turns.at(-1)!.text;
+        // Set by the run's events while it ran, which the narrowing above cannot see.
+        const ended = result as ChatMessage['result'] | undefined;
+        expect(ended?.status === 'completed' || ended?.status === 'no-changes', `the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+        expect(ended?.summary.includes(summary), `the run ended with "${ended?.summary ?? ''}", not "${summary}"`);
+        recordedCached += (ended?.usage as { cachedInputTokens?: number } | undefined)?.cachedInputTokens ?? 0;
+        ends.push(sent.length);
       }
-      const summary = request.turns.at(-1)!.text;
-      // Set by the run's events while it ran, which the narrowing above cannot see.
-      const ended = result as ChatMessage['result'] | undefined;
-      expect(ended?.status === 'completed' || ended?.status === 'no-changes', `the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
-      expect(ended?.summary.includes(summary), `the run ended with "${ended?.summary ?? ''}", not "${summary}"`);
-      recordedCached += (ended?.usage as { cachedInputTokens?: number } | undefined)?.cachedInputTokens ?? 0;
-      ends.push(sent.length);
-    }
-    // What each request sent, kept whether or not the checks below pass.
-    if (values.dump) {
-      mkdirSync(values.dump, { recursive: true });
-      sent.forEach((s, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${provider}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(s.body, null, 1)));
+    } finally {
+      // What each request sent, kept whether or not the run or the checks below pass.
+      if (values.dump) {
+        mkdirSync(values.dump, { recursive: true });
+        sent.forEach((s, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${provider}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(s.body, null, 1)));
+      }
     }
     // The run did its job: every scripted turn asked for, in each request, with the tools its scope gives; every call
     // answered, once and successfully, in the request that follows it; every change in the project.
@@ -498,6 +501,10 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
       const answered = toolResults(provider, sent[k + 1].body).filter((r) => r.id === id);
       expect(answered.length === 1, `${turn.tool.name} (turn ${k + 1}) was answered ${answered.length} times in the next request`);
       expect(answered[0].ok === true, `${turn.tool.name} (turn ${k + 1}) failed: ${JSON.stringify(answered[0])}`);
+      // And still there, successful (whole or as its one-line summary), in the request's last turn.
+      const end = ends.find((e) => e > k + 1)!;
+      const kept = toolResults(provider, sent[end - 1].body).filter((r) => r.id === id);
+      expect(kept.length === 1 && kept[0].ok === true, `${turn.tool.name} (turn ${k + 1}) is not in its request's last turn`);
     });
     scenario.check(before, session.state, session.revision);
     await session.close();
@@ -561,7 +568,7 @@ async function main() {
   if (values.app && resolve(values.app) !== ROOT) {
     // That checkout's own copy of this script, so its own source is what runs.
     const app = resolve(values.app);
-    const r = spawnSync('npx', ['tsx', '--tsconfig', join(app, 'tsconfig.node.json'), join(app, 'scripts/perf/prompt.ts'), '--fixture', values.fixture!, ...(values.scenario ? ['--scenario', values.scenario] : []), '--iterations', values.iterations!, '--out', out], { cwd: app, stdio: 'inherit' });
+    const r = spawnSync('npx', ['tsx', '--tsconfig', join(app, 'tsconfig.node.json'), join(app, 'scripts/perf/prompt.ts'), '--fixture', values.fixture!, ...(values.scenario ? ['--scenario', values.scenario] : []), ...(values.dump ? ['--dump', resolve(values.dump)] : []), '--iterations', values.iterations!, '--out', out], { cwd: app, stdio: 'inherit' });
     process.exit(r.status ?? 2);
   }
   // The theme releases committed in resources/, as the app loads them at startup.
