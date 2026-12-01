@@ -862,7 +862,8 @@ describe('saved versions, at the edges', () => {
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     symlinkSync(join(outside, 'logo.svg'), join(dir, 'static/brand/logo.svg'));
     mkdirSync(join(dir, ASSETS), { recursive: true });
-    symlinkSync(outside, join(dir, ASSETS, 'linked'));
+    // Nothing names this link: its name is not a word any shipped source or comment would hold.
+    symlinkSync(outside, join(dir, ASSETS, 'zq-outlink'));
     await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Brand', source: '<img src="/brand/logo.svg" alt="Logo" />\n' }] }, { label: 'Add brand' }));
     const pic = picture(dir, 'photo', 1);
     await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...pic.asset } }] }, { label: 'Import photo' }));
@@ -871,7 +872,7 @@ describe('saved versions, at the edges', () => {
     symlinkSync(join(outside, 'logo.svg'), join(dir, pic.files[1]));
     const saved = await ok(s.saveVersion('Linked'));
     expect(saved.missing).toEqual(expect.arrayContaining(['static/brand/logo.svg', pic.files[1]]));
-    expect(saved.missing).not.toContain(`${ASSETS}/linked`);
+    expect(saved.missing).not.toContain(`${ASSETS}/zq-outlink`);
   });
 });
 

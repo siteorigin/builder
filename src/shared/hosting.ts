@@ -242,11 +242,27 @@ export interface HostingSite {
   url: string | null;
 }
 
-/** Whether a provider can be used here (the app has its adapter), whether a token is saved for it, and what it can take. */
+/** How a host was connected: an API token the author pasted, or a sign-in through the browser. */
+export type HostingConnectionMethod = 'token' | 'oauth';
+
+/** A connection's ID in the user's credential file, which a project's binding names: random, and nothing else. */
+export const HOSTING_CONNECTION_ID_RE = /^hc_[0-9a-f]{24}$/;
+
+/** Whether a binding's connection is the one a site was listed with (a site listed with none named is taken as its). */
+export const sameConnection = (bound: string, listed: string | undefined): boolean => listed === undefined || bound === listed;
+
+/** The connection a target chosen from a listing publishes with: the listing's, when it named one. */
+export const withConnection = (connectionId: string | undefined): { connectionId?: string } => (connectionId ? { connectionId } : {});
+
+/**
+ * Whether a provider can be used here (the app has its adapter), whether it is connected and how (its latest
+ * connection's way: null when it has none), and what it can take. Never a secret.
+ */
 export interface HostingConnection {
   provider: HostingProviderId;
   available: boolean;
   connected: boolean;
+  method: HostingConnectionMethod | null;
   capabilities: HostingCapabilities;
 }
 
@@ -260,6 +276,12 @@ export interface HostingReceipt {
   publishedAt: string;
   /** The provider's own name for the deployment. */
   deployId: string;
+  /**
+   * The SHA-256 (hex) of everything the publish handed the host, every file's path and bytes (main/hosting/publish.ts,
+   * deployDigest): a later build with the same digest, while the host still serves this deployment, is not sent (#2651).
+   * Absent from one Check what's live recorded (#2656), which did not see what was handed over: never compared with.
+   */
+  digest?: string;
   /** The kind of target it went to, and how: always the binding's own. */
   kind: HostingTargetKind;
   mode: HostingPublishMode;
@@ -314,13 +336,33 @@ export interface HostingTarget {
   siteId: string;
   siteName: string;
   mode: HostingPublishMode;
+  /** The connection to publish with, as the sites were listed with it: left out, the provider's latest. */
+  connectionId?: string;
 }
 
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
   id: string;
+  /** The connection it publishes with (HOSTING_CONNECTION_ID_RE): its ID alone, never a secret. */
+  connectionId: string;
   receipt: HostingReceipt | null;
+  /**
+   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
+   * not put there, or the placeholder a new target was made with. Null when nothing was live. A publish goes over it
+   * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
+   */
+  replaces: string | null;
+}
+
+/**
+ * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went
+ * live (ISO 8601, when the host says), and the public address it is served at (when it has one).
+ */
+export interface HostingLiveDeployment {
+  deployId: string;
+  deployedAt: string | null;
+  url: string | null;
 }
 
 /**
@@ -349,6 +391,8 @@ export type HostingErrorCode =
   | 'not-connected'
   /** The provider refused the token. */
   | 'auth-rejected'
+  /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
+  | 'untrusted-server'
   /** The project has no deployment target. */
   | 'not-bound'
   /** The site, account, deployment or domain is not at the provider. */
@@ -381,13 +425,37 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-/** `user`: who the token belongs to, as the provider names them, where its adapter says. */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
-export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
-export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
-export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
+/** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
+export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
+export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
+/**
+ * A target serving a deployment this project did not put there, as the author is asked about it (#2656):
+ * `live-elsewhere` as it is chosen, `live-changed` as it is published to, changed at the host since the last publish
+ * from here (another publish, a rollback in the host's dashboard). Nothing was changed; the author confirms replacing
+ * that one deployment, by its ID.
+ */
+export interface HostingLiveFailure {
+  ok: false;
+  code: 'live-elsewhere' | 'live-changed';
+  message: string;
+  /** The target's name and the deployment it serves: the author confirms replacing this deployment, by its ID. */
+  siteName: string;
+  live: HostingLiveDeployment;
+}
+
+export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure | HostingLiveFailure;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
+
+/**
+ * What Check what's live found at the open project's target (#2656): `recorded`, the publish whose upload had an
+ * unknown outcome went live, and is now the target's receipt; `unchanged`, the host still serves what it served
+ * before that upload (or the last receipt), so it can be published again; `other`, it serves a deployment from
+ * somewhere else; `none`, nothing is live there.
+ */
+export type HostingCheckLiveResult = { ok: true; status: 'recorded' | 'unchanged' | 'other' | 'none'; message: string; live: HostingLiveDeployment | null; binding: HostingBinding } | HostingFailure;
 
 /**
  * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
@@ -414,6 +482,11 @@ export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | 
 export type HostingPublishResult =
   | {
       ok: true;
+      /**
+       * Nothing was sent (#2651): the website built the same as the last publish to the target, which the host still
+       * serves. `receipt` is that publish's, as it was recorded.
+       */
+      upToDate?: true;
       receipt: HostingReceipt;
       /** False when the provider confirmed the deployment but the project could not record it. */
       receiptSaved: boolean;
@@ -447,7 +520,9 @@ export type HostingPublishResult =
       laterEdits?: true;
       formTests: string[];
     }
-  | (HostingFailure & { warnings: string[]; details?: string });
+  | (HostingFailure & { warnings: string[]; details?: string })
+  /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
+  | (HostingLiveFailure & { warnings: string[] });
 
 /**
  * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,
@@ -462,7 +537,30 @@ export interface HostingPublishRequest {
   published?: string[];
   /** The Public URL the editor asked with, "" for none (#2641): a website staged with another is not built. */
   publicUrl?: string;
+  /**
+   * Publish anyway (#2651): send the website even when it built the same as what the host serves, as after a change
+   * made at the host (Netlify's form detection turned on, a variable set there).
+   */
+  force?: boolean;
+  /**
+   * The project's revision its checks ran on (Publish changes, #2650): one changed since, before the build copies it,
+   * is not published, so nothing goes out that those checks didn't see.
+   */
+  checked?: number;
+  /**
+   * The deployment live at the target that the author confirmed replacing (HostingLiveFailure.live.deployId, #2656):
+   * the publish goes over that one deployment, and still stops for any other.
+   */
+  replaceLive?: string;
 }
+
+/** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */
+export interface HostingSetBindingOptions {
+  replaceLive?: string;
+}
+
+/** What a publish says when the project changed between its checks and the build copying it (HostingPublishRequest.checked). */
+export const HOSTING_CHANGED_SINCE_CHECKS = 'The project changed after its checks ran, so nothing was published. Publish again to check and publish the latest changes.';
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */
 export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';

@@ -2,9 +2,11 @@
  * Where a project publishes its website directly (#2492): `.siteorigin/deploy.json`, the editor's own state, which no
  * snapshot, publication, export, duplicate or ZIP file carries. It keeps a target for each way of publishing (#2530): one
  * for the static site and one for the full site, each naming the provider, the account, the kind of target and the
- * target, and what the provider last said of a publish that went live there (the receipt), never a token (credentials.ts
- * keeps those, by provider, outside every project). Choosing one never changes the other, so switching between a static
- * and a full site never publishes to the other's target (a Cloudflare Pages project and a Worker stay bound apart).
+ * target, what the provider last said of a publish that went live there (the receipt), the deployment live there
+ * that the author agreed to replace as they chose it (#2656), and the connection it publishes with by its ID alone,
+ * never a token (credentials.ts keeps those, by connection, outside every project). Choosing one never changes the
+ * other, so switching between a static and a full site never publishes to the other's target (a Cloudflare Pages
+ * project and a Worker stay bound apart).
  *
  * The file also names the project and the folder it was chosen in. A copy of the folder made outside the app carries
  * the file but is in another folder, so it reads as having no target: it never publishes over the original's site with
@@ -14,7 +16,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -93,6 +95,7 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     (r.revision as number) >= 0 &&
     isTime(r.publishedAt) &&
     opaqueOk(r.deployId) &&
+    (r.digest === undefined || (typeof r.digest === 'string' && /^[0-9a-f]{64}$/.test(r.digest))) &&
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
     // Only a full site is checked at the host.
@@ -112,6 +115,8 @@ export function bindingOk(v: unknown): v is HostingBinding {
     isRecord(v) &&
     typeof v.id === 'string' &&
     DEPLOY_BINDING_ID_RE.test(v.id) &&
+    typeof v.connectionId === 'string' &&
+    HOSTING_CONNECTION_ID_RE.test(v.connectionId) &&
     isHostingProvider(v.provider) &&
     opaqueOk(v.accountId) &&
     isHostingTargetKind(v.kind) &&
@@ -121,20 +126,24 @@ export function bindingOk(v: unknown): v is HostingBinding {
     // A kind of target the provider has, which can take that way of publishing: never a full site to a Pages project.
     hostingKindTakes(v.provider, v.kind, v.mode) &&
     // The receipt of a publish to this target, the same way: one of another kind or way is no receipt of its.
-    (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode))
+    (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode)) &&
+    // The deployment the author agreed to replace when choosing the target (#2656), or none.
+    (v.replaces === null || opaqueOk(v.replaces))
   );
 }
 
 /** Only the fields a binding has, so nothing else read or given is ever written or sent. */
 const plain = (b: HostingBinding): HostingBinding => ({
   id: b.id,
+  connectionId: b.connectionId,
   provider: b.provider,
   accountId: b.accountId,
   kind: b.kind,
   siteId: b.siteId,
   siteName: b.siteName,
   mode: b.mode,
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
+  replaces: b.replaces,
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
 });
 
 /** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */

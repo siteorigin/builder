@@ -1,5 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
+import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -28,6 +30,53 @@ function publishedBase(settings) {
 function buildDay(now = new Date()) {
 	const pad = (n, w = 2) => String(n).padStart(w, '0');
 	return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+// The build's version, as SvelteKit names it (kit.version.name): a digest of everything the site is built from (every
+// file of the project but its packages, its builds and its hidden folders, with its .env files; the build day and the
+// host), so building the same site again makes the same files, and a host already serving them need not be sent them
+// again. Any change gives a new name, which tells pages open in a browser to load afresh after it is published.
+const UNVERSIONED = new Set(['node_modules', 'build', 'siteorigin', 'siteorigin.project.json']);
+function buildVersion(day) {
+	const root = fileURLToPath(new URL('./', import.meta.url));
+	const hash = createHash('sha256');
+	const chunk = Buffer.alloc(1 << 16);
+	// Read a piece at a time: a large video in static/ is never held whole.
+	const add = (path) => {
+		let fd;
+		try {
+			fd = openSync(join(root, path), 'r');
+			hash.update(`file\0${path}\0${fstatSync(fd).size}\0`);
+			for (let n; (n = readSync(fd, chunk, 0, chunk.length, null)) > 0; ) hash.update(chunk.subarray(0, n));
+		} catch {
+			hash.update(`unreadable\0${path}\0`);
+		} finally {
+			if (fd !== undefined) closeSync(fd);
+		}
+	};
+	const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+	// What a build writes elsewhere than its usual folders: SvelteKit's output moved to a folder of its own (outDir), a
+	// build folder being mounted at the site's sub-path (mount), and the copy of this file Vite writes beside it when it
+	// cannot write one in node_modules.
+	const generated = (e) => (e.isDirectory() ? e.name === 'build.mounted' || existsSync(join(root, e.name, 'output', 'client', '_app', 'version.json')) : /^vite\.config\.[cm]?[jt]s\.timestamp-/.test(e.name));
+	const walk = (dir) => {
+		let entries;
+		try {
+			entries = readdirSync(join(root, dir), { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const e of entries.sort(byName)) {
+			const path = dir ? `${dir}/${e.name}` : e.name;
+			if (!dir && (UNVERSIONED.has(e.name) || (e.name.startsWith('.') && !(e.isFile() && e.name.startsWith('.env'))) || generated(e))) continue;
+			if (e.isDirectory()) walk(path);
+			else if (e.isFile()) add(path);
+			else if (e.isSymbolicLink()) hash.update(`link\0${path}\0${readlinkSync(join(root, path))}\0`);
+		}
+	};
+	walk('');
+	hash.update(`${day}\0${process.env.SITEORIGIN_ADAPTER ?? ''}\0${buildingHost() ?? ''}`);
+	return hash.digest('hex').slice(0, 20);
 }
 
 // The hosts a server can be built for, named by SITEORIGIN_ADAPTER for one build (`node` when it is not set).
@@ -142,11 +191,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	// The project's tests (npm test, which runs Vitest in its own "test" mode) keep SvelteKit's generated files apart
 	// from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
+	const day = buildDay();
 	return {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
-		define: { __SO_BUILD_DAY__: JSON.stringify(buildDay()) },
+		define: { __SO_BUILD_DAY__: JSON.stringify(day) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {
@@ -154,6 +204,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				},
 				adapter: await adapter(settings, command === 'build'),
 				paths: { base: publishedBase(settings) },
+				...(command === 'build' ? { version: { name: buildVersion(day) } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
 		],

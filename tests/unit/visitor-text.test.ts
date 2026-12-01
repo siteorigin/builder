@@ -991,11 +991,11 @@ describe('the not-found page in each language section (issue #1910)', () => {
         site.s,
         { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
         { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 },
-        { type: 'page.create', pageId: 'pg_ar_search', title: 'بحث', route: '/ar/search/' },
+        { type: 'page.create', pageId: 'pg_ar_search', title: 'بحث', route: '/ar/search/', afterPageId: 'pg_search' },
         { type: 'page.update', pageId: 'pg_ar_search', language: 'ar', linkTranslationTo: 'pg_search' },
         { type: 'node.insert', owner: { kind: 'page', id: 'pg_ar_search' }, componentId: 'site.search', index: 0 },
         { type: 'page.create', pageId: 'pg_visit', title: 'Visit', route: '/visit/' },
-        { type: 'page.create', pageId: 'pg_ar_visit', title: 'زورونا', route: '/ar/visit/' },
+        { type: 'page.create', pageId: 'pg_ar_visit', title: 'زورونا', route: '/ar/visit/', afterPageId: 'pg_visit' },
         { type: 'page.update', pageId: 'pg_ar_visit', language: 'ar', linkTranslationTo: 'pg_visit' },
         {
           type: 'site.update',

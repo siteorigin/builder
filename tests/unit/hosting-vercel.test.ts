@@ -597,7 +597,8 @@ describe('Vercel: deploying', () => {
     // A project serving another deployment says nothing of this one, and its own address may be protected: unknown.
     net.deployments.clear();
     served = 'dpl_older';
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown' });
+    // It names the deployment it made, which Check what's live looks for (#2656).
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown', deployId: expect.stringMatching(/^dpl_/) });
   });
 
   it('refuses a binding to the user’s own scope once the account has a default team, and a project in another account', async () => {
@@ -784,6 +785,87 @@ describe('Vercel: deploying', () => {
   });
 });
 
+describe('Vercel: what a project serves (#2656)', () => {
+  const target = { accountId: 'team_books', kind: 'site' as const, siteId: 'prj_books' };
+  /** A project whose production domains point at `aliases` (by domain), each deployment made at `made`. */
+  const serving = (net: ReturnType<typeof fakeVercel>, aliases: Record<string, string | null>, extra: Array<Record<string, unknown>> = []) => {
+    net.intercept = (r) => {
+      if (r.method === 'GET' && r.path === '/v9/projects/prj_books/domains')
+        return { status: 200, json: { domains: [...Object.keys(aliases).map((name) => ({ name, verified: true, redirect: null, gitBranch: null })), ...extra], pagination: { next: null } } };
+      const alias = /^\/v4\/aliases\/(.+)$/.exec(r.path);
+      if (r.method === 'GET' && alias) {
+        const to = aliases[decodeURIComponent(alias[1])];
+        return to ? { status: 200, json: { alias: alias[1], deploymentId: to, projectId: 'prj_books' } } : { status: 404, json: { error: { code: 'not_found' } } };
+      }
+      const d = /^\/v13\/deployments\/(dpl_[a-z0-9]+)$/.exec(r.path);
+      if (r.method === 'GET' && d) return { status: 200, json: { id: d[1], name: 'bookshop', readyState: 'READY', createdAt: Date.UTC(2026, 10, 20, 9, 30), ready: Date.UTC(2026, 10, 20, 9, 31) } };
+      return undefined;
+    };
+  };
+
+  it('names the deployment its production domains point at, followed through a rollback, with its address', async () => {
+    const net = fakeVercel();
+    serving(net, { 'books.example': 'dpl_rolled', 'bookshop.vercel.app': 'dpl_rolled' }, [{ name: 'old.books.example', redirect: 'books.example' }, { name: 'preview.books.example', gitBranch: 'dev' }]);
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_rolled', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/' });
+    // Only production domains of the project, in its team, and no redirect or branch domain is asked about.
+    const asked = net.requests.filter((r) => r.path.startsWith('/v4/aliases/')).map((r) => r.path);
+    expect(asked).toEqual(['/v4/aliases/books.example', '/v4/aliases/bookshop.vercel.app']);
+    expect(net.requests.every((r) => r.path === '/v2/user' || r.query.get('teamId') === 'team_books')).toBe(true);
+  });
+
+  it('names the project’s production deployment when no domain can be asked about, as a wildcard domain alone', async () => {
+    const net = fakeVercel();
+    net.intercept = (r) => {
+      if (r.method === 'GET' && r.path === '/v9/projects/prj_books/domains') return { status: 200, json: { domains: [{ name: '*.books.example', verified: true }], pagination: { next: null } } };
+      if (r.method === 'GET' && r.path === '/v9/projects/prj_books') return { status: 200, json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: 'dpl_wild', alias: ['bookshop.vercel.app'] } } } };
+      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_wild') return { status: 200, json: { id: 'dpl_wild', readyState: 'READY', createdAt: Date.UTC(2026, 10, 20, 9, 30) } };
+      return undefined;
+    };
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_wild', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://bookshop.vercel.app/' });
+  });
+
+  it('says nothing is live when no domain points anywhere, and refuses domains that disagree', async () => {
+    const net = fakeVercel();
+    serving(net, { 'bookshop.vercel.app': null });
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toBeNull();
+    serving(net, { 'books.example': 'dpl_a', 'bookshop.vercel.app': 'dpl_b' });
+    expect(await rejection(adapterFor(net).liveDeployment(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringContaining('point at different deployments') });
+    net.intercept = (r) => (r.path === '/v9/projects/prj_books/domains' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
+    expect(await rejection(adapterFor(net).liveDeployment(TOKEN, target))).toMatchObject({ code: 'not-found' });
+  });
+
+  it('asks before each deployment round whether the project is still what it was, and makes none when it is not', async () => {
+    const net = fakeVercel();
+    const { files } = filesOf(SITE);
+    const stop = new HostingError('failed', 'The project changed.');
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { beforeLive: () => Promise.reject(stop) })))).toBe(stop);
+    expect(net.requests.filter((r) => r.path === '/v13/deployments' && r.method === 'POST')).toEqual([]);
+  });
+
+  it('says a paused project serves its deployment, though not wholly as published (#2651)', async () => {
+    const net = fakeVercel();
+    serving(net, { 'books.example': 'dpl_live' });
+    const serve = net.intercept!;
+    let paused = false;
+    net.intercept = (r) => (r.method === 'GET' && r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', paused, targets: { production: { id: 'dpl_live', alias: ['books.example'] } } } } : serve(r));
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/' });
+    // Paused: visitors get Vercel's error, whatever deployment its domains point at.
+    paused = true;
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/', whole: false });
+  });
+
+  it('asks for a new deployment, never one Vercel has of the same files, only when published anyway (#2651)', async () => {
+    const { files } = filesOf({ 'index.html': 'hello' });
+    const asked = async (force: boolean) => {
+      const net = fakeVercel();
+      await adapterFor(net).deployFiles(TOKEN, request(files, force ? { force: true } : {}));
+      return net.requests.filter((r) => r.path === '/v13/deployments' && r.method === 'POST').map((r) => r.query.get('forceNew'));
+    };
+    expect(new Set(await asked(false))).toEqual(new Set([null]));
+    expect(new Set(await asked(true))).toEqual(new Set(['1']));
+  });
+});
+
 describe('Vercel: what is refused before anything is sent, and answers read leniently', () => {
   it('refuses a vercel.json that would build or serve something else, and one Vercel could not read', async () => {
     for (const [config, said] of [
@@ -894,7 +976,7 @@ describe('Vercel: a built website published end to end', () => {
     const net = fakeVercel();
     const stages: Array<[string, number?, number?]> = [];
     const out = await deployBuilt({ root, adapter: adapterFor(net), token: TOKEN, accountId: 'team_books', siteId: 'prj_books', secrets: [], signal: new AbortController().signal, stage: (s, d, t) => stages.push([s, d, t]) });
-    expect(out).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 8 });
+    expect(out).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 8, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const sent = net.deployments.get('dpl_1')!.body as { files: { file: string }[]; projectSettings: { outputDirectory: string } };
     expect(sent.files.map((f) => f.file)).toEqual(['site/_app/immutable/app.js', 'site/about/index.html', 'site/api/data.js', 'site/copy/index.html', 'site/index.html', 'site/package.json', 'site/public/notes.txt', 'vercel.json']);
     // Served from site/, so public/, api/ and package.json are files of the site rather than Vercel's conventions.
@@ -1264,7 +1346,7 @@ describe('Vercel: a full site’s build published end to end', () => {
     writeFileSync(join(s.root, 'functions/fn.func/tool'), '#!/bin/sh\necho hi\n');
     chmodSync(join(s.root, 'functions/fn.func/tool'), 0o755);
     s.build.server.files = [...s.build.server.files, 'fn.func/tool'];
-    expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6 });
+    expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const body = net.deployments.get('dpl_1')!.body as { files: { file: string; mode?: number }[] };
     expect(body.files.find((f) => f.file === '.vercel/output/functions/api/hello.func')).toMatchObject({ mode: 0o120777 });
     // Windows keeps no bit to run a file by.

@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, Upload, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -27,6 +27,7 @@ import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
 import { confirmLeaveLive, isRemoteShell, seoViewOffered } from '../lib/remote-session';
 import { shownLive } from '../lib/live-host';
+import { PublishButton } from './PublishChanges';
 
 export function Toolbar() {
   const snap = useStore((s) => s.snapshot);
@@ -574,16 +575,8 @@ export function Toolbar() {
                 )}
               </button>
             )}
-            <button
-              className="btn btn-primary btn-sm export-btn"
-              title={unpublished ? `${unpublishedNote}. Publish your website (${keys('⌘E')})` : `Publish your website (${keys('⌘E')})`}
-              aria-description={unpublished ? unpublishedNote : undefined}
-              data-unexported={unpublished || undefined}
-              onClick={() => setState({ modal: { kind: 'export' } })}
-            >
-              <Upload /> Publish
-              {unpublished && <span className="export-unexported-dot" aria-hidden />}
-            </button>
+            {/* Publish, or once the project publishes to a host, Publish changes in one click (#2650). */}
+            <PublishButton keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} />
           </>
         )}
       </div>

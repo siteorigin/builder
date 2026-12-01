@@ -17,7 +17,7 @@ const status = (t: PublishTargets, records: Parameters<typeof publishStatus>[1],
 describe('publishStatus', () => {
   it('says nothing without a bound target, and speaks of the host while neither target has been published to', () => {
     expect(status({ host: null, git: null }, { git: record() })).toBeNull();
-    expect(status(targets, {})).toEqual({ state: 'never', by: 'host', host: 'Cloudflare', site: 'bookshop', address: 'bookshop' });
+    expect(status(targets, {})).toEqual({ state: 'never', by: 'host', host: 'Cloudflare', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop' } });
   });
 
   it('speaks of the target published to most recently', () => {
@@ -26,6 +26,9 @@ describe('publishStatus', () => {
     expect(status(targets, { git: record(), host })).toMatchObject({ by: 'host', site: 'books.example', publishedAt: host.publishedAt });
     const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
     expect(status(targets, { git: newer, host })).toMatchObject({ by: 'git', publishedAt: newer.publishedAt });
+    // Publish changes still goes to the host while the Git repository was published to last (#2650).
+    expect(status(targets, { git: newer, host })?.hostTarget).toEqual({ bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop' });
+    expect(status({ ...targets, host: null }, { git: newer })?.hostTarget).toBeUndefined();
   });
 
   it('keeps the static site’s and the full site’s host records apart, speaking of the one bound now (#2530)', () => {

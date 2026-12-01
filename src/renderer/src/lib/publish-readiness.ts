@@ -1,0 +1,134 @@
+/**
+ * What stops the website going out, or should be seen to before it does (#2650): the checks the Publish dialog shows
+ * above its tabs, worked out once, here, for the dialog and for the toolbar's Publish changes alike. The dialog lists
+ * them; Publish changes publishes only while there are none, and otherwise opens the dialog at the first of them.
+ */
+import { expiredHeaderNotices, publicationPlan, type PublicationPlan } from '@generator/checks';
+import { searchSocketNote, websiteFormNotes } from '@engine/validate';
+import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
+import type { HostingProviderId } from '@shared/hosting';
+import { holdingMode, type HoldingMode } from '@shared/site-visibility';
+import { todayArticleDate } from '@shared/articles';
+import type { ExportNote, ProjectSnapshot } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import type { SampleContactGroup } from './find-content';
+import { sampleGroups } from './sample-review';
+import { destinationForDiagnostic } from './destinations';
+import { editRunStatus, type State } from '../store';
+
+/** What the website's own content says of it: worked out from the project alone. */
+export interface WebsiteReadiness {
+  /** What the website export publishes, worked out the way the export itself does. */
+  plan: PublicationPlan;
+  /** Coming soon or Maintenance (#2616): the website is the holding page alone. */
+  held: HoldingMode | null;
+  /** Links to drafts stop the website, unless it is held (when nothing on the whole site's pages goes out). */
+  draftsStopWebsite: boolean;
+  /** The website's contact forms visitors cannot send, as the website export would name them. */
+  formNotes: ExportNote[];
+  /** A Site search visitors can't use (searchSocketNote). */
+  searchNote: ExportNote | null;
+  /** The starter's sample contact details the website would publish, kept or not. */
+  samples: SampleContactGroup[];
+  /** The header notices shown past their end date on this computer's `today` (#2136), each leading to its End date. */
+  noticeNotes: ExportNote[];
+}
+
+/**
+ * `host`: the host it publishes to, whose forms that can't work there (#2657) are said with those visitors can't send,
+ * as Publish to web says them. Without one (Export files, or the dialog, which adds them itself), they aren't.
+ */
+export function websiteReadiness(state: ProjectState, today: string, host?: HostingProviderId): WebsiteReadiness {
+  const plan = publicationPlan(state);
+  const held = holdingMode(state.site);
+  return {
+    plan,
+    held,
+    draftsStopWebsite: !held && plan.draftLinks.length > 0,
+    formNotes: host ? withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, host)) : websiteFormNotes(state),
+    searchNote: searchSocketNote(state),
+    samples: sampleGroups(state),
+    noticeNotes: expiredHeaderNotices(state, today).map((d): ExportNote => {
+      const destination = destinationForDiagnostic(state, d);
+      return destination ? { message: d.message, destination } : { message: d.message };
+    })
+  };
+}
+
+/** A project file changed outside the app, or a code component opened without its file: both exports wait (#1540). */
+export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagnostics'> | null | undefined): boolean => !!snapshot && (snapshot.conflicts.length > 0 || snapshot.diagnostics.some((d) => d.code === 'CODE_SOURCE_MISSING'));
+
+/**
+ * Where the dialog opens for something a publish waits on, or that should be seen to first. `endpoints`: an API
+ * endpoint a static site's build stops at; `target`: the site it publishes to can't be published to from here now;
+ * `env`: a full site's variable the host doesn't have (#2526); `public-url`: the Public URL is none, or isn't the
+ * address the site is served at (#2641); `outcome`: what the last publish came to.
+ */
+export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'target' | 'env' | 'public-url' | 'outcome';
+
+/** One thing in a publish's way: a blocker stops it anywhere; one to review stops only Publish changes, which shows none of them. */
+export interface PublishStop {
+  at: PublishFocus;
+  kind: 'blocker' | 'review';
+}
+
+export interface ReadinessFacts {
+  readOnly: boolean;
+  /** An edit request in the chat, or the project held for the AI. */
+  aiBusy: boolean;
+  heldBack: boolean;
+  /** The website tools are being set up (#1395). */
+  toolsSettingUp: boolean;
+  draftsStopWebsite: boolean;
+  forms: number;
+  search: boolean;
+  /** Sample contact details not kept on purpose. */
+  samples: number;
+  notices: number;
+}
+
+/** Everything in a publish's way, in the order the dialog shows it: what stops it first, then what to review. */
+export function publishStops(f: ReadinessFacts): PublishStop[] {
+  const stops: PublishStop[] = [];
+  const add = (on: boolean, at: PublishFocus, kind: PublishStop['kind']) => void (on && stops.push({ at, kind }));
+  add(f.readOnly, 'read-only', 'blocker');
+  add(!f.readOnly && f.aiBusy, 'ai', 'blocker');
+  add(f.heldBack, 'conflict', 'blocker');
+  add(f.toolsSettingUp, 'tools', 'blocker');
+  add(f.draftsStopWebsite, 'draft-links', 'blocker');
+  add(f.forms > 0, 'forms', 'review');
+  add(f.search, 'search', 'review');
+  add(f.samples > 0, 'samples', 'review');
+  add(f.notices > 0, 'notices', 'review');
+  return stops;
+}
+
+/** The facts the dialog reads from the store, as it reads them: an AI question that changes nothing doesn't count. */
+export function storeFacts(s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' | 'runMode'>): Pick<ReadinessFacts, 'readOnly' | 'aiBusy' | 'heldBack' | 'toolsSettingUp'> {
+  const readOnly = !!s.snapshot?.readOnly;
+  return { readOnly, aiBusy: !!editRunStatus(s) || !!s.snapshot?.aiBusy, heldBack: heldBackOf(s.snapshot), toolsSettingUp: s.runtime.state === 'preparing' && !readOnly };
+}
+
+/** What the content facts are read from. */
+export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes'>;
+
+/**
+ * The facts of the website's content, with the sample details kept on purpose (`kept`) left out. While Coming soon or
+ * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search and notices aren't
+ * published: only its contact details, which the holding page can show, are still to review.
+ */
+export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'samples' | 'notices'> {
+  const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
+  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, samples, notices: 0 };
+  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, samples, notices: r.noticeNotes.length };
+}
+
+/**
+ * What stands in a publish's way now, from the store as it is (Publish changes asks once the edits are saved), going
+ * to `host` when it is known.
+ */
+export function publishStopsNow(s: State, host?: HostingProviderId, today = todayArticleDate()): PublishStop[] {
+  const state = s.snapshot?.state;
+  if (!state) return [];
+  return publishStops({ ...storeFacts(s), ...contentFacts(websiteReadiness(state, today, host), s.keptSamples) });
+}

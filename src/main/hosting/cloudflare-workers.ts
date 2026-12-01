@@ -39,7 +39,7 @@ import { posix } from 'node:path';
 import { parse as parseModule } from 'acorn';
 import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
+import { HostingError, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
@@ -360,7 +360,7 @@ function versionIdOf(v: unknown): string | null {
 }
 
 /** The deployment taking the Worker's traffic now: the newest Cloudflare lists, with each version's share. */
-function latestDeployment(result: unknown): { id: string | null; versions: { id: string; percentage: number }[] } | null {
+function latestDeployment(result: unknown): { id: string | null; createdOn: string | null; versions: { id: string; percentage: number }[] } | null {
   const list = Array.isArray(result) ? result : isObject(result) && Array.isArray(result.deployments) ? result.deployments : null;
   if (!list) return null;
   const deployments = list.filter(isObject);
@@ -371,7 +371,7 @@ function latestDeployment(result: unknown): { id: string | null; versions: { id:
     const id = versionIdOf(v.version_id);
     return id && typeof v.percentage === 'number' ? [{ id, percentage: v.percentage }] : [];
   });
-  return { id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null, versions };
+  return { id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null, createdOn: when(latest) > -Infinity ? new Date(when(latest)).toISOString() : null, versions };
 }
 
 const jwtOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 8192 && !/\s/.test(v);
@@ -498,6 +498,49 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       throw hostingErrorOf(e, 'create Cloudflare Workers', accountGone, NEEDS_WORKERS);
     }
     return siteOf(accountId, { name });
+  }
+
+  /**
+   * The deployment taking the Worker's traffic now (#2656), by the name deployServer returns for one: a rollback in
+   * Cloudflare's dashboard makes a deployment of its own, so it never reads as the last publish. Its address is the
+   * Worker's workers.dev one while that is turned on.
+   */
+  async function liveDeployment(token: string, accountId: string, name: string, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
+    const path = scriptPath(accountId, name);
+    let latest: ReturnType<typeof latestDeployment>;
+    let listed: unknown;
+    try {
+      listed = (await retried<unknown>(`${path}/deployments`, { auth: token, signal })).result;
+      latest = latestDeployment(listed);
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Workers', goneMessage(name), NEEDS_WORKERS);
+    }
+    if (!latest) {
+      const list = Array.isArray(listed) ? listed : isObject(listed) && Array.isArray(listed.deployments) ? listed.deployments : null;
+      if (list && !list.length) return null;
+      throw new HostingError('failed', 'Cloudflare’s reply about the Worker could not be read. Try again.');
+    }
+    const deployId = latest.id ?? latest.versions.find((v) => v.percentage === 100)?.id ?? null;
+    if (!deployId) throw new HostingError('failed', 'Cloudflare’s reply about the Worker could not be read. Try again.');
+    // Wholly this deployment while one version takes all its traffic, and the Worker is where a publish leaves it (#2651):
+    // served at workers.dev, or at a custom domain of its own.
+    let whole = latest.versions.length === 1 && latest.versions[0].percentage === 100;
+    // Its address, when Cloudflare says it: asked apart, so a Worker without one is still told about.
+    let url: string | null = null;
+    try {
+      const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
+      const on = isObject(route) && route.enabled === true;
+      const sub = on ? (await retried<unknown>(`${accountPath(accountId)}/workers/subdomain`, { auth: token, signal })).result : null;
+      const label = isObject(sub) ? sub.subdomain : null;
+      if (typeof label === 'string' && SUBDOMAIN_RE.test(label)) url = siteUrl(`${name}.${label}.workers.dev`);
+      // A publish turns workers.dev on for a Worker without a domain of its own: one turned off since is not as a
+      // publish leaves it, so the next one goes out and turns it on again. Domains that cannot be listed say nothing.
+      if (whole && !on) whole = !!(await domains.production(token, accountId, name, signal).catch(() => null))?.some((d) => d.enabled);
+    } catch {
+      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      whole = false;
+    }
+    return { deployId, deployedAt: latest.createdOn, url, ...(whole ? {} : { whole: false as const }) };
   }
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {
@@ -668,6 +711,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     );
     for (const m of modules) form.set(m.path, new Blob([new Uint8Array(m.bytes)], { type: m.type }), m.path);
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
+    // The new version goes live as it is uploaded: the Worker is still what it was (#2656).
+    await request.beforeLive?.();
 
     let version: string | null;
     try {
@@ -862,5 +907,5 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
+  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
 }

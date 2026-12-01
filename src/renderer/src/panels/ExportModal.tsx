@@ -2,7 +2,7 @@ import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
-import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
+import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
@@ -16,11 +16,11 @@ import { afterEditsSettle } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '../lib/find-content';
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
+import { websiteFormProblems, websiteTrees } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
-import { holdingMode, holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
-import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
+import { holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
@@ -32,9 +32,11 @@ import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
+import { contentFacts, publishStops, websiteReadiness, type PublishFocus, type ReadinessContent } from '../lib/publish-readiness';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
+import { publicUrlUnset } from '@shared/public-url';
 import type { HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
@@ -43,6 +45,25 @@ type ExportKind = 'static' | 'source';
 
 const NO_EXPORTS: RecentExport[] = [];
 const NO_ROUTES: string[] = [];
+const NO_NOTES: ExportNote[] = [];
+/** Where each thing Publish changes found in its way is shown in the dialog (#2650), but the target, the Public URL and the outcome. */
+const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'>, string> = {
+  'read-only': '#export-blocked-read-only',
+  ai: '#export-blocked-ai',
+  conflict: '#export-blocked-conflict',
+  tools: '[data-testid="export-blocked-tools"]',
+  endpoints: '[data-testid="export-server-endpoints"]',
+  'draft-links': '[data-testid="export-draft-links"]',
+  forms: '[data-testid="export-form-note"]',
+  search: '[data-testid="export-search-note"]',
+  samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
+  notices: '[data-testid="export-notice-review"]',
+  // The first variable the host doesn't have, once they are read; or why they couldn't be.
+  env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
+};
+const NO_SAMPLES: SampleContactGroup[] = [];
+/** No project shown: nothing of its content stands in the way. */
+const EMPTY_READINESS: ReadinessContent = { held: null, draftsStopWebsite: false, formNotes: NO_NOTES, searchNote: null, samples: NO_SAMPLES, noticeNotes: NO_NOTES };
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -682,14 +703,18 @@ export function ExportModal() {
   // What the website has that its last export from this computer left out (#2137), kept across openings.
   const unexported = useStore((s) => s.snapshot?.unexported ?? null);
   const state = useStore((s) => s.snapshot?.state);
+  // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
+  // The header notices shown past their end date are those on this computer's today (#2136).
+  const today = todayArticleDate();
+  const readiness = useMemo(() => (state ? websiteReadiness(state, today) : null), [state, today]);
   // What the website export publishes, worked out the way the export itself does.
-  const plan = useMemo(() => (state ? publicationPlan(state) : null), [state]);
+  const plan = readiness?.plan ?? null;
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
   const holdsTasks = !!state && projectTasks(state).length > 0;
   const draftLinks = plan?.draftLinks ?? [];
   // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
-  const held = state ? holdingMode(state.site) : null;
-  const draftsStopWebsite = !held && draftLinks.length > 0;
+  const held = readiness?.held ?? null;
+  const draftsStopWebsite = !!readiness?.draftsStopWebsite;
   const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
   const keptValues = useStore((s) => s.keptSamples);
@@ -700,16 +725,15 @@ export function ExportModal() {
   // (#1395); the editable project needs none. Only that: a preview still starting has its tools ready. (A read-only
   // project is preparing a copy to preview, and exports nothing anyway.)
   const toolsSettingUp = useStore((s) => s.runtime.state === 'preparing') && !readOnly;
-  const samples = useMemo(() => (state ? sampleGroups(state) : []), [state]);
+  const samples = readiness?.samples ?? NO_SAMPLES;
   const samplesToReview = samples.filter((g) => !keptValues.includes(g.value));
   const samplesKept = samples.filter((g) => keptValues.includes(g.value));
   // The website's contact forms visitors cannot send, as the website export would name them, and where to fix each.
-  const formNotes = useMemo(() => (state ? websiteFormNotes(state) : []), [state]);
+  const formNotes = readiness?.formNotes ?? NO_NOTES;
   // A Site search visitors can't use: SearchSocket chosen with no address that works, as the website export names it.
-  const searchNote = useMemo(() => (state ? searchSocketNote(state) : null), [state]);
+  const searchNote = readiness?.searchNote ?? null;
   // The header notices shown past their end date on this computer's today (#2136), each leading to its End date.
-  const today = todayArticleDate();
-  const noticeNotes = useMemo(() => (state ? expiredHeaderNotices(state, today).map((d): ExportNote => { const destination = destinationForDiagnostic(state, d); return destination ? { message: d.message, destination } : { message: d.message }; }) : []), [state, today]);
+  const noticeNotes = readiness?.noticeNotes ?? NO_NOTES;
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
@@ -745,6 +769,14 @@ export function ExportModal() {
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
   const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && boundConnection.connected && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
+  // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
+  const envRead = env.refresh;
+  const envActive = env.active;
+  const wasBusy = useRef(hosting.busy);
+  useEffect(() => {
+    if (wasBusy.current && !hosting.busy && envActive) envRead();
+    wasBusy.current = hosting.busy;
+  }, [hosting.busy, envActive, envRead]);
   const { routes: staticRoutes, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
@@ -851,6 +883,8 @@ export function ExportModal() {
   // Asked once: Client review mounted again later (after an export's result, say) keeps the fold the author left it in.
   const asked = useStore.getState().modal;
   const reviewFirst = useRef(asked?.kind === 'export' && asked.section === 'review');
+  // Opened by Publish changes at what stopped it, or at what its publish came to (#2650): focus goes there once it shows.
+  const focusAsked = useRef<PublishFocus | null>(asked?.kind === 'export' ? (asked.focus ?? null) : null);
   // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web, for a
   // static site and a full site alike (#2525). It stays for this opening.
   const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'));
@@ -860,7 +894,17 @@ export function ExportModal() {
   const hostNotes = useMemo(() => (state ? hostFormNotes(state, boundHost) : []), [state, boundHost]);
   const visitorForms = useMemo(() => withHostFormNotes(formNotes, hostNotes), [formNotes, hostNotes]);
   const tabsId = useId();
-  const chooseTab = (next: PublishTab) => void (!locked && setTab(next));
+  // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
+  const chooseTab = (next: PublishTab) => void (!locked && ((focusAsked.current = null), setTab(next)));
+  // Asked again while open (Publish changes stopped at something once this dialog was already up): focus goes there.
+  const askedNow = useStore((s) => (s.modal?.kind === 'export' ? s.modal.focus : undefined));
+  useEffect(() => {
+    if (!askedNow) return;
+    focusAsked.current = askedNow;
+    // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
+    // the forms that can't work on its host (#2657), which only that tab names.
+    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
+  }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;
     reviewFirst.current = false;
@@ -1031,7 +1075,8 @@ export function ExportModal() {
   // A full site's check at the host (its smoke stage) says itself: the host has it then too.
   const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
-  const [contactsFirst, setContactsFirst] = useState(false);
+  // Opened by Publish changes at the sample details still to review (#2650): their review opens there, with its choices.
+  const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
     setContactsFirst(contacts);
@@ -1042,7 +1087,8 @@ export function ExportModal() {
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
   const websiteBlockedBy = [...blockedBy, ...(draftsStopWebsite ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
   // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
-  const websiteUnavailable = blocked || draftsStopWebsite || toolsSettingUp || modeSaving;
+  // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers.
+  const websiteUnavailable = publishStops({ readOnly, aiBusy, heldBack, toolsSettingUp, ...contentFacts(readiness ?? EMPTY_READINESS, keptValues) }).some((stop) => stop.kind === 'blocker') || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -1052,6 +1098,24 @@ export function ExportModal() {
   const publishRef = useRef<HTMLButtonElement>(null);
   const publishOutcomeRef = useRef<HTMLDivElement>(null);
   const publishSettle = useRef(false);
+  // The Public URL Publish changes stopped at (#2641): its note once the site's address is read and differs; with none
+  // set, Publish, which sets it to that address and says so, or asks for it.
+  const publicUrlFocus = (root: HTMLElement): HTMLElement | null => root.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"]') ?? (publicUrlUnset(state?.site.baseUrl) || publicAddress.live ? publishRef.current : null);
+  // Publish changes' item, focused once it is shown: some are known only once a read lands (the target, the endpoints).
+  useEffect(() => {
+    const at = focusAsked.current;
+    const root = rootRef.current;
+    if (!at || !root) return;
+    const found = at === 'outcome' ? publishOutcomeRef.current : at === 'target' ? (publishRef.current ?? (hosting.connections && !hosting.binding && !hosting.problem ? root.querySelector<HTMLElement>('[data-testid="publish-hosts"]') : null)) : at === 'public-url' ? publicUrlFocus(root) : root.querySelector<HTMLElement>(FOCUS_AT[at]);
+    const item = found?.closest<HTMLElement>('.export-blocker, .export-review, li') ?? found;
+    // Not shown yet (a tab put away, a list still folded): it waits until it is.
+    if (!item || item.offsetParent === null) return;
+    focusAsked.current = null;
+    const control = item.matches('button') ? item : (item.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]):not([hidden] *)') ?? item);
+    if (control === item && !item.matches('button, [tabindex]')) item.tabIndex = -1;
+    control.focus();
+    control.scrollIntoView({ block: 'nearest' });
+  });
   // The way it publishes, changed here as Site settings › Deployment changes it: an edit like any other, undone and kept
   // in versions as one (#2525). Not while the project can't be edited, or its design is protected (Content mode).
   const modeOff = readOnly || aiBusy || contentOn;
@@ -1077,8 +1141,14 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
-  /** `resume`: from the Public URL asked for, for the target it was asked about and no other. */
-  const publishNow = (resume?: PublishResume) => {
+  // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
+  const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
+  /**
+   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), or with `force` Publish anyway,
+   * sent even when the host already serves the website as it builds (#2651). `resume`: from the Public URL asked for
+   * (#2641), for the target it was asked about and no other, the way Publish was pressed then.
+   */
+  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume) => {
     if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
@@ -1087,7 +1157,11 @@ export function ExportModal() {
     const bindingId = hosting.binding.id;
     // What the author has seen of the Public URL as they ask (#2641).
     const urlAsked = publicAddress.asked(resume?.without ?? null);
+    const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
+    lastPress.current = how;
     void hosting.publish({
+      // The deployment live at the site that the author confirmed replacing (#2656), or Publish anyway (#2651).
+      ...how,
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
       // of the site's own needs a server, Static site being unavailable then. A full site's server answers them. A full
@@ -1598,7 +1672,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(resume)} />
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(undefined, undefined, resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
@@ -1630,7 +1704,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={() => publishNow()} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

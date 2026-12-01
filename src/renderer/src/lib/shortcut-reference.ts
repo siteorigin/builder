@@ -48,6 +48,7 @@ export function shortcutReference(platform: string, askAi: string): ShortcutGrou
         // As the Edit menu names it on each platform.
         row('Redo', [platform === 'win32' ? '⌘Y' : '⇧⌘Z']),
         row('Publish', ['⌘E']),
+        row('Publish changes', ['⇧⌘E']),
         row('New project', ['⇧⌘N']),
         row('Open project', ['⌘O']),
         row('Close project', ['⇧⌘W'])

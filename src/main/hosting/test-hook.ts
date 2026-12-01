@@ -25,7 +25,7 @@ export interface HostingTestHook {
   readonly HostingError: typeof HostingError;
 }
 
-const ADAPTER_METHODS = ['verifyToken', 'listSites', 'createSite', 'deployFiles'] as const;
+const ADAPTER_METHODS = ['verifyToken', 'listSites', 'createSite', 'liveDeployment', 'deployFiles'] as const;
 
 /**
  * Publish the hook for `providers` and `smoke` (the controller's own, changed in place) on `global`: call it only in an

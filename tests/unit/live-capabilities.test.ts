@@ -130,6 +130,7 @@ const HOST_ONLY_METHODS = [
   'project.hostingSetBinding',
   'project.hostingPublish',
   'project.hostingCancel',
+  'project.hostingCheckLive',
   // Keeping a moved project's targets (#2654).
   'project.publishingFormer',
   'project.publishingAdopt',

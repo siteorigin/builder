@@ -62,6 +62,7 @@ import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
+import { publishChanges } from './lib/publish-changes';
 import { admittedRemote, confirmLeaveLive, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
@@ -172,8 +173,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (!s.modal && !openDialogs.length && !openMenus.count) setState({ modal: KEYBOARD_SHORTCUTS });
     return true;
   }
+  // ⌘E opens the Publish dialog; ⇧⌘E publishes changes to the project's host in one click (#2650).
   if (mod && key.toLowerCase() === 'e') {
-    setState({ modal: { kind: 'export' } });
+    // Never over another dialog, as Find and replace: Publish changes may open the Publish dialog.
+    if (shift) void (!s.modal && !openDialogs.length && publishChanges());
+    else setState({ modal: { kind: 'export' } });
     return true;
   }
   if (!mod && (key === 'Delete' || key === 'Backspace') && s.selection && !covered) {
@@ -663,6 +667,7 @@ export function Editor() {
       // Joining another computer's session closes this project first; the dialog says so.
       if (cmd === 'join-live') setState({ joinOpen: true });
       if (cmd === 'publish') setState({ modal: { kind: 'export' } });
+      if (cmd === 'publish-changes') publishChanges();
       if (cmd === 'export') setState({ modal: { kind: 'export', tab: 'files' } });
       if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
       // Leaving the project saves what is being typed first (the main process asks; see lib/leave.ts).
