@@ -2167,6 +2167,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Full site is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'an endpoint that needs a server makes Static site unavailable, naming it' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
+      { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
