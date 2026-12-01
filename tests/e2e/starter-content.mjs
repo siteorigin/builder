@@ -101,7 +101,7 @@ try {
     });
     assert.deepEqual(focused, { value: 'hello@example.com', field: 'actionLink' }, 'the action link’s address is focused in the inspector');
   });
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Contact/, 'the Contact page is open'));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/, 'the Contact page is open'));
 
   step('Replace everywhere changes the email in all five places, and the number as written and as dialled');
   await openExport();

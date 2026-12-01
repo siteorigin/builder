@@ -19,14 +19,14 @@ import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm,
 export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
 
 type Work = 'connect' | 'use' | 'create' | 'disconnect';
-const WORKING: Record<Work, string> = { connect: 'Testing the token with Vercel…', use: 'Choosing the project…', create: 'Creating the project…', disconnect: 'Disconnecting…' };
+const WORKING: Record<Work, string> = { connect: 'Testing the token with Vercel…', use: 'Choosing the site…', create: 'Creating the site…', disconnect: 'Disconnecting…' };
 
 interface Listed {
   accounts: HostingAccount[];
   sites: HostingSite[];
 }
 
-export function VercelHost({ connection, binding, mode, disabled, refresh, setTarget, hold, refused, setRefused }: HostPanelProps) {
+export function VercelHost({ connection, binding, mode, disabled, refresh, setTarget, hold, refused, setRefused, asking }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
@@ -72,7 +72,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
       rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
       setListed({ accounts: r.accounts, sites: r.sites });
     }
-    else setProblem({ at: 'list', message: r?.message || 'Your Vercel projects could not be listed.' });
+    else setProblem({ at: 'list', message: r?.message || 'Your Vercel sites could not be listed.' });
   }, [connectionId]);
 
   const connected = !!connectionId;
@@ -185,7 +185,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const create = (e: FormEvent) => {
     e.preventDefault();
     if (!account || readOnly) return;
-    if (!typed.trim()) return setProblem({ at: 'create', message: 'Name the new project first.' });
+    if (!typed.trim()) return setProblem({ at: 'create', message: 'Name your website’s address first.' });
     void run('create', async () => {
       const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site', connectionId);
       if (!r.ok) return r.message;
@@ -215,29 +215,27 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
           </button>
         )}
       </HostHead>
-      {connected && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
       {!connected || who.adding ? (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-hint`}
           labelledBy={`${ids}-connect`}
           label="Access token"
-          intro="Make an access token in Vercel whose scope includes the account or team you publish to, then paste it here to test it."
-          input={<input ref={tokenRef} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} value={token} readOnly={off} aria-invalid={problem?.at === 'connect' || undefined} aria-describedby={`${problem?.at === 'connect' ? `${ids}-problem ` : ''}${ids}-hint`} onChange={(e) => setToken(e.target.value)} />}
+          intro={who.adding ? 'Paste an access token from the other Vercel account or team.' : 'Connect your Vercel account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          input={<input ref={tokenRef} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" value={token} readOnly={off} aria-invalid={problem?.at === 'connect' || undefined} aria-describedby={`${problem?.at === 'connect' ? `${ids}-problem ` : ''}${ids}-hint`} onChange={(e) => setToken(e.target.value)} />}
           testing={work === 'connect'}
           submitDisabled={off}
           problem={said('connect', 'disconnect')}
-          links={
-            <>
-              <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink>
-              <HostSignUp provider="vercel" />
-            </>
-          }
+          {...(who.adding
+            ? { links: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink> }
+            : { account: <HostSignUp provider="vercel" />, token: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink>, tokenNote: 'Choose Create, give it access to the account or team you publish to, then copy the token Vercel shows.' })}
           onSubmit={connect}
         />
       ) : (
         <>
-          {verified && !problem && listed && <HostVerified>{verified} {projects.length ? 'Choose the project this website publishes to, or create one.' : 'This account has no projects yet, so create one below.'}</HostVerified>}
+          {verified && !problem && listed && <HostVerified>{verified} {projects.length ? 'Name your website’s address below, or use a site already on Vercel.' : 'Name your website’s address below to create its site.'}</HostVerified>}
           {refused && !problem && <HostProblem>Vercel refused the saved token for a publish. Disconnect, then test and connect a new token.</HostProblem>}
           {said('list', 'disconnect')}
           {problem?.at === 'list' && (
@@ -252,12 +250,12 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
             <>
               {publishedHere && !wasPublished && (
                 <p className="host-panel-text" data-testid="vercel-published-missing">
-                  This project was published to {publishedHere.siteName} on Vercel{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the projects this token reaches. You may need to be invited to the account that holds it.
+                  This website was published to {publishedHere.siteName} on Vercel{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the sites this token reaches. You may need to be invited to the account that holds it.
                 </p>
               )}
               {missing && (
                 <p className="host-panel-text" data-testid="vercel-missing">
-                  {binding!.siteName}, the project this website publishes to, isn’t among the projects this token reaches. Choose another, or connect with a token that reaches it.
+                  {binding!.siteName}, the site this website publishes to, isn’t among the sites this token reaches. Choose another, or connect with a token that reaches it.
                 </p>
               )}
               {listed.accounts.length > 1 && (
@@ -283,45 +281,46 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
                   </select>
                 </div>
               )}
+              {said('use')}
+              <form className="host-panel-create" onSubmit={create} noValidate>
+                <div className="field">
+                  <label htmlFor={`${ids}-name`}>Your website’s address</label>
+                  <div className="host-panel-row">
+                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={off || readOnly} aria-describedby={`${problem?.at === 'create' ? `${ids}-problem ` : ''}${ids}-name-hint`} onChange={(e) => setName(e.target.value)} />
+                    <button type="submit" className={`btn${!(binding && binding.mode === mode) && !asking ? ' btn-primary' : ''}`} aria-disabled={off || readOnly || undefined}>
+                      Create site
+                    </button>
+                  </div>
+                  <span className="field-hint" id={`${ids}-name-hint`}>
+                    Free address from Vercel{typed.trim() ? <>: <bdi dir="ltr">https://{vercelProjectName(typed)}.vercel.app</bdi>, unless Vercel gives it another</> : ''}. You can add your own domain after publishing.
+                  </span>
+                </div>
+                {said('create')}
+              </form>
               <HostSiteList
                 headId={`${ids}-projects`}
-                title={listed.accounts.length > 1 ? `Projects in ${account.name}` : 'Projects'}
-                rows={projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Where this project was published</span> } : {}) }))}
+                host={listed.accounts.length > 1 ? `Vercel in ${account.name}` : 'Vercel'}
+                rows={projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Published here before</span> } : {}) }))}
                 boundId={projects.find((s) => !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? ''}
                 onUse={(id) => {
                   const s = projects.find((x) => x.id === id);
                   if (s && !readOnly) void run('use', () => bind(s));
                 }}
-                disabled={off || readOnly}
-                empty={verified ? '' : 'No projects here yet. Create one below.'}
+                disabled={off || readOnly || !!asking}
+                empty={verified ? '' : 'No sites here yet. Create one above.'}
                 onRefresh={() => void load()}
                 refreshDisabled={off || loading}
                 testId="vercel-projects"
               />
-              {said('use')}
-              <form className="host-panel-create" onSubmit={create} noValidate>
-                <div className="field">
-                  <label htmlFor={`${ids}-name`}>New project</label>
-                  <div className="host-panel-row">
-                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={off || readOnly} aria-describedby={`${problem?.at === 'create' ? `${ids}-problem ` : ''}${ids}-name-hint`} onChange={(e) => setName(e.target.value)} />
-                    <button type="submit" className={`btn${projects.length === 0 && !(binding && binding.mode === mode) ? ' btn-primary' : ''}`} aria-disabled={off || readOnly || undefined}>
-                      Create and use
-                    </button>
-                  </div>
-                  <span className="field-hint" id={`${ids}-name-hint`}>
-                    Vercel makes the project, and this website publishes to it.
-                  </span>
-                </div>
-                {said('create')}
-              </form>
             </>
           )}
         </>
       )}
+      {connected && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
       <span className="host-panel-status" role="status">
         {(work || loading) && (
           <>
-            <Spinner decorative /> {work ? WORKING[work] : 'Reading your Vercel projects…'}
+            <Spinner decorative /> {work ? WORKING[work] : 'Reading your Vercel sites…'}
           </>
         )}
       </span>

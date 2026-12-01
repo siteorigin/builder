@@ -99,7 +99,7 @@ async function workerBundle(code: Buffer): Promise<ArrayBuffer> {
 /** Whether a Pages project, as Cloudflare describes it, keeps its files closed once its Worker can't run: set so, not by default. */
 const failsClosed = (v: unknown): boolean => isObject(v) && isObject(v.deployment_configs) && isObject(v.deployment_configs.production) && v.deployment_configs.production.fail_open === false;
 /** That the token may use neither Pages nor Workers in any account it reaches. */
-const NEEDS_EITHER = `The Cloudflare API token does not have permission to use Cloudflare Pages or Workers. Edit the token in Cloudflare to give it the ${PAGES_PERMISSION} permission (for a static site) or ${WORKERS_PERMISSION} (for a full site) for this account, then try again.`;
+const NEEDS_EITHER = `The Cloudflare API token does not have permission to use Cloudflare Pages or Workers. Edit the token in Cloudflare to give it the ${PAGES_PERMISSION} permission (for a static site) or ${WORKERS_PERMISSION} (for a site with a server) for this account, then try again.`;
 
 /** Cloudflare's code for a Pages project name another project in the account has. */
 const NAME_TAKEN_CODES = new Set([8000002]);
@@ -223,7 +223,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     } catch (e) {
       throw hostingErrorOf(e, 'list its Cloudflare accounts', notFound);
     }
-    if (!list.length) throw new HostingError('auth-rejected', `The Cloudflare API token does not reach any account. Create a token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a full site), then connect again.`);
+    if (!list.length) throw new HostingError('auth-rejected', `The Cloudflare API token does not reach any account. Create a token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a site with a server), then connect again.`);
     let projects: (PagesProject[] | null)[];
     try {
       projects = await projectsByAccount(token, list, signal, probe);
@@ -302,7 +302,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
 
   async function createSite(token: string, o: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite> {
     if (o.kind === 'worker') return workers.createWorker(token, o.accountId, o.name, signal);
-    if (o.kind !== 'pages') throw new HostingError('unsupported-target', 'Cloudflare takes a static site in a Pages project, and a full site in a Worker.');
+    if (o.kind !== 'pages') throw new HostingError('unsupported-target', 'Cloudflare takes a static site in a Pages project, and a site with a server in a Worker.');
     // Cloudflare names no project itself: one without a name is asked for again.
     const name = pagesProjectName(o.name ?? '');
     if (!name) throw new HostingError('invalid', 'Give the Cloudflare Pages project a name with letters or numbers in it.');

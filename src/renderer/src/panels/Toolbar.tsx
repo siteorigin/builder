@@ -1,14 +1,14 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
-import { api, editRunStatus, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
+import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, toggleSidebar, useStore } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
-import { selectPage, setMode } from '../lib/actions';
+import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
@@ -25,9 +25,30 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, isRemoteShell } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { contentMode } from '../lib/content-mode';
 import { shownLive } from '../lib/live-host';
 import { PublishButton } from './PublishChanges';
+
+/**
+ * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
+ * (a narrow window lets the project's name go), else the App menu.
+ */
+function crumbTarget(bar: HTMLElement | null): HTMLElement | null {
+  const shown = (el: HTMLElement | null | undefined) => (el && el.getClientRects().length > 0 ? el : null);
+  return shown(bar?.querySelector<HTMLElement>('button.toolbar-page')) ?? shown(bar?.querySelector<HTMLElement>('button.toolbar-project')) ?? bar?.querySelector<HTMLElement>('.toolbar-mark') ?? null;
+}
+
+/**
+ * A keyboard user on a crumb the layout has stopped drawing (the Project menu in a narrow column) lands on one that is:
+ * still on it, or already dropped to the page by the browser, `was` being where focus last was in the toolbar.
+ */
+function leaveHiddenCrumb(bar: HTMLElement | null, was: HTMLElement | null) {
+  if (!bar) return;
+  const at = document.activeElement;
+  const hidden = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && bar.contains(el) && el.getClientRects().length === 0;
+  if (hidden(at) || (hidden(was) && (!at || at === document.body))) crumbTarget(bar)?.focus();
+}
 
 export function Toolbar() {
   const snap = useStore((s) => s.snapshot);
@@ -36,6 +57,7 @@ export function Toolbar() {
   const reviewSubject = useRoutingReviewSubject();
   // Another computer's project, as a guest in its live session (#766): its host alone exports, shares and versions it.
   const remoteShell = useStore(isRemoteShell);
+  const role = useStore(shellRole);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
@@ -74,7 +96,10 @@ export function Toolbar() {
   const stoppingForEdit = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying' && !!h.stopping));
   const held = useStore((s) => s.heldEdits.some((h) => h.phase !== 'applying'));
   const menu = useMenu();
+  const appRows = useRef<MenuItem[]>([]);
+  const appMenuRows = useRef<MenuItem[]>([]);
   const projectRows = useRef<MenuItem[]>([]);
+  const pageRows = useRef<MenuItem[]>([]);
   const moreRows = useRef<MenuItem[]>([]);
   const zoomRows = useRef<MenuItem[]>([]);
   const schemeRows = useRef<MenuItem[]>([]);
@@ -108,7 +133,7 @@ export function Toolbar() {
     setWidthDraft(String(useStore.getState().viewport));
   }, [covered]);
   const isMac = api.platform === 'darwin';
-  // In a narrow window the Edit and Preview labels go first, then Zoom and Settings move into a More menu, and
+  // In a narrow window the Edit and Preview labels go first, then Zoom and Preview colors move into a More menu, and
   // narrower still (the editor zoomed in) the controls wrap onto rows under the names (Toolbar.css), so the page
   // switcher, the preview controls, Undo, Redo, the panel toggles and Export (or, for a guest, Leave session) always
   // fit. A live session's wider controls take the labels sooner (#1342). Any session at all counts, starting and
@@ -120,12 +145,17 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
-  // A tier change swaps Zoom and Settings for More (or back), and the canvas covered takes its controls away. A menu
-  // open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on Settings or
-  // More: at once, or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
+  // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
+  // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
+  // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
+  // somewhere to go.
   const header = useRef<HTMLElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusAfterMenu = useRef(false);
+  // Whether the Project menu is drawn: a narrow column lets it go (Toolbar.css), and the App menu then carries its rows.
+  const [projectDrawn, setProjectDrawn] = useState(true);
+  // Its own menu, open when it went, closed with it: focus then goes on to the crumbs that are drawn.
+  const crumbAfterMenu = useRef(false);
   const closeIfTriggerGone = menu.closeIfTriggerGone;
   // Only a control that still owned focus is recovered: a click or focus anywhere outside the toolbar (and its
   // menus) forgets it, so a control vanishing later never pulls focus back from the page.
@@ -173,7 +203,13 @@ export function Toolbar() {
     measure();
     return () => observer.disconnect();
   }, [hasSnapshot]);
-  const replacement = () => header.current?.querySelector<HTMLElement>(tier === 'overflow' ? '.toolbar-more' : '.toolbar-settings');
+  // More, or once it has gone, the first of Zoom and Preview colors that takes focus, else (the canvas covered, which
+  // takes all of them away) the crumbs.
+  const replacement = () => {
+    const bar = header.current ?? null;
+    if (tier === 'overflow' && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
+    return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? crumbTarget(bar);
+  };
   useLayoutEffect(() => {
     const was = focused.current;
     const active = document.activeElement;
@@ -185,19 +221,52 @@ export function Toolbar() {
     closeIfTriggerGone();
   }, [tier, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    if (menu.isOpen || !focusAfterMenu.current) return;
+    if (menu.isOpen) return;
+    if (crumbAfterMenu.current) {
+      crumbAfterMenu.current = false;
+      crumbTarget(header.current)?.focus();
+    }
+    if (!focusAfterMenu.current) return;
     focusAfterMenu.current = false;
     replacement()?.focus();
   }, [menu.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeMenu = menu.close;
+  useLayoutEffect(() => {
+    if (projectDrawn || !header.current?.querySelector('button.toolbar-project[aria-expanded="true"]')) return;
+    crumbAfterMenu.current = true;
+    closeMenu();
+  }, [projectDrawn, closeMenu]);
   // The status is a button while it leads somewhere (the AI panel, held edits, Project health). When it settles
-  // back to plain text a keyboard user on it lands on the page switcher beside it, not on the page body.
+  // back to plain text a keyboard user on it lands on the page switcher beside it, not on the page body. So does one
+  // on the Page menu when a workspace that is not a page (SEO, Content) puts its name in the menu's place.
   const runNow = runPhase(runStatus);
   const statusActs = !!saveFailure || hasConflict || runNow === 'stopping' || stoppingForEdit || runNow === 'asking' || (!handoff && (!!runNow || held));
+  // The Page part lists the site's pages while the canvas shows a page (a component or layout opened over one too), or
+  // while a post's preview has gone on to one. Over the SEO view or the Content workspace it names that instead.
+  const pageMenu = useStore((s) => {
+    const w = activeWorkspace(s);
+    return !w || (w === 'preview' && !!s.snapshot && postShown(s.snapshot.state, w, s.post, s.postPreviewAt, s.contentCollection).kind === 'page');
+  });
   useLayoutEffect(() => {
     const was = focused.current;
     const active = document.activeElement;
-    if (was?.classList.contains('save-state') && !was.isConnected && (!active || active === document.body)) header.current?.querySelector<HTMLElement>('.project-title')?.focus();
-  }, [statusActs]);
+    if (was && (was.classList.contains('save-state') || was.classList.contains('toolbar-page')) && !was.isConnected && (!active || active === document.body)) crumbTarget(header.current)?.focus();
+    closeIfTriggerGone();
+  }, [statusActs, pageMenu]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Project menu also gives way as the crumbs' column narrows (Toolbar.css): with the window, or beside a status
+  // that needs the author, with nothing else changing. The crumbs change size either way, and one on it moves along.
+  useLayoutEffect(() => {
+    const crumbs = header.current?.querySelector('.toolbar-crumbs');
+    if (!crumbs || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const project = header.current?.querySelector('button.toolbar-project');
+      setProjectDrawn(!project || project.getClientRects().length > 0);
+      leaveHiddenCrumb(header.current, focused.current);
+    });
+    // The crumbs and each of their parts: a part that stops drawing reports its size going to nothing.
+    for (const el of [crumbs, ...crumbs.children]) observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasSnapshot, remoteShell, pageMenu]);
   if (!snap) return null;
   const state = snap.state;
   const page = pageId ? state.pages[pageId] : null;
@@ -314,91 +383,131 @@ export function Toolbar() {
   // So are Zoom, Preview colors and More, whose choices follow the project and whether the canvas is covered.
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
-  moreRows.current = [...(covered ? [] : [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []), { separator: true }]), { label: 'Settings…', icon: <Settings />, onSelect: openSettings }];
-  // The project menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is.
-  projectRows.current = [
-    { heading: 'Pages' },
-    ...pageMenuItems(state, seo ? null : shown ? (shownPage?.id ?? null) : !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
-    { separator: true },
-    // The host's project is the host's: it alone opens, reveals, copies, versions and closes it.
-    ...(remoteShell
-      ? [{ label: 'Leave live session…', icon: <LogOut />, onSelect: () => void confirmLeaveLive() }]
-      : [
-          // This project's own actions under its full name, which the trigger may have had to shorten.
-          { heading: projectName },
-          { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
-          { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
-          { label: 'History…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
-          { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
-          { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() },
-          { separator: true },
-          { label: 'New project…', icon: <Plus />, onSelect: () => sendCommand('new-project') },
-          { label: 'Open project…', icon: <FolderOpen />, onSelect: () => sendCommand('open-project') }
-        ])
+  // Covered, the canvas has none of them, and there is no More (#2887).
+  moreRows.current = [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])];
+  // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
+  // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
+  // (#766) has only Leave in place of the project items: the host's project is the host's to open, copy and close.
+  const appSettings: MenuItem[] = [
+    { label: 'App settings…', icon: <Settings />, shortcut: keys('⌘,'), onSelect: openSettings },
+    { label: 'Keyboard shortcuts', icon: <Keyboard />, shortcut: keys('⌘/'), onSelect: () => setState({ modal: KEYBOARD_SHORTCUTS }) }
   ];
+  appRows.current = remoteShell
+    ? [{ label: 'Leave live session…', icon: <LogOut />, onSelect: () => void confirmLeaveLive() }, { separator: true }, ...appSettings]
+    : [
+        // Back to Welcome by the same route as Close project, so edits are saved or the author is asked first.
+        { label: 'All projects', icon: <LayoutGrid />, onSelect: () => void closeProject() },
+        { separator: true },
+        { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
+        { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
+        { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
+        { separator: true },
+        ...appSettings
+      ];
+  // This project's own actions, under its full name, which the trigger may have had to shorten.
+  projectRows.current = [
+    { heading: projectName },
+    { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
+    { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
+    { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
+    // Opens Saved versions at its name field, ready to type the version's name and save it.
+    { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+    { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
+  ];
+  // The Page menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is. Add
+  // page… is offered as the command menu offers it: not in Content mode (#2403), to a guest only while its role inserts,
+  // and over a read-only project of this computer's, unavailable and saying why (#2723).
+  const addsPages = role ? guestCommand('newpage', role, !snap.readOnly) : !contentMode(snap);
+  pageRows.current = [
+    { heading: 'Pages' },
+    ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
+    ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
+  ];
+  // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions.
+  // Read again while the menu is open, so one open when the Project menu goes takes its rows on.
+  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, ...projectRows.current] : appRows.current;
+  // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
+  const placeGlyph = seo ? (
+    <SearchCheck aria-hidden="true" />
+  ) : defName ? (
+    <Component role="img" aria-label="Component" />
+  ) : layoutName ? (
+    // Its name already says it is a layout.
+    <LayoutTemplate aria-hidden="true" />
+  ) : shown?.kind === 'post' ? (
+    shown.ref ? (
+      <EntryGlyph role="img" aria-label={entryNoun(state.collections[shown.ref.collectionId])} />
+    ) : (
+      <EntryGlyph aria-hidden="true" />
+    )
+  ) : isHome ? (
+    // The house names the home page, unless the page's own name already says so.
+    /\bhome\b/i.test(placeName) ? (
+      <House aria-hidden="true" />
+    ) : (
+      <House role="img" aria-label="Home page" />
+    )
+  ) : null;
+  const place = (
+    <span className={`page${defName ? ' def' : ''}`}>
+      {placeGlyph}
+      <span className="ellipsis">{placeName}</span>
+    </span>
+  );
 
   return (
     <header ref={header} className={`toolbar drag${isMac ? ' mac' : ''}`} data-tier={tier} onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}>
       <div className="toolbar-start">
-        {/* The mark is home: it leaves the project for Welcome by the same route as Close project, so edits are saved
-            or the author is asked first. A click leaves focus where it was, as the menu and ⇧⌘W do, so a field being
-            typed in is settled by leaving (and Keep editing returns to it) rather than blurred on the way. */}
-        <button
-          className="toolbar-mark"
-          aria-label={remoteShell ? 'Leave the live session' : 'All projects'}
-          title={remoteShell ? 'Leave the live session' : `All projects (${keys('⇧⌘W')})`}
-          onMouseDown={(e) => e.button === 0 && e.preventDefault()}
-          onClick={() => void (remoteShell ? confirmLeaveLive() : closeProject())}
-        >
+        <button className="icon-btn toolbar-sidebar" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={toggleSidebar}>
+          <PanelLeft />
+        </button>
+        {/* App › Project › Page (#2888): the mark opens the App menu, the project's name its own menu, and the page's
+            name the site's pages. */}
+        <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" title={remoteShell ? 'App: leave the live session, or App settings' : 'App: your projects, live sessions and App settings'} onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}>
           {/* Addo on the button's own face, 2px clear of its edge. */}
           <AppMark size={24} tile={false} />
         </button>
         <div className="toolbar-group">
-          <button className="icon-btn" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={toggleSidebar}>
-            <PanelLeft />
-          </button>
-          <button
-            className="project-title"
-            {...menu.triggerProps('project')}
-            title={defName ? `Editing ${defName} everywhere, in ${named}: switch page, or open project options` : `${named} / ${placeName}: switch page, or open project options`}
-            onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}
-          >
-            <strong className="site ellipsis">{projectName}</strong>
-            {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
-            {projectName !== siteName && (
-              <span className="brand ellipsis">
-                <span aria-hidden="true">· </span>
-                <span className="sr-only">site name </span>
-                {siteName}
+          <div className={`toolbar-crumbs${projectName !== siteName ? ' copy' : ''}`}>
+            {remoteShell ? (
+              // The host's project, named: its actions are the host's.
+              <span className="toolbar-project" title={named}>
+                <strong className="site ellipsis">{projectName}</strong>
+              </span>
+            ) : (
+              <button className="toolbar-project" {...menu.triggerProps('project')} title={`${named}: project folder, versions and Close project`} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
+                <strong className="site ellipsis">{projectName}</strong>
+                {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
+                {projectName !== siteName && (
+                  <span className="brand ellipsis">
+                    <span aria-hidden="true">· </span>
+                    <span className="sr-only">site name </span>
+                    {siteName}
+                  </span>
+                )}
+                <ChevronDown className="chev" aria-hidden="true" />
+              </button>
+            )}
+            <span className="sep" aria-hidden="true">
+              /
+            </span>
+            {pageMenu ? (
+              <button
+                className="toolbar-page"
+                {...menu.triggerProps('page')}
+                title={defName ? `Editing ${defName} everywhere: switch page` : layoutName ? `${placeName}: switch page` : `${placeName}: switch page, or add one`}
+                onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}
+              >
+                {place}
+                <ChevronDown className="chev" aria-hidden="true" />
+              </button>
+            ) : (
+              // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
+              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : `${placeName}, in Content`}>
+                {place}
               </span>
             )}
-            <span className="sep" aria-hidden="true">/</span>
-            <span className={`page${defName ? ' def' : ''}`}>
-              {/* The house names the home page, unless the page's own name already says so. */}
-              {seo ? (
-                <SearchCheck aria-hidden="true" />
-              ) : defName ? (
-                <Component role="img" aria-label="Component" />
-              ) : layoutName ? (
-                // Its name already says it is a layout.
-                <LayoutTemplate aria-hidden="true" />
-              ) : shown?.kind === 'post' ? (
-                shown.ref ? (
-                  <EntryGlyph role="img" aria-label={entryNoun(state.collections[shown.ref.collectionId])} />
-                ) : (
-                  <EntryGlyph aria-hidden="true" />
-                )
-              ) : isHome ? (
-                /\bhome\b/i.test(placeName) ? (
-                  <House aria-hidden="true" />
-                ) : (
-                  <House role="img" aria-label="Home page" />
-                )
-              ) : null}
-              <span className="ellipsis">{placeName}</span>
-            </span>
-            <ChevronDown className="chev" aria-hidden="true" />
-          </button>
+          </div>
           {/* The slot keeps the quiet states' width (see .save-slot); its blank end still drags the window. */}
           <span className="save-slot">
             {save.kind !== 'saved' && save.kind !== 'pending' ? (
@@ -527,20 +636,17 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
-        {tier === 'overflow' ? (
+        {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
+        {tier === 'overflow' && !covered && (
           <button
             key="more"
             className="icon-btn toolbar-more"
             {...menu.triggerProps('more')}
-            title={covered ? 'More: settings' : `More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}) and settings`}
+            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ' and preview colors' : ''}`}
             aria-label="More"
             onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
           >
             <Ellipsis />
-          </button>
-        ) : (
-          <button key="settings" className="icon-btn toolbar-settings" title="Settings" aria-label="Settings" onClick={openSettings}>
-            <Settings />
           </button>
         )}
         {/* The shown project's pinned notes (#770), the host's own or, in the remote shell, the host's. */}

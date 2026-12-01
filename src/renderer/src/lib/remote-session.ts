@@ -508,7 +508,7 @@ export async function leaveLive(): Promise<boolean> {
 
 /**
  * Leave the live session the editor shows, once the guest says so. Every way out of the remote shell asks first (the
- * Leave session button, the session menu, the toolbar's mark, the project menu and Close Project), as the host's End
+ * Leave session button, the session menu, the toolbar's App menu and Close Project), as the host's End
  * session does: a place the host let this guest into is only had back by asking the host again.
  */
 export async function confirmLeaveLive(): Promise<boolean> {

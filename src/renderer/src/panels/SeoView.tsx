@@ -58,7 +58,6 @@ export function SeoPanel() {
   // What the search and filter leave listed. The chosen document stays open whether or not it is among them.
   const listed = filtering ? groups.map((g) => ({ ...g, documents: g.documents.filter((d) => seoMatches(d, filter)) })).filter((g) => g.documents.length) : groups;
   const found = listed.reduce((n, g) => n + g.documents.length, 0);
-  const total = groups.reduce((n, g) => n + g.documents.length, 0);
   const levels = new Map(rows.map((r) => [r.key, r.level]));
   const toFix = rows.filter((r) => r.level === 'warning').length;
   const listRef = useRef<HTMLDivElement>(null);
@@ -85,17 +84,6 @@ export function SeoPanel() {
     <div className="seo-panel">
       <div className="panel-head">
         <h3>SEO</h3>
-      </div>
-      <div className="seo-panel-filter">
-        <SeoFilterControls groups={groups} />
-        {filtering && (
-          <p className="seo-filter-count" aria-hidden="true">
-            {found} of {total} listed
-          </p>
-        )}
-        <span className="sr-only" aria-live="polite">
-          {filtering ? (found ? `${found} of ${total} listed` : 'No page or post matches') : ''}
-        </span>
       </div>
       <div className="panel-body" ref={listRef} onKeyDown={onKey}>
         <div className={`seo-row seo-row-overview${chosen === OVERVIEW_KEY ? ' current' : ''}`}>
@@ -167,7 +155,7 @@ function useSeoFilter() {
   return { filter, change };
 }
 
-/** Search by title or address, and one kind of document or collection, in the sidebar's list and above the overview. */
+/** Search by title or address, and one kind of document or collection, above the overview table. */
 function SeoFilterControls({ groups }: { groups: readonly SeoDocumentGroup[] }) {
   const { filter, change } = useSeoFilter();
   const input = useRef<HTMLInputElement>(null);
@@ -345,12 +333,29 @@ function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | '
  * description and how each measures up, its sharing image and whether search engines may list it, the ones with
  * something to fix first. "Problems only" leaves out the rest; choosing a row opens that document in the view.
  */
-function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: { state: ProjectState; problemsOnly: boolean; onProblemsOnly: (on: boolean) => void; returnTo: { current: string | null }; onOpen: (row: SeoOverviewRow) => void }) {
+function SeoOverview({
+  state,
+  problemsOnly,
+  onProblemsOnly,
+  returnTo,
+  reenterTo,
+  onFocusRow,
+  onOpen
+}: {
+  state: ProjectState;
+  problemsOnly: boolean;
+  onProblemsOnly: (on: boolean) => void;
+  returnTo: { current: string | null };
+  reenterTo: { current: string | null };
+  onFocusRow: (key: string) => void;
+  onOpen: (row: SeoOverviewRow) => void;
+}) {
   const all = seoOverviewOnce(state);
   const problems = useMemo(() => seoOverviewProblems(all), [all]);
   const groups = useMemo(() => seoDocuments(state), [state]);
   const { filter, change } = useSeoFilter();
   const filtering = seoFiltering(filter);
+  const narrowed = filtering || problemsOnly;
   // The list's own predicate, over the ranked rows. The counts above the table stay the whole site's.
   const matching = filtering ? new Set(groups.flatMap((g) => g.documents.filter((d) => seoMatches(d, filter)).map((d) => d.key))) : null;
   const ranked = problemsOnly ? problems : all;
@@ -358,20 +363,53 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
   const excluded = all.filter((r) => !r.listed).length;
   const fixes = all.filter((r) => r.level === 'warning').length;
   const notes = all.filter((r) => r.level === 'note').length;
+  const [narrowState, setNarrowState] = useState({ narrowed, total: all.length, restored: false });
+  if (narrowState.narrowed !== narrowed || narrowState.total !== all.length) {
+    const cleared = narrowState.total === all.length && narrowState.narrowed && !narrowed;
+    setNarrowState({ narrowed, total: all.length, restored: cleared });
+  }
+  const restored = narrowState.restored;
+  const countText = narrowed
+    ? rows.length
+      ? `${rows.length} of ${all.length} listed`
+      : matching && !matching.size
+        ? 'No page or post matches'
+        : matching
+          ? 'Nothing to fix among the pages and posts that match'
+          : 'No pages or posts need a fix'
+    : restored
+      ? `All ${all.length} listed`
+      : '';
   const ref = useRef<HTMLDivElement>(null);
-  // Back from a document, focus goes to its row while it is still listed, else to what left it out: the search, the
-  // kind or collection chosen, else Problems only. Once only: the view
-  // opened again later leaves focus where it was.
+  // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
+  // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
+  // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
   useEffect(() => {
-    const key = returnTo.current;
+    const backKey = returnTo.current;
+    const reenterKey = reenterTo.current;
     returnTo.current = null;
-    if (!key || !ref.current) return;
-    const left = groups.flatMap((g) => g.documents).find((d) => d.key === key);
-    const by = !matching || matching.has(key) ? '.seo-ov-filter input' : left && seoMatches(left, { query: filter.query, scope: 'all' }) ? '.seo-scope' : '.seo-search input';
-    const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
-    at?.focus();
-    at?.scrollIntoView({ block: 'nearest' });
-  }, [returnTo]); // eslint-disable-line react-hooks/exhaustive-deps
+    reenterTo.current = null;
+    if (!ref.current) return;
+    if (backKey) {
+      const left = groups.flatMap((g) => g.documents).find((d) => d.key === backKey);
+      const by = !left
+        ? '.seo-ov-open, .seo-search input'
+        : !matching || matching.has(backKey)
+          ? '.seo-ov-filter input'
+          : seoMatches(left, { query: filter.query, scope: 'all' })
+            ? '.seo-scope'
+            : '.seo-search input';
+      const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(backKey)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
+      at?.focus();
+      at?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (reenterKey) {
+      const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(reenterKey)}"] .seo-ov-open`);
+      at?.focus();
+      at?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [returnTo, reenterTo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="seo-ov" ref={ref}>
       <div className="seo-ov-head">
@@ -387,7 +425,15 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           <label className="seo-ov-filter">
             <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
           </label>
+          {narrowed && (
+            <span className="seo-filter-count" aria-hidden="true">
+              {rows.length} of {all.length} listed
+            </span>
+          )}
         </div>
+        <span className="sr-only" aria-live="polite">
+          {countText}
+        </span>
       </div>
       {rows.length ? (
         <table className="seo-ov-table" aria-label="Search status of every page and post">
@@ -410,7 +456,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
                 <tr key={r.key} data-seo-row={r.key} data-level={r.level} className="seo-ov-row">
                   <th scope="row">
                     {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
-                    <button className="seo-ov-open" title={`${r.name}\n${where}`} onClick={() => onOpen(r)}>
+                    <button className="seo-ov-open" title={`${r.name}\n${where}`} onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
                       <span className="seo-ov-name">
                         {r.home && <House role="img" aria-label="Home page" />}
                         <span>{r.name}</span>
@@ -442,7 +488,15 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           ) : matching ? (
             <>
               {matching.size ? 'Nothing to fix among the pages and posts that match.' : 'No page or post matches.'}{' '}
-              <button type="button" className="link-btn" onClick={() => change({ query: '', scope: 'all' })}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  change({ query: '', scope: 'all' });
+                  onProblemsOnly(false);
+                  ref.current?.querySelector<HTMLElement>('.seo-search input')?.focus();
+                }}
+              >
                 Show them all
               </button>
             </>
@@ -995,25 +1049,52 @@ export function SeoView({ shown }: { shown: boolean }) {
   const doc = seoDocument(state, subject);
   const collection = doc && doc.subject.kind !== 'page' && state ? state.collections[doc.subject.collectionId]?.settings.name : undefined;
   const openLabel = useStore((s) => (doc ? seoOpenLabel(s, doc.subject) : null));
+  const workspaceKey = snap?.workspaceKey ?? '';
   // The overview's filter is kept while a document is open, so Back returns to the list as it was.
-  const [problemsOnly, setProblemsOnly] = useState(false);
+  const [problemsOnlyFor, setProblemsOnlyFor] = useState<{ workspaceKey: string; on: boolean }>({ workspaceKey: '', on: false });
+  const problemsOnly = problemsOnlyFor.workspaceKey === workspaceKey && problemsOnlyFor.on;
+  const setProblemsOnly = (on: boolean) => setProblemsOnlyFor({ workspaceKey, on });
   const returnTo = useRef<string | null>(null);
+  const reenterTo = useRef<string | null>(null);
+  const lastOverviewRow = useRef<{ workspaceKey: string; key: string } | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
-  const backFocused = useRef(false);
   const shownKey = useRef<string | null>(null);
-  // A document gone while Back had focus (deleted, undone away) takes Back with it: focus goes to the overview, as Back
-  // would have taken it. Before the overview's own effect, which reads where to put it.
+  const viewFocused = useRef(false);
+  const wasHidden = useRef(hidden);
+  const seenWorkspace = useRef(workspaceKey);
+  // Before the overview's own effect, which reads where to put focus:
+  // - Leaving a document for the overview (Back, Escape, or the document deleted while focus was in the view) returns
+  //   focus to its row or what left it out, unless focus moved to another panel (e.g. clicking Overview in the sidebar).
+  // - Re-entering the view on the overview restores the last focused row if it still renders.
   useLayoutEffect(() => {
+    const projectChanged = seenWorkspace.current !== workspaceKey;
+    seenWorkspace.current = workspaceKey;
     const was = shownKey.current;
     shownKey.current = doc?.key ?? null;
-    if (!doc && was && backFocused.current && !hidden && !returnTo.current) returnTo.current = was;
-    if (!doc) backFocused.current = false;
-  }, [doc?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A request the overview never took (the view closed first) is let go: opened again, the view leaves focus be.
-  useEffect(() => {
-    if (hidden) returnTo.current = null;
-  }, [hidden]);
+    const prevHidden = wasHidden.current;
+    wasHidden.current = hidden;
+    if (projectChanged) {
+      lastOverviewRow.current = null;
+      returnTo.current = null;
+      reenterTo.current = null;
+      return;
+    }
+    if (hidden) {
+      returnTo.current = null;
+      reenterTo.current = null;
+      viewFocused.current = false;
+      return;
+    }
+    if (!doc && was && !returnTo.current) {
+      const active = document.activeElement;
+      const inOtherChrome = active instanceof HTMLElement && active !== document.body && !root.current?.contains(active);
+      const stillInProject = !!state && seoDocuments(state).some((g) => g.documents.some((d) => d.key === was));
+      if (!inOtherChrome && (stillInProject || viewFocused.current)) returnTo.current = was;
+    } else if (!doc && prevHidden && !returnTo.current && lastOverviewRow.current?.workspaceKey === workspaceKey) {
+      reenterTo.current = lastOverviewRow.current.key;
+    }
+  }, [doc?.key, hidden, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (doc && opened.current) backRef.current?.focus();
     opened.current = false;
@@ -1043,11 +1124,21 @@ export function SeoView({ shown }: { shown: boolean }) {
     if (hidden && at instanceof HTMLElement && root.current?.contains(at)) at.blur();
   }, [hidden]);
   return (
-    <section className="seo-view" aria-label="SEO view" ref={root}>
+    <section
+      className="seo-view"
+      aria-label="SEO view"
+      ref={root}
+      onFocusCapture={() => {
+        viewFocused.current = true;
+      }}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) viewFocused.current = false;
+      }}
+    >
       <div className="seo-bar">
         {doc ? (
           <>
-            <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" title="Back to overview (Esc)" onClick={back} onFocus={() => (backFocused.current = true)} onBlur={() => (backFocused.current = false)}>
+            <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" title="Back to overview (Esc)" onClick={back}>
               <ArrowLeft aria-hidden="true" />
               Overview
             </button>
@@ -1102,7 +1193,12 @@ export function SeoView({ shown }: { shown: boolean }) {
             problemsOnly={problemsOnly}
             onProblemsOnly={setProblemsOnly}
             returnTo={returnTo}
+            reenterTo={reenterTo}
+            onFocusRow={(key) => {
+              lastOverviewRow.current = { workspaceKey, key };
+            }}
             onOpen={(r) => {
+              lastOverviewRow.current = { workspaceKey, key: r.key };
               opened.current = true;
               setState({ seoSubject: r.subject });
             }}

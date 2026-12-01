@@ -34,5 +34,5 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
     return { ok: false, problems: [...check.errors, ...(fix.message ? [`The automatic fix did not work: ${fix.message}`] : [])] };
   }
   onStatus(null);
-  return { ok: false, problems: [...check.errors, 'Connect an AI provider in Settings to have problems like these fixed automatically.'] };
+  return { ok: false, problems: [...check.errors, 'Connect an AI provider in App settings to have problems like these fixed automatically.'] };
 }

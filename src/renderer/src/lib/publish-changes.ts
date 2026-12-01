@@ -7,6 +7,7 @@
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
@@ -114,11 +115,16 @@ export function publishChanges(): void {
     // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
     // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
-      if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
-      if (mode === 'static') {
-        const r = await api.project.staticExportEndpoints(opening).catch(() => null);
-        if (r?.ok && r.routes.length) return { stop: 'endpoints' };
+      // The site's own server code first (#2798): one added or taken away since it was last published changes the way it
+      // goes out, which the dialog follows and says, with where Publish goes now. A static site's endpoints that need a
+      // server, which its build would stop at, among it.
+      const r = await api.project.staticExportEndpoints(opening).catch(() => null);
+      if (r?.ok) {
+        const now = getState();
+        const settled = settledDeployTarget(now.snapshot?.state.site ?? {}, { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) }, !!now.settings?.developerMode);
+        if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
       }
+      if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       // None set needs no read: the dialog sets or asks for it.
       const live = publicUrlUnset(getState().snapshot?.state.site.baseUrl) ? null : await liveAddress(bindingId);
       const now = getState();

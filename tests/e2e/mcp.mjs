@@ -196,8 +196,9 @@ try {
 
   step('once a credential is known, no screenshot comes back, not even one taken before');
   const KEY = `sk-mcp-${Date.now().toString(36)}-not-a-real-key`;
-  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Settings', scope: 'editor' })).node.ref } });
-  const settings = (await ok('ui_waitFor', { role: 'dialog', name: 'Settings', scope: 'editor' })).node;
+  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'App', scope: 'editor' })).node.ref } });
+  await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).node.ref } });
+  const settings = (await ok('ui_waitFor', { role: 'dialog', name: 'App settings', scope: 'editor' })).node;
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'tab', name: 'AI assistant', within: settings.ref })).node.ref } });
   const keyField = (await ok('ui_waitFor', { role: 'textbox', name: 'API key (optional)', scope: 'editor' })).node;
   await ok('ui_fill', { target: { ref: keyField.ref }, text: KEY });

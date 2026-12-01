@@ -636,7 +636,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async deployServer(token, request) {
       if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
-      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A full site goes to a Netlify site, so nothing was published.');
+      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A site with a server goes to a Netlify site, so nothing was published.');
       let payload: Awaited<ReturnType<typeof netlifyPayload>>;
       try {
         const stopped = () => {

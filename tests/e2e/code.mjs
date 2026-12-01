@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 
 const LIVE_FIX = !!process.env.LIVE_FIX;
 const { WORK, SHOTS: OUT, cleanup } = scratch('code');
@@ -11,7 +11,7 @@ const { app, win, errors } = await launch(WORK, LIVE_FIX ? { OPENAI_API_KEY: pro
 const frame = await createProject(win, { name: 'Code Test', parentDir: join(WORK, 's'), starter: 'blank', sampleImages: false });
 
 step('turn on Developer mode');
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await assertTabsResolve(win, 'settings, as opened');
 await win.locator('.modal [role="tab"][aria-selected="true"]').press('End');
 await win.getByRole('tab', { name: 'AI assistant', selected: true }).waitFor();

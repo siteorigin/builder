@@ -593,7 +593,7 @@ server.close();
 
 // ---- 9. Form practice in Preview: where many forms send ----
 await attempt('form-practice-forms', async () => {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await win.locator('[role^="menuitem"]', { hasText: 'Contact' }).first().click();
   await pause(1500);
   // A contact form on the page, so Preview has forms to practise with (form-practice.mjs adds one the same way).
@@ -659,7 +659,7 @@ await attempt(['contract-fields', 'contract-uses'], async () => {
   const s = await snapshot();
   await apply([{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, parentId: null, index: 0, definitionId: defId }], 'Place it');
   // Back to Home, then into Component Studio from the command menu, as edit-everywhere-controls.mjs opens it.
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await win.locator('[role^="menuitem"]', { hasText: 'Home' }).first().click();
   await pause(1200);
   await win.locator('.canvas').focus();

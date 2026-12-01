@@ -116,7 +116,7 @@ async function tabFromFold(presses) {
 }
 
 async function openPage(name) {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await win.locator('[role^="menuitem"]', { hasText: name }).first().click();
   await pause(900);
 }

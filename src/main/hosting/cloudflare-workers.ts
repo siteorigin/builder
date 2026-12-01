@@ -567,8 +567,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {
     const { signal, artifact } = request;
-    if (request.kind !== 'worker') throw new HostingError('unsupported-target', 'A full site goes to a Cloudflare Worker, not a Pages project.');
-    if (artifact.provider !== 'cloudflare') throw new HostingError('unsupported-target', 'The full site was built for another host, so it was not published to Cloudflare.');
+    if (request.kind !== 'worker') throw new HostingError('unsupported-target', 'A site with a server goes to a Cloudflare Worker, not a Pages project.');
+    if (artifact.provider !== 'cloudflare') throw new HostingError('unsupported-target', 'The site with a server was built for another host, so it was not published to Cloudflare.');
     const name = request.siteId;
     const path = scriptPath(request.accountId, name);
     const total = artifact.assets.files.length;
@@ -863,7 +863,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   }
 
   const envPath = (target: EnvTarget) => {
-    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a full site.');
+    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a site with a server.');
     return `${scriptPath(target.accountId, target.siteId)}/secrets`;
   };
 

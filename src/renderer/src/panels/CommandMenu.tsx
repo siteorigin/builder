@@ -10,12 +10,13 @@ import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
-import { activeWorkspace, canvasCovered } from '../lib/workspace';
+import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from '../lib/workspace';
+import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '../lib/fold';
@@ -82,7 +83,7 @@ interface Trail {
   tail: string;
 }
 
-type Section = 'best' | 'site' | 'pages' | 'content' | 'insert' | 'commands';
+type Section = 'best' | 'site' | 'pages' | 'content' | 'insert' | 'commands' | 'app';
 // Pages come before what is on them when both answer a search equally well: going to a page is what the menu is used for most.
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'best', label: 'Best match' },
@@ -90,9 +91,11 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'content', label: 'Collections and entries' },
   { id: 'site', label: 'On the site' },
   { id: 'insert', label: 'Insert' },
-  { id: 'commands', label: 'Commands' }
+  { id: 'commands', label: 'Commands' },
+  // This computer's app, apart from the project open in it (#2888): projects, App settings and the shortcuts.
+  { id: 'app', label: 'App' }
 ];
-const sectionOf = (c: Cmd): Section => (c.onSite ? 'site' : c.group === 'Page' ? 'pages' : c.group === 'Content' ? 'content' : c.group === 'Insert' ? 'insert' : 'commands');
+const sectionOf = (c: Cmd): Section => (c.onSite ? 'site' : c.group === 'Page' ? 'pages' : c.group === 'Content' ? 'content' : c.group === 'Insert' ? 'insert' : c.group === 'App' ? 'app' : 'commands');
 /** What Enter does on this row, named in the footer: the command's own action, or what every row of its kind does. */
 const enterVerb = (c: Cmd) =>
   c.action ?? (c.id === 'find:all' ? 'Open in Find and replace' : c.stay ? 'Show more' : c.onSite ? 'Show in editor' : c.id.startsWith('page:') ? 'Go to page' : c.id.startsWith('ins:') ? 'Insert' : c.label.replace(/…$/, ''));
@@ -251,7 +254,7 @@ export function CommandMenu() {
           run: () => void insert(e.spec, e.name)
         };
       }),
-      { id: 'newpage', label: 'Add page…', keywords: 'new create', action: 'Add a page', group: 'Page', icon: <Plus />, run: () => (setState({ leftTab: 'pages' }), setTimeout(() => window.dispatchEvent(new Event('builder-add-page')), 0)) },
+      { id: 'newpage', label: 'Add page…', keywords: 'new create', action: 'Add a page', group: 'Page', icon: <Plus />, run: openAddPage },
       // Every component of the project's own, placed or not, opens in Component Studio (issue #367): its own copy of the
       // header or footer too, and code only in Developer mode, as Insert lists it.
       ...Object.values(st.components)
@@ -282,8 +285,8 @@ export function CommandMenu() {
       { id: 'paste', kbd: platformKeys('⌘V'), label: 'Paste the copied section or element', group: 'Edit', icon: <ClipboardPaste />, run: () => void pasteFromMenu() },
       { id: 'undo', kbd: '⌘Z', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
       { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
-      { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'Project', icon: <Plus />, run: () => sendCommand('new-project') },
-      { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'Project', icon: <FolderOpen />, run: () => sendCommand('open-project') },
+      { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'App', icon: <Plus />, run: () => sendCommand('new-project') },
+      { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'App', icon: <FolderOpen />, run: () => sendCommand('open-project') },
       // Edit and Preview are the canvas's, as the toolbar's Mode switch is: not offered while the canvas is covered (#2887).
       ...(covered ? [] : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
       { id: 'desktop', label: 'Preview at desktop width', group: 'View', icon: <Monitor />, run: () => setViewport(VIEWPORT_PRESETS.desktop) },
@@ -300,23 +303,23 @@ export function CommandMenu() {
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
           ]),
-      { id: 'keyboard-shortcuts', kbd: platformKeys('⌘/'), label: 'Keyboard shortcuts', keywords: 'keys keybindings hotkeys reference cheat sheet help', action: 'Show every keyboard shortcut in Settings', group: 'Project', icon: <Keyboard />, run: () => setState({ modal: KEYBOARD_SHORTCUTS }) },
-      { id: 'settings', label: 'Settings…', keywords: 'preferences keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
-      { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
-      { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open Settings at AI', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
-      { id: 'save-version', label: 'Saved versions…', keywords: 'save a version of the site restore snapshots snapshot git rollback', action: 'Open Saved versions in History', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+      { id: 'keyboard-shortcuts', kbd: platformKeys('⌘/'), label: 'Keyboard shortcuts', keywords: 'keys keybindings hotkeys reference cheat sheet help', action: 'Show every keyboard shortcut in App settings', group: 'App', icon: <Keyboard />, run: () => setState({ modal: KEYBOARD_SHORTCUTS }) },
+      { id: 'settings', label: 'App settings…', keywords: 'settings preferences keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open App settings', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
+      { id: 'history', label: 'Version history…', keywords: 'history changes undo steps', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
+      { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open App settings at AI', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
+      { id: 'save-version', label: 'Save version…', keywords: 'saved versions save a version of the site restore snapshots snapshot git rollback', action: 'Name a version to save', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
       { id: 'health', label: 'Project health…', keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
       // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
       ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor packages npm dependencies', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
       { id: 'outline', label: 'Show the page outline', keywords: 'headings', action: 'Show the outline', group: 'View', icon: <ListTree />, run: () => openOutline() },
       // The sidebar's views, as the rail opens them.
-      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => setState({ leftTab: t.id }) })),
+      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id))) })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
       { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
-      // Closing the host's project is leaving its live session, as the toolbar's project menu says it.
+      // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
       role
-        ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'Project', icon: <LogOut />, run: () => void confirmLeaveLive() }
+        ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'App', icon: <LogOut />, run: () => void confirmLeaveLive() }
         : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
     if (role) return all.filter((c) => guestCommand(c.id, role, !snap.readOnly));
@@ -471,7 +474,8 @@ export function CommandMenu() {
     if (workspace === 'write' && (c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not while writing a post';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
-    if (c.id === `panel:${leftTab}`) return 'Already open';
+    // A page tool listed beside a post's preview still has something to do: bring the page back.
+    if (c.id === `panel:${leftTab}` && (!workspace || workspaceFor(leftTab))) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.id === 'newpage' && readOnly) return 'Read-only';
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;

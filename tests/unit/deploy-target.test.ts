@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generatePathsJson, generateProject } from '@generator/index';
 import { generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { deployTarget, runsOnNode } from '@shared/deploy-target';
+import { deployTarget, pickedDeployTarget, publishDeployTarget, runsOnNode, settledDeployTarget } from '@shared/deploy-target';
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
@@ -28,18 +28,56 @@ const temp = () => {
 };
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
+describe('the way Publish to web publishes, picked from the site’s server code (#2798)', () => {
+  const none = { routes: [] };
+  const hook = { routes: [], hook: 'src/hooks.server.ts' };
+  const endpoint = { routes: ['/api/contact'] };
+  it('picks a server for an endpoint that needs one or a server hook of the site’s own, and a static site otherwise', () => {
+    expect(pickedDeployTarget(none)).toBe('static');
+    expect(pickedDeployTarget(hook)).toBe('node');
+    expect(pickedDeployTarget(endpoint)).toBe('node');
+    expect(pickedDeployTarget({ ...endpoint, hook: 'src/hooks.server.ts' })).toBe('node');
+  });
+  it('follows the pick outside Developer mode, whatever Deployment says', () => {
+    for (const deployTarget of [undefined, 'static', 'node'] as const) {
+      expect(publishDeployTarget({ deployTarget }, none, false)).toBe('static');
+      expect(publishDeployTarget({ deployTarget }, hook, false)).toBe('node');
+      expect(publishDeployTarget({ deployTarget }, endpoint, false)).toBe('node');
+    }
+  });
+  it('keeps a developer’s own choice in Developer mode, but never a static site while an endpoint needs a server', () => {
+    expect(publishDeployTarget({ deployTarget: 'static' }, hook, true)).toBe('static');
+    expect(publishDeployTarget({ deployTarget: 'node' }, none, true)).toBe('node');
+    expect(publishDeployTarget({ deployTarget: 'static' }, endpoint, true)).toBe('node');
+    // Left to be picked, it is picked.
+    expect(publishDeployTarget({}, hook, true)).toBe('node');
+    expect(publishDeployTarget({}, none, true)).toBe('static');
+  });
+  it('settles it from a scan that couldn’t look everywhere only once what it found needs a server', () => {
+    expect(settledDeployTarget({}, { ...none, complete: false }, false)).toBeNull();
+    expect(settledDeployTarget({}, { ...hook, complete: false }, false)).toBe('node');
+    expect(settledDeployTarget({ deployTarget: 'static' }, { ...hook, complete: false }, true)).toBeNull();
+    expect(settledDeployTarget({}, { ...none, complete: true }, false)).toBe('static');
+  });
+});
+
 describe('the deployment target', () => {
-  it('is a static website until a Node.js server is chosen, and is stored only then', () => {
+  it('is a static website until a Node.js server is chosen; a chosen static site is kept as chosen, and null puts back the pick (#2798)', () => {
     const s = starter();
     expect(deployTarget(s.site)).toBe('static');
+    expect(Object.hasOwn(s.site, 'deployTarget')).toBe(false);
     const node = run(s, { type: 'site.update', deployTarget: 'node' });
     expect(node.site.deployTarget).toBe('node');
     expect(runsOnNode(node.site)).toBe(true);
+    // A developer's own choice of a static site is kept, so Developer mode keeps it over the pick.
     const back = run(node, { type: 'site.update', deployTarget: 'static' });
-    expect(back.site.deployTarget).toBeUndefined();
-    expect(Object.hasOwn(back.site, 'deployTarget')).toBe(false);
+    expect(back.site.deployTarget).toBe('static');
+    expect(deployTarget(back.site)).toBe('static');
+    expect(runsOnNode(back.site)).toBe(false);
+    const picked = run(back, { type: 'site.update', deployTarget: null });
+    expect(Object.hasOwn(picked.site, 'deployTarget')).toBe(false);
     expect(validateOperation({ type: 'site.update', deployTarget: 'vercel' }).ok).toBe(false);
-    for (const deployTarget of ['static', 'node'] as const) expect(validateOperation({ type: 'site.update', deployTarget })).toMatchObject({ ok: true, op: { deployTarget } });
+    for (const deployTarget of ['static', 'node', null] as const) expect(validateOperation({ type: 'site.update', deployTarget })).toMatchObject({ ok: true, op: { deployTarget } });
     // Any other change to the site's settings leaves it as it is.
     expect(run(node, { type: 'site.update', name: 'Harbour' }).site.deployTarget).toBe('node');
   });
@@ -147,7 +185,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('names the endpoints and the two ways on, on a static website', () => {
     const r = explainBuildFailure(starter(), failed);
-    expect(r.message).toBe('The website is set to Static site, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Full site under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
+    expect(r.message).toBe('The website is set to Static site, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
     // Another failure of a static build is said as before.
     expect(explainBuildFailure(starter(), { error: 'Something else broke', logs: ['  - src/routes/api/search'] }).message).not.toContain('Node.js server');
     expect(r.warnings[0]).toContain('export const prerender = true');
@@ -158,7 +196,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('is any other failure on a Node.js server, which builds them', () => {
     const node = explainBuildFailure(run(starter(), { type: 'site.update', deployTarget: 'node' }), failed);
-    expect(node.message).not.toContain('Choose Full site');
+    expect(node.message).not.toContain('Choose Site with server');
     expect(node.fixes ?? []).not.toContainEqual({ kind: 'siteSection', section: 'site-deployment' });
   });
 });

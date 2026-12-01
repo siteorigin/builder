@@ -15,6 +15,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('menus capture harness: set DESIGN_CAPTURE=1 to run');
@@ -114,7 +115,7 @@ await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await pause(200);
 await escape();
@@ -198,9 +199,9 @@ if (await manage('Newsletter signup').count()) {
 }
 
 // ---- Toolbar triggers, open ----
-await win.locator('.toolbar .project-title').click();
+await win.locator('.toolbar .toolbar-project').click();
 await waitMenu();
-await shot('toolbar-project', '.toolbar .project-title');
+await shot('toolbar-project', '.toolbar .toolbar-project');
 await escape();
 if (await win.locator('.toolbar .zoom-btn').isEnabled().catch(() => false)) {
   await win.locator('.toolbar .zoom-btn').click();

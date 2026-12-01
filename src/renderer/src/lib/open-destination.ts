@@ -231,7 +231,7 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   const s = getState();
   const guest = s.remote.phase === 'admitted';
   if (view.section === 'site-deployment' && (guest || (!s.settings?.developerMode && !runsOnNode(snap.state.site)))) {
-    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in Settings > General.', 'info');
+    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in App settings > General.', 'info');
   }
   const control = STYLE_FOCUS[view.section];
   const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;

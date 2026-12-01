@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chooseMenu, createProject, eventually, launch, MOD, scratch } from './harness.mjs';
+import { chooseMenu, createProject, eventually, launch, MOD, scratch, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('endpoint-drafts');
 const { app, win, errors } = await launch(WORK);
@@ -30,7 +30,7 @@ async function save() {
 }
 
 async function openGeneralSettings() {
-  await win.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openAppSettings(win);
   await win.getByRole('tab', { name: 'General', exact: true }).click();
 }
 
