@@ -1,7 +1,7 @@
 /**
  * One Enter on a command menu result runs that result and nothing else (#1371). Picking "Publish or export your
- * website…" closes the menu and opens Export, which puts focus on its first control: with a project Project health has
- * notes on, that is the "Review in Project health" link. The same Enter must not go on to activate it.
+ * website…" closes the menu and opens Export, which puts focus on its first control, the Publish to web tab. The same
+ * Enter must not go on to activate anything there: leave the tab, unfold Project health's notes, or open Project health.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -77,8 +77,7 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
   let built: { script: string; styles: string };
   let page: Page;
   const errors: string[] = [];
-  // A blank project has notes in Project health and nothing else for Export to list, so Export opens on its "Review in
-  // Project health" link.
+  // A blank project has notes in Project health and nothing else for Export to list.
   const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
@@ -107,13 +106,19 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
     // The menu closes, Export opens, and nothing follows it.
     expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
-    // The dialog opened on its first control, Publish to web, with Project health's notes folded under Before you
-    // publish: the same Enter neither left Publish to web nor unfolded them.
-    expect(await page.getByTestId('export-health-summary').count()).toBe(1);
+    // The dialog opened on its first control, Publish to web: the same Enter did not leave it. With nowhere to publish
+    // to yet, that tab leads with choosing one, and the checks wait for a target to follow (#2866).
     expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe('Publish to web');
     expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+    // Export files keeps them above its tabs, Project health's notes folded under Before you publish: the same Enter did
+    // not unfold them (the dialog holds one folded state for both tabs).
+    await page.getByRole('tab', { name: 'Export files' }).click();
     const review = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    await review.waitFor();
+    expect(await page.getByTestId('export-health-summary').count()).toBe(1);
     expect(await review.getAttribute('aria-expanded')).toBe('false');
+    expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
     // Enter pressed again, on purpose, works: it unfolds them, and on the link to them opens Project health.
     await review.focus();
     await page.keyboard.press('Enter');

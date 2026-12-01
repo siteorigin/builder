@@ -41,6 +41,7 @@ type Busy = 'connect' | 'list' | 'create' | 'choose' | 'disconnect';
 interface Kind {
   kind: 'pages' | 'worker';
   product: string;
+  /** What the controls call one, and several: in the author's words (a static site's is their website). */
   one: string;
   many: string;
   permission: string;
@@ -54,13 +55,13 @@ export const CLOUDFLARE_KINDS: Record<HostingPublishMode, Kind> = {
   static: {
     kind: 'pages',
     product: 'Cloudflare Pages',
-    one: 'Pages project',
-    many: 'Pages projects',
+    one: 'site',
+    many: 'sites',
     permission: CLOUDFLARE_PAGES_PERMISSION,
     nameOf: pagesProjectName,
     nameOk: PAGES_NAME_RE,
     where: (slug) => `https://${slug}.pages.dev`,
-    make: 'Make project'
+    make: 'Make site'
   },
   full: {
     kind: 'worker',
@@ -98,7 +99,7 @@ const said = (r: unknown, fallback: string): string => {
   return typeof message === 'string' && message ? message : fallback;
 };
 
-export function CloudflarePanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking }: HostPanelProps) {
+export function CloudflarePanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking, asking }: HostPanelProps) {
   // A project open read-only takes no target, so none is made for it either; the connection is the user's own.
   const readOnly = useStore((st) => !!st.snapshot?.readOnly);
   const k = CLOUDFLARE_KINDS[mode];
@@ -122,7 +123,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // The new target's name: the site's own until one is typed.
   const [name, setName] = useState<string | null>(null);
   const siteName = useStore((st) => st.snapshot?.state.site.name ?? '');
-  const typed = name ?? siteName;
+  // Offered as the address it will be: the site's name made into one (letters, digits and hyphens).
+  const typed = name ?? k.nameOf(siteName);
   // The target just made, and its kind, said until another action (and only while that kind is shown): it is chosen like any other.
   const [madeAs, setMade] = useState<{ name: string; kind: Kind['kind'] } | null>(null);
   const made = madeAs?.kind === k.kind ? madeAs.name : '';
@@ -514,7 +516,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         connected={connected}
         status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected'}
         detail={
-          method && (
+          method && signIn && (
             <span className="faint" data-testid="cloudflare-method">
               {connectionMethodText(method)}
             </span>
@@ -528,15 +530,17 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         )}
       </HostHead>
 
-      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} />}
+      {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} />}
       {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} />}
       {!connected || who.adding ? (
+        signIn && !tokenFirst ? null : (
         <HostTokenForm
           inputId={`${id}-token`}
           hintId={`${id}-token-hint`}
           labelledBy={`${id}-connect`}
           label="API token"
-          intro={<>{signIn ? 'Or make' : 'Make'} an API token in Cloudflare that can edit {mode === 'full' ? 'Workers' : 'Pages'}, then paste it here to test it.</>}
+          intro={who.adding ? 'Paste an API token from the other Cloudflare account.' : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           more={
             <Disclosure className="host-panel-more" summary="Which permissions it needs">
               <p className="host-panel-text">
@@ -549,22 +553,20 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               </p>
             </Disclosure>
           }
-          input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} readOnly={!!busy || signingIn} aria-invalid={(!!problem && !connected) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} />}
+          input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={!!busy || signingIn} aria-invalid={(!!problem && !connected) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} />}
           testing={busy === 'connect'}
           submitDisabled={anyBusy || signingIn}
           secondary={signIn && !tokenFirst}
           problem={problem ? <HostProblem id={`${id}-problem`} testId="cloudflare-problem">{problem}</HostProblem> : null}
-          links={
-            <>
-              <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>
-              <HostSignUp provider="cloudflare" />
-            </>
-          }
+          {...(who.adding
+            ? { links: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink> }
+            : { account: <HostSignUp provider="cloudflare" />, token: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>, tokenNote: 'It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows.' })}
           onSubmit={(e) => void connect(e)}
         />
+        )
       ) : (
         <>
-          {verified && !problem && !denied && sites !== null && <HostVerified>{verified} {shownSites.length ? `Choose the ${k.one} this website publishes to, or create one.` : `This account has no ${k.many} yet, so create one below.`}</HostVerified>}
+          {verified && !problem && !denied && sites !== null && <HostVerified>{verified} {shownSites.length ? `Name your website’s address below, or use a ${k.one} already on Cloudflare.` : `Name your website’s address below to create its ${k.one}.`}</HostVerified>}
           {accounts && accounts.length > 1 && (
             <div className="field host-panel-account">
               <label htmlFor={`${id}-account`}>Account</label>
@@ -588,13 +590,56 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
           {publishedHere && sites && !wasPublished && (
             <p className="host-panel-text faint" data-testid="cloudflare-published-missing">
-              This project was published to {publishedHere.siteName} on Cloudflare{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the projects this token reaches. You may need to be invited to the account that holds it.
+              This website was published to {publishedHere.siteName} on Cloudflare{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the {k.many} this token reaches. You may need to be invited to the account that holds it.
             </p>
+          )}
+          {account && !denied && (
+            <form className="host-panel-create" onSubmit={(e) => void create(e)} noValidate>
+              <div className="field">
+                <label htmlFor={`${id}-name`}>Your website’s address</label>
+                <div className="host-panel-row">
+                  {mode === 'static' ? (
+                    <span className="host-panel-affix">
+                      <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-suffix ${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
+                      <span className="host-panel-suffix" id={`${id}-suffix`}>
+                        .pages.dev
+                      </span>
+                    </span>
+                  ) : (
+                    <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
+                  )}
+                  <button type="submit" className={`btn${!binding && !readOnly && !asking ? ' btn-primary' : ''}`} aria-disabled={anyBusy || readOnly || !slug || undefined}>
+                    Create site
+                  </button>
+                </div>
+                <span className="field-hint" id={`${id}-name-hint`} data-testid="cloudflare-slug">
+                  {readOnly ? (
+                    'This website is open read-only, so no site can be made or chosen for it.'
+                  ) : typed.trim() ? (
+                    slug ? (
+                      mode === 'full' ? (
+                        <>
+                          It will be made as <code>{slug}</code>, served at <bdi dir="ltr">{k.where(slug)}</bdi> once it is first published.
+                        </>
+                      ) : (
+                        <>
+                          {typed.trim() === slug ? 'Free address from Cloudflare. You can add your own domain after publishing.' : <>Free address from Cloudflare: <bdi dir="ltr">{k.where(slug)}</bdi>. You can add your own domain after publishing.</>}
+                        </>
+                      )
+                    ) : (
+                      'Use letters or numbers in the name.'
+                    )
+                  ) : (
+                    'Lowercase letters, numbers and hyphens.'
+                  )}
+                </span>
+              </div>
+            </form>
           )}
           {denied ? (
             <div className="host-panel-text" role="note" data-testid="cloudflare-permission">
               <p>
-                This API token can’t use {k.many}{accountName ? ` in ${accountName}` : ''}. Edit the token in Cloudflare to add the <strong>{k.permission}</strong> permission for this account, then select Refresh.
+                This API token can’t publish {k.many}{accountName ? ` in ${accountName}` : ''}. Edit the token in Cloudflare to add the <strong>{k.permission}</strong> permission for this account, then select Refresh.
               </p>
               <div className="host-connect-links">
                 <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
@@ -615,57 +660,23 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           ) : (
             <HostSiteList
               headId={`${id}-projects`}
-              title={`${k.many}${accountName && accounts && accounts.length > 1 ? ` in ${accountName}` : ''}`}
-              rows={shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Where this project was published</span> } : {}) }))}
+              host={`Cloudflare${accountName && accounts && accounts.length > 1 ? ` in ${accountName}` : ''}`}
+              rows={shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Published here before</span> } : {}) }))}
               boundId={shownSites.find(bound)?.id ?? ''}
               onUse={(sid) => {
                 const s = shownSites.find((x) => x.id === sid);
                 if (s) void chooseSite(s);
               }}
-              disabled={anyBusy || readOnly}
-              empty={<span data-testid="cloudflare-no-projects">{verified ? '' : `This account has no ${k.many} yet. Create one below.`}</span>}
+              disabled={anyBusy || readOnly || !!asking}
+              empty={verified ? null : <span data-testid="cloudflare-no-projects">This account has no {k.many} yet. Create one below.</span>}
               onRefresh={() => void list()}
               refreshDisabled={anyBusy}
               testId="cloudflare-projects"
             />
           )}
-          {account && !denied && (
-            <form className="host-panel-create" onSubmit={(e) => void create(e)} noValidate>
-              <div className="field">
-                <label htmlFor={`${id}-name`}>New {k.one}</label>
-                <div className="host-panel-row">
-                  <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
-                  <button type="submit" className={`btn${shownSites.length === 0 && !binding && !readOnly ? ' btn-primary' : ''}`} aria-disabled={anyBusy || readOnly || !slug || undefined}>
-                    Create and use
-                  </button>
-                </div>
-                <span className="field-hint" id={`${id}-name-hint`} data-testid="cloudflare-slug">
-                  {readOnly ? (
-                    'This project is open read-only, so no project can be made or chosen for it.'
-                  ) : typed.trim() ? (
-                    slug ? (
-                      mode === 'full' ? (
-                        <>
-                          It will be made as <code>{slug}</code>, served at <bdi dir="ltr">{k.where(slug)}</bdi> once it is first published.
-                        </>
-                      ) : (
-                        <>
-                          It will be made as <code>{slug}</code>, at <bdi dir="ltr">{k.where(slug)}</bdi> unless Cloudflare gives it another address.
-                        </>
-                      )
-                    ) : (
-                      'Use letters or numbers in the name.'
-                    )
-                  ) : (
-                    'Lowercase letters, numbers and hyphens.'
-                  )}
-                </span>
-              </div>
-            </form>
-          )}
           {made && !problem && (
             <p className="host-panel-text" role="status" data-testid="cloudflare-made">
-              Made <strong>{made}</strong>. Select Use beside it to publish there.
+              Made <strong>{made}</strong>. Choose it under Use a site already on Cloudflare to publish there.
             </p>
           )}
           {problem && <HostProblem testId="cloudflare-problem">{problem}</HostProblem>}
@@ -676,6 +687,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
         </>
       )}
+      {connected && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} />}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning}</HostProblem>}
       <span className="host-panel-status" role="status">
         {busy && (

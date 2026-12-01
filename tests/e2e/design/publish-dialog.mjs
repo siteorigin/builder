@@ -64,25 +64,82 @@ async function closeDialog() {
   await win.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 }
+/** Developer mode, from Settings as an author turns it on: the Publish dialog is closed around it and opened again. */
+async function devMode(on) {
+  await closeDialog();
+  await win.locator('[aria-label="Settings"]').click();
+  const toggle = win.getByRole('switch', { name: 'Developer mode' });
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+  await eventually(async () => {
+    if ((await win.evaluate(() => window.builder.app.getSettings())).developerMode !== on) throw new Error('not saved yet');
+  }, 30000);
+  await win.keyboard.press('Escape');
+  await win.locator('.modal').waitFor({ state: 'detached' });
+  await openDialog();
+}
+/** A site already at the host, chosen from its fold ("Use a site already on …"), by its row's one button. */
+async function useSite(panel, name) {
+  const fold = panel.locator('details.host-panel-list');
+  if (!(await fold.getAttribute('open').then((v) => v !== null))) await fold.locator('summary').click();
+  await panel.locator('.host-panel-sites li').filter({ hasText: name }).getByRole('button').click();
+}
 const toTop = () => win.locator('.modal-body').evaluate((el) => (el.scrollTop = 0));
-/** A host, chosen from the destination picker. */
-const host = (name) => dialog.getByRole('radio', { name: new RegExp(`^${name}`) });
+/**
+ * A destination, chosen from the picker: a list that opens from its button (Where to publish), or a card of a radio
+ * group, whichever the dialog draws. `.click()` chooses it either way.
+ */
+const host = (name) => ({
+  click: async () => {
+    const picker = dialog.getByRole('combobox', { name: /Where to publish|Publish somewhere else/ });
+    if (await picker.count()) {
+      if ((await picker.getAttribute('aria-expanded')) !== 'true') await picker.click();
+      await win.getByRole('option', { name: new RegExp(`^${name}`) }).click();
+      return;
+    }
+    await dialog.getByRole('radio', { name: new RegExp(`^${name}`) }).click();
+  }
+});
 
 // ---- Project: the business starter, so the readiness checks have what a new site really has ----
-await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+// A fresh project's preview loads newly installed native tools, which macOS may still be checking on a busy machine: a
+// first start that runs out of time is tried again with the preview's own Try again, as an author would.
+try {
+  await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+} catch (error) {
+  const again = win.locator('.status-card').getByRole('button', { name: 'Try again' });
+  if (!(await again.count())) throw error;
+  await again.click();
+  const frame = win.frameLocator('.frame-box iframe');
+  await frame.locator('h1').first().waitFor({ timeout: 240000 });
+  await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60000 });
+}
 
 // ---- Fake hosts: Netlify with one site and a held upload, Cloudflare with no projects yet ----
 await app.evaluate(() => {
   const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
   if (!hook) throw new Error('an automated run has the hosting test hook');
-  const fake = (globalThis.__fakeNetlify = { held: false, release: null, deploys: 0 });
+  // `domains` are the author's own on the site (none until the reopened states set one); `production` is the address
+  // Netlify reports the site at, once a domain is live there.
+  const fake = (globalThis.__fakeNetlify = { held: false, release: null, deploys: 0, domains: [], production: null });
   const account = { id: 'acc-1', name: 'Harbour Lane' };
   const sites = [
     { id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app/' },
     { id: 'site-2', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }
   ];
   hook.use('netlify', {
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    listDomains: async () => fake.domains,
+    getDomain: async (_t, _target, name) => {
+      const d = fake.domains.find((x) => x.name === name);
+      if (!d) throw new hook.HostingError('not-found', 'No such domain.');
+      return d;
+    },
+    removeDomain: async (_t, _target, name) => void (fake.domains = fake.domains.filter((x) => x.name !== name)),
+    addDomain: async (_t, _target, name) => {
+      const d = { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }], needsManagedDns: false };
+      fake.domains = [...fake.domains.filter((x) => x.name !== name), d];
+      return d;
+    },
     listEnv: async () => [],
     setEnv: async () => undefined,
     // A token that starts "bad" is refused, as Netlify refuses a mistyped one.
@@ -91,7 +148,7 @@ await app.evaluate(() => {
       return { accounts: [account], user: 'Sam Example' };
     },
     listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
-    readProductionUrl: async (_t, { siteId }) => sites.find((s) => s.id === siteId)?.url ?? null,
+    readProductionUrl: async (_t, { siteId }) => (siteId === 'site-1' && fake.production) || (sites.find((s) => s.id === siteId)?.url ?? null),
     deployServer: async () => ({ deployId: 'dep-server', url: 'https://harbour-lane.netlify.app/' }),
     createSite: async (_t, { name }) => ({ id: `site-${sites.length + 1}`, name, accountId: 'acc-1', kind: 'site', url: `https://${name}.netlify.app/` }),
     // studio-archive serves a deployment this project did not put there (#2656).
@@ -123,12 +180,6 @@ await app.evaluate(() => {
 // ---- First opening: nothing connected, the readiness checks above ----
 await openDialog();
 await shot('rest', '.modal [data-testid="publish-hosts"]');
-// What to check before publishing, opened.
-await dialog.getByTestId('publish-checks').getByRole('button').first().click();
-await pause(300);
-await shot('checks-open', '.modal #publish-checks-body', LIGHT);
-await dialog.getByTestId('publish-checks').getByRole('button').first().click();
-await pause(200);
 await win.setViewportSize({ width: 1024, height: 640 });
 await pause(400);
 await shot('small-window', '.modal [data-testid="publish-hosts"]', LIGHT);
@@ -143,7 +194,26 @@ await host('Vercel').click();
 await pause(300);
 await shot('host-vercel', '.modal [data-host="vercel"]', LIGHT, { reveal: true });
 
-// Full site, the other way of publishing, chosen with Cloudflare shown: a host that takes one is shown instead.
+// The list of destinations, opened, when the dialog draws one.
+const picker = dialog.getByRole('combobox', { name: /Where to publish/ });
+if (await picker.count()) {
+  await host('Cloudflare').click();
+  await pause(200);
+  await picker.click();
+  await win.getByRole('listbox').waitFor();
+  await pause(300);
+  await shot('picker-open', '.modal [role="listbox"]', BOTH);
+  await win.keyboard.press('Escape');
+  await pause(200);
+}
+// The author's own web server: hosting they already have.
+await host('Web server').click();
+await pause(300);
+await shot('host-web-server', '.modal [data-host="web-server"]', LIGHT, { reveal: true });
+
+// Full site, the other way of publishing, chosen with Cloudflare shown: a host that takes one is shown instead. The
+// choice shows only in Developer mode for a site with no server code (#2798).
+await devMode(true);
 await host('Cloudflare').click();
 await pause(300);
 const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Full site' });
@@ -160,20 +230,15 @@ await dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Static site
 await eventually(async () => {
   if ((await dialog.getByTestId('publish-mode').getAttribute('data-mode')) !== 'static') throw new Error('not static yet');
 }, 60000);
+await devMode(false);
 await host('Cloudflare').click();
 await pause(300);
 
 // A Git repository, the other way to put the website online.
-const gitChoice = dialog.getByRole('radio', { name: /^Git( repository)?$/ });
-if (await gitChoice.count()) await gitChoice.click();
-else await dialog.getByRole('button', { name: 'Publish to a Git repository' }).click();
+await host('Git').click();
 await pause(400);
 await shot('git', '.modal [data-testid="git-publish"] input', LIGHT, { reveal: true });
-if (await gitChoice.count()) await host('Netlify').click();
-else {
-  await dialog.getByRole('button', { name: 'Publish to a Git repository' }).click();
-  await host('Netlify').click();
-}
+await host('Netlify').click();
 
 // ---- Cloudflare connected: its account, no projects yet ----
 await host('Cloudflare').click();
@@ -203,20 +268,28 @@ await eventually(async () => {
   if (!/Sam Example/.test(await netlify.innerText())) throw new Error('not connected yet');
 }, 30000);
 await eventually(async () => {
-  if (!/harbour-lane/.test(await netlify.innerText())) throw new Error('sites not listed yet');
+  if (!/harbour-lane/.test(await netlify.textContent())) throw new Error('sites not listed yet');
 }, 30000);
 await shot('connected', '.modal [data-testid="publish-netlify"]', LIGHT, { reveal: true });
+// Another account, added by pasting its token.
+await netlify.getByTestId('host-account-add').click();
+await pause(400);
+await shot('account-adding', '.modal [data-host="netlify"] .host-accounts-adding', LIGHT, { reveal: true });
+await netlify.locator('.host-accounts-adding').getByRole('button', { name: 'Cancel' }).click();
+await pause(300);
 
 // ---- A site chosen: ready to publish ----
-const useSite = netlify.getByRole('button', { name: 'Use harbour-lane' });
-if (await useSite.count()) await useSite.click();
-else {
-  await netlify.getByLabel('Site', { exact: true }).selectOption('site-1');
-  await netlify.getByRole('button', { name: 'Use this site' }).click();
-}
+await useSite(netlify, 'harbour-lane');
 await dialog.getByTestId('publish-target').waitFor();
 await toTop();
 await shot('ready', '.modal [data-testid="publish-target"]', BOTH);
+// What to check before publishing, opened: it follows the site to publish to, once there is one.
+await dialog.getByTestId('publish-checks').getByRole('button').first().click();
+await pause(300);
+await shot('checks-open', '.modal #publish-checks-body', LIGHT, { reveal: true });
+await dialog.getByTestId('publish-checks').getByRole('button').first().click();
+await pause(200);
+await toTop();
 
 // ---- Publishing: the stages, held at the upload ----
 await dialog.locator('.publish-go').click();
@@ -245,16 +318,44 @@ await shot('files', '.modal .export-choice', LIGHT);
 await dialog.getByRole('tab', { name: 'Publish to web' }).click();
 await pause(300);
 
-// ---- Opened again later: the last publish, ready to publish again ----
+// ---- Opened again later: the last publish, ready to publish again, with the author's own domain waiting for DNS ----
 await closeDialog();
+await app.evaluate(() => {
+  globalThis.__fakeNetlify.domains = [{ name: 'www.harbourlane.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.harbourlane.com', value: 'harbour-lane.netlify.app' }], needsManagedDns: false }];
+});
 await openDialog();
 await dialog.getByTestId('publish-target').waitFor();
-await shot('reopened', '.modal [data-testid="publish-target"] [data-testid="publish-receipt"]', LIGHT);
+await eventually(async () => {
+  if (!(await dialog.locator('[data-testid="publish-domain"][data-domain="www.harbourlane.com"]').count())) throw new Error('domain not listed yet');
+}, 30000).catch(async (error) => {
+  // What the app reads, said when the domain never shows, so a capture that refuses to write says why.
+  const said = await win.evaluate(async () => {
+    const b = await window.builder.project.hostingBinding('static');
+    return { binding: b, domains: b?.binding ? await window.builder.project.hostingDomains(b.binding.id) : null };
+  });
+  console.error('domains read', JSON.stringify(said));
+  throw error;
+});
+await pause(300);
+await shot('reopened', '.modal [data-testid="publish-target"] [data-testid="publish-receipt"]', BOTH);
+// The domain live, and Netlify serving the website there: the address question, asked once.
+await closeDialog();
+await app.evaluate(() => {
+  globalThis.__fakeNetlify.domains = [{ name: 'www.harbourlane.com', status: 'live', records: [], needsManagedDns: false }];
+  globalThis.__fakeNetlify.production = 'https://www.harbourlane.com/';
+});
+await openDialog();
+await dialog.getByTestId('publish-target').waitFor();
+await eventually(async () => {
+  if (!(await dialog.getByTestId('publish-url-mismatch').count())) throw new Error('no address question yet');
+}, 30000);
+await pause(300);
+await shot('domain-live', '.modal [data-testid="publish-url-mismatch"]', LIGHT);
 // Publishing somewhere else: the destinations unfolded under the target, then a site that serves something else.
 await dialog.getByTestId('publish-target').getByRole('button', { name: 'Change' }).click();
 await pause(400);
 await shot('change', '.modal [data-testid="publish-hosts"]', LIGHT);
-await dialog.locator('[data-host="netlify"]').getByRole('button', { name: 'Use studio-archive' }).click();
+await useSite(dialog.locator('[data-host="netlify"]'), 'studio-archive');
 await dialog.getByTestId('publish-replace-target').waitFor({ timeout: 30000 });
 await pause(300);
 await shot('replace-target', '.modal [data-testid="publish-replace-target"]', LIGHT);
