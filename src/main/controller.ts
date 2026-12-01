@@ -972,7 +972,8 @@ function decodeURIComponentSafe(v: string): string {
       try {
         return decodeURIComponent(run);
       } catch {
-        return run.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+        // Bytes that are not all UTF-8: each sequence that is still reads as its character.
+        return Buffer.from(run.match(/%[0-9a-f]{2}/gi)!.map((h) => parseInt(h.slice(1), 16))).toString('utf8');
       }
     });
   }

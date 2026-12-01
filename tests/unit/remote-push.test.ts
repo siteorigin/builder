@@ -283,7 +283,8 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
     // The whole mixed history, old and new, goes to a host that has none of it in one push.
     const fresh = await host();
-    expect(await git.push(root, target(fresh), third)).toEqual({ previous: null, uploaded: true });
+    // A short saved secret that happens to be part of the app's own name on the earlier publications holds nothing up.
+    expect(await git.push(root, target(fresh), third, ['Builder'])).toEqual({ previous: null, uploaded: true });
     // A secret saved by the user, however short, never goes out in an author's name.
     const named = await publish({ 'index.html': 'secret' }, third, { ...PERSON, name: 'Jane pw4x9q' });
     await expect(git.push(root, target(h), named, ['pw4x9q'])).rejects.toMatchObject({ code: 'invalid' });
@@ -317,6 +318,12 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     readmeAt(h, 'refs/heads/main');
     expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
     expect(readme).toMatch(/^[0-9a-f]{40}$/);
+    // A host that takes pushes but will not be read is not known to be empty: kept to a branch of its own.
+    h.git(['update-ref', '-d', 'refs/heads/main']);
+    h.git(['config', 'http.uploadpack', 'false']);
+    expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
+    h.git(['config', '--unset', 'http.uploadpack']);
+    readmeAt(h, 'refs/heads/main');
     expect(h.git(['for-each-ref', '--format=%(refname)']).trim(), 'nothing at the host was changed').toBe('refs/heads/main');
   });
 

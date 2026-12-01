@@ -311,8 +311,10 @@ async function carriesSecret(fs: PromiseFsClient, gitdir: string, commits: reado
   for (const oid of commits) {
     const { commit } = await git.readCommit({ fs, gitdir, oid, cache });
     // Its author is the person publishing (#2662), as they typed it: a token pasted there is never sent either.
-    // Every saved secret, however short: the author is typed, never the app's own words.
-    if (holdsSecretValue(commit.message, long) || holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values) || (await walk(commit.tree, false))) return true;
+    // Every saved secret, however short, in an author the person typed (#2662); the app's own, on an earlier
+    // publication, is its words, as the message is.
+    const typed = !(commit.author.email === PUBLISH_EMAIL && commit.author.name === 'SiteOrigin Builder');
+    if (holdsSecretValue(commit.message, long) || (typed && holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values)) || (await walk(commit.tree, false))) return true;
   }
   return false;
 }
@@ -388,8 +390,9 @@ const holdsHistory = (refs: ReadonlyArray<{ ref: string; oid: string }>) => refs
  * RemoteHead): first its branches and tags, as a push lists them; then, for an empty one, the branch its HEAD names,
  * asked of the host through Git's protocol version 2 (`ls-refs` with `unborn`, which stock Git and the large hosts
  * answer), or from a version 0 listing's `symref` when the host speaks no other. Nothing is sent but these looks, and
- * nothing is written anywhere. A host that does not say leaves `head` null, and so does one that lists its branches
- * for a push but will not be read (upload-pack turned off, or refused): its branches were already seen to be none.
+ * nothing is written anywhere. A host that answers and does not say leaves `head` null. One that lists its branches
+ * for a push but will not be read (upload-pack turned off or refused, an answer that cannot be read) is not known to
+ * be empty, since a push's listing can hide branches, so it is said as not empty: kept to a branch of its own.
  */
 export async function remoteHead(target: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<RemoteHead> {
   const t = checkRepository(target);
@@ -411,6 +414,7 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
   };
   const failed = (status: number) => Object.assign(new Error('HTTP'), { code: 'HttpError', data: { statusCode: status } });
   const unsaid: RemoteHead = { empty: true, head: null };
+  const unknown: RemoteHead = { empty: false, head: null };
   try {
     const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'Git-Protocol': 'version=2', 'User-Agent': agent } };
     let signed: Record<string, string> = {};
@@ -429,7 +433,7 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
       const first = (lines[0] === 'version 1' ? lines[1] : lines[0]) ?? '';
       const [ref, caps = ''] = first.split('\0');
       const [oid, name] = ref.split(' ');
-      if (!OID_RE.test(oid ?? '')) return unsaid;
+      if (!OID_RE.test(oid ?? '')) return unknown;
       if (oid !== NONE && name !== 'capabilities^{}') return { empty: false, head: null };
       const symref = caps.split(' ').find((c) => c.startsWith('symref=HEAD:'));
       return { empty: true, head: shortBranch(symref?.slice('symref=HEAD:'.length)) };
@@ -465,7 +469,7 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
       const [obj, name, ...attrs] = line.split(' ');
       // A branch or tag, or a HEAD with a commit: history (made since the push's listing, or hidden from it).
       if (obj !== 'unborn') {
-        if (!OID_RE.test(obj)) return unsaid;
+        if (!OID_RE.test(obj)) return unknown;
         if (obj !== NONE) return { empty: false, head: null };
         continue;
       }
@@ -474,9 +478,9 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
     return { empty: true, head };
   } catch {
     // Stopped by the caller: said as stopped. Anything else of this second look (upload-pack refused or turned off, an
-    // answer that cannot be read, the host's own error) leaves the default unsaid: the branches were already seen.
+    // answer that cannot be read, the host's own error) leaves whether it is empty unknown.
     if (signal.aborted) throw new GitError('cancelled', 'Connecting was stopped.');
-    return unsaid;
+    return unknown;
   } finally {
     http.close();
   }
