@@ -4,7 +4,7 @@
  * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
  * title is left out, since the post's page shows its title and the site's name without one.
  */
-import { checkCanonicalUrl } from '@shared/seo';
+import { checkCanonicalUrl, seoText } from '@shared/seo';
 import { childElements, childText, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo, SourceTerm } from './source';
@@ -47,8 +47,9 @@ const COMMON: Record<string, Value> = { title: 'title', post_title: 'title', sit
  * or `%title%` and `%date(F j, Y)%` (Rank Math, whose names are lowercase), so other text with percent signs stays text;
  * and what its own placeholders stand for (a plugin's `category` is every category, or only one).
  */
-const PLUGINS: ReadonlyArray<{ title: string; description: string; canonical: string; token: RegExp; names: Record<string, Value> }> = [
+const PLUGINS: ReadonlyArray<{ name: string; title: string; description: string; canonical: string; token: RegExp; names: Record<string, Value> }> = [
   {
+    name: 'Yoast SEO',
     title: '_yoast_wpseo_title',
     description: '_yoast_wpseo_metadesc',
     canonical: '_yoast_wpseo_canonical',
@@ -56,6 +57,7 @@ const PLUGINS: ReadonlyArray<{ title: string; description: string; canonical: st
     names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'categories', primary_category: 'primary', tag: 'tags', date: 'date', modified: 'modified', name: 'author' }
   },
   {
+    name: 'Rank Math',
     title: 'rank_math_title',
     description: 'rank_math_description',
     canonical: 'rank_math_canonical_url',
@@ -63,6 +65,7 @@ const PLUGINS: ReadonlyArray<{ title: string; description: string; canonical: st
     names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'category', categories: 'categories', tag: 'tag', tags: 'tags', date: 'date', modified: 'modified', name: 'author', post_author: 'author' }
   },
   {
+    name: 'SEOPress',
     title: '_seopress_titles_title',
     description: '_seopress_titles_desc',
     canonical: '_seopress_robots_canonical',
@@ -239,6 +242,9 @@ function sameAddress(a: URL, b: URL): boolean {
   return a.origin === b.origin && path(a) === path(b) && escapes(a.search) === escapes(b.search);
 }
 
+/** The note on two SEO plugins giving the post different values for `what`, and what the import `kept` (#2785). */
+const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}: check it in Search & sharing.`;
+
 /** What the post's robots settings say: `true` asks search engines not to list it, `false` to list it, undefined leaves it to the site. */
 function robots(item: XmlElement): { noindex?: boolean; conflict?: true } {
   const said: boolean[] = [];
@@ -267,10 +273,19 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
   for (const field of ['title', 'description'] as const) {
     const what = field === 'title' ? 'search title' : 'search description';
     let refused: string | undefined;
+    let kept: (typeof PLUGINS)[number] | undefined;
     for (const plugin of PLUGINS) {
       const raw = metaText(item, plugin[field]);
       if (!raw) continue;
       const f = fill(raw, plugin, item, about, field === 'title');
+      if (kept) {
+        // A plugin the site left behind with words of its own that differ from the kept ones (#2785).
+        if ('text' in f && f.text && seoText(f.text) !== seoText(seo[field])) {
+          notes.push(disagree(what, `${kept.name}’s was kept`));
+          break;
+        }
+        continue;
+      }
       if ('stock' in f) break;
       if ('unknown' in f) {
         refused ??= `Its ${what} was left out: it uses the SEO plugin’s “${f.unknown}” placeholder, which the import can’t fill in.`;
@@ -279,7 +294,7 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
       if (f.text) {
         seo[field] = f.text;
         refused = undefined;
-        break;
+        kept = plugin;
       }
     }
     if (refused) notes.push(refused);
@@ -291,24 +306,33 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     own = undefined;
   }
   let canonicalRefused: string | undefined;
+  let canonicalKept: { plugin: (typeof PLUGINS)[number]; url: URL } | undefined;
   for (const plugin of PLUGINS) {
     const raw = metaText(item, plugin.canonical);
     if (!raw) continue;
     const check = checkCanonicalUrl(raw);
     if (!check.ok || !check.url) {
-      canonicalRefused ??= `Its canonical address (${raw.slice(0, 200)}) was left out: ${check.ok ? 'it is empty' : check.message.charAt(0).toLowerCase() + check.message.slice(1).replace(/\.$/, '')}.`;
+      if (!canonicalKept) canonicalRefused ??= `Its canonical address (${raw.slice(0, 200)}) was left out: ${check.ok ? 'it is empty' : check.message.charAt(0).toLowerCase() + check.message.slice(1).replace(/\.$/, '')}.`;
+      continue;
+    }
+    const url = new URL(check.url);
+    if (canonicalKept) {
+      // Another plugin naming another address (#2785), however it ends its path or escapes its letters.
+      if (!sameAddress(url, canonicalKept.url)) {
+        notes.push(disagree('canonical address', seo.canonical === '' ? 'its page gives its own new address' : `${canonicalKept.plugin.name}’s was kept`));
+        break;
+      }
       continue;
     }
     canonicalRefused = undefined;
-    const url = new URL(check.url);
+    canonicalKept = { plugin, url };
     // Its own old address: the new page tells search engines its new one, putting back any other one it had (#2276).
     if (own && sameAddress(url, own)) {
       seo.canonical = '';
-      break;
+      continue;
     }
     seo.canonical = check.url;
     if (siteOrigin && url.origin === siteOrigin) notes.push(`Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`);
-    break;
   }
   if (canonicalRefused) notes.push(canonicalRefused);
   const r = robots(item);

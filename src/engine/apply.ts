@@ -4184,6 +4184,8 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     const problem = carrySiteName(state, s.name, name);
     if (problem) fail(problem);
     s.name = name;
+    // The project's own file names it as the site is called (#2755): the trust prompt, and a copy handed on, read it there.
+    state.manifest.name = name;
   }
   if (op.language !== undefined) {
     const problem = siteLanguageProblem(state, op.language);

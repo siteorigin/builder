@@ -24,7 +24,13 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   const downloaded = new Set(plan.media.flatMap((m) => (m.downloaded ? [m.path] : []))).size;
   // Each picture once, however many posts show it.
   const failed = new Set(plan.missing.flatMap((m) => (m.downloadFailed ? [m.ref] : []))).size;
-  return offered.length || downloaded || failed ? { offered: offered.length, hosts, downloaded, failed } : undefined;
+  // Whether the pictures offered are shown by posts, pages or both, for the review to say which (#2783).
+  const pageKeys = new Set(plan.pages.map((p) => p.key));
+  const offering = plan.missing.filter((m) => m.download);
+  const onPages = offering.some((m) => m.key !== undefined && pageKeys.has(m.key));
+  const onPosts = offering.some((m) => m.key === undefined || !pageKeys.has(m.key));
+  const from = onPages ? (onPosts ? 'both' : 'pages') : 'posts';
+  return offered.length || downloaded || failed ? { offered: offered.length, hosts, from, downloaded, failed } : undefined;
 }
 /** How many old addresses `posts` keep working. */
 const addresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
@@ -110,6 +116,8 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     redirectsLost: lostAddresses(plan.posts.filter((p) => !p.existing)),
     // The new posts': one already here takes those its source gives only when it is updated.
     searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
+    // The new pages' the same way, the old front page brought into Home among them (#2775).
+    pageSearchSettings: plan.pages.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,

@@ -67,6 +67,27 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(postImportPreview('r', planPostImport(site(), source, '2026-11-24')).searchSettings).toBe(3);
   });
 
+  it('counts the new pages that bring search settings apart from the posts (#2775)', async () => {
+    const asPage = (item: string) => item.replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>');
+    const pages = [asPage(post(11, 'Our mill', meta('_yoast_wpseo_title', 'The mill'))), asPage(post(12, 'Our ovens', meta('rank_math_description', 'Wood-fired.'))), asPage(post(13, 'Our flour', meta('_seopress_titles_title', 'Stone-ground'))), asPage(post(14, 'Plain page')), asPage(post(15, 'Our yard', meta('_yoast_wpseo_meta-robots-noindex', '1')))];
+    const counts = async (...items: string[]) => {
+      const preview = postImportPreview('r', planPostImport(site(), await readWordPress(wxr(items), {}, undefined, undefined, true), '2026-11-24'));
+      return [preview.searchSettings, preview.pageSearchSettings];
+    };
+    expect(await counts(post(1, 'Fences', meta('_yoast_wpseo_title', 'Fences that last')), post(2, 'Plain'))).toEqual([1, 0]);
+    expect(await counts(...pages)).toEqual([0, 4]);
+    expect(await counts(post(1, 'Plain'), ...pages)).toEqual([0, 4]);
+    expect(await counts(post(1, 'Fences', meta('_yoast_wpseo_title', 'Fences that last')), post(2, 'Hedges', meta('rank_math_title', 'Hedges, trimmed')), ...pages)).toEqual([2, 4]);
+    // Pages imported before take theirs only when they are updated, as posts do.
+    const s = site();
+    const withPages = () => readWordPress(wxr(pages), {}, undefined, undefined, true);
+    const { after } = commit(s, await withPages());
+    expect(await (async () => {
+      const preview = postImportPreview('r', planPostImport(after, await withPages(), '2026-11-24'));
+      return [preview.searchSettings, preview.pageSearchSettings];
+    })()).toEqual([0, 0]);
+  });
+
   it('reads Yoast first, then Rank Math, then SEOPress, field by field', async () => {
     const source = await read(
       post(1, 'Both', meta('_yoast_wpseo_metadesc', 'Yoast says.'), meta('rank_math_title', 'Rank Math title'), meta('rank_math_description', 'Rank Math says.')),
@@ -75,6 +96,11 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(source.posts.map((p) => p.seo)).toEqual([
       { title: 'Rank Math title', description: 'Yoast says.' },
       { title: 'Yoast title', description: 'SEOPress says.' }
+    ]);
+    // Each field the plugins give differently is flagged once, naming the plugin kept (#2785).
+    expect(source.posts.map((p) => p.notes)).toEqual([
+      ['Its SEO plugins disagree on its search description, so Yoast SEO’s was kept: check it in Search & sharing.'],
+      ['Its SEO plugins disagree on its search title, so Yoast SEO’s was kept: check it in Search & sharing.']
     ]);
   });
 
@@ -112,7 +138,8 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       { title: 'Ancient Emmer', description: 'Emmer - Old & Grazing' },
       { title: 'Add a folder to %PATH% for 100% of users', description: 'Updated March 1, 2019' }
     ]);
-    expect(source.posts.map((p) => p.notes)).toEqual([[], [], [], [], [], []]);
+    // Spelt's two descriptions differ, so the kept one is flagged (#2785).
+    expect(source.posts.map((p) => p.notes)).toEqual([[], [], [], ['Its SEO plugins disagree on its search description, so Yoast SEO’s was kept: check it in Search & sharing.'], [], []]);
     const unknown = await read(post(7, 'Teff', meta('_yoast_wpseo_metadesc', 'More at %%sitedesc%%')));
     expect(unknown.posts[0].seo).toBeUndefined();
     expect(unknown.posts[0].notes).toEqual(['Its search description was left out: it uses the SEO plugin’s “sitedesc” placeholder, which the import can’t fill in.']);
@@ -140,6 +167,65 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     // An escaped delimiter is another address: one query value, not two.
     const other = own.replace('caf%c3%a9/', 'tags/?tag=a&amp;b=c').replace('https://old.example/caf%C3%A9', 'https://old.example/tags/?tag=a%26b=c');
     expect((await read(other)).posts[0].seo).toEqual({ canonical: 'https://old.example/tags/?tag=a%26b=c' });
+  });
+
+  it('keeps the first plugin’s search title, description and canonical address, and flags a later plugin that disagrees (#2785)', async () => {
+    const note = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept === 'own' ? 'its page gives its own new address' : `${kept}’s was kept`}: check it in Search & sharing.`;
+    const source = await read(
+      post(
+        1,
+        'Kiln',
+        meta('_yoast_wpseo_title', 'Kiln Studio | Small pottery classes'),
+        meta('rank_math_title', 'CONFLICT_TITLE_DO_NOT_SILENTLY_CHOOSE'),
+        meta('_yoast_wpseo_metadesc', 'Classes for six.'),
+        meta('_seopress_titles_desc', 'Classes for twelve.'),
+        meta('rank_math_canonical_url', 'https://journal.example/kiln/'),
+        meta('_seopress_robots_canonical', 'https://journal.example/other-kiln/')
+      ),
+      // The same words, placeholders filled in the same, the same address written another way, and a stock title: no disagreement.
+      post(
+        2,
+        'Agree',
+        meta('_yoast_wpseo_title', 'Agree %%sep%% classes'),
+        meta('rank_math_title', '  Agree %sep%   classes '),
+        meta('_seopress_titles_title', '%%post_title%% %%sep%% %%sitename%%'),
+        meta('_yoast_wpseo_metadesc', 'Caf\u00e9 &amp; said.'),
+        meta('rank_math_description', 'Cafe\u0301 & said.'),
+        meta('_yoast_wpseo_canonical', 'https://journal.example/agree/'),
+        meta('rank_math_canonical_url', 'https://journal.example/agree')
+      ),
+      // A value a plugin can't give (an unknown placeholder, an address that is none) never disagrees.
+      post(3, 'Unknown', meta('_yoast_wpseo_title', 'Unknown title'), meta('rank_math_title', '%focuskw% classes'), meta('_yoast_wpseo_canonical', 'https://journal.example/unknown/'), meta('rank_math_canonical_url', '/relative/')),
+      // Two plugins naming the post's own old address agree; one naming another address doesn't.
+      post(4, 'Own', meta('_yoast_wpseo_canonical', 'https://old.example/2019/03/post-4/'), meta('rank_math_canonical_url', 'https://old.example/2019/03/post-4')),
+      post(5, 'Own and other', meta('_yoast_wpseo_canonical', 'https://old.example/2019/03/post-5/'), meta('_seopress_robots_canonical', 'https://journal.example/own-and-other/')),
+      // A stock title first leaves the title to the page, whatever a later plugin says.
+      post(6, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%%'), meta('rank_math_title', 'Custom words')),
+      // A third plugin that disagrees after one that agrees, and one past an address that is none.
+      post(7, 'Third', meta('_yoast_wpseo_title', 'Third'), meta('rank_math_title', 'Third'), meta('_seopress_titles_title', 'Fourth'), meta('_yoast_wpseo_canonical', 'https://journal.example/third/'), meta('rank_math_canonical_url', 'not a url'), meta('_seopress_robots_canonical', 'https://journal.example/fourth/')),
+      // An address on the old site that another plugin disagrees with: both said, in that order.
+      post(8, 'Old site', meta('_yoast_wpseo_canonical', 'https://old.example/2018/original/'), meta('rank_math_canonical_url', 'https://journal.example/original/'))
+    );
+    expect(source.posts.map((p) => p.seo)).toEqual([
+      { title: 'Kiln Studio | Small pottery classes', description: 'Classes for six.', canonical: 'https://journal.example/kiln/' },
+      { title: 'Agree - classes', description: 'Caf\u00e9 & said.', canonical: 'https://journal.example/agree/' },
+      { title: 'Unknown title', canonical: 'https://journal.example/unknown/' },
+      { canonical: '' },
+      { canonical: '' },
+      undefined,
+      { title: 'Third', canonical: 'https://journal.example/third/' },
+      { canonical: 'https://old.example/2018/original/' }
+    ]);
+    expect(source.posts.map((p) => p.notes)).toEqual([
+      [note('search title', 'Yoast SEO'), note('search description', 'Yoast SEO'), note('canonical address', 'Rank Math')],
+      [],
+      [],
+      [],
+      [note('canonical address', 'own')],
+      [],
+      [note('search title', 'Yoast SEO'), note('canonical address', 'Yoast SEO')],
+      ['Its canonical address (https://old.example/2018/original/) is on the old site: change it in Search & sharing if the new site replaces that address.', note('canonical address', 'Yoast SEO')]
+    ]);
   });
 
   it('lists a post as the site’s others are when its plugins disagree, or when one says to list it', async () => {

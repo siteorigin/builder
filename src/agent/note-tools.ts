@@ -67,9 +67,15 @@ export function noteGuidance(writes: boolean): string {
 const HOW_TO = /\b(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b|\bhow\s+to\b|\bexplain\b/iu;
 /** Names quoted in a request (a page called “How to Apply”): never what it asks. */
 const QUOTED_NAMES = /“[^”\n]*”/gu;
-/** Notes as the Notes popover keeps them: pinned, feedback, review or a client's, or open or resolved ones. */
-const NOTES_NAMED =
-  /\b(?:pinned|feedback|review|client|clients['’]?|client['’]s|guest|guests['’]?|guest['’]s|reviewer|reviewers['’]?|reviewer['’]s|visitor|visitors['’]?|sticky)\s+notes?\b|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:client|guests?|reviewers?|session))\b|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b|\bnotes?\s+ID\b/iu;
+/** Who leaves notes: the client, a guest by its live session role (viewer, copy editor, collaborator), a reviewer. */
+const NOTE_AUTHORS = String.raw`(?:client|guest|reviewer|visitor|viewer|collaborator|copy[\s-]?editor)`;
+/** Notes as the Notes popover keeps them: pinned, feedback, review, the live session's or its guests', or open or resolved ones. */
+const NOTES_NAMED = new RegExp(
+  String.raw`\b(?:pinned|feedback|review|sticky|live[\s-]session|${NOTE_AUTHORS}(?:s['’]?|['’]s)?)\s+notes?\b` +
+    String.raw`|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:${NOTE_AUTHORS}s?|(?:live[\s-])?session))\b` +
+    String.raw`|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b|\bnotes?\s+ID\b`,
+  'iu'
+);
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */
 const RESOLVES = /\b(?:resolve|resolving|tick(?:\s+(?:them|it|these|those))?\s+off|check(?:\s+(?:them|it|these|those))?\s+off|close|mark\b[^.?!\n]{0,60}?\b(?:done|resolved|complete|completed|addressed|fixed|closed)|address|work\s+through|go\s+through|handle|deal\s+with|action|fix)\b/iu;
 /** Asked to leave them as they are: "without resolving them", "don't mark them done". */

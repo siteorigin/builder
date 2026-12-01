@@ -45,7 +45,7 @@ interface EditorState {
   runMode: 'edit' | 'ask' | null;
   leaving: boolean;
   drafting: number;
-  toasts: Array<{ text: string; kind: string; action?: { run: () => void } }>;
+  toasts: Array<{ id: number; text: string; kind: string; history?: true; action?: { run: () => void } }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as {
@@ -58,6 +58,7 @@ const store = (await load('../../src/renderer/src/store')) as {
   confirmDialog: (req: { title: string; body: string; confirmLabel: string }) => Promise<boolean | null>;
   pendingConfirms: () => ReadonlyArray<{ title: string }>;
   undoAction: (r: { entryId?: string; revision: number; workspaceKey: string }) => { run: () => void } | undefined;
+  toast: (text: string) => void;
 };
 const { saveNow } = (await load('../../src/renderer/src/lib/leave')) as { saveNow: () => Promise<void> };
 const pending = (await load('../../src/renderer/src/lib/pending')) as { trackApply: (p: Promise<{ ok: boolean }>) => void; isSettling: () => boolean; resetPendingForTests: () => void };
@@ -225,7 +226,7 @@ describe('Save', () => {
 });
 
 // Loading the editor's actions hands the store the way to open a page, as the editor does.
-await load('../../src/renderer/src/lib/actions');
+const actions = (await load('../../src/renderer/src/lib/actions')) as { selectPage: (pageId: string) => void };
 
 describe('an Undo or Redo of a change on another page (#903)', () => {
   const CONTACT_DOC = 'siteorigin/pages/contact.json';
@@ -308,6 +309,66 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
     store.projectHistory('undo');
     await landed({ ok: true, revision: 6, changed: ['siteorigin/site.json'], label: 'Change site name' }, () => show('opening#a', 6));
     expect(notices()).toEqual([]);
+  });
+
+  const CONTACT_STEP = { changed: [CONTACT_DOC], label: 'Duplicate Split hero on Contact' };
+
+  it('gives a new Undo or Redo notice the earlier one’s place, and leaves other notices (#2742)', async () => {
+    open('opening#a');
+    show('opening#a', 4);
+    at({});
+    store.toast('Copied Gallery');
+    store.projectHistory('undo');
+    await landed({ ok: true, revision: 5, ...CONTACT_STEP }, () => show('opening#a', 5));
+    expect(notices()).toEqual(['Copied Gallery', 'Undid “Duplicate Split hero on Contact”.']);
+    store.projectHistory('redo');
+    await landed({ ok: true, revision: 6, ...CONTACT_STEP }, () => show('opening#a', 6));
+    expect(notices()).toEqual(['Copied Gallery', 'Redid “Duplicate Split hero on Contact”.']);
+  });
+
+  it('takes the notice away once the page it offers is shown, however it was opened (#2742)', async () => {
+    const offered = async () => {
+      open('opening#a');
+      show('opening#a', 4);
+      at({});
+      store.projectHistory('undo');
+      await landed({ ok: true, revision: 5, ...CONTACT_STEP }, () => show('opening#a', 5));
+      expect(view().toasts[0].action!.label).toBe('Show Contact');
+    };
+    await offered();
+    // Another project's page of the same ID is not the one offered.
+    const opening = store.getState().snapshot!;
+    show('opening#b', 5);
+    at({ pageId: 'contact' });
+    await tick();
+    at({});
+    store.setState({ snapshot: opening });
+    expect(notices()).toEqual(['Undid “Duplicate Split hero on Contact”.']);
+    // Another page, or the offered one with a component in front of it, still has it to show.
+    at({ pageId: 'about' });
+    at({ pageId: 'contact', definitionMode: { definitionId: 'card' } });
+    await tick();
+    expect(notices()).toEqual(['Undid “Duplicate Split hero on Contact”.']);
+    at({ pageId: 'contact' });
+    await tick();
+    expect(notices()).toEqual([]);
+
+    // Opened as the Pages list and the toolbar switcher open it.
+    await offered();
+    actions.selectPage('contact');
+    await tick();
+    expect(notices()).toEqual([]);
+  });
+
+  it('keeps the notice when the view over its page is left for another page (#2742)', async () => {
+    open('opening#a');
+    show('opening#a', 4);
+    at({ pageId: 'contact', leftTab: 'seo' });
+    store.projectHistory('undo');
+    await landed({ ok: true, revision: 5, ...CONTACT_STEP }, () => show('opening#a', 5));
+    actions.selectPage('home');
+    await tick();
+    expect(notices()).toEqual(['Undid “Duplicate Split hero on Contact”.']);
   });
 
   it('says where a notification’s Undo undid its change, by History’s name for it, once another page is shown', async () => {
@@ -573,6 +634,7 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
   it('says a confirmed Undo took the guest’s change back when no notice about a page says so', async () => {
     open('opening#a');
     guestOnTop();
+    store.setState({ toasts: [{ id: 0, text: 'Redid “Edit”.', kind: 'info', history: true }] });
     store.projectHistory('undo');
     store.getConfirm()!.resolve(true);
     await tick();

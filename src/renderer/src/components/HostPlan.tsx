@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { HOSTING_FREE_PLANS, HOSTING_PROVIDER_LABELS, RECOMMENDED_STATIC_HOST, type CloudHostingProviderId, type HostingProviderId } from '@shared/hosting';
 import { api } from '../store';
 
-export function HostPlan({ provider }: { provider: HostingProviderId }) {
+export function HostPlan({ provider, recommend = true }: { provider: HostingProviderId; /** The recommendation applies: a static site is going out. */ recommend?: boolean }) {
   // The author's own web server (#2659): hosting they already pay for, with no plan of Builder's to choose.
   if (provider === 'web-server')
     return (
@@ -14,7 +14,7 @@ export function HostPlan({ provider }: { provider: HostingProviderId }) {
   const { line, plansUrl } = HOSTING_FREE_PLANS[provider];
   return (
     <p className="host-plan" data-testid="host-plan">
-      {provider === RECOMMENDED_STATIC_HOST && <strong className="host-plan-recommended">Recommended for static sites</strong>}
+      {recommend && provider === RECOMMENDED_STATIC_HOST && <strong className="host-plan-recommended">Recommended for static sites</strong>}
       <span>{line}</span>
       <button type="button" className="link-btn host-plan-link" onClick={() => void api.app.openExternal(plansUrl)}>
         See {HOSTING_PROVIDER_LABELS[provider]}’s plans <ExternalLink size={12} aria-hidden />

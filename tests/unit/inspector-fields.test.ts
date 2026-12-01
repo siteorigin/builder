@@ -549,7 +549,7 @@ describe('locate', () => {
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'structuredType' })).toMatchObject({ ok: true, value: 'Product' });
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'structuredType' }).ok).toBe(false);
     // Records without pages or text of their own have neither search settings nor text.
-    expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'excerpt' })).toMatchObject({ ok: true, path: ['Content', state.collections.team.settings.name, 'Ana Ruiz', 'Publishing', 'Excerpt'] });
+    expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'excerpt' })).toMatchObject({ ok: true, path: ['Content', state.collections.team.settings.name, 'Ana Ruiz', 'Excerpt'] });
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'seoTitle' }).ok).toBe(false);
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'body' }).ok).toBe(false);
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_gone', field: 'title' })).toEqual({ ok: false, message: 'That entry is no longer in Posts.' });

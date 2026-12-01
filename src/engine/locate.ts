@@ -325,7 +325,7 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
     const name = collection.settings.name;
     if (!entry) return { ok: false, message: `That entry is no longer in ${name}.` };
     if (isSyncedCollection(collection.settings)) return { ok: false, message: `${name} is synced from an external source: its entries are changed there, not in the editor.` };
-    // The writer's own labels (see PostWriter and PostSearchFields): a record's details are under Publishing, and a
+    // The writer's own labels (see PostWriter and PostSearchFields): a record's excerpt is in its own form, and a
     // collection without pages of its own has no search settings.
     const noun = entryNoun(collection);
     // An entry without a title is listed in Content as Untitled.
@@ -333,7 +333,7 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
     const paged = hasDetailPages(collection.settings);
     const fields: Record<EntryField, string[] | string> = {
       title: [`${noun} title`],
-      excerpt: [collectionKind(collection.settings) === 'structured' ? 'Publishing' : `${noun} details`, 'Excerpt'],
+      excerpt: collectionKind(collection.settings) === 'structured' ? ['Excerpt'] : [`${noun} details`, 'Excerpt'],
       seoTitle: paged ? ['Search & sharing', 'Search title'] : `${name} has no pages of its own, so its entries have no search settings.`,
       seoDescription: paged ? ['Search & sharing', 'Description'] : `${name} has no pages of its own, so its entries have no search settings.`,
       canonical: paged ? ['Search & sharing', 'Canonical URL'] : `${name} has no pages of its own, so its entries have no search settings.`,

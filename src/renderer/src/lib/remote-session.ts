@@ -145,6 +145,28 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', '
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null => (isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null);
 /**
+ * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
+ * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
+ */
+export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteRightTabs(shellRole(s)).has('chat');
+/**
+ * Whether the editor offers changes to the page's structure and styles (#2778): moving, dragging, duplicating,
+ * wrapping, deleting, copying and pasting elements or styles. Over this computer's own project, or to a collaborator,
+ * whether or not its editing is paused right now. A viewer changes nothing, and a copy editor only words and pictures.
+ */
+export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !copyGrant(s.snapshot) && (!isRemoteShell(s) || shellRole(s) === 'collaborator');
+/**
+ * Whether Edit with AI is offered for what is selected (#2778): over this computer's own project, or to a collaborator
+ * the host has allowed AI editing (aiHandoffOffered). The shortcut still opens a collaborator's AI view, which says
+ * when the host hasn't allowed it.
+ */
+export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): boolean => !isRemoteShell(s) || aiHandoffOffered(s);
+/** Why Edit with AI isn't offered to the guest shown (aiChatOffered), or null when it is. */
+export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string | null {
+  if (aiChatOffered(s)) return null;
+  return shellRole(s) === 'copy-editor' ? 'AI isn’t part of a copy editor’s role in this live session. Change the words and pictures in the Inspector, or on the page.' : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
+}
+/**
  * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or in Preview,
  * the panels' toggles, Find and replace, this computer's Settings, Project health, and leaving. Undo, Redo, Copy and
  * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening

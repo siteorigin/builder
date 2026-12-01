@@ -612,7 +612,8 @@ describe('history retention and garbage collection (spec 18.4)', () => {
 
   it('prunes the oldest groups past the byte cap', async () => {
     const { dir, s } = await make();
-    for (let i = 0; i < 6; i++) await s.apply({ operations: [{ type: 'site.update', name: `Name ${i}` }] }, { label: `Edit ${i}` });
+    // An edit to site.json alone: a rename also changes the manifest (#2755).
+    for (let i = 0; i < 6; i++) await s.apply({ operations: [{ type: 'site.update', description: `Description ${i}` }] }, { label: `Edit ${i}` });
     expect(s.historyInfo().entries.length).toBe(6);
     const siteBytes = readFileSync(join(dir, SITE)).length;
     // Room for about two groups (each holds a before and an after copy of site.json).

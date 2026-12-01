@@ -39,13 +39,13 @@ export interface LiveProjectSnapshot {
 /**
  * The project's documents, less what stays the author's: the private brief and to-do list, the handover note for
  * whoever the project is handed to (#2406), and external sources' settings (which name the secrets they sign in
- * with). The manifest leaves out the author's own name for this working copy,
+ * with). The manifest leaves out the author's own name for this working copy and the package name the app gave it,
  * components their code and where it is (guests never edit code, and a project's copy of a theme's code may hold
  * the author's own changes), library files the name they had on the author's computer, and a synced entry where it
  * was synced from, which can name a file anywhere on the host's computer.
  */
 export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
-  manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode'>;
+  manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'generatedPackageName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
@@ -281,7 +281,8 @@ const shareCollection = (c: Collection): LiveProjectState['collections'][string]
 export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly string[]): LiveProjectSnapshot {
   const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
   // The host's own Content mode (#2403) is the host's: its check refuses a guest's design edits all the same.
-  const { workingCopyName: _name, editingMode: _mode, ...sharedManifest } = manifest;
+  // Nor is the package name the project was made with, which may be a former client's (#2755).
+  const { workingCopyName: _name, editingMode: _mode, generatedPackageName: _package, ...sharedManifest } = manifest;
   const state: LiveProjectState = {
     ...documents,
     manifest: sharedManifest,

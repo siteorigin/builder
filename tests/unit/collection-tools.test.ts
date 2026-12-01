@@ -116,9 +116,9 @@ describe('collection tools for every model', () => {
     const upsert = pinned.tools[1].parameters as { properties: Record<string, { enum?: string[] }>; required: string[] };
     expect((pinned.tools[0].parameters as { properties: Record<string, { enum?: string[] }> }).properties.entryId.enum).toEqual(['en_spring']);
     expect(upsert.properties.entryId.enum).toEqual(['en_spring']);
-    // A question about the open post reads that post alone.
+    // A question about the open post may still list and read every post (#2789).
     const askPost = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, ask: true, entry: { collectionId: 'posts', entryId: 'en_spring' } });
-    expect(askPost.tools.filter((t) => t.name.includes('collection')).map((t) => [t.name, (t.parameters as { properties: Record<string, { enum?: string[] }> }).properties.entryId?.enum])).toEqual([['read_collection_entry', ['en_spring']]]);
+    expect(askPost.tools.filter((t) => t.name.includes('collection')).map((t) => [t.name, (t.parameters as { properties: Record<string, { enum?: string[] }> }).properties.entryId?.enum])).toEqual([['list_collection_entries', undefined], ['read_collection_entry', undefined]]);
     expect(upsert.required).toContain('entryId');
     expect(upsert.properties.collectionId.enum).toEqual(['posts']);
     // Without a collection there is nothing to list, read or write.
@@ -801,6 +801,23 @@ describe('posts in an AI turn', () => {
       expect(env.session.state.pages[env.home]).toEqual(before.pages[env.home]);
       await env.session.close();
     }
+  });
+
+  it('lets a question sent from an open post list and read another post (#2789)', async () => {
+    const env = await setup([
+      () => [call('r1', 'list_collection_entries', { collectionId: 'posts' })],
+      () => [call('r2', 'read_collection_entry', { collectionId: 'posts', entryId: 'en_winter' })],
+      () => finish('Read it.')
+    ]);
+    const before = structuredClone(env.session.state);
+    await env.send('Suggest a search description for the winter post.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    expect(env.adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_collection_entries', 'read_collection_entry']));
+    expect(result(env.adapter.requests[1])).toContain('en_winter');
+    expect(result(env.adapter.requests[1])).not.toContain('"isError":true');
+    expect(result(env.adapter.requests[2])).toContain('en_winter');
+    expect(result(env.adapter.requests[2])).not.toMatch(/alone, so only it can be/);
+    expect(env.session.state.collections).toEqual(before.collections);
+    await env.session.close();
   });
 
   it('keeps a request sent from an open post to that post until the author allows more', async () => {

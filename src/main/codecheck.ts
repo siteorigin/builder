@@ -1404,6 +1404,8 @@ export interface CodePartText {
   keep: string[];
   /** The lists the part is shown once per item of: their fields are one item's, so only a selection of one item reaches them. */
   perItem: string[];
+  /** The other parts shown only inside it (nestedParts): styling them stays inside the part. */
+  parts: string[];
 }
 
 /** A well-formed text marker (`so_text?.('heading')`, `so_text?.('features.title', item.id)`): its path and item argument, or null. */
@@ -1456,6 +1458,118 @@ function inBinding(n: Node, around: Node[]): boolean {
   return false;
 }
 
+/** What may sit between a style hook and the class attribute it is in, and still hand the element the hook's class. */
+const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExpression', 'LogicalExpression', 'TemplateLiteral', 'BinaryExpression', 'ChainExpression']);
+/** What may sit between a part's own hook and its class attribute for the element to be given exactly its class. */
+const CLASS_EXACT = new Set(['ExpressionTag', 'ArrayExpression', 'ChainExpression']);
+
+/** Whether an element's code may move it, or what is inside it, elsewhere in the page once shown: an action, an attachment (written, or given in a spread) or `bind:this`. */
+const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || a.type === 'SpreadAttribute' || (a.type === 'BindDirective' && a.name === 'this'));
+
+/** Whether an element's own event handlers may move it once shown (`onclick={(e) => …}`, `on:click`). */
+const handled = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'OnDirective' || (a.type === 'Attribute' && /^on/i.test(String(a.name)) && a.value !== true && !Array.isArray(a.value)));
+
+/** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
+const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
+const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
+
+/**
+ * The parts each part of a code component shows inside it (#2739), by part: those every one of whose style hooks
+ * (`so_o?.media`, `so_oi?.[row.id]?.media`) gives its class to an element inside that part's own elements, so styling
+ * them stays inside the part. A part's own elements are those its hook is given to whatever the code works out (not
+ * one of a choice, `flip ? so_o?.tip : so_o?.actions`, nor worked into another class, nor on an element whose spread may
+ * replace its class or whose tag is chosen as it runs). Between the two, and on the inner part's element, only the
+ * markup's own elements and the Builder's runtime components that keep what they are given in place count: a snippet,
+ * a component that may render its content or its class anywhere, or an element its code may move (an action, an
+ * attachment, a spread, `bind:this`), there or anywhere around them, or by an event handler of its own or of an
+ * element between the two, does not. Nor does a tag chosen as it runs (`<svelte:element>`) anywhere around it, which
+ * the browser may move what it holds out of; as the inner part's own element it counts only within plain containers
+ * (FLOW). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
+ * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
+ * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
+ * placement also styles through `class`, is never inside another part.
+ */
+function nestedParts(ast: Node): Map<string, string[]> {
+  const none = new Map<string, string[]>();
+  let open = false;
+  /** Every name the code takes the hooks by, however many times `$props()` is destructured. */
+  const hooks = new Map<string, 'o' | 'oi'>();
+  walkAst(ast.instance, (n) => {
+    if (n.type !== 'VariableDeclarator' || (n.init as Node | null)?.type !== 'CallExpression' || ((n.init as Node).callee as Node)?.name !== '$props') return;
+    const id = n.id as Node;
+    if (id?.type !== 'ObjectPattern' || ((id.properties as Node[]) ?? []).some((p) => p.type === 'RestElement')) return void (open = true);
+    for (const p of (id.properties as Node[]) ?? []) {
+      const key = p.key as Node;
+      const name = p.computed ? null : key?.type === 'Identifier' ? String(key.name) : key?.type === 'Literal' ? String(key.value) : null;
+      if (p.computed) open = true;
+      if (name === 'so_o' || name === 'so_oi') for (const local of boundNames(p.value as Node)) hooks.set(local, name === 'so_o' ? 'o' : 'oi');
+    }
+  });
+  // Taken as one object, or with the rest, the hooks may be read under any name.
+  if (open || !hooks.size) return none;
+  // A hook's name bound again (a row, a parameter, a {@const}) is something else there.
+  const bindings = new Map<string, number>();
+  for (const root of [ast.instance, ast.fragment])
+    walkAst(root, (n, around) => {
+      const parent = around[around.length - 1];
+      const key = parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n;
+      if (n.type === 'Identifier' && hooks.has(String(n.name)) && !key && inBinding(n, around)) bindings.set(String(n.name), (bindings.get(String(n.name)) ?? 0) + 1);
+    });
+  if ([...bindings.values()].some((count) => count > 1) || [...markupNames(ast.fragment)].some((name) => hooks.has(name))) return none;
+  const runtime = runtimeNames(ast);
+  // A runtime component's name bound again in the script (`const Link = Other`) is something else there.
+  walkAst(ast.instance, (n, around) => {
+    const parent = around[around.length - 1];
+    const key = parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n;
+    if (n.type === 'Identifier' && !key && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration')) runtime.delete(String(n.name));
+    if (n.type === 'ClassDeclaration' && (n.id as Node)?.type === 'Identifier') runtime.delete(String((n.id as Node).name));
+  });
+  const keepsClass = (n: Node) => n.type === 'RegularElement' || n.type === 'SvelteElement' || (n.type === 'Component' && CLASS_ONCE.has(runtime.get(String(n.name)) ?? ''));
+  const keepsContent = (n: Node) => !ELSEWHERE.has(n.type) || (n.type === 'Component' && CONTENT_ONCE.has(runtime.get(String(n.name)) ?? ''));
+  /** Each part's elements its own hook is always given to. */
+  const own = new Map<string, Set<Node>>();
+  /** Each part's elements a hook of it is given to, with the nodes around each. */
+  const uses = new Map<string, Array<{ host: Node; around: Node[] }>>();
+  const loose = new Set<string>();
+  let whole = false;
+  for (const root of [ast.instance, ast.fragment])
+    walkAst(root, (n, around) => {
+      if (whole || n.type !== 'Identifier' || !hooks.has(String(n.name))) return;
+      const parent = around[around.length - 1];
+      if (!isRead(n, parent) || inBinding(n, around)) return;
+      const item = hooks.get(String(n.name)) === 'oi';
+      // `so_o?.media`, or `so_oi?.[row.id]?.media`: the part it names; any other read may name any part.
+      const outer = item ? around[around.length - 2] : parent;
+      const member = item ? (parent?.type === 'MemberExpression' && parent.object === n && parent.computed && outer?.type === 'MemberExpression' && outer.object === parent ? outer : undefined) : parent?.type === 'MemberExpression' && parent.object === n ? parent : undefined;
+      const p = member?.property as Node | undefined;
+      const part = !member ? null : !member.computed ? (p?.type === 'Identifier' ? String(p.name) : null) : p?.type === 'Literal' && typeof p.value === 'string' ? p.value : null;
+      if (part === null) return void (whole = true);
+      const attr = around.findLastIndex((a) => a.type === 'Attribute');
+      const host = attr > 0 ? around[attr - 1] : undefined;
+      const between = around.slice(attr + 1, around.length - (item ? 2 : 1));
+      if (root !== ast.fragment || !host || String(around[attr].name) !== 'class' || !PART_HOSTS.has(host.type) || !keepsClass(host) || movable(host) || between.some((a) => !CLASS_VALUE.has(a.type))) return void loose.add(part);
+      uses.set(part, [...(uses.get(part) ?? []), { host, around: around.slice(0, attr - 1) }]);
+      const exact = !Array.isArray(around[attr].value) && between.every((a) => CLASS_EXACT.has(a.type));
+      const spread = ((host.attributes as Node[]) ?? []).some((a) => a.type === 'SpreadAttribute');
+      if (!item && exact && !spread && host.type !== 'SvelteElement') own.set(part, (own.get(part) ?? new Set()).add(host));
+    });
+  if (whole) return none;
+  const out = new Map<string, string[]>();
+  for (const [outer, hosts] of own) {
+    const inner = [...uses]
+      .filter(([part, at]) => part !== outer && part !== 'root' && !loose.has(part) && at.every(({ host, around }) => {
+        if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
+        const from = around.findLastIndex((a) => hosts.has(a));
+        if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) || handled(host) || around.some((a) => movable(a) || a.type === 'SvelteElement')) return false;
+        return host.type !== 'SvelteElement' || around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && FLOW.has(String(a.name))));
+      }))
+      .map(([part]) => part)
+      .sort();
+    out.set(outer, inner);
+  }
+  return out;
+}
+
 /**
  * The text each part of a code component shows, read from its syntax tree (#1416): by part, the path of each text
  * marked for the canvas (`data-so-text`, "heading" or "features.title") on the element that is the part or inside it,
@@ -1485,9 +1599,17 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   } catch {
     return null;
   }
+  const nesting = nestedParts(ast);
+  /** Each part's reading with the parts inside it, and a part holding others that shows no text of its own. */
+  const withParts = (texts: Record<string, Omit<CodePartText, 'parts'>>): Record<string, CodePartText> => {
+    const out: Record<string, CodePartText> = {};
+    for (const [part, text] of Object.entries(texts)) out[part] = { ...text, parts: nesting.get(part) ?? [] };
+    for (const [part, inner] of nesting) if (inner.length && !Object.hasOwn(out, part)) out[part] = { paths: [], keep: [], perItem: [], parts: inner };
+    return out;
+  };
   const locals = propsLocals(ast);
   const hook = locals.get(CODE_TEXT_HOOK)?.local;
-  if (!hook) return {};
+  if (!hook) return withParts({});
   /** Every name the code takes a property by, `$props()` destructured more than once or under two names included. */
   const propOf = new Map<string, string>();
   /** What each name the code works out reads (see `derived`), starting with a property's default given in `$props()`. */
@@ -1509,7 +1631,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   });
   // Code that reads its properties as one object, or keeps state in a module of its own, is not read further.
   const moduleCode = ((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []).some((st) => st.type !== 'ImportDeclaration');
-  if (whole || moduleCode) return {};
+  if (whole || moduleCode) return withParts({});
   const script = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
   // The Builder's own components, and its `has`, by the names the script imports them under.
   const inPlace = new Set<string>();
@@ -1707,7 +1829,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
    */
   const opaque = (a: Node) => a.type === 'SnippetBlock' || ((a.type === 'Component' || a.type === 'SvelteComponent' || a.type === 'SvelteSelf') && !(a.type === 'Component' && inPlace.has(String(a.name))));
   const inside = (part: string, around: Node[]) => !around.some(opaque) && (hosts.get(part) ?? []).some(({ node }) => around.includes(node));
-  const out: Record<string, CodePartText> = {};
+  const out: Record<string, Omit<CodePartText, 'parts'>> = {};
   for (const part of hosts.keys()) {
     const own = new Set((hosts.get(part) ?? []).map((h) => h.node));
     /** A part shown once per item of a list: its elements are inside an {#each}. */
@@ -1760,7 +1882,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
     const perItem = new Set((hosts.get(part) ?? []).flatMap((h) => h.around.flatMap((a) => (a.type === 'EachBlock' && (a.expression as Node)?.type === 'Identifier' && propOf.has(String((a.expression as Node).name)) ? [propOf.get(String((a.expression as Node).name))!] : []))));
     out[part] = { paths: shown, keep: [...keep].filter((p) => shown.includes(p)).sort(), perItem: [...perItem].sort() };
   }
-  return out;
+  return withParts(out);
 }
 
 /**

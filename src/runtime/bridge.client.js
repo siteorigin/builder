@@ -4862,13 +4862,12 @@ const MAX_REPORT_CHARS = 190_000;
 
 /**
  * The page's top-level sections in the order the page lists them: the outermost elements rendered for each of
- * `rootIds`, as the generator marks a page's own nodes (`page:<id>`) and what a placement on it renders
- * (`page:<id>|<placement>|…`). Each keeps the boxes it lays out (looking through wrappers that make none) and the
+ * `rootIds`, as the generator marks the nodes of the tree the page shows (`own`: `page:<id>`, or a collection entry's
+ * `template:<collection id>`) and what a placement in it renders (`<own>|<placement>|…`). Each keeps the boxes it lays out (looking through wrappers that make none) and the
  * address of its placement; a section that rendered nothing has no boxes. `others`: the page's own markup outside
  * every section listed (one the editor removed, on a load from before then), which still shows between them.
  */
-function pageSections(pageId, rootIds, deadline) {
-  const own = `page:${pageId}`;
+function pageSections(own, rootIds, deadline) {
   const wanted = new Map(rootIds.map((id, i) => [id, i]));
   const found = rootIds.map(() => []);
   const strays = [];
@@ -4878,7 +4877,7 @@ function pageSections(pageId, rootIds, deadline) {
     for (let e = parentOf(el); e; e = parentOf(e)) if (outer.get(e) === key) return true;
     return false;
   };
-  for (const [i, el] of [...document.querySelectorAll('[data-so-ctx^="page:"]')].entries()) {
+  for (const [i, el] of [...document.querySelectorAll(`[data-so-ctx^="${CSS.escape(own)}"]`)].entries()) {
     if (i % 200 === 0 && Date.now() > deadline) return null;
     const ctx = el.getAttribute('data-so-ctx');
     const key = ctx === own ? el.getAttribute('data-so-node') : ctx.startsWith(own + '|') ? ctx.slice(own.length + 1).split('|')[0] : null;
@@ -5172,7 +5171,7 @@ function filledButtons(section, layerOf, read, budget, vw) {
 function rhythm(vw, page, deadline) {
   const read = colorReader();
   try {
-    const found = pageSections(page.pageId, page.rootIds.slice(0, MAX_RHYTHM_SECTIONS), deadline);
+    const found = pageSections(page.ctx, page.rootIds.slice(0, MAX_RHYTHM_SECTIONS), deadline);
     if (!found) return null;
     const { sections, others } = found;
     if (sections.filter((s) => s.boxes.length).length < 2) return null;
@@ -5285,7 +5284,7 @@ function rhythm(vw, page, deadline) {
  * Measure the page. Images get until `deadline` to be requested again; the readability checks stop at
  * `readableBy`, so the report always reaches the editor before it stops waiting. `opts.readability` measures a
  * component shown on its own as a page is measured; `opts.gaps` adds the space between stacked elements.
- * `opts.page` ({ pageId, rootIds }) names the page's sections, for the notes on its rhythm. `opts.focus` (element IDs)
+ * `opts.page` ({ ctx, rootIds }) names the page's sections (`ctx`: the tree they belong to, `page:<id>` or `template:<collection id>`), for the notes on its rhythm. `opts.focus` (element IDs)
  * keeps only the findings on those elements, before the list is capped, so a finding asked about is never cut.
  */
 async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
@@ -5357,9 +5356,10 @@ async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
   // its own has no page around it.
   // Advice about the whole page, so never for chosen elements.
   const notes = !preview && opts.page && !found ? rhythm(vw, opts.page, readableBy + 500) : null;
-  // Which top-level page sections rendered ("page:<id>|<node>"), so the editor can tell a stale page load.
+  // Which top-level sections of the page's tree rendered ("page:<id>|<node>", or "template:<collection id>|<node>" on a
+  // collection entry's page), so the editor can tell a stale page load.
   const sections = new Set();
-  for (const el of document.querySelectorAll('[data-so-ctx^="page:"][data-so-node]')) {
+  for (const el of document.querySelectorAll('[data-so-ctx^="page:"][data-so-node], [data-so-ctx^="template:"][data-so-node]')) {
     const ctx = el.getAttribute('data-so-ctx');
     sections.add(ctx.includes('|') ? ctx.split('|').slice(0, 2).join('|') : `${ctx}|${el.getAttribute('data-so-node')}`);
   }
@@ -5990,7 +5990,7 @@ window.addEventListener('message', async (e) => {
         const waited = await settled(started + 4000, m.payload.animations === true);
         // The page's sections, as the editor lists them, when it asks for the notes on their rhythm.
         const ids = Array.isArray(m.payload.rootIds) ? m.payload.rootIds.filter((id) => typeof id === 'string') : null;
-        const page = typeof m.payload.pageId === 'string' && ids ? { pageId: m.payload.pageId, rootIds: ids } : null;
+        const page = typeof m.payload.ctx === 'string' && /^(page|template):/.test(m.payload.ctx) && ids ? { ctx: m.payload.ctx, rootIds: ids } : null;
         // Elements asked for by the editor (inspect_layout with refs), as descriptors in the order asked.
         const targets = Array.isArray(m.payload.targets) ? m.payload.targets.slice(0, 20) : undefined;
         // Element IDs whose findings alone are listed (validate_project narrowed to them).

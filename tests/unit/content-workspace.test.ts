@@ -28,6 +28,7 @@ import {
   draftMappedTypes,
   entryNoun,
   entryNounLower,
+  previewShowingNote,
   fieldNameFor,
   inSentence,
   freeCollectionId,
@@ -80,6 +81,9 @@ describe('starter collections', () => {
     expect(team.settings.structuredData).toEqual({ type: 'Person', fields: { Person: { jobTitle: 'role' } } });
     expect(entryNoun(team)).toBe('Team member');
     expect(entryNounLower(team)).toBe('team member');
+    // A published entry previews as visitors see it; a draft says it is not visible to them yet (#2761).
+    expect(previewShowingNote(team, false)).toBe('Showing the team member as visitors see it.');
+    expect(previewShowingNote(team, true)).toBe('Previewing a draft team member. Visitors can’t see it until it is published.');
     const { ops, ref } = newPostOps(s, 'team', 'Ana Ruiz');
     s = run(s, [
       ...ops,

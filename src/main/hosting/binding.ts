@@ -98,6 +98,7 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     (r.digest === undefined || (typeof r.digest === 'string' && /^[0-9a-f]{64}$/.test(r.digest))) &&
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
+    // A full site is checked at the host, and so is a password-protected static website (#2619, #2620).
     (r.smoke === undefined || smokeOk(r.smoke)) &&
     (r.hostProtected === undefined || r.hostProtected === true) &&
     receiptFormsOk(r.forms)

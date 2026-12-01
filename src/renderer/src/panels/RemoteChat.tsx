@@ -20,7 +20,7 @@ import { Spinner, useMenu } from '../components/ui';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
-import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import { boundaryOf, FOLLOW_PX, selectsPart, GUEST_WIDEN_NOTE, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
 
@@ -300,9 +300,10 @@ export function RemoteChat() {
   const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
   const st = snapshot?.state;
   const selLabel = shared && st ? (together && others.length ? groupName(st, together) : refLabel(st, shared)) : null;
-  // An edit is limited by the placed component that holds the element (agent/scope.ts), so it is named by it; a
-  // question is about the element itself.
+  // An edit is limited by the placed component that holds the element, or the part of it selected (agent/scope.ts),
+  // so it is named by it; a question is about the element itself.
   const boundary = shared && st ? boundaryOf(st, shared) : null;
+  const partOnly = !!shared && selectsPart(st, shared);
   const selName = ask ? selLabel : (boundary ?? selLabel);
   const shell = shared?.owner.kind === 'shell' ? (shared.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;
   /** What the next request would be about, if the guest started writing now. */
@@ -346,7 +347,7 @@ export function RemoteChat() {
   type Choice = { value: Scope; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string };
   const choices: Choice[] = page
     ? [
-        ...(selName ? [{ value: 'selection' as const, label: selName, description: boundary ? `The component that holds ${selLabel}` : others.length ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
+        ...(selName ? [{ value: 'selection' as const, label: selName, description: partOnly ? 'Only this part of the component' : boundary ? `The component that holds ${selLabel}` : others.length ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: partOnly ? `Only ${boundary}` : boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
         { value: 'page' as const, label: 'This page', description: `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
         { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }
       ]
