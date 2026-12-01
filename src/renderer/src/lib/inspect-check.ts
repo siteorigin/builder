@@ -83,8 +83,9 @@ export function missingImages(state: ProjectState | undefined, pageId: string, r
 }
 
 /**
- * Library images anywhere in the project: chosen for an image ({ assetId }), or named in any text, property or
- * code (a code component can show a library file by its address).
+ * Library images anywhere in the project: chosen for an image ({ assetId }, or an entry's featured image), or named
+ * in any text, property or code (a code component can show a library file by its address). Collections count: a page
+ * can show an entry's pictures through a list or a binding, and an entry's page shows them all.
  */
 function usedImageFiles(state: ProjectState): Set<string> {
   const used = new Set<string>();
@@ -94,8 +95,8 @@ function usedImageFiles(state: ProjectState): Set<string> {
     if (!v || typeof v !== 'object' || depth > 60) return;
     if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
     const o = v as Record<string, unknown>;
-    if (typeof o.assetId === 'string') {
-      const path = fileOf(state, o.assetId);
+    for (const id of [o.assetId, o.featuredImage]) {
+      const path = typeof id === 'string' ? fileOf(state, id) : null;
       if (path) used.add(path);
     }
     for (const x of Object.values(o)) walk(x, depth + 1);
@@ -103,6 +104,7 @@ function usedImageFiles(state: ProjectState): Set<string> {
   walk(state.pages);
   walk(state.site);
   walk(state.components);
+  walk(state.collections);
   const all = text.join('\n');
   for (const a of Object.values(state.assets.assets)) {
     const path = '/' + a.file.replace(/^static\//, '');
