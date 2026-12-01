@@ -43,7 +43,8 @@ function AiToggle() {
   const { hint, aria } = useAskAiKeys();
   const run = useAiRunMark();
   if (!offered) return null;
-  const title = `${aiOpen ? 'Hide' : 'Show'} AI (${shortcutLabel(hint, api.platform)})${run ? `. AI: ${run.label}` : ''}`;
+  // The key shows the column from anywhere, and hides it only from inside: the toggle names it where it does the same.
+  const title = `${aiOpen ? 'Hide AI' : `Show AI (${shortcutLabel(hint, api.platform)})`}${run ? `. AI: ${run.label}` : ''}`;
   return (
     <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} title={title} aria-label="AI" aria-description={run ? `AI: ${run.label}` : undefined} data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
       <Sparkles />
@@ -265,7 +266,7 @@ export function Toolbar() {
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
     setState({ aiOpen: true });
-    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()));
+    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus()));
     else requestAnimationFrame(() => document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true }));
   };
   // An edit on hold: its row's first choice, with a visible ring even after a click.

@@ -176,7 +176,7 @@ describe('the right panel brought forward in a one-panel window', () => {
         setState(enter);
         expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false, aiOpen: false });
         setState(panel === 'ai' ? { aiOpen: true } : { dockOpen: true, rightTab: 'inspect' });
-        expect(getState()).toMatchObject({ leftTab: null, dockOpen: panel === 'dock', aiOpen: panel === 'ai', workspace: enter.leftTab });
+        expect(getState()).toMatchObject({ leftTab: null, dockOpen: panel === 'dock', aiOpen: panel === 'ai', rightTab: 'inspect', workspace: enter.leftTab });
         expect(centre()).toBe(shown);
         // Its list brought back gives it the room again: the right panel goes, the workspace stays.
         sidebarKey();

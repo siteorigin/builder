@@ -4,7 +4,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed, X } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, type LeftTab, type RightTab, type State } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -226,6 +226,18 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     return true;
   }
   return false;
+}
+
+/** Set while the editor moves the panels to fit the window (layoutChange): those moves are not the author's choices. */
+let layoutDriven = false;
+/** A panel change the window's room made, not the author: the AI column it hides or shows is not saved as their choice. */
+function layoutChange(p: Partial<State>) {
+  layoutDriven = true;
+  try {
+    setState(p);
+  } finally {
+    layoutDriven = false;
+  }
 }
 
 /** Each panel's preferred width, or null while it is closed. */
@@ -521,7 +533,7 @@ export function Editor() {
     if (guestViewRefused(s, admittedRemote(s)?.role)) setState({ leftTab: 'pages' });
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     // The AI column is a collaborator's alone (#769): a viewer or a copy editor never has it, however it was asked for.
-    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) setState({ aiOpen: false });
+    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) layoutChange({ aiOpen: false });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
     // a guest's to open, however it was asked for. In Preview, a collection's layout stands for an entry the visitor
@@ -554,7 +566,7 @@ export function Editor() {
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
       // Both, where they were both open: without room for them side by side, the AI column takes the dock's place.
-      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) setState({ dockOpen: from.dock, aiOpen: from.ai });
+      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) layoutChange({ dockOpen: from.dock, aiOpen: from.ai });
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
       if (from.kept === 'right' && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       return;
@@ -562,8 +574,17 @@ export function Editor() {
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
     const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .ai-column, .seam.right');
     beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, dock: s.dockOpen || s.dockYielded, ai: s.aiOpen, kept: keepRight ? 'right' : 'left' };
-    setState(keepRight ? { leftTab: null } : { dockOpen: false, aiOpen: false });
+    if (keepRight) setState({ leftTab: null });
+    else layoutChange({ dockOpen: false, aiOpen: false });
   }, [onePanel, opening]);
+  // The AI hidden by the author while the compact layout holds it back is not brought back with the room.
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (prev.aiOpen && !s.aiOpen && !layoutDriven && beforeZoom.current) beforeZoom.current.ai = false;
+      }),
+    []
+  );
   // A window that loses the room for the AI column beside the dock (#2895, lib/layout aiBesideDock) puts the dock away
   // for the AI, as opening the AI in it would, unless the author is working in the dock: then the AI gives way. One
   // that gains the room brings a dock put away that way back.
@@ -571,8 +592,8 @@ export function Editor() {
   useLayoutEffect(() => {
     const s = getState();
     if (roomForBoth) {
-      if (s.dockYielded && s.aiOpen && !s.dockOpen) setState({ dockOpen: true });
-    } else if (s.aiOpen && s.dockOpen) setState(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
+      if (s.dockYielded && s.aiOpen && !s.dockOpen) layoutChange({ dockOpen: true });
+    } else if (s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
   }, [roomForBoth, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.
@@ -778,7 +799,8 @@ export function Editor() {
     const unsub = useStore.subscribe((s, prev) => {
       if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
       // Over this computer's own project: a guest's column is the session's, not the project's.
-      if (s.aiOpen !== prev.aiOpen && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
+      // Only the author's own choice: never the column given way for another panel, or for want of room.
+      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDriven && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
     });
     return unsub;
   }, []);
@@ -862,8 +884,9 @@ export function Editor() {
         if (prev.aiOpen && !s.aiOpen) {
           const back = beforeAi.current;
           beforeAi.current = null;
-          // Only when focus was in the column (or went with it): focus the author has moved elsewhere stays there.
-          if (!(a?.closest('#editor-ai, .seam.ai') || !a || a === document.body)) return;
+          // Only when focus was in the column (its splitter's menu included), or went with it: focus the author has moved
+          // elsewhere stays there.
+          if (!(a?.closest('#editor-ai, .seam.ai, [role="menu"]') || !a || a === document.body)) return;
           // Two frames: the dock the column gave back is drawn by then.
           requestAnimationFrame(() =>
             requestAnimationFrame(() => {
@@ -1067,8 +1090,9 @@ export function Editor() {
               onClick={() => {
                 const lent = stylesBorrowed.current;
                 if (stylesShortcutCloses(getState())) return setState(lent?.opened ? { dockOpen: false, rightTab: lent.tab } : { rightTab: lent?.tab ?? 'inspect' });
-                // Already showing, beside a workspace: nothing more is borrowed.
-                const before = dockOpen && rightTab === 'styles' ? lent : { opened: !dockOpen, tab: rightTab };
+                // Already showing, beside a workspace, or put away for the AI column (#2895): nothing more is borrowed.
+                const shownDock = dockOpen || getState().dockYielded;
+                const before = shownDock && rightTab === 'styles' ? lent : { opened: !shownDock, tab: rightTab };
                 openSiteStyles();
                 stylesBorrowed.current = before;
               }}

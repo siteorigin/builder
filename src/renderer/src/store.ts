@@ -74,7 +74,7 @@ export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t)
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; dockOpen: true; dockYielded: false; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
   // Every project opens with its own panel widths (or the defaults), never the last project's.
@@ -84,6 +84,10 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   // The AI column as it was left (#2895). A project opened for the first time shows it where the window has room for it
   // beside the Inspector; in a smaller window the Inspector shows alone, and the AI is a click or Cmd/Ctrl+J away.
   aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : typeof window !== 'undefined' && aiBesideDock(window.innerWidth),
+  // The right panel shows, as the last project's choice is not this one's; the editor puts it away for the AI column
+  // where the window has no room for both.
+  dockOpen: true,
+  dockYielded: false,
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
@@ -979,8 +983,17 @@ export function aiDockRoom(before: Pick<State, 'aiOpen' | 'dockOpen' | 'dockYiel
   return p;
 }
 
+/** Whether the update being applied asked for the AI column itself, rather than moving it to make room (aiOpenAsked). */
+let aiAsked = false;
+/**
+ * Read by a subscriber while an update is applied: whether that update named `aiOpen` itself, so a choice of the author's
+ * is kept with the project and the AI column given way for another panel is not (#2895).
+ */
+export const aiOpenAsked = (): boolean => aiAsked;
+
 export const setState = (p: Partial<State>) => {
   const before = getState();
+  aiAsked = 'aiOpen' in p;
   p = withWorkspace(p);
   if (!p.screen && typeof window !== 'undefined' && ('aiOpen' in p || 'dockOpen' in p)) p = aiDockRoom(before, p, aiBesideDock(window.innerWidth));
   if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
@@ -1434,7 +1447,7 @@ export function attachToChat(opening: string, assetId: string) {
   if (r.outcome === 'full') toast('A message can carry up to 4 images. Remove one from the message first.', 'info');
   else if (r.outcome === 'already') toast(`${(typeof asset.name === 'string' && asset.name.trim()) || 'This image'} is already in your message.`, 'info');
   setState({ chatImages: r.images, aiOpen: true });
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus());
 }
 
 /** Save drafts and the open conversation to the project they belong to, as they change. */

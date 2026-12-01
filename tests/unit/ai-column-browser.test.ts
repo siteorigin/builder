@@ -37,13 +37,15 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));"
 ].join('\n');
 
-/** The preload bridge, on macOS: every call answers nothing. */
+/** The preload bridge, on macOS: every call answers nothing, but what is saved with the project is kept for the test. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  window.__saved = [];
+  const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (patch) => void window.__saved.push(patch) : key === 'then' ? undefined : any('project.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -142,10 +144,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(l.canvas).toBeGreaterThanOrEqual(440);
     // The AI's splitter widens the AI alone, and the right panel's widens the right panel alone.
     const dockBefore = l.dock;
+    const aiBefore = l.ai;
     await page!.getByRole('separator', { name: 'Resize AI' }).focus();
     await page!.keyboard.press('ArrowLeft');
     l = await layout();
     expect(l.dock).toBe(dockBefore);
+    expect(l.ai).toBe(aiBefore + 16);
     const aiNow = l.ai;
     await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
     await page!.keyboard.press('ArrowRight');
@@ -194,6 +198,36 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.setViewportSize({ width: 1440, height: 860 });
     await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
     expect((await layout()).ai).toBeGreaterThan(0);
+  });
+
+  it('saves the author’s own choice to show or hide the AI, never a hide the window’s room made', async () => {
+    await open(1440, { aiOpen: true });
+    const saved = () => page!.evaluate<boolean[]>(`window.__saved.filter((p) => 'aiOpen' in p).map((p) => p.aiOpen)`);
+    // Working in the Inspector as the window narrows: the AI gives way, and is still the author's choice.
+    await page!.locator('#dock-tab-inspect').focus();
+    await page!.setViewportSize({ width: 1100, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(0);
+    expect((await layout()).dock).toBeGreaterThan(0);
+    expect(await saved()).toEqual([]);
+    // Shown and hidden by its toggle: both are saved.
+    await toggle().click();
+    await toggle().click();
+    expect(await saved()).toEqual([true, false]);
+  });
+
+  it('keeps the AI hidden when the window widens again, if the author hid it in the compact layout', async () => {
+    await open(1440, { aiOpen: true });
+    await page!.locator('.rail [data-rail="pages"]').focus();
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await expect.poll(async () => (await layout()).dock + (await layout()).ai).toBe(0);
+    expect((await layout()).sidebar).toBeGreaterThan(0);
+    // Shown in the sidebar's place, then hidden, then Pages brought back.
+    await toggle().click();
+    await toggle().click();
+    await page!.locator('.rail [data-rail="pages"]').click();
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
+    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
   });
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room', async () => {

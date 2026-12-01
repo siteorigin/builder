@@ -9,9 +9,12 @@ export type AiRunMark = { phase: NonNullable<ReturnType<typeof runPhase>>; label
  * collaborator's own request to the host's AI (#769). Null while nothing runs.
  */
 export function aiRunMark(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi' | 'runStatus' | 'runMode'>): AiRunMark | null {
-  const phase = runPhase(isRemoteShell(s) ? remoteRunStatus(s) : s.runStatus);
+  const remote = isRemoteShell(s);
+  const phase = runPhase(remote ? remoteRunStatus(s) : s.runStatus);
   if (!phase) return null;
-  const label = phase === 'asking' ? 'Waiting for your answer' : phase === 'checking' ? 'Checking' : phase === 'stopping' ? 'Stopping' : s.runMode === 'ask' ? 'Reading the site' : 'Working';
+  // A read-only question: this computer's run mode, or the guest's own request as the host's AI reports it (#1806).
+  const reading = remote ? !!s.remoteAi?.turns.find((t) => t.runId === s.remoteAi?.activeRunId)?.ask : s.runMode === 'ask';
+  const label = phase === 'asking' ? 'Waiting for your answer' : phase === 'checking' ? 'Checking' : phase === 'stopping' ? 'Stopping' : reading ? 'Reading the site' : 'Working';
   return { phase, label };
 }
 

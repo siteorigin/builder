@@ -43,7 +43,8 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
   // If the user moved focus to another control while the thread was loading or the timer waited, leave it there.
   // When opening AI closed the sidebar in a compact window, Editor's own focus fallback moves focus to `.rail`; still focus AI then.
   const active = document.activeElement;
-  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail'))) return;
+  // Nor does the AI column's own heading, which takes focus as the column puts the right panel away (#2895).
+  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail')) && !active.closest?.('#editor-ai')) return;
   const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
   if (composer) composer.focus();
   else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true });

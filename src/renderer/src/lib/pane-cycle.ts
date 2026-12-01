@@ -86,7 +86,7 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     // The message box, where the conversation goes on; else the column's first stop (a provider to connect).
     const column = editor.querySelector('#editor-ai');
     const box = column?.querySelector<HTMLElement>('.composer textarea');
-    return canFocus(box) ? box : firstStop(column);
+    return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column));
   }
   const dock = editor.querySelector('#editor-dock');
   const tab = dock?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');

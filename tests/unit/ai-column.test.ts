@@ -145,6 +145,8 @@ describe('the AI column beside the right panel', () => {
     const open = { aiOpen: false, dockOpen: true, dockYielded: false };
     expect(aiDockRoom(open, { aiOpen: true }, true)).toEqual({ aiOpen: true });
     expect(aiDockRoom(open, { aiOpen: true }, false)).toEqual({ aiOpen: true, dockOpen: false, dockYielded: true });
+    // Asked again while it already shows (both still open, the window just narrowed): the resize puts the dock away, not this.
+    expect(aiDockRoom({ aiOpen: true, dockOpen: true, dockYielded: false }, { aiOpen: true }, false)).toEqual({ aiOpen: true });
     expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { aiOpen: false }, false)).toEqual({ aiOpen: false, dockOpen: true, dockYielded: false });
     expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { aiOpen: false }, true)).toEqual({ aiOpen: false, dockOpen: true, dockYielded: false });
     expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { dockOpen: true }, false)).toEqual({ dockOpen: true, dockYielded: false, aiOpen: false });
@@ -160,6 +162,10 @@ describe('a project opening', () => {
     expect(restoreLayout({}).aiOpen).toBe(false);
     win.innerWidth = 900;
     expect(restoreLayout({}).aiOpen).toBe(false);
+  });
+
+  it('gives the right panel back as a project opens, whatever the last project did with it', () => {
+    expect(restoreLayout({})).toMatchObject({ dockOpen: true, dockYielded: false });
   });
 
   it('keeps the author’s own choice, and the column’s width', () => {

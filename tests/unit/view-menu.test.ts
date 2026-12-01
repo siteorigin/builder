@@ -307,6 +307,10 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
     expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'styles' });
     expect(viewMenu.editorViewMenuSnapshot(store.getState())?.ai).toBe(false);
+    // And gives back the right panel it had put away in a window without room for both.
+    store.setState({ aiOpen: true, dockOpen: false, dockYielded: true });
+    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, dockYielded: false, rightTab: 'styles' });
   });
 
   it('blocks AI Assistant for viewer and copy-editor guests with role-specific notices, and allows collaborators even with no turns left', () => {

@@ -1364,7 +1364,9 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
   setState({ aiOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
-  setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
+  // Into the column, so the key pressed again hides it: its message box, or its heading where there is none yet (no
+  // provider connected).
+  setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
 }
 
 /**
@@ -1866,7 +1868,7 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
   setState({ modal: null, aiOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
   // An empty request is the author's to write: the message box takes focus, as it does for the host.
-  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
+  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus(), 50);
   return true;
 }
 
