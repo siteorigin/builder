@@ -42,7 +42,7 @@ await eventually(async () => assert.equal(await isFocused(composer), true, 'Add 
 assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
 await composer.fill('Double-check the launch checklist');
 await composer.press('Enter');
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
@@ -63,11 +63,11 @@ await taskCheck.focus();
 await win.keyboard.press('Space');
 await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
 await win.keyboard.press(`Shift+${MOD}+z`);
 await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open'));
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
@@ -77,7 +77,7 @@ const homePageId = snap.state.site.homePageId;
 for (let i = 1; i <= 10; i++) {
   await win.evaluate(([key, pid, n]) => window.builder.notes.add(key, { text: `Pinned feedback note ${n}`, pageId: pid, target: null }), [snap.workspaceKey, homePageId, i]);
 }
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 11 open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 11 tasks open'));
 
 // Publish -> Before you publish -> View tasks closes Publish and opens the popover scrolled to Project tasks.
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();

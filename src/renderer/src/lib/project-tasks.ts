@@ -150,7 +150,7 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
 }
 
 /**
- * Open the toolbar's Notes & tasks popover at the project's to-do list, or at its new-task field when `add`
+ * Open the status bar's Notes & tasks popover at the project's to-do list, or at its new-task field when `add`
  * (the Command Menu's "Add a project task…"). No-op in a live-session guest, where tasks are private to the host.
  */
 export function showProjectTasks(add: boolean): void {

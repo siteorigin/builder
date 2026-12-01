@@ -300,6 +300,8 @@ function NotesPopover({
       ro = new ResizeObserver(place);
       if (box.current) ro.observe(box.current);
       if (trigger.current) ro.observe(trigger.current);
+      // A neighbour widening (Project health's tallies) moves the button without resizing it.
+      for (const sib of trigger.current?.parentElement?.children ?? []) ro.observe(sib);
     }
     return () => {
       window.removeEventListener('resize', place);

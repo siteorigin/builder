@@ -429,9 +429,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    routes: ['command:tasks', 'command:add-task', 'status:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
     outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'Business starter · toolbar popover',
+    scenario: 'Business starter · status bar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
       { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },

@@ -3629,7 +3629,7 @@ export class Orchestrator {
               if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
               if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}: one History step per request. For another, the author can ask again or use the toolbar.`, false);
               // Notes it pinned or resolved (#2000) are kept with its own step, which a History step leaves it without.
-              if (noteStage.changes().length) return refused('CONFLICT', `This request already pinned or resolved notes, which are kept with its own change, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`, false);
+              if (noteStage.changes().length) return refused('CONFLICT', `This request already pinned or resolved notes, which are kept with its own change, so it cannot also ${direction}. The author can ${direction} from Notes once it finishes.`, false);
               if (restored) return refused('CONFLICT', `This request already restored the version "${restored.name}", its one change. For a History step, the author can ask again or use the toolbar.`, false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
               if (r.ok) {
