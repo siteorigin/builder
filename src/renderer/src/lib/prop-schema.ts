@@ -387,6 +387,28 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
 }
 
 /**
+ * The rows with each default the saved code changed carried into its property (#2831), so the placements that follow
+ * the default show the new one: where the code wrote a literal before and another after, and the property's default
+ * was the one it wrote before (so an edit of the default in Properties in the same save wins). A default the property
+ * cannot take as it is stays for Declare from code to report. The same rows when nothing moves.
+ */
+export function sourceDefaults(rows: SchemaRow[], before: CodePropsTaken | null | undefined, after: CodePropsTaken | null | undefined): SchemaRow[] {
+  if (!before || !after) return rows;
+  const names = rows.map((r) => r.name.trim());
+  if (new Set(names).size !== names.length) return rows;
+  const was = new Map(before.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
+  const moved = new Map<string, string | number | boolean>();
+  for (const p of after.props) {
+    const value = p.default?.value;
+    if (!isPrimitive(value) || !was.has(p.name) || was.get(p.name) === value) continue;
+    const row = rows.find((r) => r.name.trim() === p.name);
+    if (row && row.schema.default === was.get(p.name) && takesDefault(row.schema, value)) moved.set(p.name, value);
+  }
+  if (!moved.size) return rows;
+  return rows.map((r) => (moved.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: moved.get(r.name.trim()) } } : r));
+}
+
+/**
  * Declare from the code what `sync` found: the defaults it writes, then the properties it adds after those there
  * are. `drop` holds the keys of rows to take out at the same time (a new component's starter properties, never edited).
  */

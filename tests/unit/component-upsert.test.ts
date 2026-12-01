@@ -634,7 +634,10 @@ describe('component.upsert: building a managed component in one operation (#358)
     const pictureAction = { ...withAction, definitionId: actionId, properties: { ...withAction.properties, action: { type: 'object', label: 'Action', fields: { target: { type: 'image', label: 'Target', default: { assetId: null, alt: '' } } } } } };
     expect(() => applyOperations(two.state, [pictureAction])).toThrow(/"Target" in "Action" holds content that a image field cannot keep/);
     const untouched = applyOperations(built.state, [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, definitionId: actionId }]);
-    expect((applyOperations(untouched.state, [pictureAction]).state.pages[homeId].nodes[untouched.results[0].nodeId as string] as InstanceNode).props.action).toEqual({ target: { assetId: null, alt: '' } });
+    // A placement that never set the object follows the component's new default (#2831).
+    const repictured = applyOperations(untouched.state, [pictureAction]).state;
+    expect(Object.hasOwn((repictured.pages[homeId].nodes[untouched.results[0].nodeId as string] as InstanceNode).props, 'action')).toBe(false);
+    expect((repictured.components[actionId].properties.action as { default: unknown }).default).toEqual({ target: { assetId: null, alt: '' } });
   });
 
   it('refuses a rebuild that hides a filled slot a placement shows now, judged by its values before they move', () => {

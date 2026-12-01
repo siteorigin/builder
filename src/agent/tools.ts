@@ -20,7 +20,7 @@ import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
-import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
+import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -2442,6 +2442,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           owner: a.owner,
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node: n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
+          // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
+          ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) } : {}),
           displayName: displayName(state, n),
           parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null,
           ...insideLock(state, lockableOwner(a.owner) ? tree : undefined, a.nodeId)

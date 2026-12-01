@@ -8,7 +8,9 @@ import { generateProject } from '@generator/index';
 import { inheritsDefault } from '@engine/install';
 import { contentModeRefusal } from '@engine/content-mode';
 import { canEditOperation } from '@shared/live/capabilities';
-import { agentProps } from '../../src/agent/context';
+import { agentProps, inheritedProps } from '../../src/agent/context';
+import { rowsFromProperties, sourceDefaults } from '../../src/renderer/src/lib/prop-schema';
+import type { CodePropsTaken } from '@shared/api';
 
 const SOURCE = "<script>\n  let { label = 'CUSTOM_EXTENSION_V1' } = $props();\n</script>\n\n<p>{label}</p>\n";
 const SOURCE_V2 = SOURCE.replace('CUSTOM_EXTENSION_V1', 'CUSTOM_EXTENSION_V2');
@@ -133,5 +135,41 @@ describe('component property defaults on placements (#2831)', () => {
   it('shows the assistant the default a placement inherits', () => {
     const { s, home, defId, homeNode } = setup();
     expect(agentProps(s.components[defId], props(s, home, homeNode), s.pages, true)).toEqual({ label: 'CUSTOM_EXTENSION_V1' });
+    expect(inheritedProps(s.components[defId], props(s, home, homeNode))).toEqual(['label']);
+    // A design read as stored leaves inherited values out, so writing it back keeps them following the default.
+    expect(agentProps(s.components[defId], props(s, home, homeNode), s.pages, false, false)).toEqual({});
+  });
+
+  describe('a default changed in the code alone', () => {
+    const taken = (label: unknown): CodePropsTaken => ({ props: [{ name: 'label', default: { value: label } }], handed: false, axes: [] });
+    const rows = (value: string) => rowsFromProperties(properties(value));
+
+    it('moves the property default with the literal the code writes', () => {
+      const next = sourceDefaults(rows('CUSTOM_EXTENSION_V1'), taken('CUSTOM_EXTENSION_V1'), taken('CUSTOM_EXTENSION_V2'));
+      expect(next[0].schema.default).toBe('CUSTOM_EXTENSION_V2');
+    });
+
+    it('leaves the rows alone when the code’s default did not change, or Properties already disagreed', () => {
+      const same = rows('CUSTOM_EXTENSION_V1');
+      expect(sourceDefaults(same, taken('CUSTOM_EXTENSION_V1'), taken('CUSTOM_EXTENSION_V1'))).toBe(same);
+      // Properties edited in the same save (or already apart from the code): its default wins.
+      const edited = rows('FROM_PROPERTIES');
+      expect(sourceDefaults(edited, taken('CUSTOM_EXTENSION_V1'), taken('CUSTOM_EXTENSION_V2'))).toBe(edited);
+      // A default of another kind, or one the code works out, is for Declare from code to report.
+      expect(sourceDefaults(same, taken('CUSTOM_EXTENSION_V1'), taken(7))).toBe(same);
+      expect(sourceDefaults(same, taken('CUSTOM_EXTENSION_V1'), { props: [{ name: 'label', computed: true }], handed: false, axes: [] })).toBe(same);
+      expect(sourceDefaults(same, null, taken('CUSTOM_EXTENSION_V2'))).toBe(same);
+    });
+
+    it('reaches the placements that follow the default once saved', () => {
+      let { s, home, methods, defId, homeNode } = setup();
+      s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: homeNode, prop: 'label', value: 'HOME_OVERRIDE_KEEP' }]).state;
+      const synced = sourceDefaults(rowsFromProperties(s.components[defId].properties), taken('CUSTOM_EXTENSION_V1'), taken('CUSTOM_EXTENSION_V2'));
+      const schema = Object.fromEntries(synced.map((r) => [r.name, r.schema]));
+      s = applyOperations(s, [{ type: 'component.updateSource', definitionId: defId, source: SOURCE_V2, properties: schema }]).state;
+      const files = generateProject(s, { instrument: false });
+      expect(files.get(pageFile(s, methods))).toContain('CUSTOM_EXTENSION_V2');
+      expect(files.get(pageFile(s, home))).toContain('HOME_OVERRIDE_KEEP');
+    });
   });
 });

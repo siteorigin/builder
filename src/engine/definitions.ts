@@ -265,12 +265,20 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       if (gap) fail(`${label}: ${describeNode(node)} takes “${source!.label}” as “${schema.label}”: ${gap}. Make it required there first, or unbind it.`);
       continue;
     }
-    // Placements start with every default filled in; an untouched default is not content to keep.
-    if (retyped && JSON.stringify(v) === JSON.stringify(prev!.default)) {
-      node.props[name] = schema.type === 'list' ? ownItems(owner, node) : clone(schema.default);
+    // A value still at the old default (a list's copied items, or a theme placement's copy made unique) is kept where
+    // the new type can hold it, and otherwise starts over: a list from the new default items, anything else following
+    // the new default (#2831).
+    const atDefault = retyped && JSON.stringify(v) === JSON.stringify(prev!.default);
+    const startOver = () => {
+      if (schema.type === 'list') node.props[name] = ownItems(owner, node);
+      else delete node.props[name];
+    };
+    const convertible = !retyped || (lossless[prev!.type] ?? []).includes(schema.type);
+    if (atDefault && (!convertible || schema.type === 'list')) {
+      startOver();
       continue;
     }
-    if (retyped && !(lossless[prev!.type] ?? []).includes(schema.type)) fail(`${label}: "${name}" has content that a ${typeName(schema)} property cannot keep. Remove the property and add it again to start over.`);
+    if (!convertible) fail(`${label}: "${name}" has content that a ${typeName(schema)} property cannot keep. Remove the property and add it again to start over.`);
     try {
       // Rich text kept as a plain string keeps its words.
       const kept = retyped && prev!.type === 'richtext' && schema.type === 'string' ? richTextToPlain(toRichText(v)) : v;
@@ -282,6 +290,10 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       node.props[name] = next;
     } catch (e) {
       if (!(e instanceof EngineError)) throw e;
+      if (atDefault) {
+        startOver();
+        continue;
+      }
       fail(`${label}: ${e.message} Change that content first, or remove the property and add it again.`, e.details);
     }
   }

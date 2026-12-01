@@ -1,7 +1,8 @@
-import type { SourceManifest } from '@shared/api';
+import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api, getState } from '../store';
 
-export type SaveOutcome = { ok: true; source: string; fixed?: string; warnings?: string[] } | { ok: false; problems: string[] };
+/** `props`: what the saved code takes from $props(), when the check read the code that is saved (not an automatic fix). */
+export type SaveOutcome = { ok: true; source: string; fixed?: string; warnings?: string[]; props?: CodePropsTaken | null } | { ok: false; problems: string[] };
 
 /**
  * Every code save goes through the app's checks. When they find problems and an AI provider is set up,
@@ -16,12 +17,12 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
   const problems = check.diagnostics;
   if (!problems.length) {
     onStatus(null);
-    return { ok: true, source };
+    return { ok: true, source, props: check.props };
   }
   // Warnings alone never send the code to the assistant: the user's code is saved exactly as written.
   if (check.ok) {
     onStatus(null);
-    return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message) };
+    return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message), props: check.props };
   }
   const provider = getState().providers.find((p) => p.id === getState().settings?.ai.provider);
   if (provider?.configured) {
