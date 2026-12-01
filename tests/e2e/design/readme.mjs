@@ -182,11 +182,11 @@ await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configu
 
 // ---- 2. The editor: the hero selected, in Layers and the Inspector ----
 await openRail('Layers');
-await win.locator('[role="tree"]').waitFor();
+await win.locator('[role="tree"][aria-label="Layers"]').waitFor();
 await dockTab('Inspector');
 await frame.locator('h1').first().dispatchEvent('click');
 await win.locator('.ov-chip').waitFor({ timeout: 8000 });
-await win.locator('[role="tree"] [aria-selected="true"]').waitFor();
+await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').waitFor();
 await pause(800);
 await shot('editor', '.insp-head', { before: () => win.mouse.move(W / 2, H - 4) });
 

@@ -39,7 +39,7 @@ await win.keyboard.type('Stepped heading');
 await win.keyboard.press('Enter');
 await eventually(async () => assert.match(await pageText(), /Stepped heading/, 'the heading edit is saved'));
 await win.locator('.rail [aria-label="Layers"]').click();
-const gallery = win.locator('[role="tree"] [role="treeitem"][data-name="Gallery"]').first();
+const gallery = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][data-name="Gallery"]').first();
 await gallery.click();
 await gallery.focus();
 const rootsAtStart = await roots();

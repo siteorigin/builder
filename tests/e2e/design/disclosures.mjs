@@ -671,7 +671,7 @@ await attempt(['contract-fields', 'contract-uses'], async () => {
   await frame.locator(`[data-so-ctx="preview:${defId}|preview"] [data-so-node="root"], [data-so-ctx="preview:${defId}|preview"][data-so-node="root"]`).first().waitFor({ timeout: 60000 });
   await pause(1200);
   await openRail('Layers');
-  const row = win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="root"]`).first();
+  const row = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="root"]`).first();
   if (await row.isVisible().catch(() => false)) await row.click();
   else await frame.locator(`[data-so-ctx="preview:${defId}|preview"] [data-so-node="root"]`).first().dispatchEvent('click');
   for (let i = 0; i < 40 && (await row.getAttribute('aria-selected').catch(() => null)) !== 'true'; i++) await pause(250);

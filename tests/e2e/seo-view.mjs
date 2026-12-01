@@ -54,7 +54,7 @@ assert.ok(about, 'the starter has an About page');
 
 step('a section of Home selected, with the preview’s frame marked so a new one would show');
 await rail('layers').click();
-await win.locator(`[role="tree"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
+await win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-owner="page:${home.id}"]`).first().click();
 await openInspector(win);
 const sectionName = await eventually(async () => {
   const t = await inspected.innerText();
@@ -1209,7 +1209,7 @@ const inspectKitchens = async () => {
   if ((await rail('pages').getAttribute('aria-pressed')) !== 'true') await rail('pages').click();
   await eventually(async () => assert.equal(await holder.isVisible(), false, 'the view is put away'));
   // Enter opens the page at once: a click waits to see whether it is a double click, and could open it after the view.
-  await win.locator('.pages-list [role="option"]', { hasText: 'Kitchens' }).first().focus();
+  await win.locator('.pages-list [data-page]', { hasText: 'Kitchens' }).first().focus();
   await win.keyboard.press('Enter');
   await openInspector(win);
   await eventually(async () => assert.equal(await inspected.innerText(), 'Kitchens', 'the Inspector shows Kitchens'));

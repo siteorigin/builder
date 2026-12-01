@@ -9,7 +9,8 @@
  * switcher or the command menu picks a page, focus is left on a button outside all of those, and the paste must still
  * land on that page.
  */
-const DELETE_FROM = '[role="tree"], .canvas, .ov-chip';
+// Layers by its class: other trees (Pages) hold something else than the canvas selection.
+const DELETE_FROM = '.layers-tree, .canvas, .ov-chip';
 const COPY_FROM = `${DELETE_FROM}, .pages-list, .insp-head`;
 
 type Target = { closest?: (selector: string) => unknown } | null;

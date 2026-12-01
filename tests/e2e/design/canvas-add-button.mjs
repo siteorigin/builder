@@ -108,11 +108,11 @@ const keyFocus = (locator) => async () => {
   if (!focused) throw new Error('the + did not take keyboard focus back');
 };
 
-const layerRow = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+const layerRow = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 /** Open the Layers tree until a row shows. */
 async function reveal(row) {
   for (let i = 0; i < 12 && !(await row.isVisible()); i++) {
-    const closed = win.locator('[role="tree"] [aria-expanded="false"] .tree-toggle, [role="tree"] .list-item[aria-expanded="false"] .tree-toggle');
+    const closed = win.locator('[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle');
     if (!(await closed.count())) break;
     await closed.first().click();
     await pause(150);

@@ -83,7 +83,7 @@ try {
 
   step('switching pages keeps the image; removing it before sending sends nothing');
   await win.getByRole('button', { name: 'Pages', exact: true }).click();
-  await win.getByRole('listbox', { name: 'Pages' }).getByRole('option', { name: /About/ }).click();
+  await win.locator('.pages-list [data-page]', { hasText: 'About' }).first().click();
   await eventually(async () => assert.equal(await win.locator('.composer .chip', { hasText: 'About' }).count(), 1));
   assert.deepEqual(await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)), [second], 'the image stays with the message');
   // Another image in the library has its name, so the chip names it by ID too.

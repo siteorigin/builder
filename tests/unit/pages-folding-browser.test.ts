@@ -132,6 +132,63 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     }
   }
 
+  /** What each row reports of its place in the tree: level, position of siblings, branch state and selection. */
+  const semantics = (p: Page) =>
+    p.locator('.pages-list [data-page]').evaluateAll((rows) =>
+      rows.map((r) => {
+        const at = (name: string) => r.getAttribute(name) ?? '-';
+        return `${r.querySelector('.page-title')!.textContent} ${at('role')} ${at('aria-level')} ${at('aria-posinset')}/${at('aria-setsize')} ${at('aria-expanded')}${at('aria-selected') === 'true' ? ' selected' : ''}`;
+      })
+    );
+  const descriptions = (p: Page) => p.locator('.pages-list [data-page]').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-description')));
+
+  it('is a tree whose pages report their level, place among their siblings, branch state and selection', () =>
+    withPanel(async (page) => {
+      expect(await semantics(page)).toEqual([
+        'Home treeitem 1 1/4 - selected',
+        'About treeitem 1 2/4 true',
+        'Hannah treeitem 2 1/2 true',
+        'Diary treeitem 3 1/1 -',
+        'Marcus treeitem 2 2/2 -',
+        'Contact treeitem 1 3/4 -',
+        'Journal treeitem 1 4/4 -'
+      ]);
+      // What the semantics say is not said again in text.
+      expect(await descriptions(page)).toEqual(['/', '/about/', '/about/hannah/', '/about/hannah/diary/', '/about/marcus/', '/contact/', '/journal/']);
+      expect(await page.locator('.pages-list').getAttribute('aria-description')).not.toMatch(/arrows?|collapse|jump/i);
+      // As the browser computes them for assistive technology.
+      const tree = page.getByRole('tree', { name: 'Pages' });
+      expect(await tree.getByRole('treeitem').count()).toBe(7);
+      expect(await tree.getByRole('treeitem', { level: 2 }).count()).toBe(2);
+      expect(await tree.getByRole('treeitem', { expanded: true }).count()).toBe(2);
+      expect(await tree.getByRole('treeitem', { selected: true }).getAttribute('aria-label')).toBe('Home, home page');
+      await row(page, 'About').focus();
+      await page.keyboard.press('ArrowLeft');
+      expect(await semantics(page)).toEqual(['Home treeitem 1 1/4 - selected', 'About treeitem 1 2/4 false', 'Contact treeitem 1 3/4 -', 'Journal treeitem 1 4/4 -']);
+      expect(await tree.getByRole('treeitem', { expanded: false }).count()).toBe(1);
+      expect(await row(page, 'About').getAttribute('aria-description')).toBe('/about/, 3 subpages');
+      // The fold button repeats the row's own state, so only the row reports it.
+      expect(await tree.getByRole('button', { name: /subpages/ }).count()).toBe(0);
+    }));
+
+  it('keeps one Tab stop, which Home, End and type-ahead move between rows', () =>
+    withPanel(async (page) => {
+      const stops = () => page.locator('.pages-list [tabindex="0"] .page-title').allTextContents();
+      expect(await stops()).toEqual(['Home']);
+      await row(page, 'Home').focus();
+      await page.keyboard.press('End');
+      expect(await focused(page)).toBe('Journal');
+      expect(await stops()).toEqual(['Journal']);
+      await page.keyboard.press('Home');
+      expect(await focused(page)).toBe('Home');
+      await page.keyboard.type('mar');
+      expect(await focused(page)).toBe('Marcus');
+      expect(await stops()).toEqual(['Marcus']);
+      expect(await currentPage(page)).toBe(idOf('Home'));
+      await page.keyboard.press('Enter');
+      expect(await currentPage(page)).toBe(idOf('Marcus'));
+    }));
+
   it('folds and unfolds by pointer, without opening or renaming the page, and counts what is folded', () =>
     withPanel(async (page) => {
       expect(await titles(page)).toEqual(listed);
@@ -141,7 +198,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(ABOUT_FOLDED);
       expect(await toggle.getAttribute('aria-expanded')).toBe('false');
       expect(await toggle.locator('.page-fold-count').textContent()).toBe('3');
-      expect(await row(page, 'About').getAttribute('aria-description')).toContain('3 subpages, collapsed');
+      expect(await row(page, 'About').getAttribute('aria-expanded')).toBe('false');
       await toggle.dblclick();
       // Longer than a row's click waits for a second one.
       await page.waitForTimeout(600);
@@ -190,6 +247,11 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       const find = page.getByLabel('Find a page by title or address');
       await find.fill('diary');
       expect(await titles(page)).toEqual(['Diary']);
+      // What is found is a flat list, and says so: no levels, branches or siblings that are not shown.
+      expect(await semantics(page)).toEqual(['Diary treeitem 1 1/1 -']);
+      expect(await row(page, 'Diary').getAttribute('aria-keyshortcuts')).toBe('F2 Shift+F10');
+      await find.fill('about');
+      expect(await semantics(page)).toEqual(['About treeitem 1 1/4 -', 'Hannah treeitem 1 2/4 -', 'Diary treeitem 1 3/4 -', 'Marcus treeitem 1 4/4 -']);
       expect(await page.locator('.page-fold').count()).toBe(0);
       // By its address alone.
       await find.fill('/hannah/diary');
@@ -236,7 +298,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await currentPage(page)).toBe(idOf('Diary'));
       expect(await row(page, 'About').getAttribute('tabindex')).toBe('0');
       expect(await row(page, 'About').locator('.page-fold.holds-current').count()).toBe(1);
-      expect(await row(page, 'About').getAttribute('aria-description')).toContain('the open page among them');
+      expect(await row(page, 'About').getAttribute('aria-description')).toContain('the open page is among its subpages');
       // A change that moves the page open within what is folded leaves the fold as the author left it.
       await setRoute(page, 'Diary', '/about/diary/');
       expect(await titles(page)).toEqual(ABOUT_FOLDED);

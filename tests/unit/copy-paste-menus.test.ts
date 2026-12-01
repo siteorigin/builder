@@ -460,7 +460,9 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
   const inside = (...selectors: string[]): Control => ({ closest: (list: string) => (selectors.some((s) => list.includes(s)) ? {} : null) });
   const switcher = inside('.toolbar');
   const pageSettings = inside('.insp-body', '.dock');
-  const layers = inside('[role="tree"]');
+  const layers = inside('.layers-tree');
+  /** The Pages list is a tree too, which must not make its keys the canvas selection's. */
+  const pagesTree = inside('[role="tree"]', '.pages-list');
 
   it('lets ⌘V through from any control, so a page just picked in the switcher or the command menu takes the paste', () => {
     for (const control of [body, switcher, pageSettings, layers, inside('.pages-list'), inside('.canvas'), inside('.assets')]) expect(clipKeys.clipKeyIsEditors('paste', control, body)).toBe(true);
@@ -474,7 +476,7 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
 
   it('keeps Delete to the page, Layers and the chip', () => {
     for (const control of [body, layers, inside('.canvas'), inside('.ov-chip')]) expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(true);
-    for (const control of [switcher, pageSettings, inside('.assets'), inside('.pages-list'), inside('.insp-head'), null]) expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(false);
+    for (const control of [switcher, pageSettings, inside('.assets'), pagesTree, inside('.insp-head'), null]) expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(false);
   });
 
   // Focus stays on the Insert tile, with what it inserted selected (#898).

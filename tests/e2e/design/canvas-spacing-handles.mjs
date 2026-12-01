@@ -120,11 +120,11 @@ const drag = (testId, dx, dy, { alt = false } = {}) => async () => {
   };
 };
 
-const layerRow = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+const layerRow = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 /** Open the Layers tree until a row shows. */
 async function reveal(row) {
   for (let i = 0; i < 12 && !(await row.isVisible()); i++) {
-    const closed = win.locator('[role="tree"] [aria-expanded="false"] .tree-toggle, [role="tree"] .list-item[aria-expanded="false"] .tree-toggle');
+    const closed = win.locator('[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle');
     if (!(await closed.count())) break;
     await closed.first().click();
     await pause(150);
@@ -140,7 +140,7 @@ async function select(name) {
 async function selectPart(section, part) {
   const row = layerRow(section);
   await row.click();
-  const partRow = win.locator('[role="tree"] .list-item.layer-part', { hasText: part }).first();
+  const partRow = win.locator('[role="tree"][aria-label="Layers"] .list-item.layer-part', { hasText: part }).first();
   if (!(await partRow.isVisible())) await row.locator('.tree-toggle').click();
   await partRow.click();
   await win.locator('.ov-chip').filter({ hasText: part }).first().waitFor({ timeout: 8000 });

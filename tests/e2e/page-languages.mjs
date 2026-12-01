@@ -202,7 +202,7 @@ try {
   );
   assert.equal(htmlLang(await served('/contact/')), 'en', 'a page without translations keeps the site language');
   // In Preview, a visitor's link clicks move through the site in the editor's own frame.
-  await win.locator('.pages-list [role="option"]', { hasText: /^About/ }).click();
+  await win.locator('.pages-list [data-page]', { hasText: /^About/ }).click();
   await win.locator('button[title^="Preview:"]').click();
   await eventually(async () => assert.equal(await win.locator('button[title^="Preview:"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
   const frame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();

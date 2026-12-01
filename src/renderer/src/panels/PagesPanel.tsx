@@ -162,7 +162,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 
 
 /**
- * The site's pages, in page order, drawn as an outline: a page sits under the section page before it whose address
+ * The site's pages, in page order, drawn as an outline (a tree to assistive technology): a page sits under the section page before it whose address
  * contains its own. Each row is the page's title over a line with its status and address; the current page carries
  * a filled glyph tile (and the ring while the page itself is in the inspector). Row actions live in the … menu, which
  * shows on the current, hovered, focused and menu-open rows, and is reachable from any row by keyboard (Shift+F10).
@@ -260,7 +260,7 @@ export function PagesPanel() {
   const typeahead = useRef({ text: '', at: 0 });
   // The row whose menu opened Add page inside, so Cancel can go back to it.
   const addFrom = useRef<string | null>(null);
-  /** The row keyboard focus was last on: it holds the list's tab stop (APG listbox), so Tab out of the list,
+  /** The row keyboard focus was last on: it holds the list's tab stop (APG tree), so Tab out of the list,
    *  or out of a row's menu, continues from it. Opening a page moves the stop to that page. */
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
   useEffect(() => setFocusedRow(null), [pageId]);
@@ -309,7 +309,7 @@ export function PagesPanel() {
     const t = setTimeout(() => setJustAdded(null), 1600);
     return () => clearTimeout(t);
   }, [justAdded]);
-  // The rename field sits over the row's title but outside the listbox, so it is an ordinary text field. It is placed
+  // The rename field sits over the row's title but outside the tree, so it is an ordinary text field. It is placed
   // again each time the list is drawn (a page moved or added above it) and as the sidebar or the rows change size.
   // Scrolling moves it with its row, since both are in the panel's scroller.
   const placeRename = () => {
@@ -424,7 +424,7 @@ export function PagesPanel() {
   }, [snap?.workspaceKey, pageId, above, reveal]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
   // while drawing, when the row focus is on is still there.
-  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-listbox [data-page]')?.dataset.page;
+  const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-tree [data-page]')?.dataset.page;
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!focusedNow || !list || (document.activeElement && document.activeElement !== document.body)) return;
@@ -457,6 +457,15 @@ export function PagesPanel() {
   /** The page's row, or that of the nearest page it is folded away under. */
   const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
   const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
+  // The rows listed under one page (or at the top level), for each row's place among them. What a find shows is one
+  // flat list. A page's siblings are shown whenever it is, so these are all of them.
+  const setKey = (id: string) => (finding ? undefined : place.get(id)?.parent);
+  const sets = new Map<string | undefined, string[]>();
+  for (const id of shown) {
+    const set = sets.get(setKey(id));
+    if (set) set.push(id);
+    else sets.set(setKey(id), [id]);
+  }
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
@@ -773,8 +782,8 @@ export function PagesPanel() {
     const now = Date.now();
     ta.text = now - ta.at > 700 ? e.key.toLowerCase() : ta.text + e.key.toLowerCase();
     ta.at = now;
-    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const cur = rows.indexOf((document.activeElement as HTMLElement)?.closest('[role="option"]') as HTMLElement);
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+    const cur = rows.indexOf((document.activeElement as HTMLElement)?.closest('[role="treeitem"]') as HTMLElement);
     // A single repeated letter cycles; a longer prefix keeps the current row if it still matches.
     const repeat = ta.text.length > 1 && [...ta.text].every((c) => c === ta.text[0]);
     const needle = fold(repeat ? ta.text[0] : ta.text);
@@ -906,7 +915,7 @@ export function PagesPanel() {
             className="input"
             placeholder={`Find among ${order.length} pages`}
             aria-label="Find a page by title or address"
-            aria-controls="pages-listbox"
+            aria-controls="pages-tree"
             value={query}
             spellCheck={false}
             onChange={(e) => setQuery(e.target.value)}
@@ -1064,15 +1073,16 @@ export function PagesPanel() {
         )}
         <div className="pages-list-wrap" ref={wrapRef}>
           <div
-            id="pages-listbox"
+            id="pages-tree"
             className={`list pages-list${finding ? ' finding' : ''}`}
-            role="listbox"
+            role="tree"
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
-            aria-description={`Type a title to jump to it. F2 renames, Shift+F10 opens page options, Left and Right arrows collapse and expand subpages, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page.`}
+            // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
+            aria-description={`F2 renames, Shift+F10 opens page options, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page.`}
             ref={listRef}
             hidden={!shown.length}
             onFocus={(e) => {
-              const row = e.target.closest<HTMLElement>('[role="option"]');
+              const row = e.target.closest<HTMLElement>('[role="treeitem"]');
               setFocusedRow(row?.dataset.page ?? null);
               showPeek(row);
             }}
@@ -1080,7 +1090,7 @@ export function PagesPanel() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(null);
             }}
             onKeyDown={(e) => {
-              if (!typeAhead(e)) rovingKeys(e, 'option', { follow: false });
+              if (!typeAhead(e)) rovingKeys(e, 'treeitem', { follow: false });
             }}
           >
             {shown.map((id) => {
@@ -1121,19 +1131,25 @@ export function PagesPanel() {
               const closed = kids > 0 && folded.has(id);
               // The page open is folded away under this one.
               const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id);
-              const foldKeys = finding ? '' : `${kids || place.get(id)?.parent ? ' ArrowLeft' : ''}${kids ? ' ArrowRight' : ''}`;
+              const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
                 <div
                   key={id}
                   className={cls}
-                  role="option"
+                  role="treeitem"
                   data-page={id}
+                  // The rows are siblings in the DOM, so each says where it sits in the tree.
+                  aria-level={d + 1}
+                  aria-posinset={siblings.indexOf(id) + 1}
+                  aria-setsize={siblings.length}
+                  aria-expanded={kids > 0 ? !closed : undefined}
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
-                  // An option takes no aria-expanded, so its fold is said with its address.
-                  aria-description={[section ? `${p.route}, in ${st.pages[section].title}` : p.route, away && `listed apart from ${st.pages[away].title}`, kids > 0 && `${countOf(kids)}, ${closed ? 'collapsed' : 'expanded'}`, holdsCurrent && 'the open page among them'].filter(Boolean).join(', ')}
-                  aria-keyshortcuts={`F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown${foldKeys}`}
+                  // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
+                  aria-description={[p.route, away && `listed apart from ${st.pages[away].title}`, closed && countOf(kids), holdsCurrent && 'the open page is among its subpages'].filter(Boolean).join(', ')}
+                  // What a find shows keeps its place: nothing there moves.
+                  aria-keyshortcuts={finding ? 'F2 Shift+F10' : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
@@ -1238,7 +1254,7 @@ export function PagesPanel() {
                           title="Page options (Shift+F10)"
                           // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
                           // hands it on to the row, where the row's keys work.
-                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
                           onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
                           onDoubleClick={(e) => e.stopPropagation()}
                         >
@@ -1254,11 +1270,13 @@ export function PagesPanel() {
                       type="button"
                       className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
                       tabIndex={-1}
+                      // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
+                      aria-hidden="true"
                       aria-expanded={!closed}
                       aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
                       title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
                       // As with the options button: focus handed to it goes on to the row, where the row's keys work.
-                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
                       // Never a click on the row: a click on it just before opens the page first, as before any other action.
                       onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
                     >

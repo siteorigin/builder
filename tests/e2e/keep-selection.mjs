@@ -59,7 +59,7 @@ const still = async () => {
     assert.ok(same, 'Gallery has stopped moving');
   });
 };
-const row = win.locator('[role="tree"] [role="treeitem"][data-name="Gallery"]').first();
+const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][data-name="Gallery"]').first();
 
 step('Gallery picked in Layers shows at desktop width');
 await win.getByRole('radio', { name: 'Desktop', exact: true }).click();

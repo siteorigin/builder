@@ -73,11 +73,11 @@ const apply = (operations, label) =>
     [operations, label]
   );
 
-const row = (id) => win.locator(`[role="tree"] [role="treeitem"][data-node="${id}"]`).first();
+const row = (id) => win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-node="${id}"]`).first();
 async function showLayers() {
   const layers = win.locator('.rail [aria-label="Layers"]');
   if ((await layers.getAttribute('aria-pressed')) !== 'true') await layers.click();
-  await win.locator('[role="tree"]').first().waitFor();
+  await win.locator('[role="tree"][aria-label="Layers"]').first().waitFor();
 }
 /** Select a placement in Layers, opening its parent first when it sits inside one. */
 async function select(id, parentId) {

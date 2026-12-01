@@ -285,7 +285,7 @@ try {
 
   step('another page: chosen in Pages, its heading edited, its history and the home page’s checked');
   await click((await find({ role: 'button', name: 'Pages', region: 'Panels' })).ref);
-  await click((await eventually(() => find({ role: 'option', name: 'About', scope: 'editor' }))).ref);
+  await click((await eventually(() => find({ role: 'treeitem', name: 'About', scope: 'editor' }))).ref);
   await eventually(async () => {
     const c = (await snapshot({ maxNodes: 20 })).context;
     assert.equal(c.preview.state, 'ready');
@@ -309,7 +309,7 @@ try {
   await eventually(() => find({ role: 'heading', name: 'A studio by the harbour', scope: 'preview' }), 30000);
   assert.equal(await applied(), aboutBefore + 1, 'one more step of history');
   // Undo from the editor (the Pages list has the keyboard), then Redo: About's preview follows, Home is untouched.
-  await click((await find({ role: 'option', name: 'About', scope: 'editor' })).ref);
+  await click((await find({ role: 'treeitem', name: 'About', scope: 'editor' })).ref);
   await press('ControlOrMeta+z');
   await eventually(() => find({ role: 'heading', name: aboutHeading.name, scope: 'preview' }), 30000);
   assert.equal(await applied(), aboutBefore);
@@ -318,7 +318,7 @@ try {
   assert.equal(await applied(), aboutBefore + 1);
   assert.ok(source('src/routes/+page.svelte').includes(NEW_HEADING), 'Home keeps its heading');
   assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid'], 'and its order');
-  await click((await find({ role: 'option', name: 'Home, home page', scope: 'editor' })).ref);
+  await click((await find({ role: 'treeitem', name: 'Home, home page', scope: 'editor' })).ref);
   await eventually(async () => {
     const c = (await snapshot({ maxNodes: 20 })).context;
     assert.equal(c.preview.path, '/');

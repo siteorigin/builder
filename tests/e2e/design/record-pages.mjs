@@ -304,10 +304,10 @@ try {
     await win.locator('[data-testid="edit-layout-properties"]').click();
     await win.locator('[data-testid="template-strip"]').waitFor({ timeout: 30000 });
     await openRail('Layers');
-    await win.locator('[role="tree"] [role="treeitem"]').first().waitFor();
+    await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first().waitFor();
     // Every layer shown: each collapsed row opened.
     for (let i = 0; i < 6; i++) {
-      const closed = win.locator('[role="tree"] [role="treeitem"][aria-expanded="false"] .tree-toggle');
+      const closed = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"][aria-expanded="false"] .tree-toggle');
       if (!(await closed.count())) break;
       await closed.first().click();
       await pause(150);

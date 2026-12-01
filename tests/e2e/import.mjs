@@ -311,7 +311,7 @@ const inserted = await win.evaluate((pageId) => window.builder.project.apply({ o
 assert.equal(inserted.ok, true, `a hero is inserted: ${inserted.error?.message}`);
 const heroId = inserted.results[0].nodeId;
 await openTab('Layers');
-await win.locator(`[role="tree"] [data-node="${heroId}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${heroId}"]`).click();
 const field = win.locator('.insp-image').first();
 await field.locator('button', { hasText: /Choose image…|Change…/ }).click();
 await choose(CONVERTS ? [heic, notes] : [scan, notes]);

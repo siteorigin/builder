@@ -44,7 +44,7 @@ await win.locator('.side-panel-view:not([hidden]) [data-page]', { hasText: 'Cont
 const questions = frame.locator(`[data-so-ctx="page:${contact.id}|${faqPlacement}"] details`);
 await questions.first().waitFor({ state: 'attached', timeout: 30000 });
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator(`[role="tree"] .list-item[data-node="${faqPlacement}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${faqPlacement}"]`).click();
 await openInspector(win);
 const list = win.locator('#dock-panel-inspect [data-list="items"]');
 await list.waitFor();

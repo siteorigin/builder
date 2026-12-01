@@ -106,7 +106,7 @@ await pause(1200);
 // ---- Copy style from the image frame, in Layers ----
 await win.locator('.rail [aria-label="Layers"]').click();
 await pause(500);
-const row = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+const row = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 const expand = async (name) => {
   const r = row(name);
   if ((await r.getAttribute('aria-expanded')) !== 'true') await r.locator('.tree-toggle').click();
@@ -179,11 +179,11 @@ await pasteAndShow('pasted-all-cards', [true, false, true]);
 
 // ---- The card part picked in Layers, no one card chosen ----
 // Layers is still open from the copy: the rail button would close it.
-if (!(await win.locator('[role="tree"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
+if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
 await pause(400);
-const cardRow = win.locator('[role="tree"] .layer-part[data-name="Card"]').first();
+const cardRow = win.locator('[role="tree"][aria-label="Layers"] .layer-part[data-name="Card"]').first();
 if (!(await cardRow.count())) {
-  const labels = await win.locator('[role="tree"] [role="treeitem"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  const labels = await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
   throw new Error(`no Card part row in Layers: ${labels.join(' | ')}`);
 }
 await cardRow.scrollIntoViewIfNeeded();

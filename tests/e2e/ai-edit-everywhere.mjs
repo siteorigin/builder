@@ -59,8 +59,8 @@ try {
   await eventually(async () => assert.ok((await win.locator('.chat .suggestions').count()) > 0, 'a page offers starters'));
 
   step('the hero is edited everywhere, at its overview');
-  if (!(await win.locator('[role="tree"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
-  await win.locator('[role="tree"] .list-item', { hasText: 'Split hero' }).first().click();
+  if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
+  await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Split hero' }).first().click();
   await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
   const compSection = win.locator('.section-head', { hasText: 'Component' });
   if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
@@ -154,7 +154,7 @@ try {
   // A click in the page picks the design's own node under the pointer.
   // The scaled frame can place Playwright's physical click over the sticky header; dispatch at the visible heading.
   await frame.locator(`[data-so-ctx$="|${home.rootIds[0]}"] h1`).first().dispatchEvent('click');
-  await eventually(async () => assert.equal(await win.locator('[role="tree"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
+  await eventually(async () => assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
   await eventually(async () => assert.match(await chips().innerText(), /^Heading\b/));
   // Its menu offers the element or the whole component, and the whole site only when chosen (#1961).
   await chips().locator('.scope-chip').click();

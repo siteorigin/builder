@@ -143,7 +143,7 @@ const previewRoot = (id) => frame.locator(`[data-so-ctx="preview:${id}|preview"]
 
 // ---- Edit everywhere, entered from the placement's Inspector ----
 await openRail('Layers');
-await win.locator('[role="tree"] .list-item', { hasText: 'Pricing panel' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Pricing panel' }).first().click();
 const tab = win.locator('#dock-tab-inspect');
 if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
 const compSection = win.locator('#dock-panel-inspect .section-head', { hasText: 'Component' }).first();
@@ -165,11 +165,11 @@ await win.setViewportSize(WIDE);
 await pause(800);
 
 // The heading picked inside: the canvas outline and the selected layer take the mode's colour.
-const headingRow = win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="heading"]`).first();
+const headingRow = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="heading"]`).first();
 if (await headingRow.isVisible().catch(() => false)) await headingRow.click();
 else await frame.locator('[data-so-node="heading"]').first().dispatchEvent('click');
 await pause(900);
-if (!(await win.locator('[role="tree"] .list-item.selected').first().isVisible())) throw new Error('no selected layer in Edit everywhere');
+if (!(await win.locator('[role="tree"][aria-label="Layers"] .list-item.selected').first().isVisible())) throw new Error('no selected layer in Edit everywhere');
 await shot('everywhere-selected-window', ['Editing Pricing panel everywhere']);
 
 // Keyboard focus on Done editing, the way out.
