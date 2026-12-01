@@ -1452,6 +1452,11 @@
 					"$entry": "prevEntry.label"
 				},
 				"appearance": "link",
+				"styles": {
+					"base": {
+						"customCss": "display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px"
+					}
+				},
 				"when": {
 					"$entry": "prevEntry"
 				},
@@ -1467,6 +1472,11 @@
 					"$entry": "nextEntry.label"
 				},
 				"appearance": "link",
+				"styles": {
+					"base": {
+						"customCss": "display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px"
+					}
+				},
 				"when": {
 					"$entry": "nextEntry"
 				},
