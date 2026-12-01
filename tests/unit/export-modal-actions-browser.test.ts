@@ -2445,6 +2445,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: 'window.__binding = null;' });
       await showCloudflare();
       expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
+      // And the ones custom domains on Cloudflare's DNS need (#2646).
+      expect(await host().innerText()).toMatch(/Zone › Zone › Read and Zone › DNS › Edit for their zones/);
       await host().getByRole('button', { name: 'Create an API token' }).click();
       await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
       const field = host().getByLabel('API token', { exact: true });

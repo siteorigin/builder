@@ -20,6 +20,8 @@ import type { HostPanelProps } from './PublishPanel';
 export const CLOUDFLARE_TOKEN_URL = 'https://dash.cloudflare.com/profile/api-tokens';
 /** The permission a token needs to publish a static website to a Pages project. */
 export const CLOUDFLARE_PAGES_PERMISSION = 'Account › Cloudflare Pages › Edit';
+/** What a token also needs for the app to find a custom domain's zone and add its DNS record there (#2646). */
+export const CLOUDFLARE_DOMAIN_PERMISSIONS = ['Zone › Zone › Read', 'Zone › DNS › Edit'] as const;
 
 type Busy = 'connect' | 'list' | 'create' | 'choose' | 'disconnect';
 
@@ -249,7 +251,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
       {!connected ? (
         <form className="host-panel-form" onSubmit={(e) => void connect(e)} noValidate aria-labelledby={`${id}-connect`}>
           <p className="host-panel-text" id={`${id}-connect`}>
-            Connect a Cloudflare API token to publish this website to a Cloudflare Pages project. Make a token with the <strong>{CLOUDFLARE_PAGES_PERMISSION}</strong> permission for the account to publish to.
+            Connect a Cloudflare API token to publish this website to a Cloudflare Pages project. Make a token with the <strong>{CLOUDFLARE_PAGES_PERMISSION}</strong> permission for the account to publish to. For custom domains whose DNS is on Cloudflare, also give it <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong> for their zones.
           </p>
           <fieldset disabled={!!busy} className="host-panel-fields">
             <div className="field">
