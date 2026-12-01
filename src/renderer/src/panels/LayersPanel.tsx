@@ -572,7 +572,7 @@ export function LayersPanel() {
       // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
       ...(g.owner.kind === 'template' || g.owner.kind === 'archive'
         ? []
-        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, { separator: true }]),
+        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, ...(fixed ? [] : [{ separator: true }])]),
       ...(fixed
         ? []
         : [
@@ -877,7 +877,7 @@ export function LayersPanel() {
             {groupCount(picked)}
             <span className="layers-picked-word"> selected</span>
           </span>
-          <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
+          <button className="layers-picked-actions" {...menu.triggerProps('picked')} title={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
             Actions
             <ChevronDown aria-hidden="true" />
           </button>

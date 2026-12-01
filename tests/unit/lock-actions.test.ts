@@ -115,6 +115,7 @@ describe('locking from the editor (#2404)', () => {
     await locks.lockCommand(st(), at('n_stack'))!.run();
     // The chip's move arrows go by this: picked on the unlocked one, they are still refused for the two.
     expect(actions.heldByLock(st(), at('n_head'), group)).toBe(true);
+    expect(actions.heldByLock(st(), at('n_head'), { ...group, ids: ['n_head', 'n_stack'] })).toBe(true);
     expect(actions.heldByLock(st(), at('n_head'), null)).toBe(false);
   });
 

@@ -97,11 +97,14 @@ export interface MenuBefore {
   sorted: ReadonlySet<string>;
   /** By row ID: the ID of the top-level row it shows under, or null for a top-level row. */
   head: ReadonlyMap<string, string | null>;
-  /** For a menu already out of Pages order (only a hand edit leaves one so): its rows as following would have them. */
+  /** For a menu already out of Pages order (only a hand edit leaves one so): the order following would give its rows. */
   wanted?: string;
 }
 
 const shownIn = (groups: boolean, list: ReadonlyArray<MenuItem>) => (groups ? shownUnder(list) : list.map(() => false));
+
+/** Rows in order, each by its ID: what a row says may change without its place changing (the site's email, say). */
+const rowOrder = (items: ReadonlyArray<MenuItem>) => JSON.stringify(items.map((it) => it?.id ?? it));
 
 /**
  * Each header menu as an edit finds it, by its placement's ID (one for each language's own header, see
@@ -130,7 +133,7 @@ function oneMenuBefore(state: ProjectState, menu: Menu): MenuBefore | null {
     if (id) head.set(id, under[i] ? top : null);
   });
   const order = headerOrder(state, menu);
-  return { sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)), head, ...(order?.changed ? { wanted: JSON.stringify(order.desired) } : {}) };
+  return { sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)), head, ...(order?.changed ? { wanted: rowOrder(order.desired) } : {}) };
 }
 
 /**
@@ -154,7 +157,8 @@ function peers(under: boolean[], at: number): number[] {
  * level goes in at its page's place there, as a page added to the menu does, with only the links that showed under it
  * before the edit; the rest then sort among the places they hold. A menu shown from its definition's list gets a list
  * of its own only when it moves. A locked menu (#2404) that was out of order before the edit, which asks nothing new of
- * its order, is left as it is, so the edit isn't refused for a change it never asked for.
+ * its order, is left as it is, so the edit isn't refused for a change it never asked for. So is a locked menu the edit
+ * made (a language's own copy of a locked header), which shows what it was copied from.
  */
 export function keepHeaderOrder(state: ProjectState, before?: ReadonlyMap<string, MenuBefore> | null): void {
   if (!followsPageOrder(state)) return;
@@ -162,8 +166,11 @@ export function keepHeaderOrder(state: ProjectState, before?: ReadonlyMap<string
   for (const menu of shellMenus(state, 'header')) {
     const was = before ? (before.get(menu.node.id) ?? null) : undefined;
     const links = menu.node.props.links;
+    const locked = !!lockedAt(state.site.shell.header, menu.node.id);
+    if (locked && was === null) continue;
     keepMenuOrder(state, menu, was);
-    if (was?.wanted === undefined || !lockedAt(state.site.shell.header, menu.node.id) || JSON.stringify(menuItems(menu)) !== was.wanted) continue;
+    const items = menuItems(menu);
+    if (!locked || was?.wanted === undefined || !items || rowOrder(items) !== was.wanted) continue;
     if (links === undefined) delete menu.node.props.links;
     else menu.node.props.links = links;
   }

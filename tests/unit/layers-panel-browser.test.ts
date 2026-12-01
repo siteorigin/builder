@@ -167,11 +167,11 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await page.keyboard.press('Escape');
       await page.locator('[role="menu"]').waitFor({ state: 'detached' });
       // The commands' names, without the shortcut written after them.
-      return out.flatMap((l) => /^(Move (up|down|within|into|to page)|Delete)/.exec(l)?.[0] ?? []);
+      return out.flatMap((l) => /^(Move (up|down|within|into|to page)|Delete|Duplicate)/.exec(l)?.[0] ?? []);
     };
     const pick = `window.store.setState({ selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: '${b}' }, layerSet: { owner: { kind: 'page', id: window.home }, ids: ['${a}', '${b}'], anchor: '${a}' } })`;
     await page.evaluate(pick);
-    expect(await labels()).toEqual(expect.arrayContaining(['Move up', 'Move down', 'Delete']));
+    expect(await labels()).toEqual(expect.arrayContaining(['Move up', 'Move down', 'Delete', 'Duplicate']));
     // The first of the two locked; the menu is opened on the other.
     await page.evaluate(`(() => {
       const { snapshot } = window.store.getState();
@@ -180,7 +180,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       window.store.setState({ snapshot: { ...snapshot, state, revision: 2 } });
     })()`);
     await page.evaluate(pick);
-    expect(await labels()).toEqual([]);
+    expect(await labels()).toEqual(['Duplicate']);
   });
 
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {

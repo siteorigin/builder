@@ -213,6 +213,17 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     expect(added.site.shell.header).toEqual(stored);
     // A Pages order that asks something else of the menu is still a change of what the lock protects.
     expect(() => run(s, { type: 'page.reorder', pageIds: [...s.site.pageOrder].reverse() })).toThrow(/which is locked/);
+    // A language's own copy of it shows what it was copied from.
+    const localized = run(s, { type: 'page.update', pageId: s.site.homePageId, language: 'fr' }, { type: 'shell.localize', part: 'header', language: 'fr' });
+    const copy = localized.site.shell.header.rootIds.find((id) => id !== headerId)!;
+    const targetsOf = (st: ProjectState, id: string) => ((st.site.shell.header.nodes[id] as InstanceNode).props.links as ReturnType<typeof links>).map((l) => l.link.target);
+    expect(targetsOf(localized, copy)).toEqual(targetsOf(s, headerId));
+    // A list still its definition's stays so, out of order as it is.
+    const inherited = structuredClone(s);
+    const node = inherited.site.shell.header.nodes[headerId] as InstanceNode;
+    (inherited.components[node.definitionId].properties.links as { default: unknown }).default = node.props.links;
+    delete node.props.links;
+    expect(run(inherited, { type: 'page.update', pageId: s.site.homePageId, title: 'Start' }).site.shell.header).toEqual(inherited.site.shell.header);
     // Unlocked, it is put back in Pages order, as before.
     expect(links(lock(s, headerId, false, header))).not.toEqual(links(s));
   });
@@ -410,18 +421,19 @@ describe('the assistant and a lock (#2404)', () => {
     const schema = s.components[node.definitionId].properties.links as { max?: number; maxTopLevel?: number };
     const room = schema.maxTopLevel ?? schema.max!;
     node.props.links = Array.from({ length: room }, (_, i) => ({ id: `i_full${i}`, label: `Link ${i}`, link: { type: 'url', target: 'https://example.com' } })) as never;
-    const locked = lock(s, headerId, true, { kind: 'shell', id: 'header' });
+    const locked = lock(lock(s, headerId, true, { kind: 'shell', id: 'header' }), s.site.shell.footer.rootIds[0], true, { kind: 'shell', id: 'footer' });
     let result: Record<string, unknown> = {};
     const env = await assistant(locked, [
-      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, sections: [{ componentId: 'layout.section' }] })],
+      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'layout.section' }] })],
       (req) => {
         result = lastResult(req);
         return finish('Built Prices; the header is locked.');
       }
     ]);
     await env.send('Add a Prices page to the menu');
-    expect(result).toMatchObject({ ok: true, created: true, navigation: { header: 'locked' } });
+    expect(result).toMatchObject({ ok: true, created: true, navigation: { header: 'locked', footer: 'locked' } });
     expect(env.s.state.site.shell.header).toEqual(locked.site.shell.header);
+    expect(env.s.state.site.shell.footer).toEqual(locked.site.shell.footer);
   });
 
   it('builds a page around its locked sections, keeping and naming them', async () => {
