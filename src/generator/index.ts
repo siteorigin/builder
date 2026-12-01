@@ -92,7 +92,7 @@ import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
-import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
+import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
@@ -7172,6 +7172,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   }
   const vercelConfig = file('vercel.json', (s) => generateVercelConfig(s) ?? '');
   if (vercelConfig) files.set(VERCEL_CONFIG_FILE, vercelConfig);
+  // Apache's and LiteSpeed's: the same rules and the not-found page, only while the site names that host (see ./host-redirects).
+  const htaccess = file('.htaccess', (s) => generateHtaccess(s) ?? '');
+  if (htaccess) files.set(HTACCESS_FILE, htaccess);
   // The RSS feed of the published posts, once the site has a public URL to give their full addresses (see ./rss).
   const rss = file('rss.xml', (s) => generateRssFeed(s) ?? '');
   if (rss) files.set(RSS_PATH, rss);

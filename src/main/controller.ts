@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions, type WebContents } from 'electron';
-import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
+import { hostRuleMessages } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
 import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
@@ -7532,7 +7532,7 @@ export class Controller {
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
-      warn(...overlongHostRules(live).map(overlongRuleMessage));
+      warn(...hostRuleMessages(live));
       warn(...(clean ? [] : draftSourceNotes(snap.state)), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
       // just before it is delivered, once everything said about the copy's files has looked at them where they are.
@@ -9666,7 +9666,7 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
-    notes.push(...overlongHostRules(live).map((from): ExportNote => ({ message: overlongRuleMessage(from), destination: { kind: 'site', field: 'redirects' } })));
+    notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.

@@ -26,7 +26,8 @@ export const HANDOVER_INTRO = 'To make routine edits without the terminal, open 
 const HOSTS = {
   cloudflare: 'Cloudflare Pages',
   netlify: 'Netlify',
-  vercel: 'Vercel'
+  vercel: 'Vercel',
+  apache: 'Apache or LiteSpeed (cPanel hosting)'
 } as const;
 
 /** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
