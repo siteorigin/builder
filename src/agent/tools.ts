@@ -1146,7 +1146,7 @@ export function toolsForRun(
  * The operations Content mode (#2403) can let through: an element's words, pictures and links, a page's title and search
  * details and a picture's descriptions. Posts are written with their own tools. engine/content-mode.ts decides each one.
  */
-const CONTENT_OPERATIONS = new Set<OperationType>(['node.setContent', 'instance.setProp', 'page.update', 'asset.update']);
+const CONTENT_OPERATIONS = new Set<OperationType>(['node.setContent', 'instance.setProp', 'instance.resetProp', 'page.update', 'asset.update']);
 
 /**
  * The tools a run in Content mode is never offered (#2407): each changes the site's design or how it is arranged, or

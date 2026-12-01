@@ -155,6 +155,12 @@ describe('required fields of list items and objects', () => {
     expect(Object.hasOwn(node.props, 'prices')).toBe(false);
     const row = (state.components[definitionId].properties.prices.default as { rows: Array<{ id: string }> }).rows[0].id;
     expect(() => applyOperations(state, [{ type: 'instance.editTable', owner: home(state), nodeId, prop: 'prices', action: 'removeRow', rowId: row }])).toThrow(/Card → Prices is required: it needs at least one row/);
+    // A table of the placement's own keeps its last row the same way.
+    const column = (state.components[definitionId].properties.prices.default as { columns: Array<{ id: string }> }).columns[0].id;
+    const owned = applyOperations(state, [{ type: 'instance.editTable', owner: home(state), nodeId, prop: 'prices', action: 'setCell', rowId: row, columnId: column, value: 'Coffee' }]).state;
+    const ownRows = ((owned.pages[owned.site.homePageId].nodes[nodeId] as InstanceNode).props.prices as { rows: Array<{ id: string }> }).rows;
+    expect(ownRows).toHaveLength(1);
+    expect(() => applyOperations(owned, [{ type: 'instance.editTable', owner: home(owned), nodeId, prop: 'prices', action: 'removeRow', rowId: ownRows[0].id }])).toThrow(/Card → Prices is required: it needs at least one row/);
   });
 
   it('checks an object’s required field when one other field changes', () => {
@@ -365,7 +371,9 @@ describe('required values a placement already leaves empty (#748)', () => {
     st = applyOperations(made.state, [{ type: 'component.setPropSchema', definitionId: strict, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Fresh', required: true } }]).state;
     const swapped = applyOperations(st, [{ type: 'instance.swapComponent', owner: page, nodeId: from.nodeId, definitionId: strict }]).state;
     const node = Object.values(swapped.pages[swapped.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === strict) as InstanceNode;
-    expect(node.props.title).toBe('Fresh');
+    // It holds no empty value of its own: it shows the new design's default, and follows it (#2831).
+    expect(Object.hasOwn(node.props, 'title')).toBe(false);
+    expect((swapped.components[strict].properties.title as { default: unknown }).default).toBe('Fresh');
     expect(introducedDiagnostics(saving(st), saving(swapped))).toEqual([]);
   });
 

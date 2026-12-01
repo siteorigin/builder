@@ -388,24 +388,36 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
 
 /**
  * The rows with each default the saved code changed carried into its property (#2831), so the placements that follow
- * the default show the new one: where the code wrote a literal before and another after, and the property's default
- * was the one it wrote before (so an edit of the default in Properties in the same save wins). A default the property
- * cannot take as it is stays for Declare from code to report. The same rows when nothing moves.
+ * the default show the new one: where the stored code wrote one literal for a stored property and the saved code
+ * another, and the property's stored default was the stored code's while the rows leave it as stored (an edit of the
+ * default in Properties in the same save wins). A renamed property is read under its stored name in the stored code and
+ * its new one in the saved code. A default the property cannot take as it is stays for Declare from code to report.
+ * `saved` is the stored schema the rows were made from. The same rows when nothing moves.
  */
-export function sourceDefaults(rows: SchemaRow[], before: CodePropsTaken | null | undefined, after: CodePropsTaken | null | undefined): SchemaRow[] {
+export function sourceDefaults(rows: SchemaRow[], saved: Record<string, unknown>, before: CodePropsTaken | null | undefined, after: CodePropsTaken | null | undefined): SchemaRow[] {
   if (!before || !after) return rows;
   const names = rows.map((r) => r.name.trim());
   if (new Set(names).size !== names.length) return rows;
-  const was = new Map(before.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
+  const literals = (taken: CodePropsTaken) => new Map(taken.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
+  const was = literals(before);
+  const now = literals(after);
   const moved = new Map<string, string | number | boolean>();
-  for (const p of after.props) {
-    const value = p.default?.value;
-    if (!isPrimitive(value) || !was.has(p.name) || was.get(p.name) === value) continue;
-    const row = rows.find((r) => r.name.trim() === p.name);
-    if (row && row.schema.default === was.get(p.name) && takesDefault(row.schema, value)) moved.set(p.name, value);
+  for (const row of rows) {
+    const name = row.name.trim();
+    const stored = row.orig !== undefined && Object.hasOwn(saved, row.orig) ? (saved[row.orig] as { default?: unknown } | undefined) : undefined;
+    const old = row.orig === undefined ? undefined : was.get(row.orig);
+    const value = now.get(name);
+    if (!stored || old === undefined || value === undefined || old === value) continue;
+    if (stored.default === old && row.schema.default === old && takesLiteral(row.schema, value)) moved.set(name, value);
   }
   if (!moved.size) return rows;
   return rows.map((r) => (moved.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: moved.get(r.name.trim()) } } : r));
+}
+
+/** Whether a property takes a literal the code writes as its default: as Declare from code would, or one of its choices. */
+function takesLiteral(schema: Record<string, unknown>, value: string | number | boolean): boolean {
+  if (schema.type === 'enum') return Array.isArray(schema.options) && (schema.options as Array<{ value?: unknown }>).some((o) => o?.value === value);
+  return takesDefault(schema, value);
 }
 
 /**

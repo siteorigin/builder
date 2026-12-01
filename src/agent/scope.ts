@@ -358,6 +358,17 @@ function outsidePart(state: ProjectState, op: EditOperation, sel: NonNullable<Re
       }
       return null;
     }
+    case 'instance.resetProp': {
+      // Back to the default reaches as far as setting it would (#2831).
+      if (!whole(op.prop)) return beyond;
+      if (!def.tree && part.texts?.keep?.includes(op.prop)) {
+        const props = (sel.inst.props ?? {}) as Record<string, unknown>;
+        const schema = Object.hasOwn(def.properties, op.prop) ? def.properties[op.prop] : undefined;
+        const was = Object.hasOwn(props, op.prop) ? props[op.prop] : schema?.default;
+        if (hasValue(was) !== hasValue(schema?.default)) return `${op.type} would ${hasValue(was) ? 'empty' : 'fill'} "${op.prop}", whose text also decides what else ${label} shows: more than the selected part. Change its words instead, or ask the user first.`;
+      }
+      return null;
+    }
     case 'instance.setProp': {
       // The engine treats an empty item ID as none: the whole list.
       if (!op.itemId) {

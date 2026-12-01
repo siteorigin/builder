@@ -139,6 +139,7 @@ import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-pick
 import { footerCopyPlan } from '../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
 import { inheritsDefault } from '@engine/install';
+import { contentModeRefusal } from '@engine/content-mode';
 import { detailPlaces, placeNote } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
@@ -567,7 +568,7 @@ function PropDefaultState({ own, label, reset, children }: { own: boolean; label
       <div className="insp-prop-default-state field-hint" data-default-state={own ? 'own' : 'default'}>
         <span>{own ? 'Set on this placement.' : 'Uses the component’s default.'}</span>
         {own && reset && (
-          <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset ${label} to the component’s default`} onClick={reset}>
+          <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset to default: ${label}`} onClick={reset}>
             Reset to default
           </button>
         )}
@@ -1732,13 +1733,16 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
               // fills itself (a post feed, a news list) has no items of its own to switch from.
               if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
-              // A project component's placement follows the component's default until it sets its own (#2831).
+              // A project component's placement follows the component's default until it sets its own (#2831). Reset is
+              // offered only where it would be taken: not read-only, and not where Content mode refuses it.
+              const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
+              const canReset = !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
               const shown = inheritsDefault(def, key, node.props) ? (
                 <PropDefaultState
                   key={key}
                   own={Object.hasOwn(node.props, key)}
                   label={label ?? schema.label}
-                  reset={readOnly ? undefined : () => void applyOps([{ type: 'instance.resetProp', owner, nodeId: node.id, prop: key }], `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`)}
+                  reset={canReset ? () => void applyOps([resetOp], `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`) : undefined}
                 >
                   {field}
                 </PropDefaultState>

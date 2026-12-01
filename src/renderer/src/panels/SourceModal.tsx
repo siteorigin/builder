@@ -534,15 +534,15 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
     try {
       const r = await prepareCodeForSave(code, setStatus, alive, manifest);
       if (!r.ok) return setErrors(r.problems);
+      // A default the code writes, changed in the code alone, moves the property's default with it, so placements that
+      // follow the default show the new one (#2831). What the stored code wrote is read the same way the saved code was,
+      // before the checks below that must come after the last wait.
+      const codeBefore = codeDirty && r.props ? (await api.project.validateSource(src.source, manifest).catch(() => null))?.props : undefined;
       while (discarding.current) if ((await discarding.current) === true) return;
       if (!alive()) return;
       // The file was edited outside the app while the code was checked: the banner says so, and nothing is written.
       if (useStore.getState().snapshot?.diagnostics.some((d) => d.code === EXTERNAL_SOURCE_REFUSED && d.owner?.id === definitionId)) return;
-      // A default the code writes, changed in the code alone, moves the property's default with it, so placements that
-      // follow the default show the new one (#2831). What the stored code wrote is read the same way the saved code was.
-      const codeBefore = codeDirty && r.props ? (await api.project.validateSource(src.source, manifest).catch(() => null))?.props : undefined;
-      if (!alive()) return;
-      const synced = sourceDefaults(rows, codeBefore, r.props);
+      const synced = sourceDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>, codeBefore, r.props);
       const properties = propsDirty || synced !== rows ? propertiesFromRows(synced) : undefined;
       // A renamed property takes every placement's content with it.
       const renames = properties ? renamesFromRows(synced) : [];

@@ -4734,13 +4734,11 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
       properties[name] = n.rich
         ? { type: 'richtext', label: titleCase(name), default: clone(n.text as RichText) }
         : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading };
-      props[name] = clone(n.text);
       n.text = { $prop: name };
       part(name);
     } else if (n.kind === 'image' && !isBinding(n.image)) {
       const name = propName('image');
       properties[name] = { type: 'image', label: titleCase(name), default: clone(n.image) };
-      props[name] = clone(n.image);
       n.image = { $prop: name };
       part(name);
     } else if (n.kind === 'link' && (!isBinding(n.label) || !isBinding(n.link))) {
@@ -4748,20 +4746,17 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
       if (!isBinding(n.label)) {
         const key = propName(`${name}Label`);
         properties[key] = { type: 'string', label: `${titleCase(name)} label`, default: String(n.label) };
-        props[key] = String(n.label);
         n.label = { $prop: key };
       }
       if (!isBinding(n.link)) {
         const key = propName(`${name}Link`);
         properties[key] = { type: 'link', label: `${titleCase(name)} link`, default: clone(n.link) };
-        props[key] = clone(n.link);
         n.link = { $prop: key };
       }
       part(name);
     } else if (n.kind === 'icon' && !isBinding(n.icon)) {
       const name = propName('icon');
       properties[name] = { type: 'icon', label: titleCase(name), default: String(n.icon) };
-      props[name] = String(n.icon);
       n.icon = { $prop: name };
       part(name);
     }
@@ -4790,7 +4785,8 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   const deps = directDependencies(def);
   if (deps.length) def.dependencies = deps;
   state.components[def.id] = def;
-  // Replace the subtree with an instance.
+  // Replace the subtree with an instance. The content the selection held is the new component's defaults, which the
+  // placement follows as every new one does (#2831); only what passes through from an enclosing design is its own.
   const inst: InstanceNode = { id: newId('n'), kind: 'instance', definitionId: def.id, props };
   if (anchor) inst.anchor = anchor;
   if (language) inst.language = language;

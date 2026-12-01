@@ -125,7 +125,7 @@ describe.skipIf(!browserInstalled)('a project component property’s default on 
     const state = page.locator('[data-default-state]');
     expect(await state.getAttribute('data-default-state')).toBe('default');
     expect(await state.innerText()).toContain('Uses the component’s default.');
-    expect(await page.getByRole('button', { name: 'Reset Label to the component’s default' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Reset to default: Label' }).count()).toBe(0);
   });
 
   it('marks a value set on the placement and resets it to the default', async () => {
@@ -134,7 +134,7 @@ describe.skipIf(!browserInstalled)('a project component property’s default on 
     const state = page.locator('[data-default-state]');
     expect(await state.getAttribute('data-default-state')).toBe('own');
     expect(await state.innerText()).toContain('Set on this placement.');
-    await page.getByRole('button', { name: 'Reset Label to the component’s default' }).click();
+    await page.getByRole('button', { name: 'Reset to default: Label' }).click();
     await page.waitForFunction(() => (globalThis as unknown as { sent: unknown[] }).sent.length > 0);
     const sent = await page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent);
     expect(sent.flatMap((b) => b.operations)).toEqual([{ type: 'instance.resetProp', owner: { kind: 'page', id: home }, nodeId, prop: 'label' }]);
