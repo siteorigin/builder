@@ -2695,17 +2695,19 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import', 'item:Posts:WordPress export (.xml)…', 'item:Posts:Folder of Markdown posts…'],
+    routes: ['panel:Posts › Import', 'panel:Pages › Pages options', 'item:Posts:WordPress export (.xml)…', 'item:Posts:Folder of Markdown posts…', 'item:Pages:Import from WordPress…', 'item:Pages:Reading the export…'],
     outcome: 'The review says what would come and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [
+      { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Pages’ options menu reviews the same export, and Cancel brings nothing' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the review says what the WordPress export would bring, and Cancel brings nothing' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Undo takes the whole import back, and Redo brings it again' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a folder of Markdown posts joins them' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a hostile export is refused with a reason, and the editor keeps answering' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the static website has the imported blog, its old addresses and its sitemap' },
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
-      { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' }
+      { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' },
+      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' }
     ]
   },
   {
