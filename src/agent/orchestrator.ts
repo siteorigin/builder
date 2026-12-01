@@ -570,8 +570,9 @@ const READ_ONLY_REFUSAL = 'This is a read-only question: nothing on the site can
  */
 function askPrompt(state: ProjectState, constrained = false): string {
   // A question about taking a notice down may be answered before any field is located, so the instructions say it.
-  const noticeEnd = Object.hasOwn(headerDefinition(state)?.properties ?? {}, 'noticeEndDate')
-    ? `\n- The shared header's notice "End date" is only a reminder in Project health and Export: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes or exports the website again, so give that as the way to take it down.`
+  const header = headerDefinition(state)?.properties ?? {};
+  const noticeEnd = Object.hasOwn(header, 'notice') && Object.hasOwn(header, 'noticeEndDate')
+    ? `\n- The shared header's notice "End date" is only a reminder in Project health and Export: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host), so give that as the way to take it down.`
     : '';
   if (constrained)
     return `You answer an author's questions about their website in SiteOrigin Builder, a website editor. This question is read-only: nothing you do changes the site. The page they are viewing, anything they selected and a project summary are in <editor_context>.
