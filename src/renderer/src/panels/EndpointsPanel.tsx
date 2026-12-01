@@ -171,11 +171,11 @@ export function EndpointsPanel() {
       </p>
       {!node && shown.length > 0 && (
         <p className="ep-note" role="note">
-          This site is exported as a static website, which can’t run endpoints.{' '}
+          This site is set to Static site, which can’t run endpoints.{' '}
           <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
             Choose Full site
           </button>{' '}
-          under Deployment to publish or export them, or add <code>export const prerender = true</code> to one that answers the same every time.
+          under Deployment in Site settings to publish them to a host or export them as a Node.js server, or add <code>export const prerender = true</code> to one that answers the same every time.
         </p>
       )}
       {listError ? (
@@ -422,7 +422,7 @@ function EndpointVariables({ opening, readOnly }: { opening: string; readOnly: b
       </div>
       <p className="ep-intro">
         Read in an endpoint with <code>import {'{ NAME }'} from '$app/env/private'</code>. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never exported or
-        saved in versions. Set them on your host where the site runs.
+        saved in versions. Set them where the full site runs: in your host’s own settings once it’s published, or in the environment of a Node.js server you export.
       </p>
       {env?.declarations === 'own' && (
         <p className="ep-note" role="note">

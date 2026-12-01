@@ -329,7 +329,7 @@ describe('a static website with an API endpoint', () => {
     const { c } = await site('static', { endpoint: true });
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(false);
-    expect(r.message).toBe('The website is built as a static website, which cannot answer an API endpoint that needs a server: src/routes/api/hello. Choose Full site under Deployment in Site settings (with Developer mode on) to export it, then export again.');
+    expect(r.message).toBe('The website is set to Static site, which cannot answer an API endpoint that needs a server: src/routes/api/hello. Choose Full site under Deployment in Site settings (with Developer mode on) to publish it to a host or export it as a Node.js server, then export again.');
     expect(r.warnings[0]).toContain('export const prerender = true');
   });
 
