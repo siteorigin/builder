@@ -265,9 +265,11 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const { plan, after } = commit(s, source);
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'pricing.plans', 'cta.banner', 'media.video', 'content.text', 'media.gallery', 'content.text']);
-    const [, before, hero, features, faq, testimonials, prices, cta, video, button, picture, last] = shown;
-    expect(text(before.props.body as RichText)).toEqual(['p:Welcome in.', 'h3:Baked daily', 'p:Since 1952', 'p:Our sourdough rests for two days.', 'p:It is worth it.']);
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'content.text', 'hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'pricing.plans', 'cta.banner', 'media.video', 'content.text', 'media.gallery', 'content.text']);
+    const [, before, headed, hero, features, faq, testimonials, prices, cta, video, button, picture, last] = shown;
+    expect(text(before.props.body as RichText)).toEqual(['p:Welcome in.']);
+    // The headline widget's heading heads a text section of its own (#2773).
+    expect([headed.props.heading, text(headed.props.body as RichText)]).toEqual(['Baked daily', ['p:Since 1952', 'p:Our sourdough rests for two days.', 'p:It is worth it.']]);
     expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, secondaryLabel: 'Call', secondaryLink: { type: 'tel', target: '123' }, image: { assetId: expect.stringMatching(/^a_so/), alt: 'The oven' } });
     expect(hero.props.eyebrow).toBe('');
     expect(features.props).toMatchObject({ heading: '', eyebrow: '', lead: '', items: [{ title: 'Organic', description: 'Flour from local mills.', linkLabel: 'Our mills', link: { type: 'url', target: 'https://mills.example/' } }, { title: 'Slow', description: 'Long rests.', linkLabel: '', link: { type: 'none' } }] });
@@ -280,7 +282,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(text(button.props.body as RichText)).toEqual(['p:See the menu']);
     expect(picture.props.images).toMatchObject([{ image: { assetId: hero.props.image && (hero.props.image as { assetId: string }).assetId, alt: 'The oven' } }]);
     expect(text(last.props.body as RichText)).toEqual(['p:See you soon.']);
-    expect(shown.slice(2, 9).map((x) => x.id)).toEqual(['n_wpso1', 'n_wpso2', 'n_wpso3', 'n_wpso4', 'n_wpso5', 'n_wpso6', 'n_wpso7']);
+    expect(shown.slice(3, 10).map((x) => x.id)).toEqual(['n_wpso1', 'n_wpso2', 'n_wpso3', 'n_wpso4', 'n_wpso5', 'n_wpso6', 'n_wpso7']);
     expect(plan.pages[0].notes).toContain('A Page Builder widget the import can’t bring was left out: “Jetpack Contact Form”.');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
@@ -343,9 +345,10 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const before = sections(first, '/two/');
     expect(before.map((x) => [x.id, x.componentId])).toEqual([['n_wpintro', 'intro.page'], ['n_wptext1', 'content.text'], ['n_wpso1', 'cta.banner']].map(([id, c]) => [expect.any(String), c]));
     const { after } = commit(first, await read(items(), first), 'update');
-    expect(sections(after, '/two/').map((x) => [x.componentId, x.componentId === 'content.text' ? text(x.props.body as RichText) : x.props.heading])).toEqual([
+    // The first widget's heading heads the text it went into (#2773).
+    expect(sections(after, '/two/').map((x) => [x.componentId, x.componentId === 'content.text' ? [x.props.heading, ...text(x.props.body as RichText)] : x.props.heading])).toEqual([
       ['intro.page', 'Two'],
-      ['content.text', ['h3:Our story', 'p:Read']],
+      ['content.text', ['Our story', 'p:Read']],
       ['cta.banner', 'Shop']
     ]);
   });
@@ -368,7 +371,8 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     page.rootIds = page.rootIds.filter((id) => id !== 'n_wpso1');
     delete page.nodes.n_wpso1;
     const { plan, after } = commit(edited, await read(wxr([entry('page', 20, 'Gallery', 'gallery', body)], files), edited), 'update');
-    expect(sections(after, '/gallery/').flatMap((x) => (x.componentId === 'content.text' ? [text(x.props.body as RichText)] : []))).toEqual([['h3:Offer', 'p:Go'], ['p:Text B'], ['p:Text C']]);
+    // The call to action's heading heads its text section (#2773).
+    expect(sections(after, '/gallery/').flatMap((x) => (x.componentId === 'content.text' ? [[x.props.heading, ...text(x.props.body as RichText)]] : []))).toEqual([['Offer', 'p:Go'], ['', 'p:Text B'], ['', 'p:Text C']]);
     expect(plan.pages[0].notes.join(' ')).not.toContain('left as it is');
   });
 

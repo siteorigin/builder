@@ -698,6 +698,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // The pages' IDs (#1847), before any address is planned.
   const textSection = pagesIn.length ? pageTextProps(state) : null;
   const gallerySection = textSection ? pageGalleryProps(state) : null;
+  const headingMax = textSection ? pageTextHeadingMax(state) : null;
   if (pagesIn.length && !textSection) skipped.push(`${pagesIn.length === 1 ? 'A page' : `${pagesIn.length} pages`}: the site’s design has no text section to hold ${pagesIn.length === 1 ? 'its' : 'their'} text.`);
   const sourcePages = textSection ? pagesIn : [];
   const pageIds = new Map<string, string>();
@@ -823,7 +824,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, here ? state.pages[pageIds.get(p.key)!] : undefined));
+    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax);
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     const { linkedPosts, linkedEntries } = entryLinksOf(read);
     if (opts.consume) {
@@ -1862,6 +1863,13 @@ function pageTextProps(state: ProjectState): Record<string, unknown> | null {
   return Object.fromEntries(['eyebrow', 'heading'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, '']));
 }
 
+/** The most characters the heading of the text section an imported page's text goes in takes; null when it has none. */
+function pageTextHeadingMax(state: ProjectState): number | null {
+  const def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
+  const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
+  return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
+}
+
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */
 function pageIntro(state: ProjectState, title: string): { intro?: Record<string, string> } {
   const def = catalogueComponent(state.site.themeId, PAGE_INTRO_SECTION);
@@ -2100,7 +2108,8 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
  * chosen folder go between them (#2230), each run of them in a gallery of its own (as many as `gallery.max` a gallery),
  * or are left out. `updating` a page already here, only its text sections are wanted: what its pictures would do goes
  * unsaid. Past the most sections a page is given, the rest is cut, and said. `gaps` says, for each text section, how
- * many runs of galleries come before it.
+ * many runs of galleries come before it. With `headingMax` (the most characters the text section's heading takes), each
+ * of the text's section headings heads a text section of its own where sections are left over (see headedSections).
  */
 function planPageText(
   p: SourcePage,
@@ -2109,7 +2118,8 @@ function planPageText(
   notes: string[],
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
   updating = false,
-  place: WidgetPlacer | null = null
+  place: WidgetPlacer | null = null,
+  headingMax: number | null = null
 ): { sections: RichText[]; gaps: number[]; cut: boolean; textCut: boolean; sectionsCut: boolean; widgets: PlannedWidget[] } {
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
@@ -2191,7 +2201,10 @@ function planPageText(
       : 'widgets' in r
         ? { widgets: r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) })) }
         : {
-          text: withoutArticleForms(r.text.map((b) => mapRuns(b, relink))).flatMap((b) => {
+          text: withoutArticleForms(
+            r.text.map((b) => mapRuns(b, relink)),
+            { keepSectionHeadings: headingMax !== null }
+          ).flatMap((b) => {
             const split = fitBlock(b);
             if (split.length > 1 && b.type === 'ol') renumbered++;
             else if (split.length > 1) parted++;
@@ -2286,7 +2299,7 @@ function planPageText(
       if (current.length >= MAX_RICH_BLOCKS || chars + n > MAX_RICH_CHARS) {
         // A heading goes on with the text under it, never left at the foot of a section.
         const last = current[current.length - 1];
-        const heading = current.length > 1 && last && (last.type === 'h3' || last.type === 'h4') && blockChars(last) + n <= MAX_RICH_CHARS ? current.pop()! : null;
+        const heading = current.length > 1 && last && (last.type === 'h2' || last.type === 'h3' || last.type === 'h4') && blockChars(last) + n <= MAX_RICH_CHARS ? current.pop()! : null;
         if (current.length) {
           // Past the most text sections already (a run after a gallery): this text is cut too.
           if (texts >= MAX_PAGE_SECTIONS) {
@@ -2322,7 +2335,72 @@ function planPageText(
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
   unfilled += overAgain;
   if (unfilled) notes.push(`${unfilled === 1 ? `A ${p.builder ?? 'Page Builder'} section` : `${unfilled} ${p.builder ?? 'Page Builder'} sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`);
-  return { sections, gaps, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0, widgets: filled };
+  const headed = headingMax === null ? { sections, gaps, widgets: filled } : headedSections(sections, gaps, filled, texts, headingMax, notes);
+  return { ...headed, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0 };
+}
+
+/**
+ * A page's text sections, as parted for length, parted again at the text's section headings (#2773): each heads the
+ * section it starts, so the page's outline goes from its title to them with no level skipped. A section heading at the
+ * top of a section heads it as it is; one inside a section parts it while the page has text sections to spare, and is a
+ * heading of the next level once it has none, under the one before it. So no text is cut that wasn't. In the plan, a
+ * section's heading is its first block (see sectionHeading), its words alone, shortened to `max` characters, and said.
+ */
+function headedSections(sections: RichText[], gaps: number[], widgets: PlannedWidget[], texts: number, max: number, notes: string[]): { sections: RichText[]; gaps: number[]; widgets: PlannedWidget[] } {
+  const out: RichText[] = [];
+  const outGaps: number[] = [];
+  /** Where each section starts now, by where it started. */
+  const moved: number[] = [];
+  let spare = MAX_PAGE_SECTIONS - texts;
+  let shortened = 0;
+  let unlinked = 0;
+  let t = 0;
+  sections.forEach((section, i) => {
+    moved[i] = out.length;
+    if (isGallerySection(section)) {
+      out.push(section);
+      return;
+    }
+    const gap = gaps[t++];
+    let current: RichBlock[] = [];
+    for (const b of section) {
+      if (b.type !== 'h2' || !('spans' in b)) {
+        current.push(b);
+        continue;
+      }
+      if (current.length && spare <= 0) {
+        current.push({ type: 'h3', spans: b.spans });
+        continue;
+      }
+      if (current.length) {
+        spare--;
+        out.push(current);
+        outGaps.push(gap);
+      }
+      const words = clip(b.spans.map((x) => x.text).join('').replace(/\s+/g, ' '), max);
+      if (words.cut) shortened++;
+      if (b.spans.some((x) => x.link)) unlinked++;
+      current = [{ type: 'h2', spans: [{ text: words.text }] }];
+    }
+    out.push(current);
+    outGaps.push(gap);
+  });
+  moved[sections.length] = out.length;
+  if (unlinked) notes.push(`${unlinked === 1 ? 'A heading in its text lost its link' : `${unlinked} headings in its text lost their links`}: a section’s heading holds words alone.`);
+  if (shortened) notes.push(`${shortened === 1 ? 'A heading in its text was' : `${shortened} headings in its text were`} shortened to the ${max} characters a section’s heading takes.`);
+  return { sections: out, gaps: outGaps, widgets: widgets.map((w) => ({ ...w, at: moved[w.at] })) };
+}
+
+/** A planned text section's heading (its first block, when that is a section heading) and the text under it. */
+export function sectionHeading(section: RichText): { heading: string | null; body: RichText } {
+  const [first, ...rest] = section;
+  return first?.type === 'h2' && 'spans' in first ? { heading: first.spans.map((s) => s.text).join(''), body: rest } : { heading: null, body: section };
+}
+
+/** The props of an imported page's text section holding `section`: the design's, its heading its own (#2773). */
+function textSectionProps(plan: PostImportPlan, section: RichText): Record<string, unknown> {
+  const { heading, body } = sectionHeading(section);
+  return { ...plan.pageText, ...(heading !== null && Object.hasOwn(plan.pageText, 'heading') ? { heading } : {}), body };
 }
 
 /** The characters a block of text holds, as the engine counts them against MAX_RICH_CHARS. */
@@ -2352,7 +2430,7 @@ function fitBlock(b: RichBlock): RichBlock[] {
     if (items.length) out.push({ ...b, items });
     return out;
   }
-  if (b.type === 'h3' || b.type === 'h4' || !('spans' in b)) return [b];
+  if (b.type === 'h2' || b.type === 'h3' || b.type === 'h4' || !('spans' in b)) return [b];
   // A paragraph: its spans, each cut at a space where one is too long, gathered into paragraphs that each fit.
   const out: RichBlock[] = [];
   let spans: RichSpan[] = [];
@@ -2487,7 +2565,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     for (const [at, body] of p.sections.entries()) {
       widgetsAt(at);
       if (!isGallerySection(body)) {
-        ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, body) } as EditOperation);
         continue;
       }
       // A gallery whose pictures could not all be added to the library shows the rest, and none with fewer left than it shows.
@@ -2515,7 +2593,10 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       let after: string | null = have.length ? null : g > 0 ? galleries[g - 1][galleries[g - 1].length - 1] : null;
       bodies.forEach((body, i) => {
         if (i < have.length) {
-          ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'body', value: body } as EditOperation);
+          const props = textSectionProps(plan, body);
+          ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'body', value: props.body } as EditOperation);
+          // Its heading the source's section heading, or none again where the source has none there now (#2773).
+          if (Object.hasOwn(plan.pageText, 'heading')) ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'heading', value: props.heading } as EditOperation);
           after = have[i];
           return;
         }
@@ -2523,7 +2604,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         // After the text placed before it here, else the run of galleries before, else before the first run (or where
         // the import's text ended, on a page with none).
         const index = after !== null ? order.indexOf(after) + 1 : runs ? order.indexOf(galleries[0][0]) : Math.min(textIndex, order.length);
-        ops.push({ type: 'node.insert', newNodeId: nodeId, owner, index, componentId: PAGE_TEXT_SECTION, props: { ...plan.pageText, body } } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: nodeId, owner, index, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, body) } as EditOperation);
         order.splice(index, 0, nodeId);
         after = nodeId;
       });
