@@ -332,9 +332,9 @@ export function entryImageUses(state: ProjectState, assetId: string): ImageUse[]
     // A list's picture cells (#2935): each one's default, and each row's own below.
     const lists = Object.entries(c.settings?.fields ?? {}).flatMap(([name, f]) => (f?.type === 'list' ? [[name, f] as const] : []));
     for (const [, f] of pictures) if ((f.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: f.label } });
-    for (const [, f] of lists)
+    for (const [name, f] of lists)
       for (const [key, cell] of listCellDefaults(f, ['image']))
-        if ((cell.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: `${f.label} › ${cell.label || key}` } });
+        if ((cell.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: `${f.label} › ${cell.label || key}`, name, cell: key } });
     for (const e of orderedEntries(c)) {
       if (!e || typeof e !== 'object') continue;
       const at = { collectionId: id, entryId: e.id, title: typeof e.title === 'string' ? e.title : e.id };

@@ -1891,7 +1891,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           continue;
         }
         if (f.type === 'list') {
-          // The rows it can read still show; a damaged one is left out, and a cell of another kind shows its default.
+          // The rows it can read still show; a damaged one is left out, a cell of another kind shows its default, and a
+          // section heading or a picture in a rich text cell is left out of it, as a rich text field's is.
           // What its pictures and links go to is checked with every other use of them (#2935).
           const rows = listFieldRows(f, v);
           const cells = Object.entries(f.fields);
@@ -1899,7 +1900,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
             Array.isArray(v) &&
             rows.length === v.length &&
             v.length <= Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) &&
-            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || isCellValue(cell, row[c])));
+            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || (isCellValue(cell, row[c]) && !(cell.type === 'richtext' && (row[c] as unknown[]).some(isArticleBlock)))));
           if (!whole) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of rows the field takes, so the rows or cells that are not show nothing.`, owner: eo, site: `values|${k}` });
           // Each row's own pictures, recordings and links, as the field of their kind's are (#2935), each by its row's ID
           // and the cell's name, which stay its own however the rows are reordered.

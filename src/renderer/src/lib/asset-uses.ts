@@ -157,8 +157,8 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
     if (u.entry) {
       const e = u.entry;
       // A gallery's photo by its field and its own ID, so the row stays the same while the gallery is reordered.
-      // A list's row by its field, its own ID and the picture cell, for the same reason.
-      const key = JSON.stringify(['entry', e.collectionId, e.entryId, e.field, e.field === 'gallery' || e.field === 'list' ? (e.name ?? '') : (e.label ?? ''), e.field === 'gallery' ? (e.photo ?? '') : e.field === 'list' ? `${e.photo ?? ''}/${e.cell ?? ''}` : (e.n ?? 0)]);
+      // A list's row by its field, its own ID and the picture cell, for the same reason, and a list cell's default by its field and cell.
+      const key = JSON.stringify(['entry', e.collectionId, e.entryId, e.field, e.field === 'gallery' || e.cell !== undefined ? (e.name ?? '') : (e.label ?? ''), e.field === 'gallery' ? (e.photo ?? '') : e.cell !== undefined ? `${e.photo ?? ''}/${e.cell}` : (e.n ?? 0)]);
       const what =
         e.field === 'featured'
           ? 'Featured image'

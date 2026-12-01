@@ -166,7 +166,8 @@ export function listFieldReferences(f: Pick<ListFieldSchema, 'fields'>, value: u
         const id = audioAssetId(v);
         if (id) out.recordings.push(id);
       } else if (cell.type === 'link') link(v);
-      else if (cell.type === 'richtext') for (const b of v as unknown[]) if (isRichBlock(b)) for (const run of spanRuns(b)) for (const span of run) link(span?.link);
+      else if (cell.type === 'richtext')
+        for (const b of v as unknown[]) if (isRichBlock(b)) for (const run of spanRuns(b)) if (Array.isArray(run)) for (const span of run) if (span && typeof span === 'object') link(span.link);
     }
   return out;
 }
