@@ -679,6 +679,37 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
   });
 
+  it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
+    const state = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state, bridge: EXPORT_BRIDGE });
+    const line = page.getByTestId('export-site-visibility');
+    expect(await line.locator('span').first().innerText()).toBe('Coming soon is on: visitors see one page.');
+    expect(await page.getByTestId('export-pages').innerText()).toBe('The holding page alone, at every address, while Coming soon is on.');
+    // The holding page is all the website holds, so links to drafts on the whole site's pages stop nothing.
+    expect(await page.getByTestId('export-draft-links').count()).toBe(0);
+    expect(await inReach()).toEqual([true, true]);
+    const site = page.locator('.export-card:not(.secondary)');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    expect(await site.getAttribute('aria-describedby')).toBeNull();
+    // They still stop the editable project with published content only, which carries the whole site.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await page.locator('#export-draft-links-summary').innerText()).toMatch(/^2 links to a draft stop the editable project with published content only\./);
+    expect(await page.locator('.export-card.secondary').getAttribute('aria-disabled')).toBe('true');
+    expect(await site.getAttribute('aria-disabled')).toBeNull();
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    // The website export starts.
+    await site.click();
+    await page.waitForFunction('window.__exports === 1');
+    await page.getByRole('tab', { name: /Export files/ }).waitFor();
+    await page.getByTestId('export-site-visibility').getByRole('button', { name: 'Change' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
+  it('says nothing of Site visibility while the site is Public (#2616)', async () => {
+    await open(1480, 920, { quiet: true });
+    expect(await page.getByTestId('export-site-visibility').count()).toBe(0);
+  });
+
   const withNotes = (base: 'blank' | 'business'): ProjectState => ({ ...createStarterState(base, 'Test Studio', false), brief: { schemaVersion: 1, notes: 'The hall key is with Ana.' }, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } });
 
   const consent = { workspaceKey: 'w1', brief: true, tasks: true };
@@ -1740,13 +1771,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
 
-  it('lists what to do after a first publish, with a test enquiry only for a site with a contact form (#2664)', async () => {
+  it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact' }));
     const next = page.getByTestId('publish-next');
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Open the live site'),
-      expect.stringContaining('Send a test enquiry'),
+      expect.stringContaining('Send a test inquiry'),
       expect.stringContaining('Use your own domain'),
       expect.stringContaining('Share the address')
     ]);
@@ -2167,6 +2198,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The other account's project of the same name is not the one chosen.
       await host().getByLabel('Account').selectOption({ label: 'Studio' });
       expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).count()).toBe(1);
+    });
+
+    it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.', warnings: [] })");
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
     it('holds Publish while another project of the account is being chosen', async () => {

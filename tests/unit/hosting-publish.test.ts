@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
+import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
@@ -57,13 +58,14 @@ vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await origina
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { HostingError, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { deployBuilt, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
+const { hostRulesStop } = await import('../../src/main/export');
 const { fakeCloudflare } = await import('./fake-cloudflare');
 type HostingProgress = import('@shared/hosting').HostingProgress;
 type HostingPublishMode = import('@shared/hosting').HostingPublishMode;
@@ -370,6 +372,122 @@ describe('publishing straight to a host', () => {
     expect(stagingLeft()).toEqual([]);
   });
 
+  describe('asks the host whether the token still reaches the target before building (#2652)', () => {
+    const OFFLINE = 'Netlify could not be reached. Check your internet connection, then try again.';
+
+    it('stops at once when the host cannot be reached, with its offline message, building nothing', async () => {
+      const { c, host, binding, progress } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingUnreachable(OFFLINE);
+      };
+      expect(await publish(c, 'p')).toEqual({ ok: false, code: 'failed', message: OFFLINE, warnings: [] });
+      expect(host.checked).toEqual([{ accountId: 'team_books', kind: 'site', siteId: binding.siteId }]);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(progress.map((p) => p.stage)).toEqual(['prepare']);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+      expect(stagingLeft()).toEqual([]);
+    });
+
+    it('stops at once when the host refuses the saved token, saying to connect again without the token', async () => {
+      const { c, host, binding } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingError('auth-rejected', `Netlify refused the token ${TOKEN}: it may have been revoked or expired. Connect Netlify again with a new personal access token.`);
+      };
+      const r = await publish(c, 'p');
+      expect(r).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringContaining('Connect Netlify again') });
+      expect(JSON.stringify(r)).not.toContain(TOKEN);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+      // A token revoked since it was saved: the fake host refuses it for real.
+      host.duringCheck = null;
+      await c.hostingCredentials.set('netlify', `${TOKEN}revoked`);
+      expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'auth-rejected' });
+      expect(env.builds).toBe(0);
+    });
+
+    it('stops at once when the target is no longer at the host, naming it', async () => {
+      const { c, host, binding } = await bound();
+      host.sites.splice(0);
+      const r = await publish(c, 'p');
+      expect(r).toEqual({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.', warnings: [] });
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+    });
+
+    it('builds anyway when the host is slow to answer, calls the check off, and lets the upload say what it finds', async () => {
+      const { c, host, binding } = await bound();
+      c.hostingTargetCheckMs = 30;
+      let asked: AbortSignal | null = null;
+      // Answers only once it is called off, and then with a refusal that comes too late to count.
+      host.duringCheck = (signal) => {
+        asked = signal;
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new HostingError('auth-rejected', 'Too late.')), { once: true }));
+      };
+      host.duringUpload = async (request) => {
+        expect(request.signal.aborted).toBe(false);
+        throw new HostingError('auth-rejected', 'Netlify refused the token at the upload.');
+      };
+      expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token at the upload.' });
+      expect(asked!.aborted).toBe(true);
+      expect(env.builds).toBe(1);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+
+      // A host that never answers at all, even when called off: the build still goes ahead, and the publish goes live.
+      host.duringCheck = () => new Promise<void>(() => undefined);
+      host.duringUpload = null;
+      expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+      expect(env.builds).toBe(2);
+    });
+
+    it('builds anyway on any other answer, such as the host being busy', async () => {
+      const { c, host } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingError('failed', 'Netlify could not do that (error 503). Try again in a few minutes.');
+      };
+      expect(await publish(c, 'p')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+      host.duringCheck = async () => {
+        throw new TypeError('not what a host says');
+      };
+      expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+      expect(env.builds).toBe(2);
+    });
+
+    it('is called off while the host is asked, without waiting for the host or the deadline, building nothing', async () => {
+      const { c, host } = await bound();
+      c.hostingTargetCheckMs = 60_000;
+      let asked: AbortSignal | null = null;
+      // A host that never answers, even once called off.
+      host.duringCheck = (signal) => ((asked = signal), new Promise<void>(() => undefined));
+      const run = publish(c, 'p');
+      await vi.waitFor(() => expect(asked).not.toBeNull());
+      expect(asked!.aborted).toBe(false);
+      expect(c.hostingCancel('p')).toBe('requested');
+      expect(await run).toMatchObject({ ok: false, code: 'cancelled' });
+      expect(asked!.aborted).toBe(true);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+    });
+
+    it('ends when the project closes while the host is asked, building and uploading nothing', async () => {
+      const { c, host } = await bound();
+      c.hostingTargetCheckMs = 60_000;
+      let asked: AbortSignal | null = null;
+      let refuse!: () => void;
+      host.duringCheck = (signal) => ((asked = signal), new Promise<void>((_, reject) => (refuse = () => reject(new HostingError('auth-rejected', 'Too late.')))));
+      const run = publish(c, 'p');
+      await vi.waitFor(() => expect(asked).not.toBeNull());
+      await c.closeProject();
+      expect(await run).toMatchObject({ ok: false, code: 'closed' });
+      expect(asked!.aborted).toBe(true);
+      refuse();
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+    });
+  });
+
   it('is called off before the upload: nothing is sent, nothing recorded, and a second publish meanwhile is refused', async () => {
     const { c, host, binding } = await bound();
     let reached!: () => void;
@@ -568,6 +686,157 @@ describe('what the Publish dialog is told of Netlify (#2500)', () => {
     const r = await publish(c, 'with');
     expect(detection(r)).toEqual([expect.stringMatching(/Turn on form detection under Forms/)]);
     expect(r.ok && r.notes.filter((n) => /form detection/.test(n.message))).toHaveLength(1);
+  });
+});
+
+describe('each host’s own redirect and header files (#2642)', () => {
+  /**
+   * A static site keeping a page's old address (/old/ to /contact/) and a file's (/brochure.pdf to /about/), and one
+   * leading to a draft (/winter-preview/), which visitors never get; its Redirects setting naming `setting`, bound to a
+   * static target at a fake `provider`. `before` changes the project's folder before it is opened.
+   */
+  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare', before?: (dir: string) => void) {
+    const dir = temp('project');
+    let state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    state = applyOperations(state, [
+      { type: 'redirect.add', from: '/old/', to: '/contact/' },
+      { type: 'redirect.add', from: '/brochure.pdf', to: '/about/' },
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true },
+      { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' },
+      { type: 'site.update', redirectHost: setting }
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    before?.(dir);
+    const at = await open(dir);
+    const host = fakeHost({ provider });
+    at.c.hostingProviders = { [provider]: host.adapter };
+    expect(await at.c.hostingConnect(provider, TOKEN)).toMatchObject({ ok: true });
+    const kind = provider === 'cloudflare' ? 'pages' : 'site';
+    const made = await at.c.hostingCreateSite(provider, 'team_books', 'bookshop', kind);
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding({ provider, accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode: 'static' });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, host };
+  }
+  /** A file handed to the host, as text, or undefined when it was not handed over. */
+  const delivered = (host: ReturnType<typeof fakeHost>, path: string) => host.deploys.at(-1)!.files.find((f) => f.path === path)?.bytes.toString('utf8');
+  const rules = (text: string | undefined) => (text ?? '').split('\n').filter((l) => l && !l.startsWith('#'));
+
+  it('publishes to Netlify with forced rules, whatever the Redirects setting names', async () => {
+    const { c, dir, host } = await boundTo('netlify', 'cloudflare');
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+    expect(delivered(host, 'vercel.json')).toBeUndefined();
+    // The project itself keeps the rules its setting names, for Export files and Git publishing (the draft's too, for the preview).
+    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301', '/winter-preview/ /winter/ 301']));
+  });
+
+  it('publishes to Vercel with vercel.json at the website’s root, whatever the Redirects setting names', async () => {
+    const { c, dir, host } = await boundTo('vercel', 'cloudflare');
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(JSON.parse(delivered(host, 'vercel.json') ?? 'null')).toEqual({
+      headers: [
+        { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+        { source: '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+      ],
+      redirects: [
+        { source: '/old/', destination: '/contact/', statusCode: 301 },
+        { source: '/old', destination: '/contact/', statusCode: 301 },
+        { source: '/brochure.pdf', destination: '/about/', statusCode: 301 }
+      ]
+    });
+    expect(existsSync(join(dir, 'vercel.json'))).toBe(false);
+  });
+
+  it('publishes to Cloudflare Pages with exact rules, whatever the Redirects setting names', async () => {
+    const { c, dir, host } = await boundTo('cloudflare', 'netlify');
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301']);
+    expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+    expect(delivered(host, 'vercel.json')).toBeUndefined();
+    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/winter-preview/ /winter/ 301!']));
+  });
+
+  it('names the bound host in an editable export’s handover, which keeps the rules its setting names', async () => {
+    const { c } = await boundTo('vercel', 'netlify');
+    const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(r).toMatchObject({ ok: true });
+    const readme = readFileSync(join(r.path!, 'README.md'), 'utf8');
+    expect(readme).toContain('- Published to: Vercel, the site `bookshop`, with that host’s own redirect and caching rules\n');
+    expect(readme).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Netlify\n');
+    expect(rules(readFileSync(join(r.path!, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(existsSync(join(r.path!, 'vercel.json'))).toBe(false);
+  });
+
+  it('publishes to Vercel with its rules beside a vercel.json of the author’s own, which stays theirs (#2642)', async () => {
+    const own = '{ "cleanUrls": false }\n';
+    const { c, dir, host } = await boundTo('vercel', 'cloudflare', (d) => writeFileSync(join(d, 'vercel.json'), own));
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    const config = JSON.parse(delivered(host, 'vercel.json') ?? 'null');
+    expect(config.headers).toEqual([
+      { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      { source: '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+    ]);
+    expect(config.redirects).toEqual([
+      { source: '/old/', destination: '/contact/', statusCode: 301 },
+      { source: '/old', destination: '/contact/', statusCode: 301 },
+      { source: '/brochure.pdf', destination: '/about/', statusCode: 301 }
+    ]);
+    expect(readFileSync(join(dir, 'vercel.json'), 'utf8')).toBe(own);
+  });
+
+  it('stops a publish to Vercel whose rules a static/vercel.json of the author’s own would take the place of, uploading nothing', async () => {
+    const { c, host } = await boundTo('vercel', 'cloudflare', (d) => {
+      mkdirSync(join(d, 'static'), { recursive: true });
+      writeFileSync(join(d, 'static/vercel.json'), '{ "redirects": [] }\n');
+    });
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, message: 'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.' });
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('stops a publish to Netlify whose rules a static/_redirects of the author’s own would take the place of, uploading nothing', async () => {
+    const { c, host } = await boundTo('netlify', 'vercel', (d) => {
+      mkdirSync(join(d, 'static'), { recursive: true });
+      writeFileSync(join(d, 'static/_redirects'), '/old/ /elsewhere/ 302\n');
+    });
+    const r = await publish(c, 'p');
+    // The project's own conflict stops it first, as it stops every export.
+    expect(r).toMatchObject({ ok: false, message: 'Resolve file conflicts before exporting.' });
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('reads the staged _redirects as the app’s only when it is listed as generated, or waits to be with its own bytes', async () => {
+    const project = temp('staged');
+    const live = onHost(applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state, 'netlify');
+    mkdirSync(join(project, 'static'), { recursive: true });
+    mkdirSync(join(project, 'siteorigin'), { recursive: true });
+    const rules = generateHostRedirects(live)!;
+    writeFileSync(join(project, 'static/_redirects'), rules);
+    const listed = (manifest: object) => writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify(manifest));
+    const hash = createHash('sha256').update(rules).digest('hex');
+    listed({ files: {} });
+    expect(await hostRulesStop(project, live)).toBe('The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Builder writes for Netlify, so nothing was published. Delete or rename it, then publish again.');
+    listed({ files: {}, pending: { 'static/_redirects': 'f'.repeat(64) } });
+    expect(await hostRulesStop(project, live)).toMatch(/has its own static\/_redirects/);
+    listed({ files: {}, pending: { 'static/_redirects': hash } });
+    expect(await hostRulesStop(project, live)).toBeNull();
+    listed({ files: { 'static/_redirects': hash } });
+    expect(await hostRulesStop(project, live)).toBeNull();
+    // Vercel's go with the website, and a site keeping no old address needs none.
+    listed({ files: {} });
+    expect(await hostRulesStop(project, onHost(live, 'vercel'))).toBeNull();
+    expect(await hostRulesStop(project, onHost(createStarterState('business', 'Bookshop', false), 'netlify'))).toBeNull();
+  });
+
+  it('drops the vercel.json the setting asks for when the site is published to another host', async () => {
+    const { c, dir, host } = await boundTo('netlify', 'vercel');
+    expect(existsSync(join(dir, 'vercel.json'))).toBe(true);
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
+    expect(delivered(host, 'vercel.json')).toBeUndefined();
+    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
   });
 });
 
@@ -851,6 +1120,9 @@ describe('publishing a full site (#2522, #2524)', () => {
     // The host has it: the receipt is the new deployment's, with its check.
     expect(host.servers).toHaveLength(2);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
+    // And so it is what is live now, with a version of its own (#2649).
+    expect(c.snapshot()!.publishStatus).toMatchObject({ state: 'live', publishedAt: failed.receipt.publishedAt });
+    expect(c.snapshot()!.versions!.list.filter((v) => v.name.startsWith('Published to Vercel, '))).toHaveLength(2);
   });
 
   it('checks a full site at the address visitors use, and keeps that address when closed during the check', async () => {
@@ -1383,5 +1655,182 @@ describe('searching a file of the website for secrets', () => {
     const huge = gzipSync(Buffer.alloc(65 * 1024 * 1024));
     expect(secretInFile('data.bin.gz', huge, [secret])).toMatch(/too much to search for your secrets/);
     expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
+  });
+});
+
+describe('whether the live site is up to date (#2649)', () => {
+  const status = (c: InstanceType<typeof Controller>) => c.snapshot()!.publishStatus;
+  const published = (c: InstanceType<typeof Controller>) => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+  const rename = async (c: InstanceType<typeof Controller>, name: string) => expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
+  const ROW = 'Published to Netlify, bookshop.netlify.app';
+
+  it('goes from never published to live, to changes not published after an edit, and lists a version for every delivery', async () => {
+    const { c, dir } = await bound();
+    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop' });
+    expect(published(c)).toEqual([]);
+
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.warnings.join(' ')).not.toContain('Saved versions');
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, publishedAt: first.receipt.publishedAt });
+    expect(published(c)).toEqual([ROW]);
+    const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+
+    await rename(c, 'Bookshop & Café');
+    expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(status(c)).toMatchObject({ state: 'live' });
+
+    // The same website again is a delivery of its own, and so is the next change.
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    await rename(c, 'Bookshop & Café');
+    expect((await publish(c, 'p3')).ok).toBe(true);
+    expect(published(c)).toEqual([ROW, ROW, ROW]);
+
+    // Restoring what was live first and publishing it puts it back.
+    const key = c.snapshot()!.workspaceKey;
+    const review = (await c.reviewVersion(original.id, key)).review!;
+    expect((await c.restoreVersion(original.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, key)).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toHaveLength(4);
+
+    // A publish says nothing of the website export, and is still there at the next opening.
+    expect(c.snapshot()!.unexported).toBeUndefined();
+    await c.close();
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'live', by: 'host' }));
+    expect((await again.c.hostingSetBinding(null)).ok).toBe(true);
+    expect(status(again.c)).toBeUndefined();
+  });
+
+  it('records nothing for a publish that did not go live, and calls the site changed after one whose outcome is unknown', async () => {
+    const { c, host, builder } = await bound();
+    host.duringUpload = async () => {
+      expect(c.hostingCancel('p1')).toBe('requested');
+    };
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'cancelled' });
+    c.hostingServerBuilder = builder;
+    expect(status(c)).toMatchObject({ state: 'never' });
+    expect(published(c)).toEqual([]);
+
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    host.duringUpload = async () => {
+      c.hostingCancel('p3');
+      throw new Error('socket hang up');
+    };
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect(published(c)).toEqual([ROW]);
+    // Refused by the host: nothing is listed, and what it holds is as it was.
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    host.duringUpload = async () => {
+      throw new HostingError('failed', 'The host is full.');
+    };
+    expect(await publish(c, 'p5')).toMatchObject({ ok: false, code: 'failed' });
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toEqual([ROW, ROW]);
+  });
+
+  it('does not call the site live when the project closed while a publish was being sent', async () => {
+    const { c, dir, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    let sending!: () => void;
+    const reached = new Promise<void>((r) => (sending = r));
+    host.duringUpload = async (request) => {
+      // Said before anything is sent, so an app stopped here says so at its next opening.
+      expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'publish-history.json'), 'utf8')).host.unconfirmed).toBe(true);
+      sending();
+      await new Promise((_resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('socket hang up')), { once: true }));
+    };
+    const run = publish(c, 'p2');
+    await reached;
+    await c.close();
+    await run;
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'changes' }));
+  });
+
+  it('does not call the site live after a deployment the host confirmed without saying where', async () => {
+    const { c, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const adapter = host.adapter;
+    c.hostingProviders = { netlify: { ...adapter, deployFiles: async (token, request) => ({ ...(await adapter.deployFiles(token, request)), url: '' }) } };
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'failed' });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect(published(c)).toEqual([ROW]);
+  });
+
+  it('sends nothing once another app has taken the project over while the publish was marked', async () => {
+    const { c, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const real = ProjectSession.prototype.whileOwner;
+    env.duringBuild = async () => {
+      vi.spyOn(ProjectSession.prototype, 'whileOwner').mockImplementationOnce(async function (this: InstanceType<typeof ProjectSession>, fn) {
+        const done = await real.call(this, fn);
+        vi.spyOn(this, 'stillOwner').mockResolvedValue(false);
+        return done;
+      });
+    };
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'read-only' });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('tells the editor of a target as it is chosen and let go, with no change to the project', async () => {
+    const { c, sent } = await bound();
+    const told = () => sent.flatMap((m) => ((m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[0] === 'project:changed' ? [(m as [string, { fields?: Record<string, unknown>; dropped?: string[] }])[1]] : []));
+    expect(told().some((p) => p.fields?.publishStatus)).toBe(true);
+    expect((await c.hostingSetBinding(null)).ok).toBe(true);
+    expect(told().some((p) => p.dropped?.includes('publishStatus'))).toBe(true);
+  });
+
+  it('keeps what was sent, not what the project held by the time the host answered', async () => {
+    const { c, host } = await bound();
+    host.duringUpload = async () => void (await rename(c, 'Edited during the upload'));
+    const sent = await publish(c, 'p1');
+    expect(sent).toMatchObject({ ok: true, laterEdits: true });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    // Its version holds what was sent too.
+    const row = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+    const review = (await c.reviewVersion(row.id, c.snapshot()!.workspaceKey)).review!;
+    expect((await c.restoreVersion(row.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, c.snapshot()!.workspaceKey)).ok).toBe(true);
+    expect(c.snapshot()!.state.site.name).toBe('Bookshop');
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(status(c)).toMatchObject({ state: 'live' });
+  });
+
+  it('sees a file written by hand changed since the publish', async () => {
+    const { c, dir } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    // A folder of the author's inside the library's, whatever its files are named.
+    mkdirSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
+    writeFileSync(join(dir, 'static', 'assets', 'manuals', 'guide-deadbeef.pdf'), 'guide\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+    // In the library's folder too, under a name no import has.
+    writeFileSync(join(dir, 'static', 'assets', 'handbook.pdf'), 'handbook\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'assets', 'handbook.pdf'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+    writeFileSync(join(dir, 'static', 'notes.txt'), 'Opening hours\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'notes.txt'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
   });
 });

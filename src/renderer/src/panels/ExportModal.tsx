@@ -18,6 +18,7 @@ import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
+import { holdingMode, holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
@@ -240,6 +241,8 @@ function PageLists({ published, drafts }: { published: PageDoc[]; drafts: PageDo
 
 /** Where the site's publisher's contact details are set: Site settings, under Published by. */
 const IDENTITY = { kind: 'site', field: 'identity' } as const;
+/** Where the status line of a site that isn't Public leads (#2616): Who can see the site, in Site visibility. */
+const SITE_VISIBILITY = { kind: 'site', field: 'visibility' } as const;
 const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', telephone: 'Telephone', address: 'Address' };
 
 /**
@@ -681,6 +684,9 @@ export function ExportModal() {
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
   const holdsTasks = !!state && projectTasks(state).length > 0;
   const draftLinks = plan?.draftLinks ?? [];
+  // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
+  const held = state ? holdingMode(state.site) : null;
+  const draftsStopWebsite = !held && draftLinks.length > 0;
   const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
   const keptValues = useStore((s) => s.keptSamples);
@@ -852,7 +858,9 @@ export function ExportModal() {
   // Said once when it changes: a note that simply appears or disappears is not reliably announced.
   // With something else also in the way, the AI's note can't promise an export once it finishes: it says the export
   // waits, and the other note says what else to do.
-  const otherBlocker = heldBack || draftLinks.length > 0 || toolsSettingUp;
+  // Links to drafts stop the website (unless it is held) and the editable project with published content only.
+  const draftsShown = draftsStopWebsite || (publishedOnly && draftLinks.length > 0);
+  const otherBlocker = heldBack || draftsShown || toolsSettingUp;
   const aiNote = otherBlocker
     ? awaiting
       ? 'The AI is waiting for your answer in the AI panel. Exporting waits until you answer and it finishes.'
@@ -860,7 +868,7 @@ export function ExportModal() {
     : awaiting
       ? aiAwaiting('export')
       : aiChanging('export');
-  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
+  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftsStopWebsite ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : draftsShown ? 'The published content cannot be exported until the links to drafts are changed. The website can still be exported.' : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -894,7 +902,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp || modeSaving)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
+    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftsStopWebsite || toolsSettingUp || modeSaving)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -1018,9 +1026,9 @@ export function ExportModal() {
     setCancelled('');
   };
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
-  const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
+  const websiteBlockedBy = [...blockedBy, ...(draftsStopWebsite ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
   // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
-  const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp || modeSaving;
+  const websiteUnavailable = blocked || draftsStopWebsite || toolsSettingUp || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -1196,7 +1204,11 @@ export function ExportModal() {
             <strong>{node ? 'Node.js server, ready to run' : 'Website files, ready to upload'}</strong>
             {cardEnd('static', websiteUnavailable)}
           </span>
-          {pagesText ? (
+          {held ? (
+            <span className="export-card-line" data-testid="export-pages">
+              The holding page alone, at every address, while {SITE_VISIBILITY_LABELS[held]} is on.
+            </span>
+          ) : pagesText ? (
             <>
               <span className="export-card-line" data-testid="export-pages">
                 {pagesText.published.lead}
@@ -1384,7 +1396,7 @@ export function ExportModal() {
     <Modal
       title="Publish your website"
       icon={<Upload />}
-      describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
+      describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftsShown ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
       busy={locked}
       onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
@@ -1449,6 +1461,16 @@ export function ExportModal() {
             website export's success lists what is left to fix itself, in its own place. */}
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
+          {/* Who can see the site, while it is anything but Public (#2616): one line, leading back to Site visibility. */}
+          {held && (
+            <p className="export-health" data-testid="export-site-visibility">
+              <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
+              <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
+                Change
+                <ChevronRight size={13} aria-hidden />
+              </button>
+            </p>
+          )}
           {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
           {readOnly ? (
             <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />
@@ -1477,7 +1499,7 @@ export function ExportModal() {
               <Info aria-hidden />
               <span className="export-note-body export-blocker-text" id="export-blocked-tools">
                 {/* With something else in the way too, its own note says what else waits. */}
-                {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
+                {blocked || draftsShown ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
               </span>
             </div>
           )}
@@ -1501,15 +1523,15 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {state && draftLinks.length > 0 && (
+          {state && draftsShown && (
             <div className="scope-note danger export-blocker" data-testid="export-draft-links">
               <CircleAlert />
               <div className="export-note-body">
                 <div className="export-blocker-head">
                   <span className="export-blocker-text" id="export-draft-links-summary">
-                    <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
+                    <strong>{draftLinks.length === 1 ? `A link to a draft stops the ${held ? 'editable project with published content only' : 'website export'}.` : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the ${held ? 'editable project with published content only' : 'website export'}.`}</strong>{' '}
                     <span>
-                      Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
+                      Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && !held && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
                     </span>
                   </span>
                   {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}
@@ -1557,7 +1579,7 @@ export function ExportModal() {
             </p>
           )}
           {health && <HealthSummary notes={health} disabled={locked} />}
-          {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
+          {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
           </div>
         )}
         <Tabs<PublishTab>

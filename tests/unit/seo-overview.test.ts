@@ -9,6 +9,7 @@ import { runSeoAudit } from '@engine/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { countSeoOverviews, seoOverview, seoOverviewOnce, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
 import { copy, run, auditSite } from './fixtures/seo-site';
+import { cpuTime } from './cpu-time';
 
 const x = (n: number) => 'x'.repeat(n);
 const row = (rows: SeoOverviewRow[], key: string) => rows.find((r) => r.key === key)!;
@@ -290,13 +291,12 @@ describe('seoOverview', () => {
     }
   });
 
-  it('stays quick on a site with a few hundred documents', () => {
+  it('stays quick on a site with a few hundred documents', async () => {
     const { state } = auditSite();
     const ops = Array.from({ length: 300 }, (_, i) => ({ type: 'entry.create' as const, collectionId: 'posts', entryId: `en_${i}`, title: `Post number ${i}`, publishedAt: '2026-01-01', draft: i % 3 === 0, excerpt: i % 2 ? 'The same excerpt for half of the posts, long enough to read well.' : '' }));
     const big = run(state, ...ops);
-    const start = performance.now();
-    const rows = seoOverview(big);
-    expect(performance.now() - start).toBeLessThan(1000);
+    let rows: SeoOverviewRow[] = [];
+    expect(await cpuTime(() => (rows = seoOverview(big)))).toBeLessThan(1000);
     expect(rows).toHaveLength(304);
     // The published posts sharing an excerpt each repeat the others; the drafts among them repeat all of those.
     const shared = rows.filter((r) => r.key.startsWith('entry:posts:en_') && r.key !== SPRING && r.description.text.startsWith('The same excerpt'));

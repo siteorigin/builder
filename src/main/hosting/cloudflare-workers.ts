@@ -59,6 +59,7 @@ import {
   siteUrl,
   SKIPPED_RE,
   Stopped,
+  targetCheckError,
   TOKEN_REFUSED,
   tokenRefused,
   UPLOAD_MS,
@@ -815,5 +816,14 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv };
+  /** Whether `token` reaches Worker `target.siteId` (provider.ts checkTarget): its route, read as a deployment reads it. */
+  async function checkWorker(token: string, target: EnvTarget, signal: AbortSignal): Promise<void> {
+    try {
+      await call<unknown>(`${scriptPath(target.accountId, target.siteId)}/subdomain`, { auth: token, signal });
+    } catch (e) {
+      throw targetCheckError(e, NEEDS_WORKERS('publish to this Worker'), goneMessage(target.siteId), (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING));
+    }
+  }
+
+  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker };
 }

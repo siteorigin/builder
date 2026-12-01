@@ -119,6 +119,23 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('abc123');
   });
 
+  it('names the host the site publishes to, beside the host the folder’s own rules are written for (#2642)', () => {
+    const s = createStarterState('business', 'Plain', false);
+    expect(projectHandover(s, trees(s))).toContain('- Redirect and caching rules are written for Cloudflare Pages\n');
+    expect(projectHandover(s, trees(s))).not.toContain('Published to');
+    const text = projectHandover(s, trees(s), { provider: 'netlify', kind: 'site', siteName: 'harbour-studio' });
+    expect(text).toContain('- Published to: Netlify, the site `harbour-studio`, with that host’s own redirect and caching rules\n');
+    expect(text).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages\n');
+    expect(projectHandover(s, trees(s), { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' })).toContain('- Published to: Cloudflare, the Pages project `harbour`, with');
+    // A site name that could not be checked is left out; the host is still named.
+    expect(projectHandover(s, trees(s), { provider: 'netlify', kind: 'site' })).toContain('- Published to: Netlify, with that host’s own redirect and caching rules\n');
+    // A Node.js server reads no host's rules: only where it is published.
+    const node = { ...s, site: { ...s.site, deployTarget: 'node' as const } };
+    const full = projectHandover(node, trees(node), { provider: 'vercel', kind: 'site', siteName: 'harbour' });
+    expect(full).toContain('- Published to: Vercel, the site `harbour`\n');
+    expect(full).not.toContain('Redirect and caching rules');
+  });
+
   it('says plainly when there is nothing outside to hand over', () => {
     const s = createStarterState('business', 'Plain', false);
     const text = projectHandover(s, trees(s));

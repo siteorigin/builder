@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { looksLikeMarkdown, markdownToHtml, pastedMarkdownHtml } from '../../src/shared/markdown-html';
+import { cpuTime } from './cpu-time';
 
 describe('plain text pasted as Markdown', () => {
   it('knows a draft written in Markdown by its blocks or its marked words', () => {
@@ -88,12 +89,13 @@ describe('plain text pasted as Markdown', () => {
     for (const rule of ['| - | x |', '|  |', '| -- | - | |']) expect(markdownToHtml(`a | b\n${rule}`), rule).not.toMatch(/<table>/);
   });
 
-  it('reads a long paste in good time, and one with a run of spaces no draft has as written', () => {
-    const started = Date.now();
-    expect(looksLikeMarkdown(`a | b\n| -${' '.repeat(150)}x\n`.repeat(1800))).toBe(false);
-    expect(looksLikeMarkdown('['.repeat(290_000))).toBe(false);
-    expect(looksLikeMarkdown('**a '.repeat(70_000))).toBe(false);
-    expect(Date.now() - started).toBeLessThan(1500);
+  it('reads a long paste in good time, and one with a run of spaces no draft has as written', async () => {
+    const spent = await cpuTime(() => {
+      expect(looksLikeMarkdown(`a | b\n| -${' '.repeat(150)}x\n`.repeat(1800))).toBe(false);
+      expect(looksLikeMarkdown('['.repeat(290_000))).toBe(false);
+      expect(looksLikeMarkdown('**a '.repeat(70_000))).toBe(false);
+    });
+    expect(spent).toBeLessThan(1500);
     expect(looksLikeMarkdown(`**a**${' '.repeat(200)}`)).toBe(false);
     expect(looksLikeMarkdown(`**a**${' '.repeat(199)}`)).toBe(true);
     expect(looksLikeMarkdown(`# Heading${'\u00a0'.repeat(200)}tail`)).toBe(false);
