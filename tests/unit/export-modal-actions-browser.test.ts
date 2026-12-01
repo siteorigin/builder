@@ -1038,6 +1038,142 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate(`window.__modal`)).toBeNull();
   });
 
+  /** A published Home linking once to a draft page. */
+  const oneDraftLink = (() => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Plan', route: '/plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+    ] as EditOperation[]);
+    return state;
+  })();
+
+  /** Whether the element is on top, inside the window, where it is now: asked without scrolling to it. */
+  const onTop = (selector: string) =>
+    page.evaluate<boolean>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const r = el?.getBoundingClientRect();
+      return !!r && r.height > 0 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`);
+
+  it('says above the cards why Website files is unavailable, with its fix, once the banner has scrolled away (#2752)', async () => {
+    await open(1440, 900, { quiet: true, state: oneDraftLink, ask: { kind: 'export' } });
+    // The author's way there: the tab strip is brought to the top of the body, and Export files chosen.
+    await page.evaluate(`document.querySelector('[role="tablist"]').scrollIntoView({ block: 'start' })`);
+    await page.getByRole('tab', { name: 'Export files' }).click();
+    await page.evaluate(`document.querySelector('[role="tablist"]').scrollIntoView({ block: 'start' })`);
+    // The case is the real one: the banner's summary is out of sight.
+    expect(await onTop('#export-draft-links-summary')).toBe(false);
+    const why = page.getByTestId('export-why');
+    expect(await why.locator('span').innerText()).toBe('A link to a draft stops the website export.');
+    expect(await onTop('[data-testid="export-why"] > span')).toBe(true);
+    expect(await onTop('[data-testid="export-why"] button')).toBe(true);
+    // Directly above the card it explains, which keeps its description.
+    const card = page.locator('.export-card:not(.secondary)');
+    expect(await page.locator('[data-testid="export-why"] + .export-card:not(.secondary)').count()).toBe(1);
+    expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
+    expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
+    const fix = why.getByRole('button', { name: /^Open to fix: Home/ });
+    await fix.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(`[window.__modal, window.__rightTab]`)).toEqual([null, 'inspect']);
+    expect(await page.evaluate('window.__store.getState().selection')).toEqual({ owner: { kind: 'page', id: oneDraftLink.site.homePageId }, instancePath: [], nodeId: 'n_plan' });
+  });
+
+  it('opens the post from above the cards when its text holds the only link (#2752)', async () => {
+    const posted = applyOperations(draftLinked, [{ type: 'node.remove', owner: { kind: 'page', id: draftLinked.site.homePageId }, nodeId: 'n_plan' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state: posted });
+    await page.getByTestId('export-why').getByRole('button', { name: /^Open post to fix: Riverside inspection notes/ }).click();
+    await expect.poll(() => page.evaluate(`window.__post`)).toEqual({ collectionId: 'posts', entryId: 'en_notes', tab: 'posts', view: 'write' });
+  });
+
+  // The smallest window, where the banner's list is folded, and a roomy one, where it is already open.
+  it.each([
+    [1100, 640],
+    [1440, 900]
+  ])('shows and focuses the links to drafts from above the cards at %i×%i (#2752)', async (width, height) => {
+    await open(width, height, { quiet: true, state: draftLinked });
+    const why = page.getByTestId('export-why');
+    expect(await why.locator('span').innerText()).toBe('2 links to a draft stop the website export.');
+    expect(await inReach()).toEqual([true, true]);
+    expect(await page.locator('.export-draft-links').isVisible()).toBe(height > 640);
+    const [line, site, source] = await Promise.all(['[data-testid="export-why"]', '.export-card:not(.secondary)', '.export-card.secondary'].map(async (s) => (await page.locator(s).boundingBox())!));
+    expect(line.y + line.height).toBeLessThanOrEqual(Math.min(site.y, source.y));
+    expect(source.y === site.y).toBe(height === 640);
+    // Pressed twice: an unfolded list is brought back to just the same.
+    for (let press = 0; press < 2; press++) {
+      await page.evaluate(`document.querySelector('.modal-body').scrollTop = 1e6`);
+      await why.getByRole('button', { name: 'Show links to drafts' }).click();
+      await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-draft-links > li:first-child')`)).toBe(true);
+      expect(await onTop('.export-draft-links > li:first-child button')).toBe(true);
+      expect(await onTop('#export-draft-links-summary strong')).toBe(true);
+    }
+    expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('names above the cards which export each cause stops, and drops the line once it is cleared (#2752)', async () => {
+    const held = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state: held });
+    const lines = page.getByTestId('export-why').locator('span');
+    expect(await lines.count()).toBe(0);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await page.evaluate(`window.__setRuntime({ state: 'preparing', message: 'Setting up website tools…' })`);
+    expect(await lines.allInnerTexts()).toEqual(['2 links to a draft stop the editable project with published content only.', 'The website export waits for the website tools to be set up.']);
+    // The website's own wait goes as the tools are ready.
+    await page.evaluate(`window.__setRuntime({ state: 'ready' })`);
+    expect(await lines.allInnerTexts()).toEqual(['2 links to a draft stop the editable project with published content only.']);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await lines.count()).toBe(0);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    // A conflict comes before the links, the AI before the conflict, and read-only before all of them.
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, conflicts: [{ path: 'siteorigin/site.json' }] } }))`);
+    expect(await lines.allInnerTexts()).toEqual(['A problem with the project’s files stops both exports.']);
+    await page.getByTestId('export-why').getByRole('button', { name: 'Open project health' }).click();
+    expect(await page.evaluate('window.__modal')).toEqual({ kind: 'health' });
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'export', tab: 'files' }, runStatus: 'running' })`);
+    expect(await lines.allInnerTexts()).toEqual(['Exporting waits until the AI finishes its changes.']);
+    await page.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
+    expect(await lines.allInnerTexts()).toEqual(['Exporting waits until you answer the AI in the AI panel and it finishes.']);
+    // Read-only has to be cleared before either of those can be.
+    await page.evaluate(`window.__setReadOnly('Another window has it open.')`);
+    expect(await lines.allInnerTexts()).toEqual(['The project is open read-only, so neither export can start.']);
+    expect(await page.getByTestId('export-why').getByRole('button').count()).toBe(0);
+  });
+
+  it('says one line for links to drafts that stop both exports (#2752)', async () => {
+    await open(1480, 920, { quiet: true, state: draftLinked });
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await page.evaluate(`window.__setRuntime({ state: 'preparing', message: 'Setting up website tools…' })`);
+    expect(await page.getByTestId('export-why').locator('span').allInnerTexts()).toEqual(['2 links to a draft stop both exports.']);
+  });
+
+  it('keeps focus on the fix above the cards while a capture holds it (#2752)', async () => {
+    await open(1480, 920, { quiet: true, state: draftLinked, bridge: REVIEW_BRIDGE });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    // The linked draft chosen too, so the review can be captured.
+    await page.locator('.client-review').getByRole('checkbox', { name: /^Internal bridge plan/ }).check();
+    const fix = page.getByTestId('export-why').getByRole('button', { name: 'Show links to drafts' });
+    await fix.focus();
+    await page.locator('.client-review-actions button').dispatchEvent('click');
+    await expect.poll(() => fix.getAttribute('aria-disabled')).toBe('true');
+    const focusStays = () => page.evaluate(`document.activeElement?.getAttribute('aria-label')`);
+    expect(await focusStays()).toBe('Show links to drafts');
+    // Unavailable meanwhile: pressing it moves nothing.
+    await page.keyboard.press('Enter');
+    expect(await focusStays()).toBe('Show links to drafts');
+  });
+
+  it('moves focus on when the fix above the cards goes with its link (#2752)', async () => {
+    await open(1480, 920, { quiet: true, state: oneDraftLink });
+    await page.getByTestId('export-why').getByRole('button').focus();
+    await page.evaluate(`window.__setProject(${JSON.stringify(createStarterState('blank', 'Test Studio', false))})`);
+    expect(await page.getByTestId('export-why').count()).toBe(0);
+    await expect.poll(() => page.evaluate(`document.activeElement?.matches('[role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], .export-dialog button')`)).toBe(true);
+  });
+
   it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {
     await open(1100, 700);
     await openChecks(page);
@@ -2932,6 +3068,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByRole('dialog', { name: /isn’t set on Netlify|aren’t set on Netlify/ }).count()).toBe(0);
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
     });
+  });
+
+  it('says above the cards that the website export waits while the way it publishes is saved (#2752)', async () => {
+    await open({ setup: 'window.__applyHeld = true;' });
+    await radio('Full site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    await tab('Export files').click();
+    const lines = page.getByTestId('export-why').locator('span');
+    expect(await lines.allInnerTexts()).toEqual(['The website export waits while the way it publishes is saved.']);
+    await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
+    await expect.poll(() => lines.count()).toBe(0);
   });
 
   it('switches between Static site and Full site as an edit, and asks for a target of the right kind (#2525)', async () => {

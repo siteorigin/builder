@@ -1,6 +1,7 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
@@ -812,6 +813,7 @@ export function ExportModal() {
   const notesOffer = holdsBrief ? (holdsTasks ? 'the project brief and to-do list' : 'the project brief') : holdsTasks ? 'the to-do list' : '';
   const notesHintId = useId();
   const linksId = useId();
+  const whyId = useId();
   const [linksOpen, setLinksOpen] = useState(false);
   // A long list, or a window too short to spare the room, folds behind a disclosure; otherwise there is none to focus.
   const shortWindow = useShortWindow();
@@ -1282,6 +1284,50 @@ export function ExportModal() {
     </span>
   );
 
+  // What clears a link to a draft: the writer for one in an entry's text (entryTextDestination), else its element in the
+  // inspector. Offered on the banner's row, and above the cards when it is the only link.
+  const draftLinkFix = (l: DraftLink) => {
+    const said = describeDraftLink(state!, l);
+    const entry = l.owner.kind === 'entry' ? entryTextDestination(state!, l.owner.id) : null;
+    if (entry) return { said, text: destinationLabel(entry), name: `${destinationLabel(entry)}: ${said}`, go: () => openEditorDestination(entry) };
+    return l.owner.kind === 'entry' ? null : { said, text: 'Open', name: `Open ${said} in the inspector`, go: () => openDraftLink(l) };
+  };
+  // The banner's rows, brought into view from above the cards: its list unfolded, and focus on the first row's button.
+  const showDraftLinks = () => {
+    flushSync(() => setLinksOpen(true));
+    const note = rootRef.current?.querySelector<HTMLElement>('[data-testid="export-draft-links"]');
+    note?.scrollIntoView({ block: 'start' });
+    note?.querySelector<HTMLElement>('li button:not(:disabled)')?.focus();
+  };
+
+  // Why a card can't start, said directly above the cards (#2752): the banners that say so sit higher in the body, which
+  // can have scrolled them out of sight while the cards are in view. One line for each cause, the one that has to be
+  // cleared first alone, naming what it stops.
+  const whyUnavailable = (): { key: string; text: string; danger?: boolean; fix?: { text: string; name?: string; go: () => void } }[] => {
+    if (busy) return [];
+    if (readOnly) return [{ key: 'read-only', text: 'The project is open read-only, so neither export can start.' }];
+    if (aiBusy) return [{ key: 'ai', text: awaiting ? 'Exporting waits until you answer the AI in the AI panel and it finishes.' : 'Exporting waits until the AI finishes its changes.' }];
+    if (heldBack) {
+      return [{ key: 'conflict', danger: true, text: 'A problem with the project’s files stops both exports.', fix: { text: 'Open project health', go: () => setState({ modal: { kind: 'health' } }) } }];
+    }
+    const lines: ReturnType<typeof whyUnavailable> = [];
+    if (state && draftsShown) {
+      const source = publishedOnly;
+      const what = draftsStopWebsite ? (source ? 'both exports' : 'the website export') : 'the editable project with published content only';
+      const only = draftLinks.length === 1 ? draftLinkFix(draftLinks[0]) : null;
+      lines.push({
+        key: 'draft-links',
+        danger: true,
+        text: draftLinks.length === 1 ? `A link to a draft stops ${what}.` : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop ${what}.`,
+        fix: only ? { text: only.text, name: `${only.text} to fix: ${only.said}`, go: only.go } : { text: 'Show links', name: 'Show links to drafts', go: showDraftLinks }
+      });
+    }
+    // The website's own waits, which a link to a draft that stops it outlasts.
+    if (!draftsStopWebsite && toolsSettingUp) lines.push({ key: 'tools', text: 'The website export waits for the website tools to be set up.' });
+    else if (!draftsStopWebsite && modeSaving) lines.push({ key: 'saving', text: 'The website export waits while the way it publishes is saved.' });
+    return lines;
+  };
+
   const history = recent.length > 0 && (
     <section className="export-history" aria-labelledby="export-history-title">
       <div className="export-history-title">
@@ -1380,6 +1426,17 @@ export function ExportModal() {
           {format === 'zip' ? 'Each export is saved as one .zip file, easy to send or attach.' : 'Each export is saved as a folder of files, ready to upload or open.'}
         </span>
       </div>
+      {whyUnavailable().map((why) => (
+        <div key={why.key} className={`scope-note export-why ${why.danger ? 'danger' : 'info'}`} data-testid="export-why" data-why={why.key}>
+          {why.danger ? <CircleAlert aria-hidden /> : <Info aria-hidden />}
+          <span id={`${whyId}-${why.key}`}>{why.text}</span>
+          {why.fix && (
+            <button type="button" className="btn btn-sm" aria-disabled={locked || undefined} aria-label={why.fix.name} aria-describedby={`${whyId}-${why.key}`} onClick={() => !locked && why.fix!.go()}>
+              {why.fix.text}
+            </button>
+          )}
+        </div>
+      ))}
       <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || sideBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
         <span className="ico"><Globe size={18} /></span>
         <span className="grow">
@@ -1731,22 +1788,14 @@ export function ExportModal() {
                 </div>
                 <ul className="export-draft-links" id={linksId} hidden={longLinks && !linksOpen}>
                   {draftLinks.map((l, i) => {
-                    const said = describeDraftLink(state, l);
-                    // A link in an entry's text is changed in the writer, where Project health's finding for it leads.
-                    const entry = l.owner.kind === 'entry' ? entryTextDestination(state, l.owner.id) : null;
+                    const fixing = draftLinkFix(l);
                     return (
                       <li key={i}>
-                        <span className="grow">{said}</span>
-                        {entry ? (
-                          <button className="btn btn-sm" disabled={locked} aria-label={`${destinationLabel(entry)}: ${said}`} aria-describedby="export-draft-links-summary" onClick={() => openEditorDestination(entry)}>
-                            {destinationLabel(entry)}
+                        <span className="grow">{describeDraftLink(state, l)}</span>
+                        {fixing && (
+                          <button className="btn btn-sm" disabled={locked} aria-label={fixing.name} aria-describedby="export-draft-links-summary" onClick={fixing.go}>
+                            {fixing.text}
                           </button>
-                        ) : (
-                          l.owner.kind !== 'entry' && (
-                            <button className="btn btn-sm" disabled={locked} aria-label={`Open ${said} in the inspector`} aria-describedby="export-draft-links-summary" onClick={() => openDraftLink(l)}>
-                              Open
-                            </button>
-                          )
                         )}
                       </li>
                     );

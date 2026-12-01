@@ -15,11 +15,12 @@
     /* Scoped to the dialog so they outrank the choice's own rules below, which would otherwise stack the cards. */
     .export-dialog .export-choice .export-card { padding: 12px; gap: 10px; }
     .export-dialog .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
-    .export-dialog .export-choice > .export-choice-head { grid-column: 1 / -1; }
+    .export-dialog .export-choice > :is(.export-choice-head, .export-why) { grid-column: 1 / -1; }
     /* The editable project's options run under both cards, so they wrap to a line or two and the cards stay in reach
-       however far the body scrolls: the project's card stands on its own beside the website's. */
+       however far the body scrolls: the project's card stands on its own beside the website's, on the website card's
+       row below any line saying why one can't start. */
     .export-dialog .export-choice > .export-source-group { display: contents; }
-    .export-dialog .export-source-group > .export-card { grid-column: 2; grid-row: 2; border-radius: var(--r-md); box-shadow: var(--card-ring); }
+    .export-dialog .export-source-group > .export-card { grid-column: 2; border-radius: var(--r-md); box-shadow: var(--card-ring); }
     .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { background: var(--raised); box-shadow: var(--card-ring-hover); }
     .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
     .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
@@ -133,6 +134,11 @@
   .export-source-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
   .export-source-options h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .export-format-control { display: inline-flex; min-width: 0; margin: 0; padding: 0; border: 0; }
+  /* Why a card can't start, directly above the cards (#2752): one compact row, its fix at the end. */
+  .export-why { align-items: center; padding: 5px 8px 5px 10px; font-size: 12.5px; }
+  .export-why > svg { margin: 0; }
+  .export-why > span { flex: 1; min-width: 0; text-wrap: pretty; }
+  .export-why > .btn { flex: none; }
   .export-choice .export-card { align-items: flex-start; padding: 14px 12px 14px 14px; }
   .export-choice .export-card .ico { background: var(--active); color: var(--text-2); }
   .export-choice .export-card .grow { padding-top: 1px; }
