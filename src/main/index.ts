@@ -1437,7 +1437,7 @@ function registerIpc() {
       // The repaired code is written by the assistant, so it must pass the assistant's stricter policy, and so
       // must the project components it imports.
       const session = controller.session;
-      const check = (src: string) => checkSvelteSource(src, { strict: true, resolve: session ? componentSources(session.state.components) : undefined, ...(session ? { tokens: projectTokenVars(session.state), modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined) } : {}) });
+      const check = (src: string) => checkSvelteSource(src, { strict: true, siteApi: true, resolve: session ? componentSources(session.state.components) : undefined, ...(session ? { tokens: projectTokenVars(session.state), modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined) } : {}) });
       // Learning mode keeps each fix as a conversation of its own: the code editor's, in no chat.
       const recorder = learning;
       if (!recorder) return await fixComponentSource(ad.adapter, ad.model, String(source), check, abort.signal);
