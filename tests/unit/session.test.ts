@@ -562,7 +562,7 @@ describe('project session', () => {
 
 describe('assistant code that calls the site’s own endpoints (#2830)', () => {
   const form = (url: string) =>
-    `<script>\n\timport { resolve } from '$app/paths';\n\tlet email = $state('');\n\tlet status = $state('');\n\tasync function submit(e) {\n\t\te.preventDefault();\n\t\tconst res = await fetch(${url}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });\n\t\tstatus = res.ok ? 'Thanks!' : 'Check your email address';\n\t}\n</script>\n<form onsubmit={submit}>\n\t<input type="email" bind:value={email} />\n\t<button type="submit">Send</button>\n\t{#if status}<p role="status">{status}</p>{/if}\n</form>\n`;
+    `<script>\n\timport { resolve } from '$app/paths';\n\tlet email = $state('');\n\tlet status = $state('');\n\tasync function submit(e) {\n\t\te.preventDefault();\n\t\tconst res = await fetch(${url}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }), redirect: 'error' });\n\t\tstatus = res.ok ? 'Thanks!' : 'Check your email address';\n\t}\n</script>\n<form onsubmit={submit}>\n\t<input type="email" bind:value={email} />\n\t<button type="submit">Send</button>\n\t{#if status}<p role="status">{status}</p>{/if}\n</form>\n`;
 
   it('saves a form that posts JSON to /api/, and still refuses one that posts anywhere else', async () => {
     const { s } = await make();

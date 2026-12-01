@@ -728,7 +728,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const siteApiCalls = new Set<Node>();
   /**
    * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
-   * under /api/ written in place or passed through $app/paths' resolve (see resolvers).
+   * under /api/ written in place or passed through $app/paths' resolve (see resolvers). Its options are checked apart
+   * (refusesRedirects).
    */
   const fetchesSiteApi = (call: Node | null, key: string): boolean => {
     if (!opts.siteApi || call?.type !== 'CallExpression' || key !== 'callee' || call.optional) return false;
@@ -741,6 +742,19 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     }
     const text = literalText(url);
     return text !== null && SITE_API_PATH.test(text);
+  };
+  /**
+   * Whether a call to /api/ says `redirect: 'error'` in options written in place, so it never follows the endpoint's
+   * answer on to another address with what it sends: an object of plain properties (no spread, no computed or
+   * accessor key), whose every `redirect` is that text.
+   */
+  const refusesRedirects = (call: Node): boolean => {
+    const options = (call.arguments as Node[])[1];
+    if (options?.type !== 'ObjectExpression') return false;
+    const props = options.properties as Node[];
+    if (props.some((p) => p.type !== 'Property' || p.computed || p.kind !== 'init')) return false;
+    const redirects = props.filter((p) => nameOf(p.key as Node, false) === 'redirect');
+    return redirects.length > 0 && redirects.every((p) => literalText(p.value as Node) === 'error');
   };
   /** Does setting `attr` on this element (named by bind:this) only open a link? Unknown elements get the benefit of the doubt. */
   const opensOnly = (receiver: Node | undefined, attr: string) => {
@@ -837,7 +851,10 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         if (notRef) break;
         if (strict) {
           // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
-          if (name === 'fetch' && fetchesSiteApi(parent, key)) siteApiCalls.add(n);
+          if (name === 'fetch' && fetchesSiteApi(parent, key)) {
+            if (refusesRedirects(parent!)) siteApiCalls.add(n);
+            else add('error', "A call to /api/ must pass its options in place with redirect: 'error', as fetch(resolve('/api/…'), { method: 'POST', …, redirect: 'error' }), so it never follows a redirect elsewhere.", n);
+          }
           else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);
