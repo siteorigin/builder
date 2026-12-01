@@ -9612,6 +9612,43 @@ describe('deleting a library file the site uses (#2838)', () => {
     expect(hero(env.session.state).image?.assetId).toBe(archive.id);
   });
 
+  it('keeps the uses while the author answers in their own words', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Their answer chose nothing: taking the use away is still refused.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => finish('Left it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, 'No, leave it for now')).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: true, message: expect.stringContaining('No, leave it for now') } });
+    expect(toolResult(env.adapter.requests[2], 'u1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('has not chosen to delete “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('deletes a file once the replacement the author chose took over its uses', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      () => [call('r1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'asset.replace', assetId: archive.id, withAssetId: other.id }] })],
+      () => remove('d2', env),
+      () => finish('Replaced and deleted it.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REPLACE)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'r1')).toMatchObject({ ok: true });
+    expect(toolResult(env.adapter.requests[3], 'd2')).toMatchObject({ ok: true });
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBe(other.id);
+  });
+
   it('asks nothing for a deletion the app would refuse anyway', async () => {
     const env = await setup([
       // Planned against an older revision, then limited to one page, which a deletion always reaches beyond.

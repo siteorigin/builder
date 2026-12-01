@@ -10,11 +10,7 @@ export interface AssetPlace {
   key: string;
   where: string;
   what?: string;
-  /**
-   * Each use there, by a key of its own that stays the same in any revision (a list's row by its ID): one going while
-   * another like it is added elsewhere in the place is still one gone.
-   */
-  uses: string[];
+  count: number;
 }
 
 /**
@@ -24,70 +20,54 @@ export interface AssetPlace {
  * counts it, as an icon; text that only reads like one does not.
  */
 export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] {
-  /** The uses in a value, each by its path, a list's item by its ID when no other item of the list has it. */
-  const usesIn = (v: unknown, at: string, out: string[] = []): string[] => {
-    if (Array.isArray(v)) {
-      const ids = v.map((x) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined));
-      v.forEach((x, i) => usesIn(x, `${at}/${ids[i] !== undefined && ids.indexOf(ids[i]) === ids.lastIndexOf(ids[i]) ? ids[i] : i}`, out));
-      return out;
-    }
-    if (!v || typeof v !== 'object') return out;
-    if ((v as { assetId?: unknown }).assetId === assetId || (isDocumentLink(v) && v.target === assetId)) out.push(at);
-    for (const [k, x] of Object.entries(v)) usesIn(x, `${at}/${k}`, out);
-    return out;
+  const count = (v: unknown): number => {
+    if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
+    if (!v || typeof v !== 'object') return 0;
+    let n = (v as { assetId?: unknown }).assetId === assetId || (isDocumentLink(v) && v.target === assetId) ? 1 : 0;
+    for (const x of Object.values(v)) n += count(x);
+    return n;
   };
   const out: AssetPlace[] = [];
-  const add = (key: string, where: string, what: string | undefined, uses: string[]) => {
-    if (uses.length) out.push({ key, where, ...(what ? { what } : {}), uses });
+  const add = (key: string, where: string, what: string | undefined, c: number) => {
+    if (c) out.push({ key, where, ...(what ? { what } : {}), count: c });
   };
   for (const t of allTrees(state)) {
     const where = t.owner.kind === 'page' ? `the "${t.label}" page (${state.pages[t.owner.id].route})` : t.owner.kind === 'shell' ? `the shared ${t.label.toLowerCase()}` : t.owner.kind === 'component' ? `the "${t.label}" component's design` : `the ${t.label}`;
     for (const n of Object.values(t.tree.nodes)) {
-      const key = `${t.owner.kind}/${t.owner.id}/${n.id}`;
-      const uses = usesIn(n, key);
-      let icons = 0;
-      iconTokenPlaces(n, (id) => id === assetId && uses.push(`${key}/icon:${icons++}`), state);
-      add(key, where, displayName(state, n), uses);
+      let c = count(n);
+      iconTokenPlaces(n, (id) => void (id === assetId && c++), state);
+      add(`${t.owner.kind}/${t.owner.id}/${n.id}`, where, displayName(state, n), c);
     }
   }
   for (const d of Object.values(state.components)) {
-    const key = `default/${d.id}`;
-    const uses = [...usesIn(d.properties, `${key}/properties`), ...usesIn(d.variantAxes, `${key}/variants`)];
-    let icons = 0;
-    definitionIconTokens(state, d, (id) => id === assetId && uses.push(`${key}/icon:${icons++}`));
-    add(key, `the "${d.name}" component`, 'its starting values', uses);
+    let c = count(d.properties) + count(d.variantAxes);
+    definitionIconTokens(state, d, (id) => void (id === assetId && c++));
+    add(`default/${d.id}`, `the "${d.name}" component`, 'its starting values', c);
   }
   for (const id of state.site.pageOrder) {
     const p = state.pages[id];
-    if (!p) continue;
-    const key = `seo/${p.id}`;
-    add(key, `the "${p.title}" page (${p.route})`, 'its sharing image', [...usesIn(p.seo, key), ...(p.seo.socialImage === assetId ? [`${key}/socialImage`] : [])]);
+    if (p) add(`seo/${p.id}`, `the "${p.title}" page (${p.route})`, 'its sharing image', count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0));
   }
   for (const collectionId of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[collectionId];
     const entries = orderedEntries(collection);
     for (const e of entries) {
       const where = `"${e.title || e.id}" in ${collection.settings.name}`;
-      if (e.featuredImage === assetId) add(`featured/${collectionId}/${e.id}`, where, 'its featured image', [`featured/${collectionId}/${e.id}`]);
-      if (e.seo?.socialImage === assetId) add(`sharing/${collectionId}/${e.id}`, where, 'its sharing image', [`sharing/${collectionId}/${e.id}`]);
+      add(`featured/${collectionId}/${e.id}`, where, 'its featured image', e.featuredImage === assetId ? 1 : 0);
+      add(`sharing/${collectionId}/${e.id}`, where, 'its sharing image', e.seo?.socialImage === assetId ? 1 : 0);
     }
     for (const v of collectionAssetValues(collection, entries)) {
-      if (!v.entry) {
-        const key = `field/${collectionId}/${v.name}`;
-        add(key, `the ${collection.settings.name} collection`, `the starting value of ${v.field.label}`, usesIn(v.value, key));
-      } else {
-        const key = `entry/${collectionId}/${v.entry.id}/${v.name ?? ''}`;
-        add(key, `"${v.entry.title || v.entry.id}" in ${collection.settings.name}`, v.field?.label ?? 'its text', usesIn(v.value, key));
-      }
+      if (!v.entry) add(`field/${collectionId}/${v.name}`, `the ${collection.settings.name} collection`, `the starting value of ${v.field.label}`, count(v.value));
+      else add(`entry/${collectionId}/${v.entry.id}/${v.name ?? ''}`, `"${v.entry.title || v.entry.id}" in ${collection.settings.name}`, v.field?.label ?? 'its text', count(v.value));
     }
   }
-  if (state.site.favicon === assetId) add('favicon', 'the site', 'its browser tab icon', ['favicon']);
-  if (state.site.socialImage === assetId) add('social', 'the site', 'its sharing image', ['social']);
-  if (state.site.identity?.logo === assetId) add('logo', 'the site', 'its publisher logo', ['logo']);
+  add('favicon', 'the site', 'its browser tab icon', state.site.favicon === assetId ? 1 : 0);
+  add('social', 'the site', 'its sharing image', state.site.socialImage === assetId ? 1 : 0);
+  add('logo', 'the site', 'its publisher logo', state.site.identity?.logo === assetId ? 1 : 0);
   return out;
 }
 
 /** A place as one line: `the "Archive 2024" page (/archive/2024/): Gallery (2 times)`. */
 export function assetPlaceLabel(p: AssetPlace): string {
-  return `${p.where}${p.what ? `: ${p.what}` : ''}${p.uses.length > 1 ? ` (${p.uses.length} times)` : ''}`;
+  return `${p.where}${p.what ? `: ${p.what}` : ''}${p.count > 1 ? ` (${p.count} times)` : ''}`;
 }

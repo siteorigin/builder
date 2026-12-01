@@ -22,19 +22,18 @@ describe('assetPlaces (#2838)', () => {
   it('names each place an image is used, as many as the engine counts', () => {
     const { s, homeTitle } = placed();
     const places = assetPlaces(s, photo.id);
-    expect(places.reduce((n, p) => n + p.uses.length, 0)).toBe(assetUsages(s)[photo.id]);
+    expect(places.reduce((n, p) => n + p.count, 0)).toBe(assetUsages(s)[photo.id]);
     expect(places.map(assetPlaceLabel)).toEqual([expect.stringMatching(new RegExp(`^the "${homeTitle}" page \\(/\\): `)), `the "${homeTitle}" page (/): its sharing image`, 'the site: its browser tab icon']);
-    // The same uses give the same keys in another revision.
-    expect(assetPlaces(structuredClone(s), photo.id).flatMap((p) => p.uses)).toEqual(places.flatMap((p) => p.uses));
+    // The same places give the same keys in another revision.
+    expect(assetPlaces(structuredClone(s), photo.id).map((p) => p.key)).toEqual(places.map((p) => p.key));
     expect(assetPlaces(s, 'a_missing')).toEqual([]);
   });
 
-  it('keys a list item by its ID, and counts text that only reads like a library icon as no use', () => {
+  it('counts each use in a place, and text that only reads like a library icon as no use', () => {
     const { s } = placed();
     const home = s.pages[s.site.homePageId];
     const next = structuredClone(s) as ProjectState;
     const page = next.pages[home.id];
-    // Two rows showing the photo in one element: each a use of its own, by its row's ID.
     const node = page.nodes[home.rootIds[0]] as unknown as { props: Record<string, unknown> };
     node.props.rows = [
       { id: 'r1', image: { assetId: photo.id, alt: '' } },
@@ -42,13 +41,10 @@ describe('assetPlaces (#2838)', () => {
     ];
     page.nodes.n_words = { id: 'n_words', kind: 'text', tag: 'p', text: `asset:${photo.id}` } as never;
     page.rootIds.push('n_words');
-    const uses = assetPlaces(next, photo.id).flatMap((p) => p.uses);
-    expect(uses).toEqual(expect.arrayContaining([`page/${home.id}/${home.rootIds[0]}/props/rows/r1/image`, `page/${home.id}/${home.rootIds[0]}/props/rows/r2/image`]));
-    expect(uses.some((u) => u.includes('n_words'))).toBe(false);
-    // Row r1 going while a new row shows the photo leaves as many uses, but r1's is gone.
-    (node.props.rows as unknown[]).splice(0, 1, { id: 'r3', image: { assetId: photo.id, alt: '' } });
-    const after = assetPlaces(next, photo.id).flatMap((p) => p.uses);
-    expect(after).toHaveLength(uses.length);
-    expect(after).not.toContain(`page/${home.id}/${home.rootIds[0]}/props/rows/r1/image`);
+    const places = assetPlaces(next, photo.id);
+    expect(places.find((p) => p.key === `page/${home.id}/${home.rootIds[0]}`)?.count).toBe(3);
+    expect(places.some((p) => p.key.endsWith('/n_words'))).toBe(false);
+    expect(places.reduce((n, p) => n + p.count, 0)).toBe(assetUsages(next)[photo.id]);
+    expect(assetPlaceLabel(places[0])).toMatch(/ \(3 times\)$/);
   });
 });
