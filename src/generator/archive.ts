@@ -287,8 +287,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // With the ready-made cards, the cards that match take the place of the page's own.
   if (browsing && !layout) {
+    // Results carry no post body: Full post takes Standard's own options there, not its own.
+    const stored = collection.settings.archivePreset as object | undefined;
+    const resultPreset = preset.layout === 'full' ? resolveArchivePreset({ ...collection.settings, archivePreset: { ...stored, layout: 'standard' } }) : preset;
     const content = body.splice(0).map((b) => b.replace(/^/gm, '\t'));
-    body.push([`\t\t${browseOpen}`, browseResults(preset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n'));
+    body.push([`\t\t${browseOpen}`, browseResults(resultPreset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n'));
   }
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
@@ -419,7 +422,7 @@ function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: 
   if (preset.show.categories) {
     uses.add('category');
     uses.add('categoryLink');
-    lines.push(`\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}, {/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`);
+    lines.push(`\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}{', '}{/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`);
   }
   lines.push(`\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`);
   if (records) {

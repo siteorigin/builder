@@ -253,7 +253,7 @@ describe('the index layout choice', () => {
       const live = results(page);
       // Full post has no body among results, and Featured first no lead: each is drawn as the layout beside it.
       const drawn = layout === 'full' ? 'standard' : layout;
-      const twin = markup(index(set(browsing, { layout: drawn, columns: 4, imageShape: '1/1', show: { readMore: true } })));
+      const twin = markup(index(set(blog(), { layout: drawn, columns: 4, imageShape: '1/1', show: { readMore: true } })));
       if (layout !== 'full' && layout !== 'featured') {
         const listed = twin.slice(twin.indexOf('<ul class="so-archive__'), twin.indexOf('</ul>'));
         expect(listOf(live), layout).toBe(listOf(listed));
@@ -279,7 +279,11 @@ describe('the index layout choice', () => {
     expect(live('alternating')).toContain('i % 2 === 1');
     // Full post falls back to Standard.
     expect(live('full')).toContain('so-archive__list so-archive__list--narrow');
+    expect(live('grid')).toContain("{#if c}{', '}{/if}");
     expect(live('full')).not.toContain('SoRichText');
+    // Standard's own options, not Full post's: its excerpt and its 16:9 picture.
+    expect(live('full')).toContain('entry.excerpt');
+    expect(style(index(set(browsing, { layout: 'full' })))).toContain('aspect-ratio: 16 / 9;');
     // Options: a part left out is left out of the results.
     const bare = live('grid', { show: { excerpt: false, date: false, author: false, categories: false } });
     for (const part of ['entry.excerpt', 'entry.date', 'entry.byline', 'entry.categories']) expect(bare).not.toContain(part);
