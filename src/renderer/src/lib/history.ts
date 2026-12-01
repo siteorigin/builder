@@ -36,9 +36,14 @@ const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'pass
 /**
  * Classify the focused element (`document.activeElement`, or a key's target). Only controls that take typing
  * are `text`: a select, a checkbox or a colour well has no text history, so Undo there is the project's.
+ *
+ * A field marked `data-empty-history="project"` (the AI chat composer, #2758) holds no draft of its own once empty:
+ * it clears itself when a message is sent and keeps focus, so Undo there is the project's, as it is everywhere else
+ * that takes no typing. With text in it, Undo stays with the text.
  */
-export function focusedSurface(el: { tagName: string; type?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null | undefined): FocusedSurface {
+export function focusedSurface(el: { tagName: string; type?: string; value?: string; dataset?: Record<string, string | undefined>; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null | undefined): FocusedSurface {
   if (!el) return 'other';
+  if (el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
   if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text'))) return 'text';
   if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : 'frame';
   return 'other';

@@ -2417,6 +2417,8 @@ export function Chat() {
           <textarea
             ref={taRef}
             value={composerText}
+            // Empty, it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo undo the project, such as the turn just sent (#2758).
+            data-empty-history="project"
             placeholder={
               asking
                 ? 'Type your answer…'
