@@ -30,6 +30,7 @@ import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
 import { redactSecrets } from '../sources/redact';
+import { createNetlifyOAuth, NETLIFY_OAUTH, type NetlifyOAuthConfig } from './netlify-oauth';
 
 export const NETLIFY_API = 'https://api.netlify.com/api/v1';
 
@@ -65,6 +66,8 @@ export interface NetlifyAdapterOptions {
   probe?: HttpsProbe;
   /** Whether `name`, a subdomain, has a DNS zone of its own, where no CNAME can go: asked of DNS unless a test says. */
   ownsZone?: (name: string) => Promise<boolean>;
+  /** Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633): NETLIFY_OAUTH unless a test gives its own. */
+  oauth?: NetlifyOAuthConfig;
 }
 
 /** A name with an SOA record of its own and no CNAME. A lookup that fails says no: most subdomains have no zone. */
@@ -155,6 +158,8 @@ interface CallOptions {
   attempts: number;
   once429?: boolean;
   track?: Track;
+  /** Asked before the request is made again (DeployRequest.beforeRetry): throws when it no longer may be. */
+  beforeRetry?: () => void;
   /** Its success is its status alone: its answer's body is never read, so a body cut off is no lost answer. */
   statusOnly?: boolean;
 }
@@ -202,7 +207,9 @@ const MESSAGES = {
 function failure(e: unknown, notFound = MESSAGES.siteGone): HostingError {
   if (e instanceof HostingError) return e;
   if (e instanceof NetlifyHttpError) {
-    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
+    // The token itself refused (revoked, or a sign-in removed from the account's authorized applications): a sign-in's
+    // connection says to sign in again in place of this (controller.ts, hostingAccess).
+    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected, { tokenRefused: true });
     if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.forbidden);
     if (e.status === 404) return new HostingError('not-found', notFound);
     if (e.status === 429) return new HostingError('failed', e.retryAfterMs !== null && e.retryAfterMs > 10 * 60_000 ? `Netlify is limiting requests: it takes a few deployments a minute and up to 100 a day. Try again in about ${waitFor(e.retryAfterMs)}.` : MESSAGES.rateLimited);
@@ -311,6 +318,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     let rateLimited = 0;
     for (;;) {
       attempt++;
+      if (attempt > 1) opts.beforeRetry?.();
       const stopped = () => (opts.signal?.aborted ? new Stopped(stoppedBy(opts.signal)) : null);
       const before = stopped();
       if (before) throw before;
@@ -390,11 +398,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const api = (token: string, path: string, signal?: AbortSignal, extra: Partial<CallOptions> = {}) => call(token, path, { signal, timeoutMs: requestMs, attempts: 3, ...extra });
 
   /** Who the token belongs to, as the editor names the connection: their name, or their email. */
-  async function owner(token: string, signal?: AbortSignal): Promise<{ user?: string }> {
+  async function owner(token: string, signal?: AbortSignal): Promise<{ user?: string; userId: string }> {
     const user = await api(token, '/user', signal);
     if (!isRecord(user) || !str(user.id)) throw new HostingError('failed', 'Netlify’s answer could not be read. Try again in a few minutes.');
     const named = str(user.full_name) ?? str(user.email);
-    return named ? { user: named } : {};
+    // The user's ID: who a sign-in is for, whatever their name (credentials.ts keeps one sign-in per user, #2633).
+    return { ...(named ? { user: named } : {}), userId: user.id as string };
   }
 
   async function accounts(token: string, signal?: AbortSignal): Promise<NetlifyAccount[]> {
@@ -419,6 +428,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   return {
     id: 'netlify',
     capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    // Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633), only where it is switched on.
+    // A Netlify sign-in's token does not expire and cannot be revoked by the app, so there is no renew or revoke.
+    ...createNetlifyOAuth(options.oauth ?? NETLIFY_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}) }),
 
     async addDomain(token, target, name, signal) {
       const siteId = domainTarget(target);
@@ -482,7 +494,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async listSites(token, signal) {
       try {
-        const who = await owner(token, signal);
+        const { user } = await owner(token, signal);
+        const who = user ? { user } : {};
         const teams = await accounts(token, signal);
         const bySlug = new Map(teams.map((a) => [a.slug, a.id]));
         const ids = new Set(teams.map((a) => a.id));
@@ -883,10 +896,13 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           json: { files: digests, ...withFunctions, draft: false, async: files.length + functions.length > NETLIFY_ASYNC_OVER },
           attempts: 1,
           once429: true,
-          track
+          track,
+          beforeRetry: request.beforeRetry
         });
         deployment = deployOf(made);
       } catch (e) {
+        // Not asked for again (beforeRetry), once Netlify had refused it: it has none.
+        if (e instanceof HostingError && track.refused && !track.ambiguous) throw e;
         // Refused outright, or stopped before it went (or while waiting to ask again once refused): Netlify has none.
         // A timeout's answer may come after Netlify took it, as no answer may.
         if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) throw failure(e);
@@ -983,7 +999,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           }
           if (failed !== null || base.signal.aborted) return;
           try {
-            await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry });
+            // The held-back upload puts the deployment live: asked about once its file is read, right before it is
+            // sent, and before it is ever sent again.
+            if (item === last) request.beforeRetry?.();
+            await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry, ...(item === last ? { beforeRetry: request.beforeRetry } : {}) });
             entry.done = true;
             done += item.count;
             request.onProgress?.(done, total);

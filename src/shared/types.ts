@@ -1646,8 +1646,8 @@ export interface ProjectHandoverDoc {
  * site by its name rather than making a second one.
  */
 export interface HandoverPublication {
-  provider: 'vercel' | 'netlify' | 'cloudflare';
-  kind: 'site' | 'pages' | 'worker';
+  provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server';
+  kind: 'site' | 'pages' | 'worker' | 'folder';
   siteName: string;
   accountName?: string;
   url?: string;

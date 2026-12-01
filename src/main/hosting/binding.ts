@@ -16,7 +16,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -98,8 +98,8 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     (r.digest === undefined || (typeof r.digest === 'string' && /^[0-9a-f]{64}$/.test(r.digest))) &&
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
-    // Only a full site is checked at the host.
-    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke))) &&
+    (r.smoke === undefined || smokeOk(r.smoke)) &&
+    (r.hostProtected === undefined || r.hostProtected === true) &&
     receiptFormsOk(r.forms)
   );
 }
@@ -129,9 +129,15 @@ export function bindingOk(v: unknown): v is HostingBinding {
     // The receipt of a publish to this target, the same way: one of another kind or way is no receipt of its.
     (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode)) &&
     // The deployment the author agreed to replace when choosing the target (#2656), or none.
-    (v.replaces === null || opaqueOk(v.replaces))
+    (v.replaces === null || opaqueOk(v.replaces)) &&
+    // A folder on the author's own web server (#2659) has where it is and how it is reached, which name its account,
+    // site and name; no other target has one.
+    (v.provider === 'web-server' ? webServerFolderOk(v.server) && v.accountId === webServerAccountId(v.server) && v.siteId === v.server.folder && v.siteName === webServerSiteName(v.server) : v.server === undefined)
   );
 }
+
+/** Only the fields a web server folder has. */
+const plainServer = (f: WebServerFolder): WebServerFolder => ({ protocol: f.protocol, host: f.host, port: f.port, username: f.username, folder: f.folder, publicUrl: f.publicUrl, auth: f.auth, trustedFingerprint: f.trustedFingerprint });
 
 /** Only the fields a binding has, so nothing else read or given is ever written or sent. */
 const plain = (b: HostingBinding): HostingBinding => ({
@@ -145,7 +151,8 @@ const plain = (b: HostingBinding): HostingBinding => ({
   siteName: b.siteName,
   mode: b.mode,
   replaces: b.replaces,
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
+  ...(b.server ? { server: plainServer(b.server) } : {}),
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), ...(b.receipt.hostProtected ? { hostProtected: true as const } : {}), forms: { ...b.receipt.forms } }
 });
 
 /** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */

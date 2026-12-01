@@ -35,6 +35,11 @@ describe('the record of where the site is published', () => {
     expect(handoverPublication({ schemaVersion: SCHEMA_VERSION, note: '' })).toBeNull();
     expect(publicationSummary(PUBLISHED)).toBe('Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)');
     expect(publicationSummary({ provider: 'cloudflare', kind: 'pages', siteName: 'shop' })).toBe('Cloudflare, Pages project shop');
+    // The author's own web server (#2659): its folder by its public address, never the server, user or folder path.
+    const folder: HandoverPublication = { provider: 'web-server', kind: 'folder', siteName: 'harbourpottery.test/shop', url: 'https://harbourpottery.test/shop/' };
+    expect(handoverPublicationOf({ ...folder, server: { host: 'ftp.harbourpottery.test', username: 'harbour', folder: '/public_html/shop' } })).toEqual(folder);
+    expect(handoverPublicationOf({ ...folder, kind: 'site' })).toBeNull();
+    expect(publicationSummary(folder)).toBe('Web server, Folder harbourpottery.test/shop (https://harbourpottery.test/shop/)');
   });
 
   it('is kept when the note is edited or cleared, and a note of nothing else is no document without it', () => {

@@ -350,6 +350,14 @@
   .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
   .host-plan-link > svg { flex: none; }
   .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
+  /* A Password protected site at a host that checks the password (#2620): the host's steps, and the author's word. */
+  .publish-host-password { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-host-password p { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .publish-host-password p strong { color: var(--text); }
+  .publish-host-password-confirm { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-host-password-confirm input { flex: none; margin: 2px 0 0; }
+  .publish-host-unverified { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--text); text-wrap: pretty; }
+  .publish-host-unverified > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
   .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 2px; }
   /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
