@@ -632,7 +632,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       if (typeof p === 'string' && p) out[d.key] = p;
     }
     for (const [name] of fields) {
-      const p = (form.mapping[`values.${name}`] ?? '').trim() || defaults.values?.[name];
+      const given = defaults.values?.[name];
+      const p = (form.mapping[`values.${name}`] ?? '').trim() || (typeof given === 'string' ? given : '');
       if (p) out[`values.${name}`] = p;
     }
     for (const [tax] of groupings) {
