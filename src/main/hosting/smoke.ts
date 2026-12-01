@@ -7,13 +7,20 @@
  * own. A fresh deployment can take a moment to be reachable (a new name's DNS, the host's propagation), so each request
  * is tried again within one time budget. What is kept of it (shared/hosting.ts, HostingSmoke) is the site's own
  * address and a fixed description of the answer: never the host's address, a header, or anything the host sent back.
+ *
+ * A site in Maintenance whose host answers it with HTTP 503 (#2617, shared/site-visibility.ts answersUnavailable) is
+ * checked for that instead: its home page and an address it does not have each answer 503 with Retry-After and the
+ * holding page, and nothing else is asked, since every address answers the same.
  */
+import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
 import type { EndpointFile } from '@shared/endpoints';
 import type { HostingSmoke, HostingSmokeCheck } from '@shared/hosting';
 import { routeUrl } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
+import { maintenanceAnswerProblem } from '../maintenance';
+import { holdingMode } from '@shared/site-visibility';
 
 export interface SmokeOptions {
   /** Where the provider says the deployment is served: only its origin is used, with the site's base path. */
@@ -22,6 +29,8 @@ export interface SmokeOptions {
   live: ProjectState;
   /** The project's own endpoints, as the build had them (listEndpoints). */
   endpoints: readonly EndpointFile[];
+  /** Whether the site is in Maintenance on a host that answers it with HTTP 503 (#2617). */
+  unavailable?: boolean;
   /** Ends the check: what has not finished is `interrupted`. */
   signal: AbortSignal;
   fetch?: typeof fetch;
@@ -116,15 +125,29 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   // The home page (or the first the site has), as a visitor opens it.
   const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id].route);
   const home = pages.includes('/') ? '/' : pages[0];
+  // A held site (Coming soon or Maintenance, #2616) answers there with its holding page, not the whole site's Home.
+  const held = isHoldingWebsite(live);
+  // In Maintenance on a host that says so (#2617), every address answers HTTP 503 with Retry-After and the holding page.
+  const unavailable = held && opts.unavailable === true && holdingMode(live.site) === 'maintenance';
+  const maintenance = async (res: Response): Promise<Verdict> => {
+    const problem = await maintenanceAnswerProblem(res, () => res.text());
+    return problem ? { ok: false, answer: problem } : { ok: true };
+  };
   if (home !== undefined)
-    await probe('page', mount + routeUrl(home), async (res) => (res.status !== 200 ? { ok: false, answer: status(res) } : /\btext\/html\b/i.test(res.headers.get('content-type') ?? '') ? { ok: true } : { ok: false, answer: 'HTTP 200 without a page' }));
+    await probe('page', mount + routeUrl(home), async (res) => {
+      if (unavailable) return maintenance(res);
+      if (res.status !== 200) return { ok: false, answer: status(res) };
+      if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return { ok: false, answer: 'HTTP 200 without a page' };
+      if (held && !new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(await res.text())) return { ok: false, answer: NOT_HOLDING };
+      return { ok: true };
+    });
   else checks.push({ kind: 'page', result: 'skipped' });
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
-  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res) => (res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
+  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res) => (unavailable ? maintenance(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
-  const redirect = liveRedirects(live).find((r) => !r.temporary);
+  const redirect = unavailable ? undefined : liveRedirects(live).find((r) => !r.temporary);
   if (interrupted) {
     // Nothing more is asked.
   } else if (redirect)
@@ -137,7 +160,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   // One of the site's own endpoints: any answer of its own (one that refuses the request without what it needs too),
   // not the host's missing page, a method it does not route, or a server error. One move to its address with or
   // without the trailing slash, as a route's trailingSlash option has it, is followed.
-  const endpoint = askableEndpoint(opts.endpoints);
+  const endpoint = unavailable ? undefined : askableEndpoint(opts.endpoints);
   if (interrupted) {
     // Nothing more is asked.
   } else if (endpoint) {
@@ -157,15 +180,26 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
 }
 
-/** What a check that did not pass says: the deployment is live, and what did not answer as it should. */
-export function smokeMessage(smoke: HostingSmoke): string {
+/** What a held site's Home answered when it was a page, but not the holding page (#2616). */
+const NOT_HOLDING = 'another page';
+
+/** What Maintenance answers with on a host that says so (#2617). */
+const MAINTENANCE_ANSWER = 'HTTP 503 with Retry-After and the holding page';
+
+/**
+ * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` as
+ * the check was given it (SmokeOptions).
+ */
+export function smokeMessage(smoke: HostingSmoke, unavailable = false): string {
   if (smoke.status === 'interrupted') return 'The new version is live at the host, but the project was closed before it could be checked there. Check the site at the host.';
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':
-        return `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
+        if (unavailable) return `${c.path ?? 'the home page'} answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
+        return c.answer === NOT_HOLDING ? `${c.path ?? 'the home page'} answered with another page instead of the holding page` : `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
       case 'not-found':
+        if (unavailable) return `an address the site does not have answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
         return `an address the site does not have answered ${c.answer} instead of its not-found page (HTTP 404)`;
       case 'redirect':
         return `the old address ${c.path ?? ''}${c.path ? ' ' : ''}answered ${c.answer} instead of a permanent redirect to where it leads now`;

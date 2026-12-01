@@ -3,6 +3,7 @@ import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
+import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
@@ -16,6 +17,7 @@ import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
 import { englishLanguageName } from '@shared/shell-languages';
+import { normalizeRoute } from '@shared/routes';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -23,7 +25,7 @@ import { englishLanguageName } from '@shared/shell-languages';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
 /** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   name: 'site-settings',
@@ -41,6 +43,9 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   notFoundLinks: 'site-not-found',
   notFoundLinkText: 'site-not-found',
   noindex: 'site-visibility',
+  visibility: 'site-visibility',
+  holdingTitle: 'site-visibility',
+  holdingMessage: 'site-visibility',
   llmsTxt: 'site-agents',
   llmsFull: 'site-agents',
   markdownMirrors: 'site-agents',
@@ -604,6 +609,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'collection.update':
         // Starting the index layout is the first step of editing it, and goes to it.
         if (op.archiveTemplate === 'start') return plain(op, `Started the ${quoted(collectionName(op.collectionId))} index layout`, linkTo({ kind: 'archive', id: op.collectionId }));
+        // A change of the index's ready-made layout alone says which one the index now shows, while it shows one.
+        if (op.archivePreset !== undefined && Object.entries(op).every(([key, value]) => value === undefined || key === 'type' || key === 'collectionId' || key === 'archivePreset')) {
+          const now = after.collections[op.collectionId]?.settings;
+          if (now && !now.archiveTemplate) return plain(op, `Laid out the ${quoted(collectionName(op.collectionId))} index as ${ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(now).layout].label}`, collectionLink(op.collectionId));
+        }
         return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`, collectionLink(op.collectionId));
       case 'collection.remove':
         return plain(op, `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`);
@@ -812,6 +822,25 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
 }
 
 /**
+ * The address a refused check asked for, from its key (`?` and the raw arguments), when the target was no page of
+ * the project (an entry's page, or a mistyped address). Only that refusal says its width and no page: arguments
+ * refused before the target was looked up are never read as an address, and neither is an ID.
+ */
+function askedAddress(key: string, content: unknown): string | undefined {
+  if (!(content as InspectionContent | null)?.viewport) return undefined;
+  let asked: unknown;
+  try {
+    asked = (JSON.parse(key.slice(1)) as { pageId?: unknown } | null)?.pageId;
+  } catch {
+    return undefined;
+  }
+  // A URL, with a scheme or without one (`//host/`), is not an address of this site.
+  if (typeof asked !== 'string' || !asked.includes('/') || asked.includes('://') || asked.trim().startsWith('//')) return undefined;
+  const route = normalizeRoute(asked);
+  return route.length <= 200 ? route : undefined;
+}
+
+/**
  * Inspections made during a run, keyed by page and width: a later check of the same page at the same width
  * replaces the earlier one, so the card shows each check's final state once. A check made before a later edit
  * to its page no longer describes the final page, so it is reported as not confirmed.
@@ -874,16 +903,24 @@ export class InspectionLog {
     for (const e of this.components.values()) if (samples === 'all' || (e.pageId && samples.has(e.pageId))) for (const w of e.windows.values()) w.stale = true;
   }
 
-  /** Each check names its page, so a check is never read as being about another page the run changed. */
+  /**
+   * Each check names its page, so a check is never read as being about another page the run changed. A check of no
+   * page names the address asked for, and rows that then read the same are said once.
+   */
   checks(state: ProjectState): ChatCheck[] {
     const stale = (rows: ChatCheck[]) => rows.map((r): ChatCheck => ({ status: 'unverified', text: `${r.text.replace(/\.$/, '')}, before later changes.` }));
+    const unknownRows = new Set<string>();
     const pages = [...this.latest.values()].flatMap((e) => {
       const page = Object.hasOwn(state.pages, e.pageId) ? state.pages[e.pageId] : undefined;
       // A page the run removed after checking it has nothing left to report on; an unknown page has no title.
       if (!page && !e.pageId.startsWith('?')) return [];
       // The card reads the measurement whole; the copy cut to fit the model's result may have dropped some of it.
-      const rows = inspectionChecks(e.ok, e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content, page ? ` on ${page.title}` : '');
-      return e.stale ? stale(rows) : rows;
+      const address = page ? undefined : askedAddress(e.pageId, e.content);
+      const on = page ? page.title : address;
+      const rows = inspectionChecks(e.ok, e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content, on ? ` on ${on}` : '');
+      const said = e.stale ? stale(rows) : rows;
+      // Refused targets are keyed by their raw arguments, so several can come to the same words.
+      return page ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
     });
     const components = [...this.components.values()].flatMap((e) => {
       const windows = [...e.windows].sort((a, b) => a[0] - b[0]).map(([, w]) => w);

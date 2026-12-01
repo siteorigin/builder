@@ -149,7 +149,7 @@ controller.reviewShoot = (url, width, signal) =>
   win && !win.isDestroyed() ? reviewShooter.shoot(url, width, signal) : Promise.resolve({ ok: false as const, reason: 'failed' as const, detail: 'The editor is closed.' });
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
-controller.pageCheck = (url, signal, measureUntil) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+controller.pageCheck = (url, signal, measureUntil, status) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
 controller.keepPages({
@@ -1142,10 +1142,15 @@ function registerIpc() {
   handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
   handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
   handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
-  handle('project:hostingBinding', () => controller.hostingBinding());
-  handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
+  handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
+  handle('project:hostingSetBinding', (target: unknown, options?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
+  // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
+  handle('project:hostingCheckLive', (bindingId: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)));
+  // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.
+  handle('project:publishingFormer', () => controller.publishingFormer());
+  handle('project:publishingAdopt', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)));
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
@@ -1157,6 +1162,9 @@ function registerIpc() {
   handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
   handle('project:gitRemotePublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)));
   handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
+  // Who the user publishes as (#2662): kept in the app's settings for every project, so a project open read-only can show it too.
+  handle('project:gitPublicationAuthor', () => controller.gitPublicationAuthor());
+  handle('project:gitSetPublicationAuthor', (author: unknown) => controller.gitSetPublicationAuthor(author));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;

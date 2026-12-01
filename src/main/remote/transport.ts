@@ -9,8 +9,8 @@
  * commit, none, or no answer) leaves it unknown, since the host may still be taking it; pushing again settles it for
  * good, because a push the host already has sends nothing.
  */
-import { approveEndpoint, GitError, OID_RE, type CallOptions, type Oid, type PushReply, type RemoteComparison, type RemoteTarget } from '../git/protocol';
-import { publishRefOk } from '@shared/git-publish';
+import { approveEndpoint, GitError, OID_RE, type CallOptions, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteTarget } from '../git/protocol';
+import { DEFAULT_PUBLISH_BRANCH, publishBranchRef, publishRefOk } from '@shared/git-publish';
 import type { DeploymentReceipt } from './binding';
 import type { RemoteCredential } from './credentials';
 
@@ -47,6 +47,8 @@ export interface RemotePushTransport {
   tip(request: Omit<PushRequest, 'commit'>): Promise<Oid | null>;
   /** Where the host's branch stands against the publication's history of the project at `root`; moves nothing anywhere. */
   compare(root: string, request: Omit<PushRequest, 'commit'>): Promise<RemoteComparison>;
+  /** What the repository holds, as connecting needs it to choose a branch (#2662): whether it is empty, and the branch its HEAD names. */
+  head(request: Omit<PushRequest, 'commit' | 'ref'>): Promise<RemoteHead>;
 }
 
 /** What the transport needs of the push worker's client. */
@@ -54,6 +56,7 @@ export interface RemoteGit {
   push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions): Promise<PushReply>;
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
   compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
+  remoteHead(target: Omit<RemoteTarget, 'ref'>, opts?: CallOptions): Promise<RemoteHead>;
 }
 
 /** How long settling a lost reply may take: a look at the host's branches, not an upload. */
@@ -94,6 +97,10 @@ export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number } = 
       const target = await targetOf(request);
       // A look, not an upload: one that hangs is given up rather than holding the publications queued behind it.
       return git.compareRemote(root, target, { timeoutMs: lookupMs, ...(request.signal ? { signal: request.signal } : {}) });
+    },
+    async head(request) {
+      const { url, auth } = await targetOf({ ...request, ref: publishBranchRef(DEFAULT_PUBLISH_BRANCH) });
+      return git.remoteHead({ url, auth }, { timeoutMs: lookupMs, ...(request.signal ? { signal: request.signal } : {}) });
     }
   };
 }

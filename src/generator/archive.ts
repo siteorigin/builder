@@ -1,23 +1,25 @@
 /**
  * A collection's index and its category and tag archive pages (see shared/archives.ts), written as static pages inside the site's
- * own header and footer. Each lists its share of the collection's published entries, newest first, as cards (featured
- * picture, categories, title, date and author, or a record's facts, and excerpt; the boxed card the Post grid section shows, each one link to
- * its entry through its title), and links to the pages before and after it in its series,
+ * own header and footer. Each lists its share of the collection's published entries, newest first, in the ready-made
+ * layout the collection chooses (shared/archive-presets.ts): cards (featured picture, categories, title, date and
+ * author, or a record's facts, and excerpt), each one link to its entry through its title, or whole posts one after
+ * another. It links to the pages before and after it in its series,
  * in its head (`<link rel="prev">`, `<link rel="next">`) and in a labelled list of page links. Everything shown is
  * written into the page when the site is generated: until a visitor uses an index's search, filters or sorting
  * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
+import { resolveArchivePreset, type ArchiveImageShape, type ResolvedArchivePreset } from '@shared/archive-presets';
 import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, hasArchiveLayout, sameTerm } from '@shared/archives';
-import { entryRow, recordFacts } from '@shared/entry-feed';
+import { entryRow, recordFacts, type EntryRow } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
 import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
-import { collectionLanguage, translationGroup } from '@shared/languages';
+import { collectionDirection, collectionLanguage, translationGroup } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
-import type { NodeTree, ProjectState } from '@shared/types';
+import type { EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionAlternateTags, collectionFeedTag, collectionVersionsOf, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { ARTICLE_BODY_CLASS, ARTICLE_RULES, HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionAlternateTags, collectionFeedTag, collectionVersionsOf, emitArchiveLayout, js, relImport, resolveImage, resolveRichText, seoHead, type GenerateOptions } from './index';
 import { hasMarkdownMirror } from './llms';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
@@ -52,6 +54,40 @@ export function pageLinks(page: number, pages: number): Array<number | null> {
 
 const href = (route: string) => `{resolve(${js(route)})}`;
 
+/** How wide a picture is shown in each place a ready-made layout puts one, for the browser to pick its file by. */
+const SIZES = {
+  lead: '(min-width: 768px) 50vw, 100vw',
+  column: '(min-width: 48rem) 48rem, 100vw',
+  side: '(min-width: 768px) 40vw, 100vw',
+  2: '(min-width: 768px) 50vw, 100vw',
+  3: '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw',
+  4: '(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw'
+} as const;
+
+/** A heading of an entry's text, a level down: on an index the entry's title is already a heading under the page's. */
+const DEMOTED: Record<string, string> = { h2: 'h3', h3: 'h4', h4: 'h5' };
+
+/** Rich text whose links to a section (`#...`) lead to that section of the page at `route`. */
+function onPage(value: unknown, route: string): unknown {
+  if (Array.isArray(value)) return value.map((v) => onPage(v, route));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => {
+      const to = key === 'link' ? (v as { href?: unknown } | null)?.href : undefined;
+      return [key, typeof to === 'string' && to.startsWith('#') ? { ...(v as object), href: `${route}${to}` } : onPage(v, route)];
+    })
+  );
+}
+
+/**
+ * An entry's own text as an index showing whole posts draws it: its headings a level down, and a link to a section of
+ * the entry's page leading there rather than to a section of the index.
+ */
+function postBody(state: ProjectState, body: unknown, route: string): unknown[] {
+  const blocks = onPage(resolveRichText(body, { state }), route) as Array<{ type: string }>;
+  return blocks.map((block) => (Object.hasOwn(DEMOTED, block.type) ? { ...block, type: DEMOTED[block.type] } : block));
+}
+
 /**
  * One archive page: `route` must be one of the collection's archive pages in `state`. With an archive layout of the
  * collection's own, the layout shows the page's entries between its heading and its page links (see
@@ -77,57 +113,115 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // What the markup below turns out to hold, so that the page is styled for that and nothing more: Svelte warns of
   // every selector that matches nothing, in the build of the exported project.
   const uses = new Set<ArchivePart>();
+  // The picture shapes it crops to other than the cards' own 3 by 2.
+  const shapes = new Set<ArchiveImageShape>();
 
-  const card = (entryId: string, lead: boolean, level: 'h2' | 'h3') => {
+  // The ready-made layout the collection chooses, with every option it uses settled.
+  const preset = resolveArchivePreset(collection.settings);
+  const rtl = collectionDirection(state, collection.settings) === 'rtl';
+  const entryRouteOf = (entryId: string) => `${collection.settings.route}${collection.entries[entryId].slug}/`;
+  // A layout other than Featured first shows its first post at the top of the first page, so its picture loads at once.
+  const eagerFirst = preset.layout !== 'featured' && here.page === 1;
+
+  // What a post's card and its whole text share: its categories, and its date and author or its facts.
+  const categories = (entry: EntryDoc) => {
+    const ids = preset.show.categories && Array.isArray(entry.terms?.categories) ? entry.terms.categories.filter((t) => terms.has(t)) : [];
+    if (!ids.length) return [];
+    uses.add('category');
+    const labels = ids.map((t) => {
+      const label = `{${js(terms.get(t))}}`;
+      const to = archives.get(t);
+      if (!to || to === route) return `<span>${label}</span>`;
+      uses.add('categoryLink');
+      return `<a href=${href(to)}>${label}</a>`;
+    });
+    return [`\t\t\t\t<p class="so-archive__category">${labels.join(', ')}</p>`];
+  };
+  const details = (entry: EntryDoc, row: EntryRow) => {
+    const meta = records ? [] : [preset.show.date && row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '', preset.show.author && row.byline ? `<span>{${js(row.byline)}}</span>` : ''].filter(Boolean);
+    if (meta.length) uses.add('meta');
+    const facts = records ? recordFacts(state, collection, entry) : [];
+    if (facts.length) uses.add('facts');
+    return [
+      ...(meta.length ? [`\t\t\t\t<p class="so-archive__meta">${meta.join(' ')}</p>`] : []),
+      ...(facts.length ? [`\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`] : [])
+    ];
+  };
+
+  const card = (entryId: string, lead: boolean, index: number) => {
     const entry = collection.entries[entryId];
     const row = entryRow(state, collection, entry);
-    const image = row.image?.assetId ? resolveImage(row.image, rctx) : null;
+    const image = preset.layout !== 'text' && row.image?.assetId ? resolveImage(row.image, rctx) : null;
+    // Masonry leaves each picture its own shape.
+    const whole = preset.layout === 'masonry';
+    // The side by side layouts: the picture first, so it is on top where the two stack, and beside the text from tablets.
+    const side = !lead && !!image && (preset.layout === 'image-left' || preset.layout === 'image-right' || preset.layout === 'alternating');
+    // Whether it goes on the far side of where reading starts: left and right are the screen's, whichever way the text
+    // runs; alternating starts where reading starts.
+    const flip = side && (preset.layout === 'alternating' ? index % 2 === 1 : (preset.layout === 'image-right') !== rtl);
+    const shaped = !!image && !whole && !!preset.shape && preset.shape !== '3/2';
     uses.add('card');
     if (lead) uses.add('lead');
+    if (image) uses.add(whole ? 'photo' : 'image');
     // The lead's picture takes every card picture's rule, and one of its own.
-    if (image) uses.add('image');
     if (image && lead) uses.add('leadImage');
     // The lead sets its picture beside its text; without one, its text takes the whole width.
     if (image && lead) uses.add('split');
-    const ids = Array.isArray(entry.terms?.categories) ? entry.terms.categories.filter((t) => terms.has(t)) : [];
+    if (side) uses.add('side');
+    if (flip) uses.add('flip');
+    if (shaped) shapes.add(preset.shape!);
     const lines: string[] = [];
-    if (image) lines.push(`\t\t\t<SoImage image={${js(image)}} sizes=${js(lead ? '(min-width: 768px) 50vw, 100vw' : '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw')}${lead && here.page === 1 ? ' eager' : ''} class="so-archive__image" />`);
+    if (image) {
+      const sizes = lead ? SIZES.lead : side ? SIZES.side : preset.layout === 'standard' ? SIZES.column : SIZES[preset.columns];
+      const eager = here.page === 1 && (lead || (eagerFirst && index === 0));
+      const picture = `<SoImage image={${js(image)}} sizes=${js(sizes)}${eager ? ' eager' : ''} class="so-archive__${whole ? 'photo' : 'image'}" />`;
+      // Beside the text, a box of its own: the picture may be written as a <picture> around it.
+      lines.push(side ? `\t\t\t<div class="so-archive__media">${picture}</div>` : `\t\t\t${picture}`);
+    }
     lines.push(`\t\t\t<div class="so-archive__text">`);
-    if (ids.length) {
-      uses.add('category');
-      lines.push(
-        `\t\t\t\t<p class="so-archive__category">${ids
-          .map((t) => {
-            const label = `{${js(terms.get(t))}}`;
-            const to = archives.get(t);
-            if (!to || to === route) return `<span>${label}</span>`;
-            uses.add('categoryLink');
-            return `<a href=${href(to)}>${label}</a>`;
-          })
-          .join(', ')}</p>`
-      );
-    }
-    lines.push(`\t\t\t\t<${level} class="so-archive__title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></${level}>`);
-    const meta = records ? [] : [row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '', row.byline ? `<span>{${js(row.byline)}}</span>` : ''].filter(Boolean);
-    if (meta.length) {
-      uses.add('meta');
-      lines.push(`\t\t\t\t<p class="so-archive__meta">${meta.join(' ')}</p>`);
-    }
-    const facts = records ? recordFacts(state, collection, entry) : [];
-    if (facts.length) {
-      uses.add('facts');
-      lines.push(`\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`);
-    }
-    if (row.excerpt) {
+    lines.push(...categories(entry));
+    lines.push(`\t\t\t\t<h2 class="so-archive__title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></h2>`);
+    lines.push(...details(entry, row));
+    if (preset.show.excerpt && row.excerpt) {
       uses.add('excerpt');
       lines.push(`\t\t\t\t<p class="so-archive__excerpt">{${js(row.excerpt)}}</p>`);
     }
+    // A cue only: the title's link, which covers the card, is the post's one link and stop.
+    if (preset.show.readMore) {
+      uses.add('more');
+      lines.push(`\t\t\t\t<span class="so-archive__more" aria-hidden="true">{${js(words.archiveReadMore)}}</span>`);
+    }
     lines.push(`\t\t\t</div>`);
-    return `<article class="so-archive__card${lead ? ' so-archive__card--lead' : ''}${lead && image ? ' so-archive__card--split' : ''}">\n${lines.join('\n')}\n\t\t</article>`;
+    const classes = ['so-archive__card', lead && 'so-archive__card--lead', lead && image && 'so-archive__card--split', side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(Boolean).join(' ');
+    return `<article class="${classes}">\n${lines.join('\n')}\n\t\t</article>`;
   };
-  const entryRouteOf = (entryId: string) => `${collection.settings.route}${collection.entries[entryId].slug}/`;
 
-  // The first page of the index leads with its newest entry, shown large; every other page is a grid of cards.
+  // A whole post: its picture, categories, title, date and author, and its text. Its title links to its own page.
+  const post = (entryId: string, index: number) => {
+    const entry = collection.entries[entryId];
+    const row = entryRow(state, collection, entry);
+    const image = row.image?.assetId ? resolveImage(row.image, rctx) : null;
+    uses.add('post');
+    const lines: string[] = [];
+    if (image) {
+      uses.add('postPhoto');
+      lines.push(`\t\t\t<SoImage image={${js(image)}} sizes=${js(SIZES.column)}${eagerFirst && index === 0 ? ' eager' : ''} class="so-archive__photo" />`);
+    }
+    lines.push(`\t\t\t<div class="so-archive__text">`, ...categories(entry), `\t\t\t\t<h2 class="so-archive__post-title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></h2>`, ...details(entry, row), `\t\t\t</div>`);
+    const body = postBody(state, entry.body, entryRouteOf(entryId));
+    if (body.length) {
+      uses.add('body');
+      lines.push(`\t\t\t<SoRichText value={${js(body)}} class=${js(ARTICLE_BODY_CLASS)} />`);
+    } else if (row.excerpt) {
+      // An entry with no text yet still says what it is about.
+      uses.add('excerpt');
+      lines.push(`\t\t\t<p class="so-archive__excerpt">{${js(row.excerpt)}}</p>`);
+    }
+    return `<article class="so-archive__post">\n${lines.join('\n')}\n\t\t</article>`;
+  };
+
+  // The first page of a Featured first index leads with its newest entry, shown large; every other page, and every
+  // term's archive, is the rest of the layout.
   const ids = here.entryIds.filter((id) => Object.hasOwn(collection.entries, id));
   // Every page of the index, with something to list, gives visitors the collection's search, filters and sorting
   // when it offers them (only with a control that does something: a filter whose grouping has lost its last term
@@ -139,13 +233,32 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // Its address names the view a visitor chose, so copying it shares that view (#1895).
   const browseOpen = `<SoBrowse controls={${js(controls)}} address={so_address} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
   const layout = hasArchiveLayout(collection.settings) ? emitArchiveLayout(state, collectionId, ids, file, opts, browsing ? { matches: 'so_matches' } : undefined) : null;
-  const lead = !layout && !here.term && here.page === 1 && ids.length ? ids[0] : undefined;
+  const lead = !layout && preset.layout === 'featured' && !here.term && here.page === 1 && ids.length ? ids[0] : undefined;
   const rest = layout ? [] : lead ? ids.slice(1) : ids;
   const body: string[] = [];
-  if (lead) body.push(`\t\t${card(lead, true, 'h2')}`);
+  if (lead) body.push(`\t\t${card(lead, true, 0)}`);
   if (rest.length) {
-    uses.add('grid');
-    body.push(`\t\t<ul class="so-archive__grid">\n${rest.map((id) => `\t\t\t<li>${card(id, false, 'h2').replace(/\n/g, '\n\t')}</li>`).join('\n')}\n\t\t</ul>`);
+    // Three columns unless the layout is told otherwise, which a class of its own says.
+    const columns = preset.columns === 3 ? '' : (String(preset.columns) as '2' | '4');
+    let list: string;
+    if (preset.layout === 'grid' || preset.layout === 'featured') {
+      uses.add('grid');
+      if (columns) uses.add(`grid${columns}`);
+      list = `so-archive__grid${columns ? ` so-archive__grid--${columns}` : ''}`;
+    } else if (preset.layout === 'masonry') {
+      uses.add('masonry');
+      if (columns) uses.add(`masonry${columns}`);
+      list = `so-archive__masonry${columns ? ` so-archive__masonry--${columns}` : ''}`;
+    } else {
+      uses.add('list');
+      if (rest.length > 1) uses.add('divide');
+      // One column of a reading width, unless the picture sits beside the text.
+      const narrow = preset.layout === 'standard' || preset.layout === 'text' || preset.layout === 'full';
+      if (narrow) uses.add('narrow');
+      list = `so-archive__list${narrow ? ' so-archive__list--narrow' : ''}`;
+    }
+    const item = (id: string, i: number) => (preset.layout === 'full' ? post(id, i) : card(id, false, i));
+    body.push(`\t\t<ul class="${list}">\n${rest.map((id, i) => `\t\t\t<li>${item(id, i).replace(/\n/g, '\n\t')}</li>`).join('\n')}\n\t\t</ul>`);
   }
   if (!ids.length && !layout) {
     uses.add('empty');
@@ -174,11 +287,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // With the ready-made cards, the cards that match take the place of the page's own.
   if (browsing && !layout) {
-    for (const part of ['grid', 'card', 'image', 'category', 'categoryLink', 'excerpt'] as const) uses.add(part);
-    // A browse index's records have no date or author, and an article has no facts.
-    uses.add(records ? 'facts' : 'meta');
+    // Results carry no post body: Full post takes Standard's own options there, not its own.
+    const stored = collection.settings.archivePreset as object | undefined;
+    const resultPreset = preset.layout === 'full' ? resolveArchivePreset({ ...collection.settings, archivePreset: { ...stored, layout: 'standard' } }) : preset;
     const content = body.splice(0).map((b) => b.replace(/^/gm, '\t'));
-    body.push([`\t\t${browseOpen}`, browseResults(records), ...content, `\t\t</SoBrowse>`].join('\n'));
+    body.push([`\t\t${browseOpen}`, browseResults(resultPreset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n'));
   }
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
@@ -201,7 +314,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   const imports = [
     `\timport { resolve } from '$app/paths';`,
-    ...(uses.has('image') ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`] : []),
+    ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`] : []),
+    ...(uses.has('body') ? [`\timport SoRichText from ${js(relImport(file, `${RUNTIME_DIR}/RichText.svelte`))};`] : []),
     ...(browsing
       ? [`\timport SoBrowse from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`))};`, `\timport { browseAddress } from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`))};`]
       : [])
@@ -232,7 +346,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       ? designedBrowse(browseOpen, section(`${header}\n\t\t{@render so_bar()}`), layout.markup, body.length ? section(body.join('\n')) : '', section(`\t\t<div class="so-browse__more-row">{@render so_more()}</div>`).replace('<section class="so-archive">', '<section class="so-archive so-browse__more-band">'))
       : [section(header), layout.markup, body.length ? section(body.join('\n')) : ''].filter(Boolean).join('\n')
     : section(`${header}\n${body.join('\n')}`);
-  return HEADER_NOTE(`siteorigin/collections/${collectionId}/collection.json`) + `<script>\n${script}\n</script>\n\n<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n` + `${sections}\n\n${archiveStyle(uses)}`;
+  return HEADER_NOTE(`siteorigin/collections/${collectionId}/collection.json`) + `<script>\n${script}\n</script>\n\n<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n` + `${sections}\n\n${archiveStyle(uses, shapes)}`;
 }
 
 /**
@@ -260,36 +374,81 @@ function designedBrowse(open: string, top: string, markup: string, pages: string
 }
 
 /**
- * The snippet an index's browse component lists the entries that match with: the grid of ready-made cards, each card
- * written from the entry's row in the collection's browse index (see generator/collection-browse.ts) as the page's own
- * cards are written from the entry.
+ * The snippet an index's browse component lists the entries that match with: each entry drawn in the collection's
+ * ready-made layout with its shared options, written from the entry's row in the collection's browse index (see
+ * generator/collection-browse.ts) as the page's own cards are written from the entry. A result carries no post body, so
+ * Full post draws as Standard, and Featured first as its grid (there is no lead among results). Every part it uses is
+ * added to `uses`, and every picture shape to `shapes`, so the page's styles cover it.
  */
-function browseResults(records: boolean): string {
-  return [
-    `\t\t\t{#snippet results(entries)}`,
-    `\t\t\t\t<ul class="so-archive__grid">`,
-    `\t\t\t\t\t{#each entries as entry (entry.id)}`,
-    `\t\t\t\t\t\t<li>`,
-    `\t\t\t\t\t\t\t<article class="so-archive__card">`,
-    `\t\t\t\t\t\t\t\t{#if entry.image}<SoImage image={entry.image} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" class="so-archive__image" />{/if}`,
-    `\t\t\t\t\t\t\t\t<div class="so-archive__text">`,
-    `\t\t\t\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, i (i)}{#if i}, {/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`,
-    records
-      ? `\t\t\t\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, i (i)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`
-      : `\t\t\t\t\t\t\t\t\t{#if entry.date || entry.byline}<p class="so-archive__meta">{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}{#if entry.date && entry.byline}{' '}{/if}{#if entry.byline}<span>{entry.byline}</span>{/if}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t\t{#if entry.excerpt}<p class="so-archive__excerpt">{entry.excerpt}</p>{/if}`,
-    `\t\t\t\t\t\t\t\t</div>`,
-    `\t\t\t\t\t\t\t</article>`,
-    `\t\t\t\t\t\t</li>`,
-    `\t\t\t\t\t{/each}`,
-    `\t\t\t\t</ul>`,
-    `\t\t\t{/snippet}`
-  ].join('\n');
+function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: string }, records: boolean, rtl: boolean, uses: Set<ArchivePart>, shapes: Set<ArchiveImageShape>): string {
+  const layout = preset.layout === 'full' ? 'standard' : preset.layout;
+  const columns = preset.columns === 3 ? '' : (String(preset.columns) as '2' | '4');
+  let list: string;
+  if (layout === 'grid' || layout === 'featured') {
+    uses.add('grid');
+    if (columns) uses.add(`grid${columns}`);
+    list = `so-archive__grid${columns ? ` so-archive__grid--${columns}` : ''}`;
+  } else if (layout === 'masonry') {
+    uses.add('masonry');
+    if (columns) uses.add(`masonry${columns}`);
+    list = `so-archive__masonry${columns ? ` so-archive__masonry--${columns}` : ''}`;
+  } else {
+    uses.add('list');
+    uses.add('divide');
+    const narrow = layout === 'standard' || layout === 'text';
+    if (narrow) uses.add('narrow');
+    list = `so-archive__list${narrow ? ' so-archive__list--narrow' : ''}`;
+  }
+  const pictured = layout !== 'text';
+  const whole = layout === 'masonry';
+  const side = layout === 'image-left' || layout === 'image-right' || layout === 'alternating';
+  const shaped = pictured && !whole && !!preset.shape && preset.shape !== '3/2';
+  uses.add('card');
+  if (pictured) uses.add(whole ? 'photo' : 'image');
+  if (side) uses.add('side');
+  // The side the picture goes on: the screen's own for left and right; alternating starts where reading starts.
+  const flip = !side ? '' : layout === 'alternating' ? 'i % 2 === 1' : (layout === 'image-right') !== rtl ? 'true' : '';
+  if (flip) uses.add('flip');
+  if (shaped) shapes.add(preset.shape!);
+  const sizes = side ? SIZES.side : layout === 'standard' ? SIZES.column : SIZES[preset.columns];
+  const picture = `<SoImage image={entry.image} sizes=${js(sizes)} class="so-archive__${whole ? 'photo' : 'image'}" />`;
+  // A card without a picture has none of the picture's classes.
+  const withPicture = [side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(Boolean) as string[];
+  const classes = withPicture.map((c) => (c === 'so-archive__card--flip' && flip !== 'true' ? `{entry.image && ${flip} ? ' ${c}' : ''}` : `{entry.image ? ' ${c}' : ''}`));
+  const dynamic = `class="so-archive__card${classes.join('')}"`;
+  const lines = [`{#snippet results(entries)}`, `\t<ul class="${list}">`, `\t\t{#each entries as entry, i (entry.id)}`, `\t\t\t<li>`, `\t\t\t\t<article ${dynamic}>`];
+  if (pictured) lines.push(side ? `\t\t\t\t\t{#if entry.image}<div class="so-archive__media">${picture}</div>{/if}` : `\t\t\t\t\t{#if entry.image}${picture}{/if}`);
+  lines.push(`\t\t\t\t\t<div class="so-archive__text">`);
+  if (preset.show.categories) {
+    uses.add('category');
+    uses.add('categoryLink');
+    lines.push(`\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}{', '}{/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`);
+  }
+  lines.push(`\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`);
+  if (records) {
+    uses.add('facts');
+    lines.push(`\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`);
+  } else if (preset.show.date || preset.show.author) {
+    uses.add('meta');
+    const date = preset.show.date ? `{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}` : '';
+    const byline = preset.show.author ? `{#if entry.byline}<span>{entry.byline}</span>{/if}` : '';
+    const gap = preset.show.date && preset.show.author ? `{#if entry.date && entry.byline}{' '}{/if}` : '';
+    lines.push(`\t\t\t\t\t\t{#if ${[preset.show.date && 'entry.date', preset.show.author && 'entry.byline'].filter(Boolean).join(' || ')}}<p class="so-archive__meta">${date}${gap}${byline}</p>{/if}`);
+  }
+  if (preset.show.excerpt) {
+    uses.add('excerpt');
+    lines.push(`\t\t\t\t\t\t{#if entry.excerpt}<p class="so-archive__excerpt">{entry.excerpt}</p>{/if}`);
+  }
+  if (preset.show.readMore) {
+    uses.add('more');
+    lines.push(`\t\t\t\t\t\t<span class="so-archive__more" aria-hidden="true">{${js(words.archiveReadMore)}}</span>`);
+  }
+  lines.push(`\t\t\t\t\t</div>`, `\t\t\t\t</article>`, `\t\t\t</li>`, `\t\t{/each}`, `\t</ul>`, `{/snippet}`);
+  return lines.map((l) => `\t\t\t${l}`).join('\n');
 }
 
 /** The parts of an archive page that not every one has, each with rules of its own. */
-type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'browseCount' | 'empty' | 'grid' | 'card' | 'lead' | 'split' | 'image' | 'leadImage' | 'category' | 'categoryLink' | 'meta' | 'facts' | 'excerpt' | 'pages' | 'gap';
+type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'browseCount' | 'empty' | 'grid' | 'grid2' | 'grid4' | 'masonry' | 'masonry2' | 'masonry4' | 'list' | 'divide' | 'narrow' | 'card' | 'lead' | 'split' | 'side' | 'flip' | 'image' | 'leadImage' | 'photo' | 'post' | 'postPhoto' | 'body' | 'category' | 'categoryLink' | 'meta' | 'facts' | 'excerpt' | 'more' | 'pages' | 'gap';
 
 /** A style rule: its selectors, each with the part it matches (none: every page has it), its declarations, and its media query if it has one. */
 type ArchiveRule = [selectors: Array<[selector: string, part?: ArchivePart]>, declarations: string, media?: string];
@@ -401,6 +560,42 @@ list-style: none;`
   ],
   [[['.so-archive__grid', 'grid']], `grid-template-columns: repeat(2, minmax(0, 1fr));`, '(min-width: 768px)'],
   [[['.so-archive__grid', 'grid']], `grid-template-columns: repeat(3, minmax(0, 1fr));`, '(min-width: 1024px)'],
+  [[['.so-archive__grid--2', 'grid2']], `grid-template-columns: repeat(2, minmax(0, 1fr));`, '(min-width: 1024px)'],
+  [[['.so-archive__grid--4', 'grid4']], `grid-template-columns: repeat(4, minmax(0, 1fr));`, '(min-width: 1280px)'],
+  [
+    // Columns of cards of their own heights, filled down one column and then the next.
+    [['.so-archive__masonry', 'masonry']],
+    `column-count: 1;
+column-gap: var(--so-space-xl, 2rem);
+margin: 0;
+padding: 0;
+list-style: none;`
+  ],
+  [[['.so-archive__masonry', 'masonry']], `column-count: 2;`, '(min-width: 768px)'],
+  [[['.so-archive__masonry', 'masonry']], `column-count: 3;`, '(min-width: 1024px)'],
+  [[['.so-archive__masonry--2', 'masonry2']], `column-count: 2;`, '(min-width: 1024px)'],
+  [[['.so-archive__masonry--4', 'masonry4']], `column-count: 4;`, '(min-width: 1280px)'],
+  [
+    [['.so-archive__masonry > li', 'masonry']],
+    `break-inside: avoid;
+margin-block-end: var(--so-space-xl, 2rem);`
+  ],
+  [
+    [['.so-archive__list', 'list']],
+    `display: flex;
+flex-direction: column;
+gap: var(--so-space-xl, 2rem);
+margin: 0;
+padding: 0;
+list-style: none;`
+  ],
+  [[['.so-archive__list--narrow', 'narrow']], `max-inline-size: 48rem;`],
+  [
+    // A rule between one post and the next, so a post without a picture is plainly its own.
+    [['.so-archive__list > li + li', 'divide']],
+    `padding-block-start: var(--so-space-xl, 2rem);
+border-block-start: var(--so-border-default, 1px solid currentColor);`
+  ],
   [
     [['.so-archive__card', 'card']],
     `position: relative;
@@ -414,6 +609,12 @@ gap: var(--so-space-sm, 0.75rem);`
     [['.so-archive__grid .so-archive__card', 'grid']],
     `height: 100%;
 padding: var(--so-space-md, 1rem);
+border: var(--so-border-default, 1px solid currentColor);
+border-radius: var(--so-radius-lg, 10px);`
+  ],
+  [
+    [['.so-archive__masonry .so-archive__card', 'masonry']],
+    `padding: var(--so-space-md, 1rem);
 border: var(--so-border-default, 1px solid currentColor);
 border-radius: var(--so-radius-lg, 10px);`
   ],
@@ -453,6 +654,13 @@ object-fit: cover;
 border-radius: var(--so-radius-md, 6px);`
   ],
   [
+    // A picture left its own shape.
+    [['.so-archive__card :global(.so-archive__photo)', 'photo'], ['.so-archive__post :global(.so-archive__photo)', 'postPhoto']],
+    `width: 100%;
+height: auto;
+border-radius: var(--so-radius-md, 6px);`
+  ],
+  [
     [['.so-archive__title', 'card']],
     `font-family: var(--so-text-h3-family, inherit);
 font-size: var(--so-text-h3-size, 1.2rem);
@@ -479,6 +687,66 @@ grid-template-columns: 1fr 1fr;
 align-items: center;
 gap: var(--so-space-xl, 2rem);`,
     '(min-width: 768px)'
+  ],
+  [
+    // The picture beside the text from tablets; below that the two stack, the picture first.
+    [['.so-archive__card--side', 'side']],
+    `display: grid;
+grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+align-items: start;
+gap: var(--so-space-xl, 2rem);`,
+    '(min-width: 768px)'
+  ],
+  [[['.so-archive__card--flip', 'flip']], `grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);`, '(min-width: 768px)'],
+  [[['.so-archive__card--flip .so-archive__media', 'flip']], `grid-area: 1 / 2;`, '(min-width: 768px)'],
+  [[['.so-archive__card--flip .so-archive__text', 'flip']], `grid-area: 1 / 1;`, '(min-width: 768px)'],
+  [
+    // A whole post: its picture, its heading and its text, one under another.
+    [['.so-archive__post', 'post']],
+    `display: flex;
+flex-direction: column;
+gap: var(--so-space-md, 1rem);`
+  ],
+  [
+    [['.so-archive__post .so-archive__text', 'post']],
+    `display: flex;
+flex-direction: column;
+gap: var(--so-space-sm, 0.75rem);`
+  ],
+  [
+    [['.so-archive__post-title', 'post']],
+    `font-family: var(--so-text-h2-family, inherit);
+font-size: var(--so-text-h2-size, 2rem);
+line-height: var(--so-text-h2-line-height, 1.2);
+font-weight: var(--so-text-h2-weight, 600);
+letter-spacing: var(--so-text-h2-tracking, normal);`
+  ],
+  [
+    [['.so-archive__post-title a', 'post']],
+    `color: inherit;
+text-decoration: none;`
+  ],
+  [
+    [['.so-archive__post-title a:hover', 'post'], ['.so-archive__post-title a:focus-visible', 'post']],
+    `text-decoration: underline;
+text-decoration-thickness: 1px;
+text-underline-offset: 0.15em;`
+  ],
+  [
+    // A heading of the text a level below an entry page's smallest (its h4 is drawn as h5 here).
+    [[':global(.so-article-body h5)', 'body']],
+    `margin-top: var(--so-space-lg, 1.5rem);
+font-family: var(--so-text-h4-family, inherit);
+font-size: var(--so-text-h4-size, 1.05rem);
+line-height: var(--so-text-h4-line-height, 1.4);
+font-weight: var(--so-text-h4-weight, 600);`
+  ],
+  [
+    [['.so-archive__more', 'more']],
+    `color: var(--so-color-brand, inherit);
+font-weight: 600;
+text-decoration: underline;
+text-underline-offset: 0.2em;`
   ],
   [
     [['.so-archive__card--lead .so-archive__title', 'lead']],
@@ -536,8 +804,12 @@ color: var(--so-color-background, #fff);`
   ]
 ];
 
-/** The style block of a page holding `uses`: each selector that matches something on it, and no other. */
-function archiveStyle(uses: ReadonlySet<ArchivePart>): string {
+/**
+ * The style block of a page holding `uses`: each selector that matches something on it, and no other. `shapes` are the
+ * picture shapes it crops to other than the cards' own, and a page showing whole posts takes an entry page's rules for
+ * their text.
+ */
+function archiveStyle(uses: ReadonlySet<ArchivePart>, shapes: ReadonlySet<ArchiveImageShape>): string {
   const indent = (text: string) => text.replace(/^/gm, '\t');
   const rules = ARCHIVE_RULES.flatMap(([selectors, declarations, media]) => {
     const matched = selectors.filter(([, part]) => !part || uses.has(part)).map(([selector]) => selector);
@@ -545,5 +817,7 @@ function archiveStyle(uses: ReadonlySet<ArchivePart>): string {
     const rule = `${matched.join(',\n')} {\n${indent(declarations)}\n}`;
     return [indent(media ? `@media ${media} {\n${indent(rule)}\n}` : rule)];
   });
-  return `<style>\n${rules.join('\n')}\n</style>\n`;
+  // After the cards' own shape, which it replaces. A page shows one collection's choice, so one shape at most.
+  for (const shape of shapes) rules.push(`\t.so-archive__card--shaped :global(.so-archive__image) {\n\t\taspect-ratio: ${shape.replace('/', ' / ')};\n\t}`);
+  return `<style>\n${rules.join('\n')}\n${uses.has('body') ? ARTICLE_RULES : ''}</style>\n`;
 }

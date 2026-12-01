@@ -1,6 +1,7 @@
 /**
- * Site styles' Site visibility section (#2135): its closed heading names the state, the switch shows the site's own
- * setting, and it says plainly that hiding the site from search engines never keeps visitors out.
+ * Site styles' Site visibility section (#2135, #2616): its closed heading names the state, Who can see the site offers
+ * Public, Coming soon and Maintenance with the holding page's text while held, the switch shows the setting of the mode
+ * the site is in, and it says plainly that hiding the site from search engines never keeps visitors out.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createElement, type FunctionComponent } from 'react';
@@ -22,9 +23,52 @@ const site = (extra: Partial<SiteDoc>) => ({ language: 'en', pageOrder: [], ...e
 const shown = (extra: Partial<SiteDoc>) => renderToStaticMarkup(createElement(SiteVisibilityFields, { site: site(extra), onChange: () => {} }));
 
 describe('Site visibility', () => {
-  it('names the state in its closed heading only while the site is hidden', () => {
+  it('names the state in its closed heading only while the site is held or hidden', () => {
     expect(siteVisibilityScope(site({}))).toBeUndefined();
     expect(siteVisibilityScope(site({ noindex: true }))).toBe('Hidden from search engines');
+    expect(siteVisibilityScope(site({ visibility: 'coming-soon' }))).toBe('Coming soon');
+    expect(siteVisibilityScope(site({ visibility: 'maintenance', noindex: true }))).toBe('Maintenance');
+  });
+
+  it('offers who can see the site, with the holding page’s title and message only while it is held', () => {
+    const radios = (html: string) => [...html.matchAll(/<button[^>]*role="radio"[^>]*aria-checked="(true|false)"[^>]*>.*?data-label="([^"]+)"/g)].map((m) => [m[2], m[1]]);
+    const open = shown({});
+    expect(open).toContain('Who can see the site');
+    expect(open).toContain('id="site-visibility-mode"');
+    expect(radios(open)).toEqual([['Public', 'true'], ['Coming soon', 'false'], ['Maintenance', 'false']]);
+    expect(open).toContain('Visitors see the whole website.');
+    expect(open).not.toContain('data-testid="site-holding-page"');
+    const held = shown({ visibility: 'maintenance', holdingPage: { title: 'Back on Monday' } });
+    expect(radios(held)).toEqual([['Public', 'false'], ['Coming soon', 'false'], ['Maintenance', 'true']]);
+    expect(held).toContain('data-testid="site-holding-page"');
+    expect(held).toMatch(/id="site-holding-title"[^>]*value="Back on Monday"|value="Back on Monday"[^>]*id="site-holding-title"/);
+    // The message left to the default shows it as its placeholder.
+    expect(held).toContain('placeholder="The site is down for maintenance. Please check back shortly."');
+    expect(held).toContain('one holding page at every address while the site is being worked on');
+  });
+
+  it('says in Maintenance whether search engines are told the site is coming back where it is delivered (#2617)', () => {
+    const note = (html: string) => html.match(/data-testid="site-maintenance-signal"[^>]*>([^<]*)</)?.[1];
+    // A static site can never send it.
+    expect(note(shown({ visibility: 'maintenance' }))).toContain('search engines get no “come back later” signal: a static site can’t answer HTTP 503');
+    // A full site sends it as a Node.js server or on Cloudflare Workers, and not on Vercel or Netlify.
+    const full = note(shown({ visibility: 'maintenance', deployTarget: 'node' }))!;
+    expect(full).toContain('Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later');
+    expect(full).toContain('Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.');
+    // Coming soon and Public say nothing of it.
+    expect(note(shown({ visibility: 'coming-soon' }))).toBeUndefined();
+    expect(note(shown({ visibility: 'coming-soon', deployTarget: 'node' }))).toBeUndefined();
+    expect(note(shown({ deployTarget: 'node' }))).toBeUndefined();
+  });
+
+  it('shows the holding modes’ own Hide from search engines while held, on unless turned off', () => {
+    const control = (html: string) => html.match(/<[^>]*id="site-noindex"[^>]*>/)![0];
+    expect(control(shown({ visibility: 'coming-soon' }))).toContain('aria-checked="true"');
+    expect(control(shown({ visibility: 'coming-soon', holdingPage: { noindex: false } }))).toContain('aria-checked="false"');
+    // Public's own setting is what shows once the site is Public again.
+    expect(control(shown({ holdingPage: { noindex: false } }))).toContain('aria-checked="false"');
+    expect(control(shown({ noindex: true, holdingPage: { noindex: false } }))).toContain('aria-checked="true"');
+    expect(shown({ visibility: 'coming-soon' })).toContain('Search engines are asked not to list the holding page.');
   });
 
   it('shows the site’s setting in its switch', () => {

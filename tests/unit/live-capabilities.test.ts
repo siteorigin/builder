@@ -130,6 +130,10 @@ const HOST_ONLY_METHODS = [
   'project.hostingSetBinding',
   'project.hostingPublish',
   'project.hostingCancel',
+  'project.hostingCheckLive',
+  // Keeping a moved project's targets (#2654).
+  'project.publishingFormer',
+  'project.publishingAdopt',
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',
@@ -140,6 +144,9 @@ const HOST_ONLY_METHODS = [
   'project.gitRemoteCheck',
   'project.gitRemotePublish',
   'project.gitRemoteCancel',
+  // Who the user publishes as (#2662): the host's own setting, for every project.
+  'project.gitPublicationAuthor',
+  'project.gitSetPublicationAuthor',
   // The host's own API endpoints and the environment they read (#1481).
   'project.listEndpoints',
   'project.readEndpoint',

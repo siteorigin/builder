@@ -6,6 +6,7 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
+import { serviceOf } from '@engine/website-forms';
 import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
 import { findEntry, hasArchivePages } from '@shared/collections';
@@ -238,6 +239,11 @@ export function formDestinationField(state: ProjectState, dest: FormDestination)
     const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
     return schema ? { prop, label: schema.label } : null;
   }
+  // Its choice of service, for one whose service can't work where the site is published (website-forms.ts).
+  if (dest.setting === 'service') {
+    const schema = Object.hasOwn(def.properties, 'provider') ? def.properties.provider : undefined;
+    return schema ? { prop: 'provider', label: schema.label } : null;
+  }
   const prop = dest.setting === 'formName' ? 'formName' : 'fields';
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (!schema) return null;
@@ -257,7 +263,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { notFound: 'Go to Not-found page', name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', noindex: 'Go to Site visibility', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
+      return { notFound: 'Go to Not-found page', name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', noindex: 'Go to Site visibility', visibility: 'Go to Site visibility', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
     case 'siteSection':
       return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
     case 'pageSeo':
@@ -312,6 +318,14 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     const clashes = netlifyFormClashes(publishedState(state));
     if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId))) return 'open';
     return clashes.some((c) => note.message.includes(`“${c.name}”`)) ? null : 'fixed';
+  }
+  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
+  // A form whose service can't work where the site is published (hostFormNotes): open while it still sends to Netlify
+  // Forms, the one service that works on Netlify alone, or while the service chosen instead isn't connected yet.
+  if (dest.setting === 'service') {
+    const node = shown.tree.nodes[nodeId];
+    const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    return unsent || (def && serviceOf({ def, props: node.kind === 'instance' ? node.props : {} }) === 'netlify') ? 'open' : 'fixed';
   }
   return forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
 }

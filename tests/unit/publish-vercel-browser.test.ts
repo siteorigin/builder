@@ -60,13 +60,13 @@ const BRIDGE = `
     { id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }
   ];
   window.__done = [];
-  const connections = () => ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
+  const connections = () => ['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static'], env: false, domains: false } } } }));
   let bindings = 0;
   const calls = {
     hostingStatus: () => answer('status', [], () => ({ ok: true, connections: connections() })),
     hostingBinding: async () => ({ ok: true, binding: window.__binding }),
-    hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), { ok: true, connection: connections()[0], accounts: window.__accounts })),
-    hostingDisconnect: (...a) => answer('disconnect', a, () => (window.__connected = window.__connected.filter((p) => p !== a[0]), { ok: true, connection: connections()[0], accounts: [] })),
+    hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), accounts: window.__accounts })),
+    hostingDisconnect: (...a) => answer('disconnect', a, () => (window.__connected = window.__connected.filter((p) => p !== a[0]), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), accounts: [] })),
     hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', accounts: window.__accounts, sites: window.__sites }),
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
@@ -113,7 +113,8 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup = '') => {
+  /** `choose`: show Vercel by its radio; false leaves the host the dialog shows by itself. */
+  const open = async (setup = '', choose = true) => {
     page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -124,9 +125,14 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
-    await card().waitFor();
+    await (choose ? showVercel() : card().waitFor());
   };
   const card = () => page.getByTestId('vercel-host');
+  /** Vercel shows by itself only where the project publishes there, or it is the first host connected: chosen here. */
+  const showVercel = async () => {
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
+    await card().waitFor();
+  };
   const account = () => page.getByTestId('vercel-account').innerText();
   const button = (name: string) => card().getByRole('button', { name, exact: true });
   const calls = (name: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${name}').map((c) => c.slice(1))`);
@@ -279,6 +285,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await card().getByLabel('Access token').fill(TOKEN);
     await button('Connect').click();
     await page.evaluate('window.__reopen()');
+    await showVercel();
     await expect.poll(account).toBe('Not connected.');
     // No second token is sent while the first is still being checked.
     await expect.poll(() => button('Connect').getAttribute('aria-disabled')).toBe('true');
@@ -360,8 +367,8 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await publish().getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('keeps Vercel shown once disconnected, though another host is connected', async () => {
-    await open("window.__connected = ['vercel', 'netlify'];");
+  it('keeps Vercel shown once disconnected, though shown only for being connected', async () => {
+    await open(CONNECTED, false);
     await button('Disconnect').click();
     await expect.poll(account).toBe('Not connected.');
     expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('vercel');

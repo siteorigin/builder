@@ -339,6 +339,8 @@ export interface DeployBuiltOptions {
    * failure stops it before anything is sent.
    */
   uploadToken?(): Promise<{ ok: true; token: string; secrets: readonly string[] } | HostingFailure>;
+  /** Handed to the adapter (DeployRequest.beforeLive): asked just before the request that can put the deployment live. */
+  beforeLive?(): Promise<void>;
 }
 
 /**
@@ -346,7 +348,7 @@ export interface DeployBuiltOptions {
  * Never throws: whatever stops it is a failure the author is told, with no secret in it. The `finalize` stage is the
  * caller's to say, as it records what the provider confirmed.
  */
-export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { mayBeLive?: true })> {
+export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { deployId?: string; mayBeLive?: true })> {
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
@@ -396,6 +398,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     accountId: opts.accountId,
     siteId: opts.siteId,
     signal: opts.signal,
+    ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }
@@ -405,8 +408,9 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   } catch (e) {
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
-      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
-      return { ok: false, code: e.code, message: redact(e.message) };
+      // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
+      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
+      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };

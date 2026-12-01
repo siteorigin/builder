@@ -22,8 +22,10 @@
  *    gone from the site is gone from the new version;
  * 4. the Worker's modules are sent with that token, the `nodejs_compat` flag and the compatibility date, in one
  *    request that makes the new version and deploys it at once: there is never a version uploaded and left undeployed;
- * 5. its deployments are followed until the new version takes all the traffic, and only then is its workers.dev route
- *    turned on, if it was off: a publish that fails or is called off never opens an address the author had closed.
+ * 5. its deployments are followed until the new version takes all the traffic, and only then is its address chosen:
+ *    a Worker with a custom domain of its own (cloudflare-worker-domains.ts, #2647) is served there, with workers.dev
+ *    left as the author has it; one without, at workers.dev, turned on if it was off. A publish that fails or is
+ *    called off never opens an address the author had closed.
  *
  * The Worker's secrets are kept across a deployment (`keep_bindings`), and set one at a time with Cloudflare's own
  * secrets API, which deploys the live version again with the new value: a failed or cancelled deployment leaves the
@@ -35,11 +37,12 @@
  */
 import { posix } from 'node:path';
 import { parse as parseModule } from 'acorn';
-import { HOSTING_CANCELLED, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingLiveDeployment, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
+import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
 import {
   assetKey,
   busy,
@@ -67,8 +70,6 @@ import {
   type CloudflareClient
 } from './cloudflare-api';
 
-/** A Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
-export const WORKER_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** An account's workers.dev subdomain: one label of the address too. */
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** The compatibility date a Worker gets when its build does not say one (the starter's adapter writes its own). */
@@ -125,17 +126,8 @@ export interface WorkerScript {
   name: string;
 }
 
-/** A Worker's name made of `name`: what Cloudflare and workers.dev accept, or '' when nothing of it is left. */
-export function workerName(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63)
-    .replace(/-+$/, '');
-}
+/** A Worker's name, and the one made of a name typed: shared with the editor, which shows it before it is made. */
+export { WORKER_NAME_RE, workerName };
 
 /** What a file served from a Worker's assets is served as: text says it is UTF-8, as wrangler sends it. */
 const assetType = (path: string): string => {
@@ -368,7 +360,7 @@ function versionIdOf(v: unknown): string | null {
 }
 
 /** The deployment taking the Worker's traffic now: the newest Cloudflare lists, with each version's share. */
-function latestDeployment(result: unknown): { id: string | null; versions: { id: string; percentage: number }[] } | null {
+function latestDeployment(result: unknown): { id: string | null; createdOn: string | null; versions: { id: string; percentage: number }[] } | null {
   const list = Array.isArray(result) ? result : isObject(result) && Array.isArray(result.deployments) ? result.deployments : null;
   if (!list) return null;
   const deployments = list.filter(isObject);
@@ -379,7 +371,7 @@ function latestDeployment(result: unknown): { id: string | null; versions: { id:
     const id = versionIdOf(v.version_id);
     return id && typeof v.percentage === 'number' ? [{ id, percentage: v.percentage }] : [];
   });
-  return { id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null, versions };
+  return { id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null, createdOn: when(latest) > -Infinity ? new Date(when(latest)).toISOString() : null, versions };
 }
 
 const jwtOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 8192 && !/\s/.test(v);
@@ -428,6 +420,7 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
   return { compatibilityDate, flags, binding, assetConfig };
 }
 
+/** `probe`: whether a custom domain answers over HTTPS, which is all Cloudflare's API cannot say of one. */
 export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   const { call, retried, accountPath, sleep, now } = api;
 
@@ -436,6 +429,15 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return `${accountPath(accountId)}/workers/scripts/${name}`;
   };
   const goneMessage = (name: string) => `Cloudflare has no Worker named ${name} in this account. It may have been deleted: choose or create another, then publish again.`;
+  const domains = cloudflareWorkerDomains(
+    api,
+    probe,
+    (target) => {
+      scriptPath(target.accountId, target.siteId);
+      return target.siteId;
+    },
+    goneMessage
+  );
 
   /** Each account's Workers, where `asked`, or null where the token may not use them (or was not asked). */
   async function scriptsByAccount(token: string, list: readonly HostingAccount[], asked: readonly boolean[], signal: AbortSignal | undefined): Promise<(WorkerScript[] | null)[]> {
@@ -496,6 +498,41 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       throw hostingErrorOf(e, 'create Cloudflare Workers', accountGone, NEEDS_WORKERS);
     }
     return siteOf(accountId, { name });
+  }
+
+  /**
+   * The deployment taking the Worker's traffic now (#2656), by the name deployServer returns for one: a rollback in
+   * Cloudflare's dashboard makes a deployment of its own, so it never reads as the last publish. Its address is the
+   * Worker's workers.dev one while that is turned on.
+   */
+  async function liveDeployment(token: string, accountId: string, name: string, signal?: AbortSignal): Promise<HostingLiveDeployment | null> {
+    const path = scriptPath(accountId, name);
+    let latest: ReturnType<typeof latestDeployment>;
+    let listed: unknown;
+    try {
+      listed = (await retried<unknown>(`${path}/deployments`, { auth: token, signal })).result;
+      latest = latestDeployment(listed);
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Workers', goneMessage(name), NEEDS_WORKERS);
+    }
+    if (!latest) {
+      const list = Array.isArray(listed) ? listed : isObject(listed) && Array.isArray(listed.deployments) ? listed.deployments : null;
+      if (list && !list.length) return null;
+      throw new HostingError('failed', 'Cloudflare’s reply about the Worker could not be read. Try again.');
+    }
+    const deployId = latest.id ?? latest.versions.find((v) => v.percentage === 100)?.id ?? null;
+    if (!deployId) throw new HostingError('failed', 'Cloudflare’s reply about the Worker could not be read. Try again.');
+    // Its address, when Cloudflare says it: asked apart, so a Worker without one is still told about.
+    let url: string | null = null;
+    try {
+      const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
+      const sub = isObject(route) && route.enabled === true ? (await retried<unknown>(`${accountPath(accountId)}/workers/subdomain`, { auth: token, signal })).result : null;
+      const label = isObject(sub) ? sub.subdomain : null;
+      if (typeof label === 'string' && SUBDOMAIN_RE.test(label)) url = siteUrl(`${name}.${label}.workers.dev`);
+    } catch {
+      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+    }
+    return { deployId, deployedAt: latest.createdOn, url };
   }
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {
@@ -666,6 +703,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     );
     for (const m of modules) form.set(m.path, new Blob([new Uint8Array(m.bytes)], { type: m.type }), m.path);
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
+    // The new version goes live as it is uploaded: the Worker is still what it was (#2656).
+    await request.beforeLive?.();
 
     let version: string | null;
     try {
@@ -700,9 +739,44 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         await retried<unknown>(`${path}/subdomain`, { auth: token, method: 'POST', json: { enabled: true, previews_enabled: isObject(now) ? now.previews_enabled === true : route.previews } });
       } catch {
         // Said as a failure, whose words the author is shown: the version is live, so it is no unknown upload.
-        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.');
+        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.', { live: true });
       }
       return url;
+    };
+
+    /**
+     * The address the new version is served at, once it is live (#2647). A Worker without a custom domain is served at
+     * workers.dev, turned on if it was off, as before. One with a custom domain keeps workers.dev as the author left it,
+     * and is served at its domain: the first that answers over HTTPS, the shortest first; with none answering yet (its
+     * certificate still being issued), at workers.dev when that is on, otherwise at the domain it will be served at.
+     * Only when Cloudflare could not list the domains, and workers.dev is off, is no address known: the version is live,
+     * and that is said as a failure in its own words.
+     */
+    const addressOf = async (): Promise<string> => {
+      let own: WorkerDomain[] | null;
+      try {
+        own = (await domains.production(token, request.accountId, name)).filter((d) => d.enabled);
+      } catch {
+        own = null;
+      }
+      if (own && !own.length) return routeOn();
+      if (own) {
+        const answers = await Promise.all(own.map((d) => domains.serves(d.hostname)));
+        const live = siteUrl(own.find((_, i) => answers[i])?.hostname);
+        if (live) return live;
+      }
+      let on = route.enabled;
+      try {
+        // Read again, as the author has it now.
+        const r = (await retried<unknown>(`${path}/subdomain`, { auth: token })).result;
+        if (isObject(r) && typeof r.enabled === 'boolean') on = r.enabled;
+      } catch {
+        /* as it was read before the publish */
+      }
+      if (on) return url;
+      const preferred = siteUrl(own?.[0]?.hostname);
+      if (preferred) return preferred;
+      throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.', { live: true });
     };
 
     // 5. Followed until the new version takes all the Worker's traffic.
@@ -728,7 +802,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         if (e instanceof CloudflareRefused && e.retryAfterMs !== null) wait = Math.max(POLL_MS, e.retryAfterMs);
       }
     }
-    return { deployId: confirmed, url: await routeOn() };
+    return { deployId: confirmed, url: await addressOf() };
   }
 
   /** A failure reading or setting a secret, told without anything Cloudflare said: its words could hold the value. */
@@ -743,7 +817,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the value landed.
     if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it set ${name}, so the Worker may or may not have the new value.`);
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
-      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`);
+      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`, { remedy: setting });
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
     if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? 'set the Worker’s secrets' : 'read the Worker’s secrets'));
     if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
@@ -825,5 +899,5 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker };
+  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
 }

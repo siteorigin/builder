@@ -46,7 +46,7 @@ function setup() {
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop-static', subdomain: 'bookshop-static.pages.dev' }]);
   cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep });
+  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep, probe: cf.probe });
   return { cf, adapter, time };
 }
 
@@ -136,7 +136,7 @@ const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build()
 };
 
 /** What `p` rejects with, as the author would be told it (and as it would be written anywhere). */
-async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; serialized: string }> {
+async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; remedy: boolean; serialized: string }> {
   const e = await p.then(
     () => {
       throw new Error('expected a failure');
@@ -145,7 +145,7 @@ async function failure(p: Promise<unknown>): Promise<{ code: string; message: st
   );
   expect(e).toBeInstanceOf(HostingError);
   const h = e as HostingError;
-  return { code: h.code, message: h.message, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
+  return { code: h.code, message: h.message, remedy: h.remedy, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
 }
 
 const dirs: string[] = [];
@@ -169,6 +169,11 @@ describe('Cloudflare Workers', () => {
     cf.requests.splice(0);
     const listed = await adapter.listSites(TOKEN);
     expect(listed.accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER]);
+    // Each account says the kind the token may not use there, so the editor names the permission to add (#2530).
+    expect(listed.accounts.map((a) => [a.id, a.denied])).toEqual([
+      [ACCOUNT, ['worker']],
+      [OTHER, ['pages']]
+    ]);
     expect(listed.sites).toEqual([
       { id: 'bookshop-static', name: 'bookshop-static', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-static.pages.dev/' },
       { id: 'agency-api', name: 'agency-api', accountId: OTHER, kind: 'worker', url: null }
@@ -179,6 +184,8 @@ describe('Cloudflare Workers', () => {
   it('are listed with the Pages projects of the same account, a name workers.dev cannot serve left out', async () => {
     const { cf, adapter } = setup();
     const worker = () => ({ versions: [], deployments: [], route: { enabled: false, previews_enabled: false }, secrets: new Map<string, string>() });
+    // No Worker yet is no refusal: the account says nothing is denied there.
+    expect((await adapter.listSites(TOKEN)).accounts.map((a) => a.denied)).toEqual([undefined]);
     cf.workers.set(ACCOUNT, new Map([['bookshop', worker()], ['bookshop_old', worker()], ['api', worker()]]));
     expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.kind}:${s.id}`)).toEqual(['pages:bookshop-static', 'worker:api', 'worker:bookshop']);
   });
@@ -290,6 +297,8 @@ describe('publishing a full site to a Worker', () => {
       'POST /workers/assets/upload?base64=true',
       'PUT /workers/scripts/bookshop',
       'GET /workers/scripts/bookshop/deployments',
+      // The Worker has no domain of its own, so it is served at workers.dev.
+      'GET /workers/domains?service=bookshop',
       // workers.dev is turned on only once the new version is live, as its setting is then.
       'GET /workers/scripts/bookshop/subdomain',
       'POST /workers/scripts/bookshop/subdomain'
@@ -463,6 +472,31 @@ describe('publishing a full site to a Worker', () => {
   });
 });
 
+describe('what a Worker serves (#2656)', () => {
+  const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+
+  it('names the deployment taking its traffic, by the ID a publish returns, and a rollback as a deployment of its own', async () => {
+    const { cf, adapter } = await withWorker();
+    // Made with a placeholder: live, at no address yet.
+    const placeholder = await adapter.liveDeployment(TOKEN, target);
+    expect(placeholder).toMatchObject({ deployId: expect.any(String), url: null });
+    const outcome = await deploy(adapter).run;
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: expect.any(String), url: outcome.url });
+    // A rollback at Cloudflare: an earlier version, in a new deployment.
+    const worker = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    worker.deployments.unshift({ id: 'rollback-1', created_on: '2099-01-01T00:00:00.000Z', source: 'dash', strategy: 'percentage', versions: [{ version_id: worker.versions[0].id, percentage: 100 }] });
+    expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rollback-1', deployedAt: '2099-01-01T00:00:00.000Z' });
+    expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
+  });
+
+  it('asks before the new version is uploaded whether the Worker is still what it was, and uploads none when it is not', async () => {
+    const { cf, adapter } = await withWorker();
+    const stop = new HostingError('failed', 'The Worker changed.');
+    expect(await failure(deploy(adapter, build(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The Worker changed.' });
+    expect(cf.requests.filter(isScriptPut)).toEqual([]);
+  });
+});
+
 describe('a Worker’s workers.dev address', () => {
   it('is never turned on by a publish that fails or is called off, and is turned on by one that goes live', async () => {
     const { cf, adapter } = await withWorker();
@@ -489,6 +523,122 @@ describe('a Worker’s workers.dev address', () => {
     expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address') });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
+  });
+});
+
+/** A custom domain on a Worker, as Cloudflare lists one once it is attached. */
+function attach(cf: ReturnType<typeof setup>['cf'], hostname: string, o: { service?: string; enabled?: boolean } = {}) {
+  const list = cf.workerDomains.get(ACCOUNT) ?? [];
+  cf.workerDomains.set(ACCOUNT, list);
+  list.push({ id: `dom-${list.length + 1}`, hostname, service: o.service ?? 'bookshop', environment: 'production', zone_id: 'z1', zone_name: 'example.com', cert_id: 'c1', enabled: o.enabled ?? true, previews_enabled: false });
+}
+
+const routePosts = (cf: ReturnType<typeof setup>['cf']) => cf.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/subdomain'));
+
+describe('a Worker served at its own domain (#2647)', () => {
+  it('is published to that address, with workers.dev left off as the author left it', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    attach(cf, 'example.com');
+    attach(cf, 'shop.example.com', { enabled: false });
+    attach(cf, 'other.example.com', { service: 'agency' });
+    cf.serving.add('www.example.com').add('example.com').add('shop.example.com').add('other.example.com');
+    const outcome = await deploy(adapter).run;
+    // The shortest of the Worker's own live domains; one turned off, and another Worker's, are never its address.
+    expect(outcome).toEqual({ deployId: w.deployments[0].id, url: 'https://example.com/' });
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+    expect(cf.probed.sort()).toEqual(['example.com', 'www.example.com']);
+    // Nothing of the domain's zone is read while publishing: the token needs no zone permission to publish.
+    expect(cf.requests.some((r) => r.path.startsWith('/zones'))).toBe(false);
+  });
+
+  it('is published to that address with workers.dev left on when the author has it on', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    w.route = { enabled: true, previews_enabled: true };
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route).toEqual({ enabled: true, previews_enabled: true });
+    expect(routePosts(cf)).toHaveLength(0);
+  });
+
+  it('prefers the shortest domain that serves, and never one that does not', async () => {
+    const { cf, adapter } = await withWorker();
+    attach(cf, 'aa.example.com');
+    attach(cf, 'b.example.com');
+    attach(cf, 'shop.example.com');
+    cf.serving.add('aa.example.com').add('shop.example.com');
+    // The shortest, b.example.com, does not answer yet; of those that do, the shortest.
+    expect((await deploy(adapter).run).url).toBe('https://aa.example.com/');
+    cf.serving.add('b.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://b.example.com/');
+  });
+
+  it('keeps workers.dev off while the domain’s certificate is issued, and is published to that domain', async () => {
+    for (const pending of ['not serving yet', 'no answer in time'] as const) {
+      const { cf, adapter } = await withWorker();
+      const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+      // Attached just before the first publish: the new Worker's workers.dev route is off.
+      attach(cf, 'www.example.com');
+      if (pending === 'no answer in time') cf.unanswered.add('www.example.com');
+      expect((await deploy(adapter).run).url, pending).toBe('https://www.example.com/');
+      expect(w.route.enabled, pending).toBe(false);
+      expect(routePosts(cf), pending).toHaveLength(0);
+    }
+  });
+
+  it('is published to workers.dev while the domain does not serve yet, when the author has workers.dev on as the publish ends', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    w.route = { enabled: true, previews_enabled: false };
+    expect((await deploy(adapter).run).url).toBe('https://bookshop.bookshop-team.workers.dev/');
+
+    // Turned off at Cloudflare while the publish uploads: workers.dev is not its address, and stays off.
+    cf.hook = (r) => {
+      if (r.path.endsWith('/assets-upload-session')) w.route = { enabled: false, previews_enabled: false };
+      return undefined;
+    };
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+  });
+
+  it('leaves workers.dev off when the domains cannot be listed, saying the new version is live', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    cf.hook = (r) => (r.path.includes('/workers/domains') ? refusal(400, 10000, 'Cannot list domains') : undefined);
+    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare') });
+    expect(w.route.enabled).toBe(false);
+    expect(routePosts(cf)).toHaveLength(0);
+    expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
+
+    // With workers.dev on, that is its address.
+    w.route = { enabled: true, previews_enabled: false };
+    expect((await deploy(adapter).run).url).toBe('https://bookshop.bookshop-team.workers.dev/');
+  });
+
+  it('counts a domain whose row Cloudflare sends without a readable ID as the Worker’s own', async () => {
+    const { cf, adapter } = await withWorker();
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    attach(cf, 'www.example.com');
+    cf.workerDomains.get(ACCOUNT)![0].id = 'not an id!';
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
+    expect(w.route.enabled).toBe(false);
+  });
+
+  it('still goes live at the domain when the token cannot read zones', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.zones.push({ id: 'z1', name: 'example.com', account: ACCOUNT, status: 'active', records: [] });
+    cf.zonesDenied.add(ACCOUNT);
+    attach(cf, 'www.example.com');
+    cf.serving.add('www.example.com');
+    expect((await deploy(adapter).run).url).toBe('https://www.example.com/');
   });
 });
 
@@ -664,9 +814,13 @@ describe('a Worker’s secrets', () => {
       expect(refused.serialized).not.toContain(value);
     }
 
-    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it.
-    cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? refusal(400, 10214, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
-    expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', message: expect.stringContaining('uploaded but never deployed') });
+    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it. Said as the
+    // remedy the Publish dialog shows as it is (#2526), each code once; the same refusal while listing is no write to remedy.
+    for (const code of [10214, 10215]) {
+      cf.hook = (r) => (r.path.endsWith('/secrets') ? refusal(400, code, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
+      expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('API_KEY: the Worker’s latest version was uploaded but never deployed') });
+      expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({ remedy: false });
+    }
 
     cf.hook = (r) => {
       if (r.path.endsWith('/secrets') && r.method === 'PUT') throw new TypeError('socket hang up');
@@ -683,7 +837,7 @@ describe('a Worker’s secrets', () => {
       cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? new Response('Refused', { status }) : undefined);
       expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET)), String(status)).toMatchObject({ code: 'outcome-unknown' });
     }
-    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(9);
+    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(10);
 
     cf.hook = null;
     cf.workers.get(ACCOUNT)!.delete('bookshop');
@@ -786,49 +940,66 @@ describe('calling off a full site’s publish', () => {
   });
 });
 
+/** deployBuilt's options for adapter-cloudflare's folders written into a new project, its wrangler.json beside the modules. */
+async function builtOnDisk(adapter: ReturnType<typeof setup>['adapter']): Promise<Parameters<typeof deployBuilt>[0]> {
+  const project = realpathSync(mkdtempSync(join(tmpdir(), 'so-cloudflare-worker-')));
+  dirs.push(project);
+  const root = join(project, '.svelte-kit/cloudflare');
+  const kit = '.svelte-kit/cloudflare';
+  const built = build({ wrangler: { compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], assets: { binding: 'STATIC', directory: '../client' } } });
+  mkdirSync(join(project, '.wrangler/deploy'), { recursive: true });
+  writeFileSync(join(project, '.wrangler/deploy/config.json'), JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
+  for (const [dir, files] of [['client', built.assets.files], ['worker', [...built.server.files, ...built.config.files]]] as const)
+    for (const f of files) {
+      const at = join(root, dir, f.path);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, await f.read());
+    }
+  return {
+    root: project,
+    server: {
+      within: project,
+      kind: 'worker',
+      build: {
+        provider: 'cloudflare',
+        root: project,
+        assets: { dir: `${kit}/client`, files: built.assets.files.map((f) => f.path) },
+        server: { dir: `${kit}/worker`, entries: ['index.js'], files: built.server.files.map((f) => f.path) },
+        // As #2524 hands it over: the config part is the project's own folder, with wrangler's deploy pointer beside it.
+        config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] }
+      }
+    },
+    adapter,
+    token: TOKEN,
+    accountId: ACCOUNT,
+    siteId: 'bookshop',
+    secrets: [],
+    signal: new AbortController().signal,
+    stage: () => undefined
+  };
+}
+
 describe('a full site built on disk', () => {
   it('goes from adapter-cloudflare’s folders to the Worker through deployBuilt, its wrangler.json beside the modules', async () => {
     const { cf, adapter } = await withWorker();
-    const project = realpathSync(mkdtempSync(join(tmpdir(), 'so-cloudflare-worker-')));
-    dirs.push(project);
-    const root = join(project, '.svelte-kit/cloudflare');
-    const kit = '.svelte-kit/cloudflare';
-    const built = build({ wrangler: { compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], assets: { binding: 'STATIC', directory: '../client' } } });
-    mkdirSync(join(project, '.wrangler/deploy'), { recursive: true });
-    writeFileSync(join(project, '.wrangler/deploy/config.json'), JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
-    for (const [dir, files] of [['client', built.assets.files], ['worker', [...built.server.files, ...built.config.files]]] as const)
-      for (const f of files) {
-        const at = join(root, dir, f.path);
-        mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, await f.read());
-      }
-    const result = await deployBuilt({
-      root: project,
-      server: {
-        within: project,
-        kind: 'worker',
-        build: {
-          provider: 'cloudflare',
-          root: project,
-          assets: { dir: `${kit}/client`, files: built.assets.files.map((f) => f.path) },
-          server: { dir: `${kit}/worker`, entries: ['index.js'], files: built.server.files.map((f) => f.path) },
-          // As #2524 hands it over: the config part is the project's own folder, with wrangler's deploy pointer beside it.
-          config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] }
-        }
-      },
-      adapter,
-      token: TOKEN,
-      accountId: ACCOUNT,
-      siteId: 'bookshop',
-      secrets: [],
-      signal: new AbortController().signal,
-      stage: () => undefined
-    });
+    const result = await deployBuilt(await builtOnDisk(adapter));
     expect(result).toMatchObject({ ok: true, outcome: { url: 'https://bookshop.bookshop-team.workers.dev/' } });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     const version = w.versions[w.versions.length - 1];
     expect(version.metadata).toMatchObject({ main_module: 'index.js', compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_compat'], bindings: [{ type: 'assets', name: 'STATIC' }] });
     expect(Object.keys(version.modules)).not.toContain('wrangler.json');
     expect(Object.keys(version.assets ?? {})).toContain('/venue/index.html');
+  });
+
+  it('says a failure after the new version went live as one that may be live, so the publish is not taken as never sent (#2647)', async () => {
+    const { cf, adapter } = await withWorker();
+    attach(cf, 'www.example.com');
+    cf.hook = (r) => (r.path.includes('/workers/domains') ? refusal(400, 10000, 'Cannot list domains') : undefined);
+    expect(await deployBuilt(await builtOnDisk(adapter))).toMatchObject({ ok: false, code: 'failed', mayBeLive: true });
+    // A definite refusal before anything went live is not.
+    cf.hook = (r) => (isScriptPut(r) ? refusal(400, 10027, 'Script too large') : undefined);
+    const refused = await deployBuilt(await builtOnDisk(adapter));
+    expect(refused).toMatchObject({ ok: false, code: 'failed' });
+    expect(refused).not.toHaveProperty('mayBeLive');
   });
 });

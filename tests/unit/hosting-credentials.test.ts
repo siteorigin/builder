@@ -6,7 +6,7 @@
  * access token is handed out, removed once when the host refuses it and kept when it could not answer. The target is
  * in `.siteorigin/deploy.json`, holding no token, and read as none in a copy of the folder made elsewhere.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +33,7 @@ vi.mock('../../src/main/project/fsutil', async (original) => {
 });
 
 const { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
-const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
+const { DEPLOY_STATE_FILE, readDeployBinding, readDeployBindings, writeDeployBinding, writeDeployBindings } = await import('../../src/main/hosting/binding');
 const { isPrivateFileName } = await import('../../src/main/project/private-files');
 const { snapshotPlace } = await import('../../src/main/project/snapshot-inventory');
 type HostingRenewal = import('../../src/main/hosting/credentials').HostingRenewal;
@@ -470,40 +470,63 @@ describe('the hosting credential store', () => {
 });
 
 describe('the project’s deployment target', () => {
-  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
-  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', ...over });
+  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null, replaces: null };
+  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', forms: {}, ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
-    expect(await readDeployBinding(dir, owner)).toBeNull();
-    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const };
+    expect(await readDeployBinding(dir, owner, 'static')).toBeNull();
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: null, full: null });
+    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const, forms: { '00000000000000ff': '0123456789abcdef' } };
     await writeDeployBinding(dir, owner, { ...binding, receipt });
-    expect(await readDeployBinding(dir, owner)).toEqual({ ...binding, receipt });
-    expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'))).toEqual({ ...binding, receipt, owner });
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual({ ...binding, receipt });
+    expect(await readDeployBinding(dir, owner, 'full')).toBeNull();
+    expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'))).toEqual({ owner, bindings: { static: { ...binding, receipt } } });
     // Only the fields a binding has are written.
     await writeDeployBinding(dir, owner, { ...binding, token: VERCEL } as HostingBinding);
     expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(VERCEL);
     await writeDeployBinding(dir, owner, null);
-    expect(await readDeployBinding(dir, owner)).toBeNull();
+    expect(await readDeployBinding(dir, owner, 'static')).toBeNull();
   });
 
-  it('keeps a Cloudflare Worker for a full site, and a Pages project for a static one, as targets of their own', async () => {
+  it('keeps a Cloudflare Worker for a full site and a Pages project for a static one at once, each changed alone (#2530)', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
-    const worker: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full' }) as HostingBinding['receipt'] };
+    const worker: HostingBinding = { ...binding, id: 'hb_aaaaaaaaaaaaaaaaaaaaaaaa', provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full' }) as HostingBinding['receipt'] };
     await writeDeployBinding(dir, owner, worker);
-    expect(await readDeployBinding(dir, owner)).toEqual(worker);
+    expect(await readDeployBinding(dir, owner, 'full')).toEqual(worker);
     const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static' };
     await writeDeployBinding(dir, owner, pages);
-    expect(await readDeployBinding(dir, owner)).toEqual(pages);
+    // Choosing the static site's Pages project keeps the full site's Worker, and its receipt.
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: pages, full: worker });
+    const other: HostingBinding = { ...worker, id: 'hb_bbbbbbbbbbbbbbbbbbbbbbbb', siteId: 'shop-api', siteName: 'shop-api', receipt: null };
+    await writeDeployBinding(dir, owner, other);
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: pages, full: other });
+    // A target never shares its ID with the other way's: refused, and both kept as they were.
+    await expect(writeDeployBinding(dir, owner, { ...pages, id: other.id })).rejects.toThrow(/not a deployment target/);
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: pages, full: other });
+    // A file that is not one the app writes is replaced by the target chosen.
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), '{ not json');
+    await writeDeployBinding(dir, owner, pages);
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: pages, full: null });
+    await writeDeployBindings(dir, owner, { static: null, full: null });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
+    // With the deployment the author agreed to replace as they chose it (#2656), the other way's kept as it was.
+    const replacing: HostingBinding = { ...pages, replaces: 'dpl_theirs' };
+    await writeDeployBinding(dir, owner, replacing);
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: replacing, full: null });
   });
 
   it('reads as none for another project or folder: a copy made outside the app never publishes over the original', async () => {
     const dir = temp('project');
     await writeDeployBinding(dir, { projectId: 'prj_books', dir }, binding);
-    expect(await readDeployBinding(dir, { projectId: 'prj_books', dir: join(dir, 'elsewhere') })).toBeNull();
-    expect(await readDeployBinding(dir, { projectId: 'prj_other', dir })).toBeNull();
+    expect(await readDeployBindings(dir, { projectId: 'prj_books', dir: join(dir, 'elsewhere') })).toEqual({ static: null, full: null });
+    expect(await readDeployBinding(dir, { projectId: 'prj_other', dir }, 'static')).toBeNull();
+    // Choosing one there starts afresh: nothing of the original's other target is kept for the copy.
+    const copy = { projectId: 'prj_books', dir: join(dir, 'elsewhere') };
+    await writeDeployBinding(dir, copy, { ...binding, id: 'hb_cccccccccccccccccccccccc', provider: 'cloudflare', kind: 'worker', mode: 'full' });
+    expect(await readDeployBindings(dir, copy)).toMatchObject({ static: null, full: { kind: 'worker' } });
   });
 
   it('refuses a target or receipt the app would not write, and a file that is not one', async () => {
@@ -516,6 +539,8 @@ describe('the project’s deployment target', () => {
       { ...binding, connectionId: VERCEL },
       { ...binding, provider: 'heroku' },
       { ...binding, siteName: 'two\nlines' },
+      { ...binding, replaces: '' },
+      { ...binding, replaces: 7 },
       { ...binding, receipt: receiptOf({ url: 'http://bookshop.example/' }) },
       { ...binding, receipt: receiptOf({ url: 'https://user:pass@bookshop.example/' }) },
       { ...binding, receipt: receiptOf({ revision: -1 }) },
@@ -529,17 +554,60 @@ describe('the project’s deployment target', () => {
       // A receipt of a publish to another kind of target, or the other way, is none of this target's.
       { ...binding, receipt: receiptOf({ mode: 'full' }) },
       { ...binding, receipt: receiptOf({ kind: 'pages' }) },
-      { ...binding, receipt: receiptOf({ kind: undefined }) }
+      { ...binding, receipt: receiptOf({ kind: undefined }) },
+      // Its forms' fingerprints, as the app writes them (#2657), or none at all.
+      { ...binding, receipt: receiptOf({ forms: undefined }) },
+      { ...binding, receipt: receiptOf({ forms: { '00000000000000ff': 'nope' } }) }
     ])
       await expect(writeDeployBinding(dir, owner, bad as HostingBinding)).rejects.toThrow(/not a deployment target/);
     mkdirSync(join(dir, '.siteorigin'), { recursive: true });
-    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ ...binding, owner, extra: { provider: 'x' }, siteId: '' }));
-    await expect(readDeployBinding(dir, owner)).rejects.toThrow(/could not be read/);
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: { ...binding, extra: { provider: 'x' }, siteId: '' } } }));
+    await expect(readDeployBinding(dir, owner, 'static')).rejects.toThrow(/could not be read/);
     // Edited by hand to another kind or way, or a receipt of the other way: refused as read, not only as written.
-    for (const bad of [{ ...binding, kind: 'worker', mode: 'full' }, { ...binding, mode: undefined }, { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' }, { ...binding, receipt: receiptOf({ mode: 'full' }) }]) {
-      writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ ...bad, owner }));
-      await expect(readDeployBinding(dir, owner), JSON.stringify(bad)).rejects.toThrow(/could not be read/);
+    for (const bad of [{ ...binding, kind: 'worker', mode: 'full' }, { ...binding, mode: undefined }, { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' }, { ...binding, receipt: receiptOf({ mode: 'full' }) }, { ...binding, receipt: receiptOf({ forms: { '00000000000000ff': 'nope' } }) }]) {
+      writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: bad } }));
+      await expect(readDeployBinding(dir, owner, 'static'), JSON.stringify(bad)).rejects.toThrow(/could not be read/);
     }
+    // A target kept under the other way's name, two sharing an ID, a way that is none, or the old one-target file.
+    const full = { ...binding, id: 'hb_dddddddddddddddddddddddd', provider: 'cloudflare', kind: 'worker', mode: 'full' };
+    for (const bad of [{ owner, bindings: { full: binding } }, { owner, bindings: { static: binding, full: { ...full, id: binding.id } } }, { owner, bindings: { server: full } }, { owner, bindings: [binding] }, { ...binding, owner }]) {
+      writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify(bad));
+      await expect(readDeployBindings(dir, owner), JSON.stringify(bad)).rejects.toThrow(/could not be read/);
+    }
+  });
+
+  it('reads a damaged target as damaged without losing the other way’s, which a new choice keeps', async () => {
+    const dir = temp('project');
+    const owner = { projectId: 'prj_books', dir };
+    const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static', receipt: receiptOf({ kind: 'pages' }) as HostingBinding['receipt'] };
+    const worker = { ...binding, id: 'hb_abababababababababababab', provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full', url: 'http://not-https.example/' }) };
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: pages, full: worker } }));
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual(pages);
+    await expect(readDeployBinding(dir, owner, 'full')).rejects.toThrow(/could not be read/);
+    await expect(readDeployBindings(dir, owner)).rejects.toThrow(/could not be read/);
+    // A Worker chosen again replaces the damaged one, and the Pages project and its receipt stay.
+    const fresh: HostingBinding = { ...binding, id: 'hb_cdcdcdcdcdcdcdcdcdcdcdcd', provider: 'cloudflare', kind: 'worker', mode: 'full' };
+    await writeDeployBinding(dir, owner, fresh);
+    expect(await readDeployBindings(dir, owner)).toEqual({ static: pages, full: fresh });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('stops at a file it cannot read, never replacing the other way’s target', async () => {
+    const dir = temp('project');
+    const owner = { projectId: 'prj_books', dir };
+    const worker: HostingBinding = { ...binding, id: 'hb_ffffffffffffffffffffffff', provider: 'cloudflare', kind: 'worker', mode: 'full' };
+    await writeDeployBinding(dir, owner, worker);
+    const file = join(dir, DEPLOY_STATE_FILE);
+    const before = readFileSync(file, 'utf8');
+    chmodSync(file, 0o000);
+    try {
+      await expect(readDeployBindings(dir, owner)).rejects.not.toThrow(/could not be read/);
+      // Choosing the static site's target stops too, rather than start from nothing and lose the Worker.
+      await expect(writeDeployBinding(dir, owner, binding)).rejects.toThrow();
+    } finally {
+      chmodSync(file, 0o600);
+    }
+    expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
   it('is never read or written through a link out of the project', async () => {
@@ -547,6 +615,6 @@ describe('the project’s deployment target', () => {
     const outside = temp('outside');
     symlinkSync(outside, join(dir, '.siteorigin'));
     await expect(writeDeployBinding(dir, { projectId: 'prj_books', dir }, binding)).rejects.toThrow(/outside the project/);
-    await expect(readDeployBinding(dir, { projectId: 'prj_books', dir })).rejects.toThrow(/outside the project/);
+    await expect(readDeployBinding(dir, { projectId: 'prj_books', dir }, 'static')).rejects.toThrow(/outside the project/);
   });
 });

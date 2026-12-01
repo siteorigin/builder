@@ -9,7 +9,7 @@
  * next one starts, so two never write at once. A request lost with a worker while it was moving a branch is
  * `outcome-unknown`, never retried: the branch may have moved.
  */
-import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type Oid, type PushReply, type RemoteComparison, type RemoteTarget } from './protocol';
+import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface GitWorkerHandle {
@@ -49,6 +49,8 @@ export interface GitClient {
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
   /** Where the host's branch stands against the publication's history of the project at `root` (#2289): see remote.ts. */
   compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
+  /** What the repository at a host holds, as connecting needs it to choose a branch (#2662): see remote.ts. */
+  remoteHead(target: RemoteRepository, opts?: CallOptions): Promise<RemoteHead>;
   /** Stop the worker for good (the app is quitting): every request waiting or in progress is refused. */
   stop(): void;
 }
@@ -279,6 +281,7 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
     push: (root, target, commit, secrets, call) => submit({ op: 'push', root, target, commit, secrets: [...secrets] }, call) as Promise<PushReply>,
     remoteTip: (target, call) => submit({ op: 'remoteTip', target }, call) as Promise<Oid | null>,
     compareRemote: (root, target, call) => submit({ op: 'compareRemote', root, target }, call) as Promise<RemoteComparison>,
+    remoteHead: (target, call) => submit({ op: 'remoteHead', target }, call) as Promise<RemoteHead>,
     stop() {
       if (stopped) return;
       stopped = true;

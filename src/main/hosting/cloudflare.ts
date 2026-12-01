@@ -2,7 +2,8 @@
  * Cloudflare through its API (#2494, #2529): the hosting adapter (provider.ts) that checks an API token, lists the
  * accounts it reaches with their Pages projects and Workers, and makes either. A static site goes to a Pages project
  * (below); a full site goes to a Worker with static assets, and its endpoints' variables become the Worker's secrets
- * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts).
+ * (cloudflare-workers.ts). Both share one way of asking Cloudflare (cloudflare-api.ts). Both also take the author's
+ * own domains: a Pages project's (cloudflare-domains.ts), a Worker's (cloudflare-worker-domains.ts).
  *
  * A static site is published by Direct Upload, the way `wrangler pages deploy` does it:
  *
@@ -22,9 +23,9 @@
  * The token and the project's upload token go only in the Authorization header. What Cloudflare says of a failure is
  * shown to the author only with both taken out, and no request or reply is logged.
  */
-import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingLiveDeployment, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -55,6 +56,7 @@ import {
   type CallOptions,
   type CloudflareOptions
 } from './cloudflare-api';
+import { cloudflareDomains } from './cloudflare-domains';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 
 export { assetKey, CLOUDFLARE_API, CLOUDFLARE_MAX_ASSET, contentTypeOf, DEPLOY_WAIT_MS, MAX_PAGES, MAX_RETRY_AFTER_MS, POLL_MS, type CloudflareOptions } from './cloudflare-api';
@@ -145,6 +147,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!PAGES_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
     return `${accountPath(accountId)}/pages/projects/${name}`;
   };
+  const domains = cloudflareDomains(api, projectPath, opts);
+  /** The domain methods for `target`: a Worker's (cloudflare-worker-domains.ts) or a Pages project's (cloudflare-domains.ts). */
+  const domainsOf = (target: EnvTarget) => (target.kind === 'worker' ? workers : domains);
 
   /**
    * Each account's Pages projects, or null where the token may not use them. When `probe`, only the first project is
@@ -264,7 +269,12 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       ...(r.projects ?? []).filter((p) => fresh(`${r.account.id}/pages/${p.name}`)).map((p) => siteOf(r.account.id, p)),
       ...(r.scripts ?? []).filter((s) => fresh(`${r.account.id}/worker/${s.name}`)).map((s) => workers.siteOf(r.account.id, s))
     ]);
-    return { accounts: reached.map((r) => r.account), sites };
+    // The kinds the token may not use in an account it reaches, so the author is told which permission to add (#2530).
+    const accountOf = (r: (typeof reached)[number]): HostingAccount => {
+      const denied: HostingTargetKind[] = [...(r.projects ? [] : (['pages'] as const)), ...(r.scripts ? [] : (['worker'] as const))];
+      return denied.length ? { ...r.account, denied } : r.account;
+    };
+    return { accounts: reached.map(accountOf), sites };
   }
 
   async function createSite(token: string, o: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite> {
@@ -446,6 +456,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
+    // The deployment goes live as it is made: the project is still what it was (#2656).
+    await request.beforeLive?.();
 
     let deployment: PagesDeployment | null;
     try {
@@ -459,7 +471,16 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     }
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     progress(total);
+    try {
+      return await follow(token, path, project, deployment, signal);
+    } catch (e) {
+      throw withDeployment(e, deployment.id);
+    }
+  }
 
+  /** A deployment Cloudflare made, followed until it says it is live, or that it is not. */
+  async function follow(token: string, path: string, project: PagesProject, made: PagesDeployment, signal: AbortSignal): Promise<DeployOutcome> {
+    let deployment = made;
     // 5. Followed until Cloudflare says it is live, or that it is not.
     const deadline = now() + DEPLOY_WAIT_MS;
     let wait = POLL_MS;
@@ -496,19 +517,51 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return { deployId: deployment.id, url };
   }
 
+  /**
+   * The deployment a Pages project serves (#2656): its canonical deployment, which a rollback in Cloudflare's dashboard
+   * moves to the earlier one; a Worker's is its own (cloudflare-workers.ts).
+   */
+  async function liveDeployment(token: string, target: { accountId: string; kind: HostingTargetKind; siteId: string }, signal?: AbortSignal): Promise<HostingLiveDeployment | null> {
+    if (target.kind === 'worker') return workers.liveDeployment(token, target.accountId, target.siteId, signal);
+    if (target.kind !== 'pages') throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
+    const notFound = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another.';
+    let raw: unknown;
+    try {
+      raw = (await retried<unknown>(projectPath(target.accountId, target.siteId), { auth: token, signal })).result;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Pages projects', notFound);
+    }
+    const project = projectOf(raw);
+    if (!project || project.name !== target.siteId || !isObject(raw)) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+    if (raw.canonical_deployment === null || raw.canonical_deployment === undefined) return null;
+    const d = deploymentOf(raw.canonical_deployment);
+    if (!d) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+    const c = raw.canonical_deployment as Record<string, unknown>;
+    const at = [c.modified_on, c.created_on].find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined;
+    return { deployId: d.id, deployedAt: at ? new Date(at).toISOString() : null, url: siteUrl(project.subdomain) };
+  }
+
   return {
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+    // Custom domains on both: a Pages project's attached to it (cloudflare-domains.ts, #2646); a Worker's as Workers
+    // custom domains (cloudflare-worker-domains.ts, #2647).
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } },
     verifyToken,
     listSites,
     createSite,
+    liveDeployment,
     deployFiles,
     deployServer: workers.deployServer,
     readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv,
-    checkTarget
+    checkTarget,
+    // Each by the kind of target: a Worker's domains are its own, a Pages project's its own.
+    addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
+    listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
+    getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
+    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal)
   };
 }

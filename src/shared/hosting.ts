@@ -10,7 +10,8 @@ import type { ExportBrowserCheck, ExportNote } from './api';
 
 /** The hosting providers a static website can be published to directly. */
 export type HostingProviderId = 'vercel' | 'netlify' | 'cloudflare';
-export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['vercel', 'netlify', 'cloudflare'];
+/** In the order the editor lists them, the recommended one first: it is shown when the project has no host yet. */
+export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
 export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
 
 /** Each provider as the editor names it. */
@@ -18,6 +19,31 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   vercel: 'Vercel',
   netlify: 'Netlify',
   cloudflare: 'Cloudflare'
+};
+
+/** The host the editor recommends, for a static site. */
+export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
+
+/**
+ * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
+ * change, so the line is never the last word) and where a free account is made.
+ */
+export const HOSTING_FREE_PLANS: Record<HostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
+  cloudflare: {
+    line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
+    plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
+    signUpUrl: 'https://dash.cloudflare.com/sign-up'
+  },
+  netlify: {
+    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
+    plansUrl: 'https://www.netlify.com/pricing/',
+    signUpUrl: 'https://app.netlify.com/signup'
+  },
+  vercel: {
+    line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.',
+    plansUrl: 'https://vercel.com/pricing',
+    signUpUrl: 'https://vercel.com/signup'
+  }
 };
 
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
@@ -32,6 +58,21 @@ export function pagesProjectName(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 58)
+    .replace(/-+$/, '');
+}
+
+/** A Cloudflare Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
+export const WORKER_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A Worker's name made of `name`: what Cloudflare and workers.dev accept, or '' when nothing of it is left. */
+export function workerName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
     .replace(/-+$/, '');
 }
 
@@ -183,6 +224,11 @@ export function hostingDomainName(input: unknown): string | null {
 export interface HostingAccount {
   id: string;
   name: string;
+  /**
+   * The kinds of target the token may not use in this account, where the provider says (a Cloudflare token without
+   * Workers permission there): listed so the author is told which permission to add. Left out when it may use every kind.
+   */
+  denied?: HostingTargetKind[];
 }
 
 /** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */
@@ -235,7 +281,16 @@ export interface HostingReceipt {
   mode: HostingPublishMode;
   /** A full site's check at the host once it went live (#2524); a static site has none. */
   smoke?: HostingSmoke;
+  /**
+   * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
+   * place on the website (both 16 hex digits, so the file stays small however the place is named), so the next publish knows which forms are new or changed and asks for a test from them. At most
+   * HOSTING_RECEIPT_FORMS of them.
+   */
+  forms: Record<string, string>;
 }
+
+/** The most forms a receipt keeps the fingerprints of. */
+export const HOSTING_RECEIPT_FORMS = 500;
 
 /** What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint. */
 export type HostingSmokeKind = 'page' | 'not-found' | 'redirect' | 'endpoint';
@@ -286,7 +341,29 @@ export interface HostingBinding extends HostingTarget {
   /** The connection it publishes with (HOSTING_CONNECTION_ID_RE): its ID alone, never a secret. */
   connectionId: string;
   receipt: HostingReceipt | null;
+  /**
+   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
+   * not put there, or the placeholder a new target was made with. Null when nothing was live. A publish goes over it
+   * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
+   */
+  replaces: string | null;
 }
+
+/**
+ * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went
+ * live (ISO 8601, when the host says), and the public address it is served at (when it has one).
+ */
+export interface HostingLiveDeployment {
+  deployId: string;
+  deployedAt: string | null;
+  url: string | null;
+}
+
+/**
+ * A project's targets, one for each way of publishing (#2530): its static site's and its full site's, each chosen and
+ * kept on its own, so switching between them never publishes to the other's target. Null where it has none.
+ */
+export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
 export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'smoke' | 'finalize';
@@ -308,6 +385,8 @@ export type HostingErrorCode =
   | 'not-connected'
   /** The provider refused the token. */
   | 'auth-rejected'
+  /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
+  | 'untrusted-server'
   /** The project has no deployment target. */
   | 'not-bound'
   /** The site, account, deployment or domain is not at the provider. */
@@ -345,9 +424,54 @@ export type HostingConnectResult = { ok: true; connection: HostingConnection; ac
 /** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
 export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
-export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
+/**
+ * A target serving a deployment this project did not put there, as the author is asked about it (#2656):
+ * `live-elsewhere` as it is chosen, `live-changed` as it is published to, changed at the host since the last publish
+ * from here (another publish, a rollback in the host's dashboard). Nothing was changed; the author confirms replacing
+ * that one deployment, by its ID.
+ */
+export interface HostingLiveFailure {
+  ok: false;
+  code: 'live-elsewhere' | 'live-changed';
+  message: string;
+  /** The target's name and the deployment it serves: the author confirms replacing this deployment, by its ID. */
+  siteName: string;
+  live: HostingLiveDeployment;
+}
+
+export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure | HostingLiveFailure;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
+
+/**
+ * What Check what's live found at the open project's target (#2656): `recorded`, the publish whose upload had an
+ * unknown outcome went live, and is now the target's receipt; `unchanged`, the host still serves what it served
+ * before that upload (or the last receipt), so it can be published again; `other`, it serves a deployment from
+ * somewhere else; `none`, nothing is live there.
+ */
+export type HostingCheckLiveResult = { ok: true; status: 'recorded' | 'unchanged' | 'other' | 'none'; message: string; live: HostingLiveDeployment | null; binding: HostingBinding } | HostingFailure;
+
+/**
+ * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
+ * is a copy of it. Neither target is used until the author confirms it for this folder (adoptPublishing).
+ */
+export interface FormerPublishing {
+  /** The folder a target was chosen in is still there: this project is a copy, and the original still publishes there. */
+  copy: boolean;
+  /** The site it published to straight to a host. */
+  host: { bindingId: string; provider: HostingProviderId; siteName: string } | null;
+  /** The Git repository it published to. */
+  git: { bindingId: string; url: string; branch: string } | null;
+}
+export type FormerPublishingResult = { ok: true; former: FormerPublishing | null } | HostingFailure;
+/** The author's yes to the targets they were shown, for the opening they were shown in. */
+export interface AdoptPublishingRequest {
+  opening: string;
+  copy: boolean;
+  host: string | null;
+  git: string | null;
+}
+export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | HostingFailure;
 
 export type HostingPublishResult =
   | {
@@ -365,6 +489,8 @@ export type HostingPublishResult =
       browserCheck?: ExportBrowserCheck;
       /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
       laterEdits?: true;
+      /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
+      formTests: string[];
     }
   | {
       /**
@@ -381,8 +507,11 @@ export type HostingPublishResult =
       warnings: string[];
       notes: ExportNote[];
       laterEdits?: true;
+      formTests: string[];
     }
-  | (HostingFailure & { warnings: string[]; details?: string });
+  | (HostingFailure & { warnings: string[]; details?: string })
+  /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
+  | (HostingLiveFailure & { warnings: string[] });
 
 /**
  * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,
@@ -395,6 +524,16 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /**
+   * The deployment live at the target that the author confirmed replacing (HostingLiveFailure.live.deployId, #2656):
+   * the publish goes over that one deployment, and still stops for any other.
+   */
+  replaceLive?: string;
+}
+
+/** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */
+export interface HostingSetBindingOptions {
+  replaceLive?: string;
 }
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */

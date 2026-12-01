@@ -2730,6 +2730,20 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(titles(commit(after, await read(flat, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Contact', 'Showers', 'Sinks']);
   });
 
+  it('plans a new page named to follow none where the engine lists it, so the pages after it keep their sections (#2693)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const under = (slug: string) => `https://old.example/${slug}/`;
+    const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(51, 'Team', 'team', 50, 1, under('about/team')), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
+    // Team listed apart from About, before Contact.
+    const id = (route: string) => at(first, route)!.id;
+    const apart = applyOperations(first, [{ type: 'page.reorder', pageIds: [first.site.homePageId, id('/about/team/'), id('/contact/'), id('/about/')] }]).state;
+    expect(titles(apart)).toEqual(['Home', 'Team', 'Contact', 'About']);
+    // Alice's parent is not in the export, so she follows no page named; History is inside About.
+    const later = wxr([ordered(52, 'Alice', 'alice', 999, 1, under('about/team/alice')), ordered(53, 'History', 'history', 50, 2, under('about/history'))]);
+    const after = commit(apart, await read(later, apart)).after;
+    expect(titles(after)).toEqual(['Home', 'Team', 'Alice', 'Contact', 'About', 'History']);
+  });
+
   const front = (body = '<p>Welcome to the plumbers.</p>', extra: Record<string, string> = {}) =>
     page(10, { ...live('Welcome', 'home', 'https://old.example/'), ...extra }, body);
 

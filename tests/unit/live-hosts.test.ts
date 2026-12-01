@@ -28,14 +28,14 @@ const fast = { budgetMs: 50, attemptMs: 1000, backoffMs: [5] };
 describe('live publish check: hosts and names', () => {
   it('runs each host whose token is set and skips the rest, with an account when one is named', () => {
     const { run, skipped } = liveHosts({ SITEORIGIN_LIVE_NETLIFY_TOKEN: ' nfp_abcdefghijklmnop ', SITEORIGIN_LIVE_NETLIFY_ACCOUNT: ' acc-1 ', SITEORIGIN_LIVE_VERCEL_TOKEN: '  ', SITEORIGIN_LIVE_CLOUDFLARE_TOKEN: 'cf-token-0123456789' });
-    expect(run.map((h: { provider: string }) => h.provider)).toEqual(['netlify', 'cloudflare']);
-    expect(run[0]).toMatchObject({ token: 'nfp_abcdefghijklmnop', account: 'acc-1' });
-    expect(run[1]).toMatchObject({ token: 'cf-token-0123456789', account: null });
+    expect(run.map((h: { provider: string }) => h.provider)).toEqual(['cloudflare', 'netlify']);
+    expect(run[0]).toMatchObject({ token: 'cf-token-0123456789', account: null });
+    expect(run[1]).toMatchObject({ token: 'nfp_abcdefghijklmnop', account: 'acc-1' });
     expect(skipped.map((h: { provider: string }) => h.provider)).toEqual(['vercel']);
   });
 
   it('reads the tokens from the variables the issue and CLAUDE.md name', () => {
-    expect(LIVE_HOSTS.map((h: { tokenVar: string }) => h.tokenVar)).toEqual(['SITEORIGIN_LIVE_VERCEL_TOKEN', 'SITEORIGIN_LIVE_NETLIFY_TOKEN', 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN']);
+    expect(LIVE_HOSTS.map((h: { tokenVar: string }) => h.tokenVar)).toEqual(['SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', 'SITEORIGIN_LIVE_NETLIFY_TOKEN', 'SITEORIGIN_LIVE_VERCEL_TOKEN']);
   });
 
   it('covers every host, each with a kind of target the app takes for each way of publishing', () => {

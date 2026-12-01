@@ -325,7 +325,7 @@ describe('Cloudflare Pages projects', () => {
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } });
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');
@@ -703,6 +703,34 @@ describe('following a deployment until it is live', () => {
     cf.hook = (r) => (isCreate(r) ? refusal(400, 8000096, `${'x'.repeat(280)} ${cf.jwts.at(-1)}`) : undefined);
     const cut = await failure(deploy(adapter, website()).run);
     for (const jwt of cf.jwts) expect(cut.serialized).not.toContain(jwt.slice(0, 16));
+  });
+});
+
+describe('what a Cloudflare Pages project serves (#2656)', () => {
+  const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+
+  it('names its canonical deployment, by the ID a deployment returns, and follows a rollback', async () => {
+    const { cf, adapter } = setup();
+    expect(await adapter.liveDeployment(TOKEN, target)).toBeNull();
+    const outcome = await deploy(adapter, website()).run;
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: '2026-11-20T09:30:00.000Z', url: outcome.url });
+    cf.canonical.set('bookshop', 'rolled-back-1');
+    expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rolled-back-1' });
+    expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
+  });
+
+  it('asks before the deployment is made whether the project is still what it was, and makes none when it is not', async () => {
+    const { cf, adapter } = setup();
+    const stop = new HostingError('failed', 'The project changed.');
+    expect(await failure(deploy(adapter, website(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The project changed.' });
+    expect(cf.requests.filter(isCreate)).toEqual([]);
+  });
+
+  it('names the deployment made when its outcome is unknown', async () => {
+    const { cf, adapter } = setup();
+    cf.stages = [{ name: 'deploy', status: 'active' }];
+    const e = await deploy(adapter, website()).run.catch((err: unknown) => err);
+    expect(e).toMatchObject({ code: 'outcome-unknown', deployId: cf.deployments.at(-1)!.id });
   });
 });
 

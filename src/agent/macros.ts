@@ -21,7 +21,7 @@ import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
-import { lockedAt, lockedInside, refuseLocked } from '@engine/locks';
+import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -178,9 +178,36 @@ export interface FieldIssue {
   message: string;
 }
 
+/**
+ * A list of choices that ends a field problem ("must be one of …", "Use one of: …", "Fields: …"), long enough to be
+ * worth naming once. It runs to the end of the message, so only two whole lists that are the same are ever shared: a
+ * choice can have a full stop in it, and a token ID always has a dot.
+ */
+const CHOICE_LIST = /((?:one of:?|Use one of:|Fields:|Items:) )([^;]{60,}?)(\.?)$/;
+
+/**
+ * The problems with each list of choices written out once (#2072): a later problem with the same list names the field
+ * that has it. A batch of sections with the same wrong option on each, say, says the options once, not once per section.
+ */
+export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
+  const first = new Map<string, string>();
+  return issues.map((i) => {
+    const message = i.message.replace(CHOICE_LIST, (whole, lead: string, list: string, stop: string) => {
+      const at = first.get(list);
+      if (at === undefined) {
+        first.set(list, i.field);
+        return whole;
+      }
+      return `${lead}the choices listed for ${at}${stop}`;
+    });
+    return message === i.message ? i : { ...i, message };
+  });
+}
+
 /** A call refused for problems in its fields, each named by its path (in details.fields) and in the message. */
 export function fieldError(issues: FieldIssue[], note: string): ToolOutcome {
-  return toolError('VALIDATION_FAILED', `${issues.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, { details: { fields: issues } });
+  const shared = shareChoiceLists(issues);
+  return toolError('VALIDATION_FAILED', `${shared.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, { details: { fields: shared } });
 }
 
 /**
@@ -535,10 +562,12 @@ function shellLinks(state: ProjectState, shell: 'header' | 'footer', pageId: str
   return menu && { ...menu, items: (menu.node.props.links as ListItem[] | undefined) ?? (menu.schema.default as ListItem[] | undefined) ?? [] };
 }
 
-function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string, label: string): { ops: EditOperation[]; status: 'added' | 'present' | 'full' | 'unavailable' } {
+function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string, label: string): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' } {
   const menu = shellLinks(state, shell, pageId);
   if (!menu) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
+  // A menu its author locked (#2404) takes no link, however much room it has: the lock is the reason to give.
+  if (lockedAt(state.site.shell[shell], menu.node.id)) return { ops: [], status: 'locked' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
   const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId, menu) : { index: menu.items.length, sub: false };
   // A full bar still takes a link in a submenu, and the other way round (#1931).
@@ -1238,26 +1267,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   }
   const label = args.navLabel || page?.navLabel || title;
   const nav: Record<string, string> = {};
-  /** Why an operation reaches a locked node, or null. */
-  const lockRefusal = (st: ProjectState, op: EditOperation) => {
-    try {
-      refuseLocked(st, op);
-      return null;
-    } catch (e) {
-      return (e as Error).message;
-    }
-  };
   /** The menu links this call asked for: a run limited to the page may add these to the shared menus, and no more. */
   const navigation: EditOperation[] = [];
   for (const [shell, wanted] of [['header', args.addToHeaderNav], ['footer', args.addToFooterNav]] as const) {
     if (!wanted) continue;
     const r = navOps(scratch, shell, pageId, label);
+    // A locked menu has no operations: the page is built without a link, and the result says why.
     nav[shell] = r.status;
-    // A menu its author locked (#2404) takes no link: the page is built without one, and the result says why.
-    if (r.ops.some((op) => !!lockRefusal(scratch, op))) {
-      nav[shell] = 'locked';
-      continue;
-    }
     for (const op of r.ops) {
       try {
         applyOperation(scratch, op);

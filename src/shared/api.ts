@@ -8,8 +8,8 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
-import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -752,9 +752,9 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  * layout (shown on `entryId`'s page).
  */
 export type EditorDestination =
-  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
+  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'notFound'; from?: string }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
    * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
@@ -2445,10 +2445,23 @@ export interface BuilderApi {
      * chooses it.
      */
     hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind): Promise<HostingSiteResult>;
-    /** The open project's deployment target and its last receipt, or null when it has none here. */
-    hostingBinding(): Promise<HostingBindingResult>;
-    /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
-    hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    /**
+     * The open project's deployment target for publishing the way `mode` says (left out: Site settings › Deployment's),
+     * and its last receipt, or null when it has none for that way here. A static site's and a full site's are kept apart.
+     */
+    hostingBinding(mode?: HostingPublishMode): Promise<HostingBindingResult>;
+    /**
+     * Choose the site the open project publishes to the way the target names (a static or a full site), leaving the
+     * other way's target as it is; or none for either way (null).
+     */
+    hostingSetBinding(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
+    /**
+     * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
+     * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).
+     */
+    publishingFormer(): Promise<FormerPublishingResult>;
+    /** Keep publishing to the former targets the author was shown, for the project in this folder (#2654). */
+    publishingAdopt(request: AdoptPublishingRequest): Promise<AdoptPublishingResult>;
     /**
      * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
      * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,
@@ -2458,6 +2471,11 @@ export interface BuilderApi {
     hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
+    /**
+     * What the project's target serves now (#2656), as its host says: after an upload whose outcome was unknown, that
+     * publish is recorded as the target's receipt when the host serves it, so publishing again never repeats it blindly.
+     */
+    hostingCheckLive(bindingId: string): Promise<HostingCheckLiveResult>;
     /**
      * The variables the open project's endpoints read, and whether each is set on its full site's target (`bindingId`)
      * and in its .env (#2522). Never a value.
@@ -2480,6 +2498,10 @@ export interface BuilderApi {
     gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
     /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
     gitRemoteCancel(): Promise<void>;
+    /** Who the user's publications are by (#2662): the author saved for every project, or null, and what their Git settings suggest. */
+    gitPublicationAuthor(): Promise<GitPublicationAuthorResult>;
+    /** Keep who the user's publications are by: each one prepared from now on names them as its author, the app as its committer. */
+    gitSetPublicationAuthor(author: GitPublicationAuthor): Promise<GitSetPublicationAuthorResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**

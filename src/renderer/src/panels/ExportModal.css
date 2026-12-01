@@ -317,12 +317,37 @@
   .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
   .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
   .publish-target-head > .publish-go { flex: none; }
+  /* A full site's variables on its host (#2526): each with where it is set, and setting it there. */
+  .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-env h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .publish-env-intro, .publish-env-changed { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  .publish-env-problem, .publish-env-failure { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--red); overflow-wrap: anywhere; }
+  .publish-env-problem > svg, .publish-env-failure > svg { flex: none; margin-top: 2px; }
+  .publish-env-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .publish-env-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .publish-env-row:first-child { border-top: 0; padding-top: 0; }
+  .publish-env-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .publish-env-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-env-place { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .publish-env-place.is-host > svg { color: var(--green); }
+  .publish-env-place.is-none { color: var(--red); }
+  .publish-env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-env-form { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
   .publish-hosts { display: flex; flex-direction: column; gap: 8px; }
   .publish-hosts-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .publish-hosts-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
+  /* The shown host's free plan (#2663), above its controls, and the links to its plans and to a free account. */
+  .host-plan { margin: 0 0 8px; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .host-plan > span { margin-inline-end: 6px; }
+  .host-plan-recommended { display: block; margin-bottom: 2px; font-weight: 600; color: var(--accent-text); }
+  .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+  .host-plan-link > svg { flex: none; }
+  .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
+  .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 2px; }
   /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-mode-control > .field { margin: 0; }
@@ -367,7 +392,7 @@
   .publish-netlify-row > .input, .publish-netlify-row > .select { flex: 1; min-width: 160px; }
   .publish-netlify-suffix { font-size: 12px; color: var(--text-2); }
   .publish-netlify-subhead { font-size: 12.5px; color: var(--text); }
-  .publish-netlify-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+  .publish-netlify-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
   .publish-netlify-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red); overflow-wrap: anywhere; }
   .publish-netlify-problem > svg { flex: none; margin-top: 2px; }
   .publish-netlify-missing { margin: 0; }

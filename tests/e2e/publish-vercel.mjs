@@ -20,7 +20,7 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeVercel = { held: false, token: null, created: [], deployedTo: null, release: null });
+    const host = (globalThis.__fakeVercel = { held: false, token: null, created: [], deployedTo: null, release: null, live: {} });
     const accounts = [{ id: 'user-1', name: 'ada' }, { id: 'team_harbour', name: 'Harbour Team' }];
     const sites = [{ id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }];
     hook.use('vercel', {
@@ -37,6 +37,8 @@ try {
         host.created.push({ accountId, name });
         return site;
       },
+      // What each project serves: nothing until a publish, then the last one (#2656).
+      liveDeployment: async (_token, { siteId }) => host.live[siteId] ?? null,
       // The upload is held until the test lets it finish.
       deployFiles: async (_token, { siteId, files, onProgress }) => {
         host.deployedTo = siteId;
@@ -47,6 +49,7 @@ try {
         });
         host.held = false;
         onProgress?.(files.length, files.length);
+        host.live[siteId] = { deployId: 'dpl_e2e', deployedAt: new Date().toISOString(), url: 'https://harbour-lane-live.vercel.app/' };
         return { deployId: 'dpl_e2e', url: 'https://harbour-lane-live.vercel.app' };
       }
     });
@@ -56,6 +59,7 @@ try {
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
+  await dialog.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
   const card = dialog.getByTestId('vercel-host');
   await card.waitFor();
   assert.equal(await card.locator('svg[data-host-mark="vercel"]').count(), 1, 'with its mark');

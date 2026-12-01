@@ -778,6 +778,25 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
     });
 }
 
+/**
+ * Tools made from the project as it is now that a step of the run can change, add or take away (#2072): the page tool
+ * types each component and collection the site has, the brand tool its fonts; a collection's index and terms tools
+ * come with the first collection, the source tools with a source, and the theme update tool while an update applies.
+ * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
+ * collection ID, and a run offered none of them cannot make a collection.
+ */
+const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
+
+/**
+ * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the
+ * tools that stay as they are first, in their own order, then those made from the project now, in theirs. A provider
+ * caches the first ones apart (anthropic.ts), and reads them back when a new component or font changes the rest.
+ */
+export function wireOrder(tools: ToolDefinition[]): { tools: ToolDefinition[]; stableTools: number } {
+  const stable = tools.filter((t) => !LIVE_TOOLS.has(t.name));
+  return stable.length === tools.length ? { tools, stableTools: tools.length } : { tools: [...stable, ...tools.filter((t) => LIVE_TOOLS.has(t.name))], stableTools: stable.length };
+}
+
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'replace_site_text']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_pages', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
@@ -953,6 +972,10 @@ export function asksForPagePerItem(text: string): boolean {
   return perItem.test(text) || own.test(text) || into.test(text);
 }
 
+const INDEX_LAYOUT = String.raw`(?:masonry|grid|alternating|featured[- ]first|full[- ]posts?|text[- ]only|image[- ](?:left|right))`;
+const INDEX_WORD = String.raw`(?<![-\w])index\b`;
+const INDEX_LAYOUT_ASKED = new RegExp(String.raw`\b${INDEX_LAYOUT}\b[^.?!\n]{0,40}${INDEX_WORD}|${INDEX_WORD}[^.?!\n]{0,40}\b${INDEX_LAYOUT}\b`, 'i');
+
 /**
  * Whether a request typed into the chat asks for a collection or its entries, which a small site or page run is then
  * offered the tools for: in so many words, by asking for a blog, news or announcements, or to write posts (the ready-made "posts" collection,
@@ -967,7 +990,9 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
   if (asksForPagePerItem(text)) return true;
   // A collection's index settings and terms (#1953), in a project that has one to change.
   // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
-  if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
+  if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|index (?:page )?layout|layout (?:of|for|on) (?:the |our |my )?(?:\S+ )?index|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
+  // A ready-made index layout asked for by name, of an index (#2621): "Use Masonry on the index", never a "z-index".
+  if (Object.keys(state?.collections ?? {}).length && INDEX_LAYOUT_ASKED.test(text)) return true;
   const fold = (s: string) => s.normalize('NFKC').toLowerCase();
   const words = fold(text);
   const named = (n: unknown) => {
@@ -2572,8 +2597,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'inspect_layout': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
       const resolved = pageIdFor(state, a.pageId);
-      if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport } });
       const dual = hasDarkPalette(state.tokens);
+      // No page to file it under: the card names the address asked for, in the palette asked for.
+      if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport, ...(a.scheme && dual ? { scheme: a.scheme } : {}) } });
       // Filed under the palette asked for, so a refusal never stands in for a check of the light one.
       if (a.scheme === 'dark' && !dual) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport, scheme: a.scheme } });
       a.pageId = resolved;
@@ -3007,7 +3033,7 @@ function readLayout(args: { owner?: LayoutOwner; nodeId?: string }, host: ToolHo
     // An index still shows the ready-made cards until it has a layout of its own, which the run may start.
     if (!layoutTree(host.state(), found.owner)) {
       if (args.nodeId !== undefined) return toolError('INVALID_ARGUMENT', `${sentence(found.label)} shows the ready-made cards, which have no node "${args.nodeId}": read it without nodeId.`);
-      return { ok: true, content: { revision: host.revision(), owner: found.owner, collectionId: found.owner.id, custom: false, note: `${sentence(found.label)} shows the ready-made cards, which have no sections to change. edit_collection_layout with action "start" begins its own layout in their place, which you can then change.` } };
+      return { ok: true, content: { revision: host.revision(), owner: found.owner, collectionId: found.owner.id, custom: false, note: `${sentence(found.label)} shows the ready-made cards, which have no sections to change: define_collection's archivePreset chooses how they are laid out. edit_collection_layout with action "start" begins its own layout in their place, which you can then change.` } };
     }
     if (args.nodeId === undefined) return { ok: true, content: { revision: host.revision(), ...wholeLayout(host.state(), found.owner, found.label) } };
   }
