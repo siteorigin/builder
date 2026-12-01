@@ -1,5 +1,5 @@
-import type { ChatChange, ChatChangeView, ChatCheck, SiteStylesSection } from '@shared/api';
-import { isSiteDetailsField } from '@shared/site-settings';
+import type { ChatChange, ChatChangeView, ChatCheck, SiteSettingsSection } from '@shared/api';
+import { isSiteDetailsField, siteSettingsGroupOf } from '@shared/site-settings';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
@@ -35,10 +35,10 @@ const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'rep
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
 const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
 /**
- * The section of Site styles each site field still there is edited in (see SiteStyles); Site details' fields are in Site
- * settings (#2894). The header menu order is set on the shared header, so it has none.
+ * The section of Site settings each site field other than Site details' is edited in (#2896); Site details' fields are in
+ * its Site details group (#2894). The header menu order is set on the shared header, so it has none.
  */
-const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
+const SITE_SECTIONS: Partial<Record<string, SiteSettingsSection>> = {
   visitorText: 'site-visitor-text',
   notFoundSearch: 'site-not-found',
   notFoundLinks: 'site-not-found',
@@ -316,7 +316,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   /** Site styles at a style, in the section it is edited in after the run (or before it, for one gone since). */
   const styleView = (tokenId: string, scheme?: 'light' | 'dark'): Draft['link'] =>
     view({ kind: 'siteStyles', section: styleSection(after, tokenId) ?? styleSection(before, tokenId) ?? 'tok-custom', tokenId, ...(scheme === 'dark' ? { scheme } : {}) });
-  const redirects = view({ kind: 'siteStyles', section: 'site-redirects' });
+  const redirects = view({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
   const assetName = (id: string | null | undefined) => (id ? (after.assets.assets[id]?.name ?? before.assets.assets[id]?.name ?? 'an image') : 'an image');
   const entryTitle = (cid: string, id: string) => after.collections[cid]?.entries[id]?.title ?? before.collections[cid]?.entries[id]?.title ?? id;
   /** "Posts categories": a collection's grouping, by the names they had before the change. */
@@ -702,14 +702,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Removed the ${op.part}'s own version for ${englishLanguageName(op.language)} pages`);
       case 'site.update': {
         // One entry for Site details, linked to the first of its fields that changed, and one for each section of Site
-        // styles the other fields are in, linked to it; a field with neither has its own.
+        // settings the other fields are in, linked to it; a field with neither has its own.
         const render = (d: string[]) => `Changed the site ${d.length ? joinWords(d) : 'settings'}`;
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
           if (isSiteDetailsField(f)) return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
           const section = SITE_SECTIONS[f];
-          add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteStyles', section }) : {}, SITE_FIELDS[f]);
+          add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteSettings', group: siteSettingsGroupOf(section), section }) : {}, SITE_FIELDS[f]);
         });
       }
       case 'component.create':

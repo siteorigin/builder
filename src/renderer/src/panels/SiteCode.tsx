@@ -3,8 +3,9 @@ import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
 import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
-import { DraftInput, Field, openSection, SwitchRow, type DraftProblem } from '../components/ui';
-import { openSiteStyles } from '../lib/actions';
+import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
+import type { SiteSettingsSection } from '@shared/api';
+import { revealSiteSection } from '../lib/site-settings';
 
 /** What the Integrations section's closed heading says: how many are added, and whether visitors are asked first. */
 export function integrationsScope(site: SiteDoc): string | undefined {
@@ -36,17 +37,14 @@ export function siteCodeScope(site: SiteDoc): string | undefined {
 /** A problem a code check found, as a field shows it: where first, then what. */
 const asDraftProblem = (p: CodeProblem | null): DraftProblem | null => (p ? { message: `Line ${p.line}, column ${p.column}: ${p.message}` } : null);
 
-const revealSection = (id: string) => () => {
-  openSiteStyles();
-  openSection(id, { scroll: false });
-};
+const revealSection = (id: SiteSettingsSection) => () => revealSiteSection(id);
 
 /**
  * A field of code, checked as it is typed. Code it refuses stays in the field as an unsaved draft with the reason,
  * the saved code still in use, until it is corrected or put back (Escape). Saved code a hand edit left unusable is
  * pointed out the same way, as what the website is built without.
  */
-function CodeField({ id, label, info, value: saved, check, limit, rows, placeholder, keep, section, readOnly, onCommit }: { id: string; label: string; info: ReactNode; value: unknown; check: (v: string) => CodeProblem | null; limit: number; rows: number; placeholder: string; keep: string; section: string; readOnly?: boolean; onCommit: (v: string) => unknown }) {
+function CodeField({ id, label, info, value: saved, check, limit, rows, placeholder, keep, section, readOnly, onCommit }: { id: string; label: string; info: ReactNode; value: unknown; check: (v: string) => CodeProblem | null; limit: number; rows: number; placeholder: string; keep: string; section: SiteSettingsSection; readOnly?: boolean; onCommit: (v: string) => unknown }) {
   const value = typeof saved === 'string' ? saved : '';
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [dirty, setDirty] = useState(false);

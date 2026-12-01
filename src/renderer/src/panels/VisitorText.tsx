@@ -6,7 +6,7 @@ import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
 
-/** The author's wording for one language that this panel edits: all but the not-found page's (Site styles > Not-found page). */
+/** The author's wording for one language that this panel edits: all but the not-found page's (Site settings > Not-found page). */
 const panelWording = (site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<Record<VisitorTextKey, string>> =>
   Object.fromEntries(Object.entries(ownVisitorTextFor(site, language)).filter(([key]) => !isNotFoundTextKey(key)));
 

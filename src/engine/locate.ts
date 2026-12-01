@@ -1,4 +1,5 @@
 import type { EditorDestination, LocatedDestination } from '@shared/api';
+import { SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES } from '@shared/site-settings';
 import { isBinding, type ListItem, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
 import { effectiveItem } from '@shared/page-teasers';
@@ -183,8 +184,8 @@ const imageNamed = (state: ProjectState, id: unknown) => (typeof id === 'string'
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
- * Each site setting under Site settings or Site styles: its section, the group inside it when it has one, and the control's label
- * (see SiteStyles, AgentDiscovery, CrawlerPolicy, SiteSearchFields and RedirectsManager), with the value it holds.
+ * Each site setting under Site settings: its section, the group inside it when it has one, and the control's label
+ * (see SiteDetails, AgentDiscovery, CrawlerPolicy, SiteSearchFields and RedirectsManager), with the value it holds.
  */
 function siteSetting(state: ProjectState, field: SiteField): { path: string[]; value: unknown } {
   const site = state.site;
@@ -271,15 +272,16 @@ const clipped = (v: string) => {
 
 /**
  * Find any place the AI can point the author to, by the labels the editor shows on the way to it: a site setting or
- * colour in Site styles, a page's own setting in the Inspector, a field of a collection entry in its writer, or a
+ * colour in Site settings or Site styles, a page's own setting in the Inspector, a field of a collection entry in its writer, or a
  * placed component's content field (see locateField). It is found by IDs, so it is reported gone once it is.
  */
 export function locate(state: ProjectState, dest: LocatedDestination, currentPageId?: string | null): LocatedPlace {
   if (dest.kind === 'site') {
-    if (!SITE_FIELDS.includes(dest.field)) return { ok: false, message: 'Site settings and Site styles have no such setting.', hint: `Its settings: ${SITE_FIELDS.join(', ')}.` };
+    if (!SITE_FIELDS.includes(dest.field)) return { ok: false, message: 'Site settings have no such setting.', hint: `Its settings: ${SITE_FIELDS.join(', ')}.` };
     const { path, value } = siteSetting(state, dest.field);
-    // Site details is in Site settings (#2894); the other site settings are still in Site styles.
-    return { ok: true, path: [path[0] === 'Site details' ? 'Site settings' : 'Site styles', ...path], value };
+    // Every site setting is in Site settings, in its group (#2894, #2896): the group's name once, then the section's.
+    const group = path[0] === 'Site details' ? undefined : SITE_SETTINGS_GROUP_LIST.find((g) => g.sections.some((x) => SITE_SETTINGS_SECTION_NAMES[x] === path[0]))?.label;
+    return { ok: true, path: ['Site settings', ...(group && group !== path[0] ? [group] : []), ...path], value };
   }
   if (dest.kind === 'colors') {
     const dual = hasDarkPalette(state.tokens);

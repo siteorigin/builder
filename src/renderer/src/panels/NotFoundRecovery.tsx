@@ -1,12 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { NotFoundLink, ProjectState } from '@shared/types';
-import { isHomeVersion } from '@shared/languages';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_ROUTE, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import { isHomeVersion, siteDirection, siteLanguage } from '@shared/languages';
+import { NOT_FOUND_ENGLISH, NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { linkableIndexes } from '@shared/archives';
-import { isDraftPage, notFoundRecovery, type NotFoundRecovery } from '@generator/index';
-import { resolveVisitorText } from '@shared/visitor-text';
-import { api, getState, setState, toast, useStore } from '../store';
-import { openSiteStyles, setMode } from '../lib/actions';
+import { isDraftPage, notFoundLanguageSections, notFoundRecovery, type NotFoundRecovery } from '@generator/index';
+import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
+import { WordingField, languageName, type Wording } from './VisitorText';
+import { api, getState, leaveSiteSettings, setState, toast, useStore } from '../store';
+import { setMode } from '../lib/actions';
+import { openSiteSettings } from '../lib/site-settings';
 import { changeNotFoundLinks, keyOf, type NotFoundPatch } from '../lib/not-found-links';
 import { visitAddress } from './Canvas';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -51,7 +53,7 @@ function recoveryOf(state: ProjectState, language?: string): NotFoundRecovery {
 }
 
 /**
- * What follows the Home link in Site styles' picture of the page ("How the page reads"): its search box, worded in the
+ * What follows the Home link in Site settings' picture of the page ("How the page reads"): its search box, worded in the
  * language shown, then its recovery links as they read in that language. A picture only: nothing in it can be typed in
  * or followed.
  */
@@ -88,15 +90,25 @@ export function NotFoundCardWays({ state, language }: { state: ProjectState; lan
 let previewAsk = 0;
 
 /**
- * The not-found page in the canvas, as visitors get it: the preview opens its own address (/404.html), with Site styles
- * left open beside it, so each change made here shows there. Back to editing returns to the page being edited.
+ * The not-found page in the canvas, as visitors get it: the preview opens its own address (/404.html). Site settings
+ * covers the canvas, so it gives way to the page, which the notice's Back to Not-found page (or the rail's Site settings)
+ * returns from, to this section, with what was typed in it kept. Back to editing returns to the page being edited.
  */
 export function previewNotFound() {
-  // Site styles stay open beside the canvas, which a workspace over it (the SEO view, the post writer) gives way to.
-  openSiteStyles();
+  const opening = getState().snapshot?.workspaceKey;
+  // The workspace over the canvas (Site settings, the SEO view, the post writer) gives way to the page.
+  if (getState().workspace === 'site') leaveSiteSettings();
   // The page is a page of the website: a layout being edited closes first, as opening a page closes it.
   if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
+  toast('Showing the not-found page. Its wording is in Site settings.', 'info', {
+    label: 'Back to Not-found page',
+    ...(opening ? { opening } : {}),
+    run: () => {
+      setMode('edit');
+      openSiteSettings(null, { section: 'site-not-found', control: '#site-not-found-preview' });
+    }
+  });
   const ask = ++previewAsk;
   const key = getState().snapshot?.workspaceKey;
   // Leaving Preview (even to come back), choosing another page, another project, or a view over the canvas (the SEO
@@ -258,5 +270,98 @@ export function NotFoundRecoveryFields({
         )}
       </Field>
     </div>
+  );
+}
+
+/** The not-found page's three wordings, in page order: each falls back to the built-in wording when left empty. */
+const NOT_FOUND_FIELDS: Array<Wording & { key: NotFoundTextKey; copy: keyof typeof NOT_FOUND_PIECES }> = [
+  { key: 'notFoundHeading', copy: 'heading', label: 'Heading', hint: 'The page’s main heading.' },
+  { key: 'notFoundMessage', copy: 'message', label: 'Message', hint: 'Under the heading: what happened, and where to go.' },
+  { key: 'notFoundLinkLabel', copy: 'linkLabel', label: 'Home link', hint: 'The link at the end of the page, to your home page.' }
+];
+
+/** A language as the not-found page's picker names it: "Arabic (ar)", or the code alone when it has no name. */
+const pickerName = (code: string) => (languageName(code) !== code ? `${languageName(code)} (${code})` : code);
+
+/**
+ * The page visitors see at an address the site does not have: its wording in the site's language and in each language
+ * section's (a translated Home's address, under which a missing address shows the page in that Home's language), each
+ * the author's own or the wording used without it (shown while the field is empty, and under it once it holds text),
+ * and the page as it reads with them.
+ */
+export function NotFoundFields({ state, onCommit, say }: { state: ProjectState; onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown; /** Said in the workspace's status region. */ say: (text: string) => void }) {
+  const { site } = state;
+  const siteCode = siteLanguage(site);
+  // The site's language first, for every address outside a section, then each section's language, once.
+  const sections = notFoundLanguageSections(state);
+  const choices: Array<{ language: string; under: string[]; dir: 'ltr' | 'rtl' }> = [{ language: siteCode, under: [], dir: siteDirection(site) }];
+  for (const s of sections) {
+    const known = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(s.language));
+    if (known) known.under.push(s.route);
+    else choices.push({ language: s.language, under: [s.route], dir: s.dir });
+  }
+  const [chosen, setChosen] = useState(siteCode);
+  const choice = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(chosen)) ?? choices[0];
+  const { language } = choice;
+  const code = visitorTextLanguage(language);
+  const isSite = choice === choices[0];
+  // The author's wording for the language, and what each field says while it is empty: the wording for the language
+  // without the author's own for it (their wording for its primary language, or the built-in wording).
+  const own = ownVisitorTextFor(site, code);
+  const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : {};
+  const others = { visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) };
+  const fallback = visitorTextFor(others, language);
+  const fallbackEnglish: readonly string[] = code.split('-')[0] === 'en' ? NOT_FOUND_FIELDS.map((f) => f.key) : resolveVisitorText(others, language).english;
+  const shown = notFoundCopy(site, language);
+  // Marked as the website marks it: built-in English reads as English, left to right.
+  const english = isSite ? notFoundEnglish(site) : notFoundEnglish(site, language, choice.dir);
+  const phrase = (key: keyof typeof shown) => (english[key] ? <span {...NOT_FOUND_ENGLISH}>{shown[key]}</span> : shown[key]);
+  const under = (routes: string[]) => routes.map((r) => `${r.replace(/\/$/, '')}/…`).join(', ');
+  return (
+    <>
+      <p className="agents-intro">Visitors see this page, with your header and footer, at any address your site doesn’t have. Leave a field empty to use the wording shown.</p>
+      {choices.length > 1 && (
+        <Field
+          label="Language"
+          hint={`At a missing address under a translated Home (${under(sections.map((s) => s.route))}), the page reads in that Home’s language and its link leads there, once it has started in the visitor’s browser. Everywhere else it reads in ${languageName(siteCode)}.`}
+        >
+          <select className="select" value={language} onChange={(e) => setChosen(e.target.value)}>
+            {choices.map((c, i) => (
+              <option key={c.language} value={c.language}>
+                {pickerName(c.language)} · {i === 0 ? 'everywhere else' : `under ${under(c.under)}`}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {NOT_FOUND_FIELDS.map((f) => (
+        <WordingField
+          key={`${code}:${f.key}`}
+          f={f}
+          limit={NOT_FOUND_LIMITS[f.key]}
+          own={own[f.key] ?? ''}
+          fallback={fallback[f.key]}
+          fallbackEnglish={fallbackEnglish.includes(f.key)}
+          lang={language}
+          dir={choice.dir}
+          onCommit={(v) => {
+            const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
+            const saved = onCommit(language, f.key, text);
+            // Putting a wording back is said once it has saved: a refused save says nothing.
+            if (!text && own[f.key]) void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${fallback[f.key]}”.`));
+            return saved;
+          }}
+        />
+      ))}
+      <figure className="nf-preview" aria-label="How the page reads">
+        <figcaption className="ss-group-label">How the page reads</figcaption>
+        <div className="nf-page" lang={language} dir={choice.dir}>
+          <div className="nf-heading">{phrase('heading')}</div>
+          <p className="nf-message">{phrase('message')}</p>
+          <span className="nf-link">{phrase('linkLabel')}</span>
+          <NotFoundCardWays state={state} language={language} />
+        </div>
+      </figure>
+    </>
   );
 }

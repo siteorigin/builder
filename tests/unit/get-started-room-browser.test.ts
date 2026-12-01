@@ -248,14 +248,12 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
-  // The name is in Site settings and the colors in Site styles (#2894): each half of the step has its own button.
-  it('takes Change name or colors to the site name in Site settings, and its colors button to Site styles', async () => {
+  // The brand color step is completed by its own link (#2896): Site styles at Brand color, with no pointer to another place.
+  it('takes Choose your brand color to Site styles, with no second link to another place', async () => {
     const page = await open(business, 280, 820);
     try {
-      await page.getByRole('button', { name: 'Change name or colors' }).click();
-      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.leftTab]; })()`)).toEqual(['site', 'site']);
-      await page.evaluate(`window.store.setState({ leftTab: 'pages' })`);
-      await page.getByRole('button', { name: 'Change colors in Site styles' }).click();
+      expect(await page.getByRole('button', { name: /Change colors in Site styles|Change name/ }).count()).toBe(0);
+      await page.getByRole('button', { name: 'Choose your brand color' }).click();
       expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual([null, 'styles', true]);
     } finally {
       await page.context().close();

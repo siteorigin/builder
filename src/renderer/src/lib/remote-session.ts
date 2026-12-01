@@ -10,7 +10,6 @@ import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { isSyncedCollection } from '@shared/collections';
-import { isSiteDetailsField } from '@shared/site-settings';
 import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
@@ -193,9 +192,9 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 
 export function guestCommand(id: string, role: GuestRole, writable: boolean): boolean {
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
-  // Site settings and its Site details fields (#2894), for a role with the workspace.
-  if (id === 'settings:site' || id.startsWith('details:')) return remoteLeftTabs(role).has('site');
-  if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
+  // Site settings, its Site details fields (#2894) and its sections (#2896), for a role with the workspace.
+  if (id === 'settings:site' || id.startsWith('details:') || id === 'redirects' || id.startsWith('site-')) return remoteLeftTabs(role).has('site');
+  if (id === 'styles') return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteAiOffered(role);
   if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
   if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
@@ -217,16 +216,16 @@ export function guestReachesOwner(state: ProjectState, owner: { kind: string; id
 }
 /**
  * Whether a guest holding `role` reaches where Project health, an SEO finding or the Command Menu would take it to
- * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, of
+ * fix something (#1853): Site settings and Site styles only with those views; a page's Search & sharing settings in the Inspector, of
  * which a copy editor's shows the search title and description (#2187); an entry's words and search text in the
  * writer, for a role with the Content view, in a collection kept in the project (#2187); and a field or a form's
  * setting on a page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
  */
 export function guestReaches(dest: EditorDestination, role: GuestRole, state: ProjectState): boolean {
   switch (dest.kind) {
-    // Site details are in Site settings (#2894); the other site settings are still in Site styles.
+    // Every site setting is in Site settings (#2894, #2896).
     case 'site':
-      return isSiteDetailsField(dest.field) ? remoteLeftTabs(role).has('site') : remoteRightTabs(role).has('styles');
+      return remoteLeftTabs(role).has('site');
     case 'colors':
       return remoteRightTabs(role).has('styles');
     // Deployment and API endpoints are the host's: never shown in the remote shell.

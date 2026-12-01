@@ -709,7 +709,7 @@ export function Section({ title, children, defaultOpen = true, actions, id, scop
     return () => cancelAnimationFrame(frame);
   }, [landing]);
   return (
-    <div className="section" ref={rootRef}>
+    <div className="section" ref={rootRef} data-section={id}>
       <div className="row" role={level ? 'heading' : undefined} aria-level={level}>
         <button
           className="section-head grow"

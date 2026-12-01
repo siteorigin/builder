@@ -169,8 +169,8 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-settings-details');
   });
 
-  it('lands Get started’s step and the command menu’s rows on their field', async () => {
-    // Get started's Change name or colors, and the command menu's Site name row, both open Site settings at the name.
+  it('lands the command menu’s rows on their field', async () => {
+    // The command menu's Site name row opens Site settings at the name.
     await page.evaluate("window.open('name')");
     await landed('site-name');
     await page.evaluate("window.open('baseUrl')");

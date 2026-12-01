@@ -12,7 +12,8 @@ import { envNameProblem, envValueProblem, type EndpointEnvironment } from '@shar
 import { runsOnNode } from '@shared/deploy-target';
 import { api, confirmDialog, markDraft, setState, useStore } from '../store';
 import { CodeEditor } from '../components/CodeEditor';
-import { Field, openSection } from '../components/ui';
+import { Field } from '../components/ui';
+import { openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
@@ -172,7 +173,7 @@ export function EndpointsPanel() {
       {!node && shown.length > 0 && (
         <p className="ep-note" role="note">
           This site is set to Static site, which can’t run endpoints. Publish to web publishes it with a server for them by itself; to export it as a Node.js server,{' '}
-          <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
+          <button type="button" className="link-btn" onClick={() => void openSiteSettings(null, { section: 'site-deployment', control: SITE_TYPE_CONTROL })}>
             choose Site with server
           </button>{' '}
           under Deployment in Site settings. Or add <code>export const prerender = true</code> to one that answers the same every time.

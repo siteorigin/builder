@@ -765,7 +765,7 @@ export type EditorDestination =
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
-   * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
+   * A section of Site settings that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
    */
   | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' }
@@ -1138,31 +1138,29 @@ export interface ChatChange {
   view?: ChatChangeView;
 }
 
-/** The sections of Site styles a change can open at (see SiteStyles). */
-export type SiteStylesSection =
-  | 'tok-basics'
-  | 'tok-color'
-  | 'tok-text'
-  | 'tok-buttons'
-  | 'tok-layout'
-  | 'tok-custom'
+/** The sections of Site styles a change can open at (see SiteStyles): the theme and the design tokens. */
+export type SiteStylesSection = 'tok-basics' | 'tok-color' | 'tok-text' | 'tok-buttons' | 'tok-layout' | 'tok-custom';
+
+/**
+ * The groups of the Site settings workspace (#2894, #2896), in the order its list shows them: the website's own, and
+ * Project (#2897), the project's private brief, handover note and design lock, which never reach the website.
+ */
+export type SiteSettingsGroup = 'details' | 'project' | 'visibility' | 'search' | 'redirects' | 'code' | 'deployment' | 'text';
+
+/** The collapsible sections inside Site settings' groups other than Site details (#2896). */
+export type SiteSettingsSection =
   | 'site-visibility'
-  | 'site-search'
-  | 'site-agents'
   | 'site-crawlers'
+  | 'site-agents'
   | 'site-verification'
+  | 'site-search'
+  | 'site-redirects'
   | 'site-integrations'
   | 'site-code'
   | 'site-deployment'
-  | 'site-redirects'
+  | 'site-endpoints'
   | 'site-visitor-text'
   | 'site-not-found';
-
-/**
- * The groups of the Site settings workspace (#2894): the website's own Site details, and Project (#2897), the
- * project's private brief, handover note and design lock, which never reach the website.
- */
-export type SiteSettingsGroup = 'details' | 'project';
 
 /** What Site settings' Project group holds, each reached by its own control there (#2897). */
 export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode';
@@ -1172,12 +1170,12 @@ export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' |
 
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
- * palette) while it is still in the site; Site settings at its `group`, focused on `field`; Assets at the file
+ * palette) while it is still in the site; Site settings at its `group`, focused on `field` or opened at `section`; Assets at the file
  * `assetId` while it is still in the library.
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
-  | { kind: 'siteSettings'; group: 'details'; field?: SiteDetailsField }
+  | { kind: 'siteSettings'; group: Exclude<SiteSettingsGroup, 'project'>; field?: SiteDetailsField; section?: SiteSettingsSection }
   | { kind: 'assets'; assetId?: string }
   /** Site settings' Project group (#2897), at `field`: the project summary when none is named. */
   | { kind: 'brief'; field?: ProjectSettingsField }
