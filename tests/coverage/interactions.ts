@@ -1332,7 +1332,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/carousel.mjs', kind: 'e2e', step: 'Insert > Media offers the Carousel, and it is placed on Home' },
-      { test: 'tests/e2e/carousel.mjs', kind: 'e2e', step: 'without JavaScript every slide is still reachable' },
+      { test: 'tests/e2e/carousel.mjs', kind: 'e2e', step: 'without JavaScript every slide shows, wrapped into rows' },
       { test: 'tests/e2e/showcase-pricing.mjs', kind: 'e2e', step: 'Insert offers the Tabbed showcase under Content and Pricing with billing switch under Conversion' },
       { test: 'tests/e2e/showcase-pricing.mjs', kind: 'e2e', step: 'without JavaScript every tab’s panel shows under its label, and both periods’ prices, with no tab row or switch' },
       { test: 'tests/unit/carousel.test.ts', kind: 'unit' },
