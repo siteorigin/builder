@@ -9362,7 +9362,8 @@ export class Controller {
       const homeHtml = await readExportFile(pageFile('/'), 'utf8').catch(() => null);
       if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
       // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
-      const served = publicRoots.map((root) => builtRel(root));
+      // A host serves the whole folder its build uploads, around the site's sub-path too.
+      const served = hostBuild ? [''] : publicRoots.map((root) => builtRel(root));
       const address = (rel: string) => {
         const root = served.find((r) => !r || rel.startsWith(r + '/'));
         return root === undefined ? null : '/' + (root ? rel.slice(root.length + 1) : rel);
