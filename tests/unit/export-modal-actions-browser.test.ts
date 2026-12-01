@@ -308,7 +308,7 @@ const HOSTING_BRIDGE = `
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
       if (!window.__connectedLater) window.__connected = [...window.__connected, provider];
       window.__cf.token = token;
-      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false } } } }, accounts: window.__cf.accounts };
+      return { ok: true, connection: { provider, available: true, connected: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, accounts: window.__cf.accounts };
     },
     hostingDisconnect: async (provider) => {
       window.__calls.push(['disconnect', provider]);
@@ -337,7 +337,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: true, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
