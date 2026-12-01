@@ -62,7 +62,8 @@ import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from
 import { gitClient, remoteGitClient } from './git/process';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type Oid } from './git/protocol';
 import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
-import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
+import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_BRANCH, EMPTY_REPOSITORY_BRANCH, publishBranchProblem, publishBranchRef, type GitPublicationAuthor, type GitPublicationAuthorResult, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult, type GitSetPublicationAuthorResult } from '@shared/git-publish';
+import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readFormerDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
@@ -173,7 +174,7 @@ import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
-import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
+import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, publicationAuthor, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, setPublicationAuthor, usableProjectParent, renameRecent, trust, untrust } from './settings';
 import { MAX_COPY_NAME, exportBaseName, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
@@ -990,7 +991,16 @@ function decodeURIComponentSafe(v: string): string {
   try {
     return decodeURIComponent(v);
   } catch {
-    return v;
+    // A malformed escape anywhere stops the whole decode: each well-formed one is read on its own, so one bad escape
+    // never hides a token spelled with the others.
+    return v.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        // Bytes that are not all UTF-8: each sequence that is still reads as its character.
+        return Buffer.from(run.match(/%[0-9a-f]{2}/gi)!.map((h) => parseInt(h.slice(1), 16))).toString('utf8');
+      }
+    });
   }
 }
 
@@ -7859,7 +7869,14 @@ export class Controller {
   preparePublication(): Promise<PreparedPublication> {
     // The project asked for is the one prepared: one opened meanwhile, while an earlier publication finished, is not it.
     const s = this.session;
-    return this.onePublication(() => timed('controller.preparePublication', () => this.preparePublicationNow(s), (r) => ({ ok: r?.ok ?? false }))());
+    return this.onePublication(() =>
+      timed(
+        'controller.preparePublication',
+        // By the person publishing when they said who they are (#2662), and by the app otherwise.
+        async () => this.preparePublicationNow(s, undefined, undefined, await this.publicationAuthors.saved().catch(() => null)),
+        (r) => ({ ok: r?.ok ?? false })
+      )()
+    );
   }
 
   /** The user's secrets and keys, to search the publication for and to keep out of what it says, or why they cannot be read. */
@@ -7873,9 +7890,10 @@ export class Controller {
 
   /**
    * `signal`: the publish it is prepared for (gitRemotePublish), stopped with it. `follows`: the publication the host
-   * holds, which this one follows in place of the last prepared here (commitPublication's `after`).
+   * holds, which this one follows in place of the last prepared here (commitPublication's `after`). `author`: who it
+   * is by (#2662; null: the app).
    */
-  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
+  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -7906,7 +7924,7 @@ export class Controller {
       if (this.session !== s) return closed;
       let prepared: Awaited<ReturnType<typeof commitPublication>>;
       try {
-        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}) });
+        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}), ...(author ? { author } : {}) });
       } catch (e) {
         return told(publicationFailed(e));
       }
@@ -7961,6 +7979,17 @@ export class Controller {
 
   /** How publications are pushed to hosts: HTTPS Git, through the push worker. Tests give one of their own. */
   remoteTransport: RemotePushTransport = httpsGitTransport(remoteGitClient);
+
+  /**
+   * Who publications are by (#2662): the author the user saved, kept in the app's settings for every project, and what
+   * to suggest before they have, from their own Git settings. Tests give their own.
+   */
+  publicationAuthors: { saved(): Promise<GitPublicationAuthor | null>; save(author: unknown): Promise<GitPublicationAuthor>; suggested(): Promise<Partial<GitPublicationAuthor>> } = {
+    // Read when called, not when the controller is made, so settings mocked without them (in tests) still load.
+    saved: () => publicationAuthor(),
+    save: (author) => setPublicationAuthor(author),
+    suggested: () => gitConfigAuthor()
+  };
 
   /** The credentials pushes sign in with: the user's own file in the app's data folder, never the project. */
   remoteCredentials: RemoteCredentialStore = createRemoteCredentialStore(() => join(app.getPath('userData'), REMOTE_CREDENTIALS_FILE));
@@ -8017,8 +8046,12 @@ export class Controller {
    * (`siteorigin-publish` when none is named; #2289), signed in to with `username` and `token`, which are kept in the
    * user's own credential file under a new binding, never in the project. A binding it had goes, with its credential
    * and what was known of it. The editor sends the token only here (gitRemoteConnect), and is never sent it back.
+   *
+   * `branch` null has the host asked which (#2662): for an empty repository, the branch its HEAD names (`main` when
+   * it names none), so the publication lands where hosts deploy from; for one with history, `siteorigin-publish`, so
+   * nothing of its own is in the way. The host is told nothing but the request for its branches.
    */
-  bindRemote(opts: { url: string; username: string; token: string; branch?: string; site?: string | null }): Promise<RemoteResult> {
+  bindRemote(opts: { url: string; username: string; token: string; branch?: string | null; site?: string | null }): Promise<RemoteResult> {
     const s = this.session;
     return this.onePublication(async (): Promise<RemoteResult> => {
       const blocked = await this.remoteBlocked(s);
@@ -8031,13 +8064,33 @@ export class Controller {
       }
       const site = opts.site ?? null;
       if (site !== null && !opaqueOk(site)) return { ok: false, code: 'invalid', message: 'That is not a site name the app can keep.' };
-      const branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
-      const problem = publishBranchProblem(branch);
-      if (problem) return { ok: false, code: 'invalid', message: problem };
       // The project keeps the address, the branch and the site's name: none may carry the token, as it is or as an address spells it.
       const token = typeof opts.token === 'string' ? opts.token.trim() : '';
-      if (token.length >= MIN_REMOTE_TOKEN && [url, branch, site ?? ''].some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token)))
-        return { ok: false, code: 'invalid', message: 'The repository address, branch or site name holds the token. Give the token on its own.' };
+      const holdsToken = (values: string[]) => token.length >= MIN_REMOTE_TOKEN && values.some((v) => redactSecrets(v, [token]) !== v || decodeURIComponentSafe(v).includes(token));
+      const tokenMessage = 'The repository address, branch or site name holds the token. Give the token on its own.';
+      if (opts.branch !== null) {
+        const problem = publishBranchProblem(opts.branch ?? DEFAULT_PUBLISH_BRANCH);
+        if (problem) return { ok: false, code: 'invalid', message: problem };
+      }
+      // Checked before the host is asked anything, so a token in the address is never sent there.
+      if (holdsToken([url, opts.branch ?? '', site ?? ''])) return { ok: false, code: 'invalid', message: tokenMessage };
+      let branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
+      if (opts.branch === null) {
+        // The credential as it is kept (trimmed, as the credential store keeps it), so the host is asked with what publishes.
+        const credential = { username: typeof opts.username === 'string' ? opts.username.trim() : '', token };
+        try {
+          const head = await this.remoteTransport.head({ endpoint: url, binding: '', credentials: async (u) => (u === url ? credential : null) });
+          branch = head.empty ? (head.head ?? EMPTY_REPOSITORY_BRANCH) : DEFAULT_PUBLISH_BRANCH;
+        } catch (e) {
+          return remoteFailed(e, [token, opts.token]);
+        }
+        // The project closed or was taken over while the host was asked: nothing is connected.
+        const after = await this.remoteBlocked(s);
+        if (after) return after;
+        const problem = publishBranchProblem(branch);
+        if (problem) return { ok: false, code: 'invalid', message: problem };
+        if (holdsToken([branch])) return { ok: false, code: 'invalid', message: tokenMessage };
+      }
       const state: RemoteState = { binding: { id: `rb_${randomBytes(12).toString('hex')}`, provider: 'https-git', url, branch, site }, content: null, acknowledged: null, receipt: null };
       const owner = this.credentialOwner(s, state.binding);
       try {
@@ -8207,14 +8260,38 @@ export class Controller {
 
   /**
    * Connect the open project to the Git repository the editor names (bindRemote): `url`, `branch` there, and the
-   * `username` and `token` to sign in with. Nothing is sent to the host until the project is checked or published.
+   * `username` and `token` to sign in with. With a branch named, nothing is sent to the host until the project is
+   * checked or published; with none (#2662), the host is asked for its branches, to choose one.
    */
   async gitRemoteConnect(request: unknown): Promise<GitRemoteResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
-    if (typeof r.url !== 'string' || typeof r.username !== 'string' || typeof r.token !== 'string' || typeof r.branch !== 'string')
-      return { ok: false, code: 'invalid', message: 'Give the repository’s address, the branch, a username and an access token.' };
-    const bound = await this.bindRemote({ url: r.url, username: r.username, token: r.token, branch: r.branch });
+    if (typeof r.url !== 'string' || typeof r.username !== 'string' || typeof r.token !== 'string' || (r.branch !== undefined && typeof r.branch !== 'string'))
+      return { ok: false, code: 'invalid', message: 'Give the repository’s address, a username and an access token.' };
+    const bound = await this.bindRemote({ url: r.url, username: r.username, token: r.token, branch: r.branch === undefined ? null : r.branch });
     return bound.ok ? { ok: true, remote: shownRemote(bound.state) } : shownRemoteFailure(bound);
+  }
+
+  /**
+   * Who the user's publications are by (#2662): the author saved for every project (null: not asked yet), and what to
+   * suggest, from their own Git settings. Reads nothing of the project, so it answers with none open.
+   */
+  async gitPublicationAuthor(): Promise<GitPublicationAuthorResult> {
+    const [saved, suggested] = await Promise.all([this.publicationAuthors.saved().catch(() => null), this.publicationAuthors.suggested().catch(() => ({}))]);
+    return { ok: true, saved, suggested };
+  }
+
+  /** Keep who the user's publications are by, for every project (checkedAuthor): each one prepared from now on names them as its author. */
+  async gitSetPublicationAuthor(author: unknown): Promise<GitSetPublicationAuthorResult> {
+    const checked = checkedAuthor(author);
+    if (!checked) {
+      const a = (author && typeof author === 'object' ? author : {}) as Record<string, unknown>;
+      return { ok: false, code: 'invalid', message: authorNameProblem(a.name) ?? authorEmailProblem(a.email) ?? 'Give a name and one email address to publish as.' };
+    }
+    try {
+      return { ok: true, author: await this.publicationAuthors.save(checked) };
+    } catch (e) {
+      return (e as { code?: string })?.code === 'invalid' ? { ok: false, code: 'invalid', message: (e as Error).message } : { ok: false, code: 'failed', message: 'Who you publish as could not be saved.' };
+    }
   }
 
   /** Disconnect the open project from its Git repository (unbindRemote), forgetting the credential kept for it. */
@@ -8288,6 +8365,9 @@ export class Controller {
       }
       if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
       if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+      // Who it is by (#2662): the person publishing, asked once before the first publish, read once for this one.
+      const author = await this.publicationAuthors.saved().catch(() => null);
+      if (!author) return { ok: false, code: 'no-author', message: 'Say who you publish as (your name and email) first, so the host credits the publication to you.' };
       // What the host's branch holds first: a branch with history of its own stops it before anything is prepared, and
       // the publication follows the one the host holds, so one prepared here and never sent is never sent with it.
       const { binding } = state;
@@ -8305,7 +8385,7 @@ export class Controller {
         return shownRemoteFailure(remoteFailed(e, credential ? [credential.token] : []));
       }
       if (run.signal.aborted) return stopped();
-      const prepared = await this.preparePublicationNow(s, run.signal, after, publishing);
+      const prepared = await this.preparePublicationNow(s, run.signal, after, author, publishing);
       if (run.signal.aborted) return stopped();
       if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
       let notSent: (() => Promise<void>) | null = null;

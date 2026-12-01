@@ -1160,6 +1160,9 @@ function registerIpc() {
   handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
   handle('project:gitRemotePublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)));
   handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
+  // Who the user publishes as (#2662): kept in the app's settings for every project, so a project open read-only can show it too.
+  handle('project:gitPublicationAuthor', () => controller.gitPublicationAuthor());
+  handle('project:gitSetPublicationAuthor', (author: unknown) => controller.gitSetPublicationAuthor(author));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
