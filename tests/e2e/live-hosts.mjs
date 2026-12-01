@@ -110,7 +110,7 @@ export async function vercelScope(token, accountId, get = fetch) {
   } catch {
     user = null;
   }
-  if (typeof user?.id !== 'string') throw new Error("no user for the token");
+  if (typeof user?.id !== 'string' || !user.id) throw new Error('no user for the token');
   if (user.id !== accountId) return `?teamId=${encodeURIComponent(accountId)}`;
   if (user.defaultTeamId) throw new Error('the personal account is gone');
   return '';
@@ -137,16 +137,19 @@ export function deleteUrl(target, vercelQuery = '') {
   }
 }
 
-/** Cloudflare's codes for a Pages project and a Worker it does not have (as wrangler reads them). */
-const CLOUDFLARE_MISSING = new Set([8000007, 10007, 10090]);
+/** Cloudflare's codes for a Pages project and for a Worker it does not have (as wrangler reads them). */
+const CLOUDFLARE_MISSING = { pages: new Set([8000007]), worker: new Set([10007, 10090]) };
 
-/** Cloudflare's envelope: whether it says success, and the codes of its errors. */
+/** Cloudflare's answer: whether it had no body, whether its envelope says success, and the codes of its errors. */
 async function envelope(res) {
+  const { text, complete } = await readCapped(res, 65_536);
+  if (complete && !text.trim()) return { empty: true, success: false, codes: [] };
   try {
-    const body = JSON.parse((await readCapped(res, 65_536)).text);
-    return { success: body?.success === true, codes: Array.isArray(body?.errors) ? body.errors.map((e) => e?.code) : [] };
+    if (!complete) throw new Error('cut off');
+    const body = JSON.parse(text);
+    return { empty: false, success: body?.success === true, codes: Array.isArray(body?.errors) ? body.errors.map((e) => e?.code) : [] };
   } catch {
-    return { success: false, codes: [] };
+    return { empty: false, success: false, codes: [] };
   }
 }
 
@@ -159,13 +162,12 @@ export async function deleteTarget(target, token, get = fetch) {
     const query = target.provider === 'vercel' ? await vercelScope(token, target.accountId, get) : '';
     const res = await get(deleteUrl(target, query), { method: 'DELETE', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (target.provider === 'cloudflare') {
-      // A Worker's deletion may answer with no body; anything else says success in its envelope.
+      // A Worker's deletion may answer with no body; anything else says success in its whole envelope.
       if (res.ok) {
-        const empty = res.status === 204 || res.headers.get('content-length') === '0';
-        if (empty) return discard(res), { result: 'deleted' };
-        return (await envelope(res)).success ? { result: 'deleted' } : { result: 'failed', answer: `HTTP ${res.status} without success` };
+        const said = await envelope(res);
+        return said.success || (said.empty && target.kind === 'worker') ? { result: 'deleted' } : { result: 'failed', answer: `HTTP ${res.status} without success` };
       }
-      if (res.status === 404) return (await envelope(res)).codes.some((c) => CLOUDFLARE_MISSING.has(c)) ? { result: 'gone' } : { result: 'failed', answer: 'HTTP 404' };
+      if (res.status === 404) return (await envelope(res)).codes.some((c) => CLOUDFLARE_MISSING[target.kind]?.has(c)) ? { result: 'gone' } : { result: 'failed', answer: 'HTTP 404' };
       discard(res);
       return { result: 'failed', answer: `HTTP ${res.status}` };
     }
@@ -187,7 +189,7 @@ export const PROBE = { budgetMs: 120_000, attemptMs: 10_000, backoffMs: [1_000, 
 /** The least a request asked again is given, however little of the budget is left. */
 const MIN_RETRY_MS = 1_000;
 
-const REDIRECTS = new Set([301, 302, 307, 308]);
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const html = (res) => /\btext\/html\b/i.test(res.headers.get('content-type') ?? '');
 const json = (res) => /\bapplication\/(?:[\w.+-]+\+)?json\b/i.test(res.headers.get('content-type') ?? '');
 const trimSlash = (path) => (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path);

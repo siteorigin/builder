@@ -26,9 +26,10 @@ for (const method of ['log', 'error', 'warn', 'info']) {
   const own = console[method].bind(console);
   console[method] = (...args) => own(...args.map((a) => redact(typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))));
 }
-// Playwright's own debug logging, set up as it is imported, would print the calls it makes, the token among them.
-if (hosts.length && (/\bpw:/.test(process.env.DEBUG ?? '') || process.env.PWDEBUG)) {
-  console.error('publish-live: Playwright debug logging (DEBUG=pw:… or PWDEBUG) would print the tokens. Run it without.');
+// Playwright's own debug logging, set up as it is imported, would print the calls it makes, the token among them: any
+// DEBUG at all (`*`, `pw*` and the like reach it too) or PWDEBUG is refused before a call is made.
+if (hosts.length && (process.env.DEBUG || process.env.PWDEBUG)) {
+  console.error('publish-live: DEBUG or PWDEBUG is set, and Playwright debug logging would print the tokens. Run it without.');
   process.exit(2);
 }
 
@@ -127,7 +128,7 @@ async function addEndpoint(win) {
 }
 
 /** What a host says when it refused to make a target: nothing was made. */
-const DEFINITE = new Set(['invalid', 'auth-rejected', 'not-connected', 'unsupported-target', 'unavailable', 'not-found']);
+const DEFINITE = new Set(['invalid', 'auth-rejected', 'not-connected', 'unsupported-target', 'unavailable']);
 
 /**
  * Find the target named `record.siteName` that a call to make it may have made, though it did not say so: asked a few
@@ -178,8 +179,13 @@ async function publishTo(win, host, accountId, mode, expect) {
     const published = await withTimeout(publishing, PUBLISH_MS, 'The publish').catch(async (e) => {
       if (e instanceof StageError) throw e;
       // Called off, and let to settle, so nothing it sent goes live after its target is deleted.
-      await win.evaluate((i) => window.builder.project.hostingCancel(i), id).catch(() => {});
-      await withTimeout(publishing, 120_000, 'Calling the publish off').catch(() => {});
+      await withTimeout(win.evaluate((i) => window.builder.project.hostingCancel(i), id), 30_000, 'Calling the publish off').catch(() => {});
+      const settled = await withTimeout(publishing, 120_000, 'Calling the publish off').then(
+        () => true,
+        (e) => e instanceof StageError
+      );
+      // An upload still under way may yet make something at the host after the target is deleted.
+      if (!settled) record.unsettled = true;
       return fail('publish', 'did not finish in time, and was called off');
     });
     active = null;
@@ -208,7 +214,7 @@ async function publishTo(win, host, accountId, mode, expect) {
     active = null;
     if (record.siteId) {
       const done = await deleteTarget(record, host.token);
-      record.result = done.result === 'failed' ? `not deleted (${done.answer})` : done.result;
+      record.result = done.result === 'failed' ? `not deleted (${done.answer})` : record.unsettled ? `${done.result}, but its publish never settled: check nothing was made after` : done.result;
       console.log(`${host.label} ${mode}: ${record.siteName} ${record.result}`);
     } else record.result = record.unsure ? 'may have been made, and was not found to delete' : 'never made';
   }
@@ -223,7 +229,8 @@ async function runHost(host) {
   try {
     let win;
     try {
-      ({ app, win } = await launch(WORK, { ...blank, SITEORIGIN_HEADLESS: '1', SITEORIGIN_HEADED: '' }));
+      // The built editor, never a dev server's (ELECTRON_RENDERER_URL), is the page the token is handed to.
+      ({ app, win } = await launch(WORK, { ...blank, SITEORIGIN_HEADLESS: '1', SITEORIGIN_HEADED: '', ELECTRON_RENDERER_URL: '' }));
       ownSignals();
     } catch {
       fail('launch', 'the built app did not start (run npm run build first)');
@@ -287,6 +294,7 @@ try {
     console.error('\nCould not delete (do it at the host):');
     for (const t of left) console.error(`  ${t.host} ${t.kind} ${t.siteName}${t.siteId && t.siteId !== t.siteName ? ` (${t.siteId})` : ''} in account ${t.accountId}: ${t.result}`);
   }
+  if (stopping) failures.push('interrupted: not every publish ran');
   if (failures.length || left.length) {
     console.error(`\nLive publish check failed:\n${failures.map((f) => `  ${f}`).join('\n')}`);
     process.exitCode = 1;

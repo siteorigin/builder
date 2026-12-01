@@ -96,6 +96,7 @@ describe('live publish check: deleting targets', () => {
     expect(await vercelScope('t', 'other', user({ user: { id: 'usr_1' } }).f)).toBe('?teamId=other');
     await expect(vercelScope('t', 'usr_1', user({ user: { id: 'usr_1', defaultTeamId: 'team_2' } }).f)).rejects.toThrow(/gone/);
     await expect(vercelScope('t', 'usr_1', user({ id: 'usr_1' }).f)).rejects.toThrow(/no user/);
+    await expect(vercelScope('t', '', user({ user: { id: '' } }).f)).rejects.toThrow(/no user/);
   });
 
   it('deletes with the token in its header only, refusing redirects, and says deleted, gone or failed without the answer', async () => {
@@ -125,10 +126,14 @@ describe('live publish check: deleting targets', () => {
   it("reads Cloudflare's envelope: success, an empty Worker answer, its own missing codes, and nothing else as gone", async () => {
     const del = (kind: string, res: () => Response) => deleteTarget({ provider: 'cloudflare', kind, accountId: 'a', siteId: 'so-live-x', siteName: 'so-live-x' }, 't', fakeFetch(res).f);
     expect(await del('pages', () => Response.json({ success: true, errors: [], result: null }))).toEqual({ result: 'deleted' });
-    expect(await del('worker', () => new Response(null, { status: 200, headers: { 'content-length': '0' } }))).toEqual({ result: 'deleted' });
+    expect(await del('worker', () => new Response(null, { status: 200 }))).toEqual({ result: 'deleted' });
+    expect(await del('pages', () => new Response(null, { status: 200, headers: { 'content-length': '0' } }))).toEqual({ result: 'failed', answer: 'HTTP 200 without success' });
+    expect(await del('pages', () => new Response(`{"success":true,"pad":"${'x'.repeat(70_000)}"}`))).toEqual({ result: 'failed', answer: 'HTTP 200 without success' });
     expect(await del('pages', () => Response.json({ success: false, errors: [{ code: 8000000 }] }))).toEqual({ result: 'failed', answer: 'HTTP 200 without success' });
     expect(await del('pages', () => Response.json({ success: false, errors: [{ code: 8000007 }] }, { status: 404 }))).toEqual({ result: 'gone' });
     expect(await del('worker', () => Response.json({ success: false, errors: [{ code: 10007 }] }, { status: 404 }))).toEqual({ result: 'gone' });
+    expect(await del('worker', () => Response.json({ success: false, errors: [{ code: 10090 }] }, { status: 404 }))).toEqual({ result: 'gone' });
+    expect(await del('pages', () => Response.json({ success: false, errors: [{ code: 10007 }] }, { status: 404 }))).toEqual({ result: 'failed', answer: 'HTTP 404' });
     expect(await del('worker', () => new Response('<html>Not Found</html>', { status: 404 }))).toEqual({ result: 'failed', answer: 'HTTP 404' });
   });
 });
@@ -200,6 +205,7 @@ describe('live publish check: the live website', () => {
     expect(await answer(() => moved('http://x.example/about/'))).toMatchObject({ result: 'failed', answer: 'a redirect elsewhere' });
     expect(await answer(() => moved('/contact/'))).toMatchObject({ result: 'failed', answer: 'a redirect elsewhere' });
     expect(await answer(() => moved('/about/?mode=wrong'))).toMatchObject({ result: 'failed', answer: 'a redirect elsewhere' });
+    expect(await answer(() => moved('/about/#top'))).toMatchObject({ result: 'failed', answer: 'a redirect elsewhere' });
     const home = host((path) => (path === '/old-live-check/' ? moved('/about/') : path === '/about/' ? page('<title>Home · Live Check 1a2b</title>') : undefined));
     expect((await check(home.f, noEndpoint))[2]).toMatchObject({ result: 'failed', answer: 'a redirect to a page without its marker' });
     const lost = host((path) => (path === '/old-live-check/' ? moved('/about') : path === '/about' ? moved('/about/?x=1', 308) : undefined));
