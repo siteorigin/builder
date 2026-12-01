@@ -45,7 +45,7 @@ import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMemb
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
-import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { MAX_ENTRY_CHARS, normalizeImage, normalizeLink, normalizeRichText, normalizeScalar, richTextChars } from './values';
 import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
@@ -1403,7 +1403,10 @@ function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable
   if (!next.decorative && !next.alt && (edit.alt !== undefined || edit.decorative === false)) fail(`${label}: picture ${body.filter(isImageBlock).indexOf(picture) + 1} in its text needs a description, or mark it decorative.`);
   // The library, and the description's and caption's lengths, checked as any picture's are.
   const [stored] = normalizeRichText([next], state, `${label} text`, undefined, { entries: true });
-  return body.map((b, i) => (i === edit.block ? stored : b));
+  const out = body.map((b, i) => (i === edit.block ? stored : b));
+  // Longer words still keep the whole text within an article's length, counted as a whole text is.
+  if (richTextChars(out) > MAX_ENTRY_CHARS) fail(`${label} text: text is too long: it is longer than ${MAX_ENTRY_CHARS} characters.`);
+  return out;
 }
 
 /**

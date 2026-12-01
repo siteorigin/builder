@@ -627,6 +627,7 @@ describe('collections', () => {
     expect(at(s)).toMatchObject({ featuredImage: 'img_a', featuredImageAlt: 'The hall', featuredImageDecorative: true });
     expect(featuredPicture(s, at(s))).toEqual({ assetId: 'img_a', alt: '', decorative: true });
     // The same picture again, or its words changed, leaves it decorative.
+    expect(at(update(s, { featuredImageAlt: 'The great hall' }))).toMatchObject({ featuredImageAlt: 'The great hall', featuredImageDecorative: true });
     s = update(s, { featuredImage: 'img_a', featuredImageAlt: 'The town hall' });
     expect(at(s)).toMatchObject({ featuredImageAlt: 'The town hall', featuredImageDecorative: true });
     // Turned off, its own words are said again.
@@ -647,6 +648,8 @@ describe('collections', () => {
     const at = (s: ProjectState) => s.collections.projects.entries.en_hall;
     const picture = (s: ProjectState, bodyPicture: Record<string, unknown>) => run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture } as EditOperation);
     const s = run(site(), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall', body: ['Before **it**.', { type: 'image', assetId: 'img_a', alt: 'The hall', caption: 'Dusk' }, { type: 'image', assetId: 'img_a', alt: 'The hall again' }, 'After.'] } as EditOperation);
+    // A block kept in a form the engine would write more simply (two spans with the same marks) stays as it is.
+    s.collections.projects.entries.en_hall.body[3] = { type: 'p', spans: [{ text: 'Af' }, { text: 'ter.' }] };
     const body = structuredClone(at(s).body);
     const quiet = picture(s, { block: 2, decorative: true });
     expect(at(quiet).body).toEqual([body[0], body[1], { ...body[2], decorative: true }, body[3]]);
@@ -658,6 +661,11 @@ describe('collections', () => {
     expect(() => picture(s, { block: 1 })).toThrow(/say what changes about the picture/);
     expect(() => picture(s, { block: 1, alt: ' ' })).toThrow(/picture 1 in its text needs a description, or mark it decorative/);
     expect(() => picture(s, { block: 1, caption: 'x'.repeat(301) })).toThrow(/caption/);
+    // Its words still keep the whole text within an article's length.
+    const full = structuredClone(s);
+    full.collections.projects.entries.en_hall.body[0] = { type: 'p', spans: [{ text: 'x'.repeat(150_000 - 'The hall'.length - 'Dusk'.length - 'The hall again'.length - 'Af'.length - 'ter.'.length) }] };
+    expect(at(picture(full, { block: 1, alt: 'The hall' })).body[1]).toMatchObject({ alt: 'The hall' });
+    expect(() => picture(full, { block: 1, caption: 'Dusk!' })).toThrow(/longer than 150000 characters/);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', body: [], bodyPicture: { block: 1, decorative: true } } as EditOperation])).toThrow(/not both/);
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture: { block: 1, decorative: true, other: 1 } }).ok).toBe(false);
   });

@@ -1241,6 +1241,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </Field>
     </div>
   );
+  const shownAt = snap.revision;
   const featuredImageField = (
     <>
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
@@ -1248,7 +1249,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {entry.featuredImage && (
         <SwitchRow
           checked={entry.featuredImageDecorative === true}
-          onChange={(on) => void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image')}
+          // Written at the revision the switch was shown at: a picture chosen meanwhile (in another window, by a guest)
+          // refuses it, so it never marks a picture the author has not seen.
+          onChange={(on) => void follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, featuredImageDecorative: on } as never], on ? 'Mark featured image decorative' : 'Describe featured image', undefined, shownAt), tentativeCommit())}
           label="Decorative featured image"
           hint={entry.featuredImageDecorative ? 'Screen readers skip it. Turn this off to describe it again.' : 'Turn on if the picture is just decoration, or only repeats what the text says.'}
         />

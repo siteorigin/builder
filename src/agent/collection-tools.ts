@@ -343,8 +343,9 @@ type BlockRow = { block: number; start: number; end: number; hash: string } | { 
  * captions never read alike, and {decorative} after it when it is.
  */
 export function pictureLine(b: RichImageBlock): string {
-  const alt = String(b.alt ?? '').replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
-  const caption = b.caption ? ` "${b.caption.replace(/[\\"]/g, '\\$&').replace(/\s+/g, ' ')}"` : '';
+  // A line break would end the line: it reads as a space, as a picture's words are written on one line anyway.
+  const alt = String(b.alt ?? '').replace(/\r?\n/g, ' ').replace(/[\\[\]]/g, '\\$&');
+  const caption = b.caption ? ` "${b.caption.replace(/\r?\n/g, ' ').replace(/[\\"]/g, '\\$&')}"` : '';
   return `![${alt}](asset:${b.assetId}${caption})${b.decorative ? ' {decorative}' : ''}`;
 }
 
@@ -480,7 +481,7 @@ function pictureIn(text: string): string | null {
  * A picture the call adds: one whole line, its alt text escaped as a read writes it, then a caption if it has one (its
  * quotes escaped), then {decorative} when it says nothing a visitor needs.
  */
-const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "((?:\\.|[^"\\\r\n])*)")?\)(\s*\{decorative\})?$/;
+const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "((?:\\.|[^"\\\r\n])*)")?\)([ \t]*\{decorative\})?$/;
 
 /**
  * The text a call sent, as the operation takes it: a picture line exactly as read from the entry becomes that picture
@@ -515,12 +516,13 @@ function bodyValue(lines: string[], current: RichText, state: ProjectState, issu
       return refuse("this picture line does not match a picture of the entry that is still to be placed. Send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture; change a picture's alt text, caption or whether it is decorative with pictureEdit");
     if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a double quote in the caption written \\", then {decorative} when it is decorative');
     const [, written, id, said, marked] = made;
-    const caption = said?.replace(/\\(.)/g, '$1');
+    // Only the escapes a read writes: any other backslash is the caption's own.
+    const caption = said?.replace(/\\([\\"])/g, '$1');
     const decorative = !!marked;
     const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     if (asset?.kind !== 'image') return refuse(`no library image has the assetId "${id}". Use an assetId search_assets returns`);
     // As the writer asks of a picture it places: described, by the call or by the library.
-    const alt = written.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim() || libraryAlt(asset);
+    const alt = written.replace(/\\([\\*[\]])/g, '$1').replace(/\s+/g, ' ').trim() || libraryAlt(asset);
     if (!alt && !decorative) return refuse(`describe this picture in its brackets, or add {decorative} after it when it says nothing a visitor needs: the library suggests no alt text for "${asset.name}"`);
     const picture: RichImageBlock = { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}), ...(decorative ? { decorative: true as const } : {}) };
     const words = pictureLine(picture);
@@ -768,6 +770,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     entry = hit.entry;
   } else if (!title?.trim()) issues.push({ field: 'title', message: 'a new entry needs a title' });
   let edited: RichText | null = null;
+  // One call changes one picture, one block or the whole text: said before either locator is checked.
+  if (pictureEdit && (body || blockEdit)) return fieldError([{ field: 'pictureEdit', message: `send pictureEdit or ${body ? 'body' : 'blockEdit'}, not both: one call changes one picture, one block or the whole text` }], 'Nothing was applied.');
   if (blockEdit) {
     if (!entry) return fieldError([{ field: 'blockEdit', message: 'a block edit changes a block of an entry that exists: send its entryId, or body for a new entry' }], 'Nothing was applied.');
     if (body) return fieldError([{ field: 'blockEdit', message: 'send blockEdit or body, not both: body replaces the whole text' }], 'Nothing was applied.');
@@ -785,7 +789,6 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   let bodyPicture: { block: number; alt?: string; caption?: string; decorative?: boolean } | null = null;
   if (pictureEdit) {
     if (!entry) return fieldError([{ field: 'pictureEdit', message: 'a picture edit changes a picture of an entry that exists: send its entryId' }], 'Nothing was applied.');
-    if (body || blockEdit) return fieldError([{ field: 'pictureEdit', message: `send pictureEdit or ${body ? 'body' : 'blockEdit'}, not both: one call changes one picture, one block or the whole text` }], 'Nothing was applied.');
     const { block, hash, revision: readAt, alt, caption, decorative } = pictureEdit;
     const where = `block ${block} of ${collection.settings.id}/${entry.id}`;
     const reread = 'Nothing was applied. Read that part of the entry again with read_collection_entry, and send the block, hash and revision it returns.';
@@ -798,9 +801,10 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     }
     if (entryBlockHash(collection.settings.id, entry.id, block, at) !== hash) return toolError('STALE_REVISION', `${where} does not have the hash "${hash}". ${reread}`, { revision });
     if (alt === undefined && caption === undefined && decorative === undefined) return fieldError([{ field: 'pictureEdit', message: 'send alt, caption or decorative: what changes about the picture' }], 'Nothing was applied.');
-    // A picture left described by nothing says nothing to a screen reader without being marked so.
+    // A picture asked to be described, or its words taken away, needs words unless it is marked decorative; a caption
+    // alone changes nothing about how it is described, as the engine has it.
     const decorativeAfter = decorative ?? at.decorative === true;
-    if (!decorativeAfter && !(alt ?? at.alt).trim()) issues.push({ field: alt !== undefined ? 'pictureEdit.alt' : 'pictureEdit.decorative', message: 'a picture that is not decorative needs alt text: send alt, or decorative: true when it says nothing a visitor needs' });
+    if ((alt !== undefined || decorative === false) && !decorativeAfter && !(alt ?? at.alt).trim()) issues.push({ field: alt !== undefined ? 'pictureEdit.alt' : 'pictureEdit.decorative', message: 'a picture that is not decorative needs alt text: send alt, or decorative: true when it says nothing a visitor needs' });
     bodyPicture = given({ block, alt, caption, decorative }) as typeof bodyPicture;
   }
   const fields: Record<string, unknown> = given(rest);

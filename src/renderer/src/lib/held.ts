@@ -256,6 +256,9 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         read.values = Object.fromEntries(Object.keys(op.values).map((k) => [k, { value: at(entry, ['values', k]), schema: Object.hasOwn(fields, k) ? fields[k] : null }]));
       }
       if (op.terms) read.terms = Object.fromEntries(Object.keys(op.terms).map((k) => [k, at(entry, ['terms', k])]));
+      // A featured image's words and whether it is decorative belong to the picture they were set for: another picture
+      // chosen meanwhile is a conflict, even when neither has words of its own (#2786).
+      if (op.featuredImageAlt !== undefined || op.featuredImageDecorative !== undefined) read.featuredImageOf = at(entry, ['featuredImage']);
       return found(read);
     }
     case 'site.update': {

@@ -288,6 +288,11 @@ export const MAX_CAPTION = 300;
  * [label](/route/), and "- ", "1. ", "- [x] ", "### ", "#### " and "> " line markers), an array of such strings, or
  * structured blocks. Every link is validated, and a link to a page stores the page's ID.
  */
+/** How long a text is, as its limit counts it: every character, the line breaks inside a block included; the gaps between blocks do not. */
+export function richTextChars(blocks: RichText): number {
+  return blocks.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
+}
+
 export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, textScope: LinkScope = {}): RichText {
   // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
   const isArticle = textScope.article ?? !!textScope.entries;
@@ -399,8 +404,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
       const what = articleOnly(b);
       if (what) fail(`${label}: ${what} can only be placed in a collection entry's text.`);
     }
-  // Every character counts, the line breaks inside a block included; the gaps between blocks do not.
-  const chars = out.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
+  const chars = richTextChars(out);
   // Said with the limit, so text refused on the canvas says how far to shorten it (#1447).
   const maxBlocks = isArticle ? MAX_ENTRY_BLOCKS : MAX_RICH_BLOCKS;
   const maxChars = isArticle ? MAX_ENTRY_CHARS : MAX_RICH_CHARS;

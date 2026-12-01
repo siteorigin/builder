@@ -691,6 +691,8 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
     await refused({ block: 1, hash: at(1).hash }, 'VALIDATION_FAILED', /send alt, caption or decorative/);
     await refused({ block: 1, hash: at(1).hash, alt: '  ' }, 'VALIDATION_FAILED', /pictureEdit\.alt: a picture that is not decorative needs alt text/);
     await refused({ block: 1, hash: at(1).hash, decorative: true }, 'VALIDATION_FAILED', /send pictureEdit or body, not both/, { body: ['Hello.'] });
+    // With a block edit too, stale or not, the call is refused for sending both before either is looked at.
+    await refused({ block: 1, hash: at(1).hash, decorative: true }, 'VALIDATION_FAILED', /send pictureEdit or blockEdit, not both/, { blockEdit: { block: 0, hash: 'stale', revision: 0, text: 'Text.' } });
     // blockEdit points a picture to pictureEdit.
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', blockEdit: { block: 1, hash: at(1).hash, revision: r.revision, text: 'Text.' } })).content).toMatchObject({ error: { message: expect.stringMatching(/is a picture: change its alt text, caption or whether it is decorative with pictureEdit/) } });
     expect(now()).toEqual(s);
@@ -700,6 +702,12 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
     const r2 = await read(h);
     const quiet = r2.blocks.find((b) => b.block === 1)!;
     expect((await picture(h, { block: 1, hash: quiet.hash, revision: r2.revision, decorative: false })).content).toMatchObject({ error: { message: expect.stringMatching(/pictureEdit\.decorative: a picture that is not decorative needs alt text/) } });
+    // A caption alone changes nothing about how it is described: one left without words still takes one.
+    const bare = applyOperations(now(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: [{ type: 'image', assetId: PHOTO.id, alt: '' }] }] as EditOperation[]).state;
+    const b = host(bare);
+    const br = await read(b.h);
+    expect((await tool(b.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', pictureEdit: { block: 0, hash: br.blocks[0].hash, revision: br.revision, caption: 'Firing day' } })).ok).toBe(true);
+    expect(entry(b.now(), 'en_winter').body).toEqual([{ type: 'image', assetId: PHOTO.id, alt: '', caption: 'Firing day' }]);
     // The engine holds the same line for an operation sent another way.
     expect(() => applyOperations(now(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', bodyPicture: { block: 1, decorative: false } }] as EditOperation[])).toThrow(/needs a description, or mark it decorative/);
   });
@@ -707,6 +715,7 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
   it('adds a decorative picture with {decorative}, even one the library has no words for, and reads back captions it can keep apart', async () => {
     const s = blog();
     s.assets.assets.a_plain = { ...PHOTO, id: 'a_plain', name: 'Plain' };
+    s.assets.assets.a_raku = { ...PHOTO, id: 'a_raku', name: 'Raku' };
     const { h, now } = host(s);
     const write = (body: string[]) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body });
     expect((await write(['![](asset:a_plain)'])).content).toMatchObject({ error: { message: expect.stringMatching(/or add \{decorative\} after it/) } });
@@ -723,6 +732,15 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
     expect(lines[2]).toBe('![A kiln](asset:a_kiln "The \\"big\\" kiln") {decorative}');
     expect((await write([lines[0], lines[1], lines[3]])).ok).toBe(true);
     expect(entry(now(), 'en_winter').body).toEqual([body[0], body[1], body[3]]);
+    // A backslash of the caption's own stays, and alt text with brackets and backslashes reads back to the same picture
+    // (another image: the text's pictures, left out, would be taken for pictures altered).
+    expect((await write(['![A \\[raku\\] kiln \\ shed](asset:a_raku "C:\\new \\\\ \\"fired\\"")'])).ok).toBe(true);
+    const odd = entry(now(), 'en_winter').body;
+    expect(odd).toEqual([{ type: 'image', assetId: 'a_raku', alt: 'A [raku] kiln \\ shed', caption: 'C:\\new \\ "fired"' }]);
+    const line = (await read(h)).text;
+    expect(line).toBe('![A \\[raku\\] kiln \\\\ shed](asset:a_raku "C:\\\\new \\\\ \\"fired\\"")');
+    expect((await write([line, 'After.'])).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body).toEqual([odd[0], { type: 'p', spans: [{ text: 'After.' }] }]);
   });
 
   it('marks the featured image decorative, reads it so, and keeps its own words for when it is turned off', async () => {
@@ -736,6 +754,13 @@ describe('a picture of an entry’s text, and its featured image, as decorative 
     expect(entry(now(), 'en_spring')).not.toHaveProperty('featuredImageDecorative');
     expect(entry(now(), 'en_spring').featuredImageAlt).toBe('Our kiln at dusk');
     expect(await read(h, 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    // Another picture starts without it, unless the call says so with it.
+    expect((await set({ featuredImageDecorative: true })).ok).toBe(true);
+    s.assets.assets.a_other = { ...PHOTO, id: 'a_other', name: 'Other' };
+    expect((await set({ featuredImage: 'a_other' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    expect((await set({ featuredImage: PHOTO.id, featuredImageDecorative: true })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).toMatchObject({ featuredImage: PHOTO.id, featuredImageDecorative: true });
     // A post without a featured image has none to mark.
     expect((await set({ featuredImageDecorative: true }, 'en_winter')).content).toMatchObject({ error: { message: expect.stringMatching(/no featured image to mark decorative/) } });
   });
