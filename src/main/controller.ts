@@ -48,10 +48,11 @@ import { StaticPreviews } from './static-preview';
 import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
 import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
-import type { PageCheck } from './page-check';
+import type { PageCheck, PageCheckCookie } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answersUnavailable, holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answersUnavailable, holdingMode, passwordDeliveryStop, passwordProtected, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
+import { firstScriptFile, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -752,7 +753,7 @@ type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; ne
  * answered instead. Each is asked as a bookmark has it and with a query, which a move within the site keeps unless the
  * redirect names its own. Null when every one answers, or the check is called off.
  */
-export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; temporary: boolean; answer: string } | null> {
+export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal, cookie?: string): Promise<{ from: string; to: string; temporary: boolean; answer: string } | null> {
   const mount = basePath(live);
   for (const r of liveRedirects(live)) {
     const { from, temporary } = r;
@@ -761,7 +762,7 @@ export async function unredirectedAddress(live: ProjectState, origin: string, si
       const expected = nodeRedirectAnswer(live, r, query);
       let answer: string;
       try {
-        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', ...(cookie ? { headers: { cookie } } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
         await res.body?.cancel();
         const got = res.headers.get('location');
         if (res.status === status && got === expected) continue;
@@ -7249,6 +7250,10 @@ export class Controller {
     // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
     const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
     if (drafts) return { ok: false, ...drafts };
+    // Password protected (#2618): only a Node.js server checks the password, once one is set. Said before a folder is
+    // chosen; the build looks again at the snapshot it builds.
+    const locked = passwordDeliveryStop(s!.state.site, runsOnNode(s!.state.site) ? 'node' : 'static');
+    if (locked) return { ok: false, message: locked, warnings: [] };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.toolsUnready(s!);
     if (tools) return { ok: false, message: tools, warnings: [] };
@@ -7666,7 +7671,7 @@ export class Controller {
    * Opens one page of a served website build as a visitor's browser does, to see that it still shows its content once
    * started; set by the app (main/page-check-window). Without it, exports open no page.
    */
-  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number, status?: number) => Promise<PageCheck>) | null = null;
+  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number, status?: number, cookie?: PageCheckCookie) => Promise<PageCheck>) | null = null;
   /** The website exports opening their pages, called off when their project closes. */
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
@@ -10006,6 +10011,11 @@ export class Controller {
     const published = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
     // What visitors get: those, or the holding website.
     const live = holding ? holdingState(published) : published;
+    // Password protected (#2618): the whole website, delivered only where its password is checked, a Node.js server so
+    // far, and only once a password is set; a static website or a host would put it live open.
+    const locked = !opts.review && passwordProtected(state.site);
+    const lockStop = locked ? passwordDeliveryStop(state.site, opts.deploy ? 'host' : runsOnNode(live.site) ? 'node' : 'static', opts.deploy ? HOSTING_PROVIDER_LABELS[opts.deploy.provider] : undefined) : null;
+    if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
@@ -10105,6 +10115,17 @@ export class Controller {
         else await answerMaintenanceOnNode(join(project, 'build'), basePath(state));
       } catch (e) {
         if (e instanceof MaintenanceBuildError) return { ok: false, message: e.message, warnings: [] };
+        throw e;
+      }
+    }
+    // Password protected (#2618): the password is checked in front of everything the Node.js server sends, set up in
+    // the build before anything in it is listed or checked. Its session key lets the checks below open its pages.
+    let sessionKey: string | undefined;
+    if (locked && node && !host) {
+      try {
+        ({ key: sessionKey } = await protectNodeServer(join(project, 'build'), basePath(state), live, sitePassword(state.site)!));
+      } catch (e) {
+        if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: [] };
         throw e;
       }
     }
@@ -10353,7 +10374,7 @@ export class Controller {
     // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
     // checked there once it went live (hosting/smoke.ts).
     if (!opts.review && !hostBuild) {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable))();
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
@@ -10379,7 +10400,7 @@ export class Controller {
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
     if (node) {
-      const problem = await writeNodeServerFiles(out, live, project);
+      const problem = await writeNodeServerFiles(out, live, project, locked);
       if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
@@ -10411,7 +10432,7 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote(locked) : notFoundHostNote(basePath(state), redirectHost(live.site), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
@@ -10448,11 +10469,12 @@ export class Controller {
    * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
    * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob, unavailable = false): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob, unavailable = false, sessionKey?: string): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
-    // A Node.js server in Maintenance (#2617) is asked how it answers even when no page can be opened in a browser.
-    if ((!check && !unavailable) || !pages.length || this.session !== s || parent?.signal.aborted) return {};
+    // A Node.js server in Maintenance (#2617), or Password protected (#2618), is asked how it answers even when no page
+    // can be opened in a browser.
+    if ((!check && !unavailable && !sessionKey) || !pages.length || this.session !== s || parent?.signal.aborted) return {};
     const job = new AbortController();
     this.pageChecks.add(job);
     // The export called off (#1891) ends the checks as its project closing does.
@@ -10474,8 +10496,20 @@ export class Controller {
         return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
+      // Password protected (#2618): a visitor without the password gets the lock page at every address, a file of the
+      // site's included, and a wrong password says so. The checks after it open the site as a visitor who gave it does.
+      let cookie: PageCheckCookie | undefined;
+      if (sessionKey) {
+        const mount = basePath(live).split('/').filter(Boolean);
+        const file = await firstScriptFile(join(out, 'client', ...mount));
+        const locked = await unlockedAddress(new URL(served.url).origin + basePath(live), file ? [`/${file}`] : [], job.signal, fetch, true);
+        if (gone()) return {};
+        if (locked) return { stop: { message: `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
+        // Long enough for every check below, and no longer.
+        cookie = { name: SESSION_COOKIE, value: sessionValue(sessionKey, basePath(live), Math.floor(Date.now() / 1000) + Math.min(SESSION_SECONDS, 60 * 60)), path: basePath(live) || '/' };
+      }
       // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
-      const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal) : null;
+      const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal, cookie && `${cookie.name}=${cookie.value}`) : null;
       if (gone()) return {};
       if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a ${unredirected.temporary ? 'temporary' : 'permanent'} redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
       // In Maintenance (#2617), its home page and an address the site does not have answer HTTP 503 with the holding page.
@@ -10491,6 +10525,7 @@ export class Controller {
         stopOnError: true,
         outOfTime: 'the export ran out of time to open it',
         ...(unavailable ? { status: 503 } : {}),
+        ...(cookie ? { cookie } : {}),
         onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
       });
       if (gone()) return {};
@@ -10519,7 +10554,7 @@ export class Controller {
     check: NonNullable<Controller['pageCheck']>,
     rest: AbortController,
     gone: () => boolean,
-    opts: { measuring: number; stopOnError: boolean; outOfTime: string; status?: number; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+    opts: { measuring: number; stopOnError: boolean; outOfTime: string; status?: number; cookie?: PageCheckCookie; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
   ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
     let timeUp = false;
     let failed = false;
@@ -10543,7 +10578,7 @@ export class Controller {
             rest.signal.addEventListener('abort', onEnd, { once: true });
           });
           const r = await Promise.race([
-            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
+            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status, opts.cookie).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
