@@ -80,6 +80,7 @@ const site = (publishedAt: string, draft = false): ProjectState =>
   run(createStarterState('blank', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft });
 
 const BACKDATE = 'A date in the past backdates the post.';
+const DRAFT = 'This post stays a draft until it is published. A future date doesn’t schedule publishing.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -144,8 +145,24 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await announced()).toBe('');
   });
 
+  // #2808: a draft dated ahead is told the date schedules nothing, without the published post's warning or badge.
+  it('says a draft dated after today stays a draft, until its date is moved back', async () => {
+    await mount(site('2099-01-01', true));
+    await openDetails();
+    expect(await note()).toBe(DRAFT);
+    expect(await page.locator('#writer .field-warning').count()).toBe(0);
+    expect(await badge().count()).toBe(0);
+    expect(await announced()).toBe('');
+    await change(site(todayArticleDate(), true));
+    expect(await note()).toBe(BACKDATE);
+    await change(site('2099-01-01', true));
+    expect(await note()).toBe(DRAFT);
+    await change(site('2001-06-01', true));
+    expect(await note()).toBe(BACKDATE);
+  });
+
   it.each([
-    ['a draft dated after today, which stays off the website', () => site('2099-01-01', true)],
+    ['a draft dated before today', () => site('2001-06-01', true)],
     ['a published post dated today', () => site(todayArticleDate())]
   ])('says nothing of the future for %s', async (_, state) => {
     const made = state();

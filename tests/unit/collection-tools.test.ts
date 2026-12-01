@@ -288,7 +288,7 @@ describe('collection tools for every model', () => {
       ['![Prices](asset:a_price)', /no library image has the assetId "a_price"/],
       ['![Gone](asset:a_gone)', /no library image has the assetId "a_gone"/],
       ['![ ](asset:a_plain)', /describe this picture/],
-      ['![Kiln](asset:a_kiln "The "big" kiln")', /no double quote/],
+      ['![Kiln](asset:a_kiln "The "big" kiln")', /a double quote in the caption written/],
       ['See ![Wheel](asset:a_wheel)', /body line of its own/],
       ['![Wheel](asset:a_wheel) and ![Kiln](asset:a_kiln)', /body line of its own/]
     ] as const)
@@ -314,10 +314,12 @@ describe('collection tools for every model', () => {
       [[own, own], /does not match/]
     ] as const)
       expect((await write([...body])).content, body.join()).toMatchObject({ error: { message: expect.stringMatching(why) } });
-    // A decorative picture reads without words: its line sent twice is no new, described one.
+    // A decorative picture reads as one: its line sent twice is no new picture, and the line without the mark is no
+    // new, described one either.
     const quiet = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: [{ type: 'image', assetId: 'a_kiln', alt: '', decorative: true }] }] as EditOperation[]).state;
     const q = host(quiet);
-    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln)', '![](asset:a_kiln)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture line does not match/) } });
+    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln) {decorative}', '![](asset:a_kiln) {decorative}'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture line does not match/) } });
+    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[0\]: this picture line does not match.*pictureEdit/) } });
     expect(grants).toEqual([]);
     expect(q.grants).toEqual([]);
     expect(now()).toEqual(s);
@@ -422,7 +424,7 @@ describe('collection tools for every model', () => {
 });
 
 describe('one block of an entry’s text (#1120)', () => {
-  type Row = { block: number; start: number; end: number; hash?: string; picture?: true };
+  type Row = { block: number; start: number; end: number; hash?: string; picture?: true; decorative?: true };
   type Part = { revision: number; text: string; offset: number; next: number | null; length: number; blocks: Row[] };
   const tail = Array.from({ length: 80 }, (_, i) => `Later paragraph ${i + 1} runs on about the studio and its kiln, at some length, so the text needs several parts.`);
   /** Two identical paragraphs, a captioned picture beside them, a list, and a tail long enough that the first part is all a model reads. */
@@ -461,8 +463,8 @@ describe('one block of an entry’s text (#1120)', () => {
     // Every part lists exactly the blocks it shows any of, so a part that goes on with a paragraph still locates it.
     for (const p of parts) expect(p.blocks.map((r) => r.block)).toEqual([...rows.values()].filter((r) => r.start < p.offset + p.text.length && r.end > p.offset).map((r) => r.block));
     expect([...rows.keys()].some((b) => parts.filter((p) => p.blocks.some((r) => r.block === b)).length > 1)).toBe(true);
-    // The picture is marked, and has no hash; the two identical paragraphs have hashes of their own.
-    expect(rows.get(2)).toEqual({ block: 2, start: expect.any(Number), end: expect.any(Number), picture: true });
+    // The picture is marked, with a hash for pictureEdit; the two identical paragraphs have hashes of their own.
+    expect(rows.get(2)).toEqual({ block: 2, start: expect.any(Number), end: expect.any(Number), hash: expect.stringMatching(/^[0-9a-f]{16}$/), picture: true });
     expect(rows.get(0)!.hash).toMatch(/^[0-9a-f]{16}$/);
     expect(rows.get(0)!.hash).not.toBe(rows.get(1)!.hash);
     // The same words at the same place of another entry hash differently too.
@@ -633,6 +635,140 @@ describe('one block of an entry’s text (#1120)', () => {
   });
 });
 
+describe('a picture of an entry’s text, and its featured image, as decorative (#2786)', () => {
+  type Row = { block: number; hash: string; picture?: true; decorative?: true };
+  type Read = { revision: number; text: string; blocks: Row[]; featuredImageAlt?: string; featuredImageDecorative?: true };
+  /** A paragraph, two placements of one picture with their own words, and a paragraph after. */
+  function pictured(): ProjectState {
+    return applyOperations(blog(), [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_winter',
+        body: ['Doors open at **ten**.', { type: 'image', assetId: PHOTO.id, alt: 'The kiln cold', caption: 'Before' }, 'Between them.', { type: 'image', assetId: PHOTO.id, alt: 'The kiln lit', caption: 'After' }, 'The end.']
+      }
+    ] as EditOperation[]).state;
+  }
+  const read = async (h: ToolHost, entryId = 'en_winter') => (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId })).content as unknown as Read;
+  const picture = (h: ToolHost, pictureEdit: Record<string, unknown>, more: Record<string, unknown> = {}) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', ...more, pictureEdit });
+
+  it('changes one picture’s alt text, caption and decorative state alone, every other block exactly as stored', async () => {
+    const s = pictured();
+    const { h, now } = host(s);
+    const before = structuredClone(entry(s, 'en_winter').body);
+    const r = await read(h);
+    const second = r.blocks.find((b) => b.block === 3)!;
+    expect(second).toMatchObject({ picture: true, hash: expect.stringMatching(/^[0-9a-f]{16}$/) });
+    // Marked decorative: its words are kept for when it is turned off, and it reads as decorative.
+    const done = await picture(h, { block: 3, hash: second.hash, revision: r.revision, decorative: true });
+    expect(done.ok).toBe(true);
+    const body = entry(now(), 'en_winter').body;
+    expect(body[3]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln lit', caption: 'After', decorative: true });
+    expect(body.filter((_, i) => i !== 3)).toEqual(before.filter((_, i) => i !== 3));
+    const again = await read(h);
+    expect(again.text).toContain('![The kiln lit](asset:a_kiln "After") {decorative}');
+    expect(again.text).toContain('![The kiln cold](asset:a_kiln "Before")\n');
+    const row = again.blocks.find((b) => b.block === 3)!;
+    expect(row).toMatchObject({ picture: true, decorative: true });
+    // The result names the picture as a fresh read does, at the revision it gives.
+    expect(done.content).toMatchObject({ revision: again.revision, block: { block: 3, hash: row.hash, text: '![The kiln lit](asset:a_kiln "After") {decorative}' } });
+    // Described again, with new words and a caption taken off, from that result alone.
+    expect((await picture(h, { block: 3, hash: row.hash, revision: again.revision, decorative: false, alt: '  The kiln\n at full heat ', caption: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body[3]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln at full heat' });
+    expect(entry(now(), 'en_winter').body.filter((_, i) => i !== 3)).toEqual(before.filter((_, i) => i !== 3));
+  });
+
+  it('refuses a picture edit that names no picture, a stale one, or one that would leave a picture undescribed', async () => {
+    const s = pictured();
+    const { h, now } = host(s);
+    const r = await read(h);
+    const at = (i: number) => r.blocks.find((b) => b.block === i)!;
+    const refused = async (pictureEdit: Record<string, unknown>, code: string, pattern: RegExp, more: Record<string, unknown> = {}) =>
+      expect((await picture(h, { revision: r.revision, ...pictureEdit }, more)).content, JSON.stringify(pictureEdit)).toMatchObject({ error: { code, message: expect.stringMatching(pattern) } });
+    await refused({ block: 0, hash: at(0).hash, decorative: true }, 'VALIDATION_FAILED', /pictureEdit\.block: block 0 of posts\/en_winter is not a picture/);
+    await refused({ block: 1, hash: at(3).hash, decorative: true }, 'STALE_REVISION', /does not have the hash/);
+    await refused({ block: 1, hash: at(1).hash, decorative: true, revision: r.revision - 1 }, 'STALE_REVISION', /was at revision/);
+    await refused({ block: 1, hash: at(1).hash }, 'VALIDATION_FAILED', /send alt, caption or decorative/);
+    await refused({ block: 1, hash: at(1).hash, alt: '  ' }, 'VALIDATION_FAILED', /pictureEdit\.alt: a picture that is not decorative needs alt text/);
+    await refused({ block: 1, hash: at(1).hash, decorative: true }, 'VALIDATION_FAILED', /send pictureEdit or body, not both/, { body: ['Hello.'] });
+    // With a block edit too, stale or not, the call is refused for sending both before either is looked at.
+    await refused({ block: 1, hash: at(1).hash, decorative: true }, 'VALIDATION_FAILED', /send pictureEdit or blockEdit, not both/, { blockEdit: { block: 0, hash: 'stale', revision: 0, text: 'Text.' } });
+    // blockEdit points a picture to pictureEdit.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', blockEdit: { block: 1, hash: at(1).hash, revision: r.revision, text: 'Text.' } })).content).toMatchObject({ error: { message: expect.stringMatching(/is a picture: change its alt text, caption or whether it is decorative with pictureEdit/) } });
+    expect(now()).toEqual(s);
+    // A picture marked decorative may lose its words, and is still refused being turned back on without any.
+    expect((await picture(h, { block: 1, hash: at(1).hash, revision: r.revision, decorative: true, alt: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body[1]).toEqual({ type: 'image', assetId: PHOTO.id, alt: '', caption: 'Before', decorative: true });
+    const r2 = await read(h);
+    const quiet = r2.blocks.find((b) => b.block === 1)!;
+    expect((await picture(h, { block: 1, hash: quiet.hash, revision: r2.revision, decorative: false })).content).toMatchObject({ error: { message: expect.stringMatching(/pictureEdit\.decorative: a picture that is not decorative needs alt text/) } });
+    // A caption alone changes nothing about how it is described: one left without words still takes one.
+    const bare = applyOperations(now(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: [{ type: 'image', assetId: PHOTO.id, alt: '' }] }] as EditOperation[]).state;
+    const b = host(bare);
+    const br = await read(b.h);
+    expect((await tool(b.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', pictureEdit: { block: 0, hash: br.blocks[0].hash, revision: br.revision, caption: 'Firing day' } })).ok).toBe(true);
+    expect(entry(b.now(), 'en_winter').body).toEqual([{ type: 'image', assetId: PHOTO.id, alt: '', caption: 'Firing day' }]);
+    // The engine holds the same line for an operation sent another way.
+    expect(() => applyOperations(now(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', bodyPicture: { block: 1, decorative: false } }] as EditOperation[])).toThrow(/needs a description, or mark it decorative/);
+  });
+
+  it('adds a decorative picture with {decorative}, even one the library has no words for, and reads back captions it can keep apart', async () => {
+    const s = blog();
+    s.assets.assets.a_plain = { ...PHOTO, id: 'a_plain', name: 'Plain' };
+    s.assets.assets.a_raku = { ...PHOTO, id: 'a_raku', name: 'Raku' };
+    const { h, now } = host(s);
+    const write = (body: string[]) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body });
+    expect((await write(['![](asset:a_plain)'])).content).toMatchObject({ error: { message: expect.stringMatching(/or add \{decorative\} after it/) } });
+    // The mark is on the picture's own line, and a repeat spaced differently is still a repeat.
+    expect((await write(['![](asset:a_plain)\n{decorative}'])).content).toMatchObject({ error: { message: expect.stringMatching(/body line of its own/) } });
+    expect((await write(['![](asset:a_plain "Firing day") {decorative}', '![](asset:a_plain "Firing  day") {decorative}'])).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture is already in the text/) } });
+    expect((await write(['Intro.', '![](asset:a_plain) {decorative}', '![A kiln](asset:a_kiln "The \\"big\\" kiln"){decorative}', '![A kiln](asset:a_kiln "The \'big\' kiln") {decorative}'])).ok).toBe(true);
+    const body = entry(now(), 'en_winter').body;
+    expect(body.slice(1)).toEqual([
+      { type: 'image', assetId: 'a_plain', alt: '', decorative: true },
+      { type: 'image', assetId: 'a_kiln', alt: 'A kiln', caption: 'The "big" kiln', decorative: true },
+      { type: 'image', assetId: 'a_kiln', alt: 'A kiln', caption: "The 'big' kiln", decorative: true }
+    ]);
+    // Two captions that differ only by their quotes read apart: the one line sent back keeps its own picture.
+    const lines = (await read(h)).text.split('\n\n');
+    expect(lines[3]).toBe('![A kiln](asset:a_kiln "The \'big\' kiln") {decorative}');
+    expect(lines[2]).toBe('![A kiln](asset:a_kiln "The \\"big\\" kiln") {decorative}');
+    expect((await write([lines[0], lines[1], lines[3]])).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body).toEqual([body[0], body[1], body[3]]);
+    // A backslash of the caption's own stays, and alt text with brackets and backslashes reads back to the same picture
+    // (another image: the text's pictures, left out, would be taken for pictures altered).
+    expect((await write(['![A \\[raku\\] kiln \\ shed](asset:a_raku "C:\\new \\\\ \\"fired\\"")'])).ok).toBe(true);
+    const odd = entry(now(), 'en_winter').body;
+    expect(odd).toEqual([{ type: 'image', assetId: 'a_raku', alt: 'A [raku] kiln \\ shed', caption: 'C:\\new \\ "fired"' }]);
+    const line = (await read(h)).text;
+    expect(line).toBe('![A \\[raku\\] kiln \\\\ shed](asset:a_raku "C:\\\\new \\\\ \\"fired\\"")');
+    expect((await write([line, 'After.'])).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body).toEqual([odd[0], { type: 'p', spans: [{ text: 'After.' }] }]);
+  });
+
+  it('marks the featured image decorative, reads it so, and keeps its own words for when it is turned off', async () => {
+    const s = applyOperations(blog(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: 'Our kiln at dusk' }] as EditOperation[]).state;
+    const { h, now } = host(s);
+    const set = (args: Record<string, unknown>, entryId = 'en_spring') => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId, ...args });
+    expect((await set({ featuredImageDecorative: true })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).toMatchObject({ featuredImage: PHOTO.id, featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect(await read(h, 'en_spring')).toMatchObject({ featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect((await set({ featuredImageDecorative: false })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    expect(entry(now(), 'en_spring').featuredImageAlt).toBe('Our kiln at dusk');
+    expect(await read(h, 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    // Another picture starts without it, unless the call says so with it.
+    expect((await set({ featuredImageDecorative: true })).ok).toBe(true);
+    s.assets.assets.a_other = { ...PHOTO, id: 'a_other', name: 'Other' };
+    expect((await set({ featuredImage: 'a_other' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).not.toHaveProperty('featuredImageDecorative');
+    expect((await set({ featuredImage: PHOTO.id, featuredImageDecorative: true })).ok).toBe(true);
+    expect(entry(now(), 'en_spring')).toMatchObject({ featuredImage: PHOTO.id, featuredImageDecorative: true });
+    // A post without a featured image has none to mark.
+    expect((await set({ featuredImageDecorative: true }, 'en_winter')).content).toMatchObject({ error: { message: expect.stringMatching(/no featured image to mark decorative/) } });
+  });
+});
+
 describe('a request about one post', () => {
   const postCtx = { pageId: 'pg_any', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Old title' } } as ChatContext;
 
@@ -738,7 +874,7 @@ describe('posts in an AI turn', () => {
     for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   });
-  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog()) {
+  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog(), codeEnabled?: boolean) {
     const dir = mkdtempSync(join(tmpdir(), 'so-posts-turn-'));
     dirs.push(dir);
     const session = await ProjectSession.create(dir, start);
@@ -752,7 +888,8 @@ describe('posts in an AI turn', () => {
       emit: (e) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
-      onBusyChange: (b) => (busy = b)
+      onBusyChange: (b) => (busy = b),
+      ...(codeEnabled !== undefined ? { codeEnabled: async () => codeEnabled } : {})
     });
     const home = session.state.site.homePageId;
     const send = async (text: string, extra: Partial<ChatContext> = {}, answers: Array<string | { assetId: string }> = []) => {
@@ -818,6 +955,106 @@ describe('posts in an AI turn', () => {
     expect(result(env.adapter.requests[2])).not.toMatch(/alone, so only it can be/);
     expect(env.session.state.collections).toEqual(before.collections);
     await env.session.close();
+  });
+
+  it('marks a picture in a post’s text and its featured image decorative in one turn, which one step undoes (#2786)', async () => {
+    const start = applyOperations(blog(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: 'Our kiln at dusk' }] as EditOperation[]).state;
+    const env = await setup(
+      [
+        () => [call('r1', 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })],
+        (req) => {
+          const read = JSON.parse((req.items.at(-1) as { content: string }).content) as { revision: number; blocks: Array<{ block: number; hash: string; picture?: true }> };
+          const pic = read.blocks.find((b) => b.picture)!;
+          return [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImageDecorative: true, pictureEdit: { block: pic.block, hash: pic.hash, revision: read.revision, decorative: true } })];
+        },
+        () => finish('Marked both pictures decorative.')
+      ],
+      {},
+      start
+    );
+    const before = structuredClone(env.session.state.collections);
+    const runId = await env.send('Both pictures in this post are only decoration: mark them so.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    expect(result(env.adapter.requests[2])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED|STALE_REVISION/);
+    const marked = env.session.state.collections.posts.entries.en_spring;
+    expect(marked).toMatchObject({ featuredImageAlt: 'Our kiln at dusk', featuredImageDecorative: true });
+    expect(marked.body[2]).toEqual({ type: 'image', assetId: PHOTO.id, alt: 'The kiln', caption: 'Our kiln', decorative: true });
+    expect(marked.body.filter((_, i) => i !== 2)).toEqual(before.posts.entries.en_spring.body.filter((_, i) => i !== 2));
+    // One step brings back both descriptions, the pictures and the words around them, exactly.
+    expect((await env.session.undoGroup(runId)).ok).toBe(true);
+    expect(env.session.state.collections).toEqual(before);
+  });
+
+  /** Native and grammar-constrained models, each with Developer mode off (#2816). */
+  const MODELS = [{}, { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000, maxOutputTokens: 2000 }];
+
+  it('tells a question that a filtered, oldest-first list of posts is built in, with no code or Developer mode (#2816)', async () => {
+    for (const caps of MODELS) {
+      const env = await setup([() => finish('Answered.')], caps, blog(), false);
+      await env.send('How can I make an issue page that automatically lists published posts tagged issue-12, oldest first? Explain supported options without editing.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+      const system = env.adapter.requests[0].system;
+      const label = caps.toolCalling ?? 'native';
+      expect(system, label).toMatch(/read-only/);
+      expect(system, label).toMatch(/keeps itself up to date from posts or another collection is built in and works with Developer mode off, without code/);
+      expect(system, label).toMatch(/choose A collection where the Inspector asks what it shows its items from, then pick which entry field fills each item field/);
+      expect(system, label).toMatch(/add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector while it is selected \(later, select it in Layers, where it is called Repeated items unless renamed\)/);
+      expect(system, label).toMatch(/\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/);
+      expect(system, label).toMatch(/Drafts are always left out/);
+      expect(system, label).toMatch(/the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/);
+      expect(system, label).toMatch(/ready-made post list and grid sections choose only a collection, an optional category and tag, and how many, newest first/);
+      expect(env.adapter.requests[0].tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      await env.session.close();
+    }
+  });
+
+  it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
+    for (const caps of MODELS) {
+      const label = caps.toolCalling ?? 'native';
+      const env = await setup([
+        () => [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })],
+        () => finish('Allowed.')
+      ], caps, blog(), false);
+      await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
+      // Checked here, not inside the fake model, where a failed expectation only ends the run.
+      const [first, widened] = env.adapter.requests;
+      expect(first.system, label).toMatch(/one post/);
+      expect(first.system, label).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or another entry field, sorted oldest or newest first, drafts left out\), is built in and works with Developer mode off, without code/);
+      expect(first.system, label).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code\./);
+      expect(first.tools.map((t) => t.name), label).not.toContain('connect_collection_list');
+      expect(env.events.some((e) => e.message?.questions?.length), label).toBe(true);
+      expect(env.adapter.requests, label).toHaveLength(2);
+      expect(widened.tools.map((t) => t.name), label).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections']));
+      expect(result(widened), label).not.toMatch(/"isError":true/);
+      await env.session.close();
+    }
+  });
+
+  it('says Content mode protects the design rather than asking to widen for a page of posts from an open post (#2816)', async () => {
+    const start = blog();
+    start.manifest = { ...start.manifest, editingMode: 'content' };
+    const env = await setup([() => finish('The design is protected.')], {}, start, false);
+    await env.send('Build /issue-12/ with a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/is built in and needs no code, but Content mode is on: the site's design is protected, so no request can build it now\. Say so, and that the site's owner can unlock design editing; do not ask to widen for it\./);
+    expect(system).not.toMatch(/come once the author allows more/);
+    await env.session.close();
+  });
+
+  it('tells a page or site run that connects lists how to filter and sort one oldest first, and only one offered the tool (#2816)', async () => {
+    const env = await setup([() => finish('Answered.')], {}, blog(), false);
+    await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const req = env.adapter.requests[0];
+    expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.grid, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
+    await env.session.close();
+    const locked = blog();
+    locked.manifest = { ...locked.manifest, editingMode: 'content' };
+    const without = await setup([() => finish('Answered.')], {}, locked, false);
+    await without.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
+    const plain = without.adapter.requests[0];
+    expect(plain.tools.map((t) => t.name)).not.toContain('connect_collection_list');
+    expect(plain.system).toMatch(/A feed of posts on a page/);
+    expect(plain.system).not.toMatch(/For other filters or an order of its own/);
+    await without.session.close();
   });
 
   it('keeps a request sent from an open post to that post until the author allows more', async () => {

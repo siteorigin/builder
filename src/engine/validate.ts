@@ -162,7 +162,7 @@ const sortedJson = (v: unknown): string =>
 export const redirectPlace = (from: string) => `redirect:${from}`;
 
 /** What keeps an old address from sending visitors straight on, said as Project health and the Redirects list say it. */
-export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid' }>): Diagnostic {
+export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid' | 'pending' }>): Diagnostic {
   const site = redirectPlace(p.from);
   switch (p.kind) {
     case 'self':
@@ -320,7 +320,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   }
   // Where each leads as the website has it, followed through other old addresses (one kept at a draft's address too):
   // one that never arrives is left out of the website. One that is not an address of the site is named above.
-  for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid') out.push(redirectDiagnostic(p));
+  // One waiting for a term's archive to have a published post is no fault, as one leading to a draft is not (#2784).
+  for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid' && p.kind !== 'pending') out.push(redirectDiagnostic(p));
   const published = publishedState(state);
   for (const from of overlongHostRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
   for (const from of unwrittenApacheRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });

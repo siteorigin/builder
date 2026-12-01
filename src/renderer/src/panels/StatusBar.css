@@ -141,6 +141,8 @@
   /* Items about one page or component are listed under its name, so the name is read once, not on every row. */
   .health-place > h4 { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; margin: 0; padding: 6px 14px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
   .health-place > h4 svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
+  /* Items about no one place, after a place's, start below a heavier rule, so they never read as that place's (#2821). */
+  .health-list > .health-place + .health-row { border-top: 2px solid var(--border-strong); padding-top: 15px; }
   .health-place > ul { list-style: none; margin: 0; padding: 0; }
   .health-place-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 14px 7px; font-size: 12px; line-height: 1.45; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
   .health-place-note svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }

@@ -16,6 +16,7 @@ import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
 import { todayArticleDate } from '@shared/articles';
+import { featuredPicture } from '@shared/entry-fields';
 import { publishedState, resolveLink } from '@generator/index';
 import { linkFromTarget, linkToTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
@@ -636,6 +637,60 @@ describe('collections', () => {
     // Within a picture description's limit.
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'x'.repeat(300) }).ok).toBe(true);
     expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'x'.repeat(301) }).ok).toBe(false);
+  });
+
+  it('keeps whether an entry’s featured image is decorative with that picture alone, and its words for when it is turned off (#2786)', () => {
+    const at = (s: ProjectState) => s.collections.projects.entries.en_hall;
+    const update = (s: ProjectState, fields: Partial<Extract<EditOperation, { type: 'entry.update' }>>) => run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', ...fields } as EditOperation);
+    let s = run(site(), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall', featuredImage: 'img_a', featuredImageAlt: 'The hall', featuredImageDecorative: true });
+    expect(at(s)).toMatchObject({ featuredImage: 'img_a', featuredImageAlt: 'The hall', featuredImageDecorative: true });
+    expect(featuredPicture(s, at(s))).toEqual({ assetId: 'img_a', alt: '', decorative: true });
+    // The same picture again, or its words changed, leaves it decorative.
+    expect(at(update(s, { featuredImageAlt: 'The great hall' }))).toMatchObject({ featuredImageAlt: 'The great hall', featuredImageDecorative: true });
+    s = update(s, { featuredImage: 'img_a', featuredImageAlt: 'The town hall' });
+    expect(at(s)).toMatchObject({ featuredImageAlt: 'The town hall', featuredImageDecorative: true });
+    // Turned off, its own words are said again.
+    const off = at(update(s, { featuredImageDecorative: false }));
+    expect(off).not.toHaveProperty('featuredImageDecorative');
+    expect(featuredPicture(s, off)).toEqual({ assetId: 'img_a', alt: 'The town hall' });
+    // Another picture starts without it, unless it is said with the picture; removing the picture removes it.
+    expect(at(update(s, { featuredImage: 'img_b' }))).not.toHaveProperty('featuredImageDecorative');
+    expect(at(update(s, { featuredImage: 'img_b', featuredImageDecorative: true }))).toMatchObject({ featuredImage: 'img_b', featuredImageDecorative: true });
+    expect(at(update(s, { featuredImage: null }))).not.toHaveProperty('featuredImageDecorative');
+    // A picture that is not there is never decorative.
+    expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImage: null, featuredImageDecorative: true }])).toThrow(/decorative needs a featured image/);
+    expect(() => apply(update(s, { featuredImage: null }), [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageDecorative: true }])).toThrow(/no featured image to mark decorative/);
+    expect(update(update(s, { featuredImage: null }), { featuredImageDecorative: false })).toBeDefined();
+  });
+
+  it('changes one picture of an entry’s text alone, every other block as stored (#2786)', () => {
+    const at = (s: ProjectState) => s.collections.projects.entries.en_hall;
+    const picture = (s: ProjectState, bodyPicture: Record<string, unknown>) => run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture } as EditOperation);
+    const s = run(site(), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall', body: ['Before **it**.', { type: 'image', assetId: 'img_a', alt: 'The hall', caption: 'Dusk' }, { type: 'image', assetId: 'img_a', alt: 'The hall again' }, 'After.'] } as EditOperation);
+    // A block kept in a form the engine would write more simply (two spans with the same marks) stays as it is.
+    s.collections.projects.entries.en_hall.body[3] = { type: 'p', spans: [{ text: 'Af' }, { text: 'ter.' }] };
+    const body = structuredClone(at(s).body);
+    const quiet = picture(s, { block: 2, decorative: true });
+    expect(at(quiet).body).toEqual([body[0], body[1], { ...body[2], decorative: true }, body[3]]);
+    expect(at(picture(quiet, { block: 2, decorative: false })).body).toEqual(body);
+    expect(at(picture(s, { block: 1, alt: '  The hall\n at night ', caption: '  Night  ' })).body[1]).toEqual({ type: 'image', assetId: 'img_a', alt: 'The hall at night', caption: 'Night' });
+    expect(at(picture(s, { block: 1, caption: '' })).body[1]).toEqual({ type: 'image', assetId: 'img_a', alt: 'The hall' });
+    expect(() => picture(s, { block: 0, decorative: true })).toThrow(/block 0 of its text is not a picture/);
+    expect(() => picture(s, { block: 9, decorative: true })).toThrow(/block 9 of its text is not a picture/);
+    expect(() => picture(s, { block: 1 })).toThrow(/say what changes about the picture/);
+    expect(() => picture(s, { block: 1, alt: ' ' })).toThrow(/picture 1 in its text needs a description, or mark it decorative/);
+    expect(() => picture(s, { block: 1, caption: 'x'.repeat(301) })).toThrow(/caption/);
+    // Its words still keep the whole text within an article's length.
+    const full = structuredClone(s);
+    full.collections.projects.entries.en_hall.body[0] = { type: 'p', spans: [{ text: 'x'.repeat(150_000 - 'The hall'.length - 'Dusk'.length - 'The hall again'.length - 'Af'.length - 'ter.'.length) }] };
+    expect(at(picture(full, { block: 1, alt: 'The hall' })).body[1]).toMatchObject({ alt: 'The hall' });
+    expect(() => picture(full, { block: 1, caption: 'Dusk!' })).toThrow(/longer than 150000 characters/);
+    // Another picture stored without words (written by hand) is counted as having none, and never stops the edit.
+    const handmade = structuredClone(s);
+    delete (handmade.collections.projects.entries.en_hall.body[2] as { alt?: string }).alt;
+    expect(at(picture(handmade, { block: 1, decorative: true })).body[1]).toMatchObject({ decorative: true });
+    expect(() => apply(s, [{ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', body: [], bodyPicture: { block: 1, decorative: true } } as EditOperation])).toThrow(/not both/);
+    expect(validateOperation({ type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', bodyPicture: { block: 1, decorative: true, other: 1 } }).ok).toBe(false);
   });
 
   it("keeps an entry's own featured image description through an image replacement, as a picture field's (#1419)", () => {

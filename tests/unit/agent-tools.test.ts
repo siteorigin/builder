@@ -2714,6 +2714,112 @@ describe('completeness check', () => {
     expect(result?.validation.join(' ')).toContain('Services still has only an opening section');
   });
 
+  it('lets a deliberately minimal new page stand once the model confirms it after the nudge (#2822)', async () => {
+    const notice = { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }] };
+    const { session, adapter, run } = await setup([
+      () => [call('a', 'upsert_page_with_sections', notice)],
+      () => finish('Created the January issue page.'),
+      (req) => {
+        expect((req.items.at(-1) as { text: string }).text).toContain('January issue (/january-issue/) has only an opening section');
+        return finish('The January issue page already holds the notice that was asked for.');
+      }
+    ]);
+    const { result } = await run('Create a public January issue hub with the sentence “More articles are in preparation.” Do not link to or publish any draft.');
+    expect(adapter.requests).toHaveLength(3);
+    expect(result?.status).toBe('completed');
+    expect(result?.incomplete).toBeUndefined();
+    expect(result?.summary).toContain('The January issue page already holds the notice that was asked for.');
+    expect(result?.validation.join(' ')).not.toContain('only an opening section');
+    expect(componentsOn(session.state, '/january-issue/')).toEqual(['intro.page']);
+  });
+
+  it('lets an unquoted minimal page stand too once the model leaves it after the nudge (#2822)', async () => {
+    const { run } = await setup([
+      () => [call('a', 'upsert_page_with_sections', { slug: 'members', title: 'Members', sections: [{ componentId: 'intro.page', props: { heading: 'Members', lead: 'Sign-ups open in March.' } }] })],
+      () => finish('Added the Members page.'),
+      () => finish('Members already says what was asked.')
+    ]);
+    const { result } = await run('Add a Members page with a short note that sign-ups open in March');
+    expect(result?.status).toBe('completed');
+    expect(result?.summary).toContain('Members already says what was asked.');
+  });
+
+  it('still leaves a new page unfinished after the nudge when it has no sections, or an opening with nothing of its own in it (#2822)', async () => {
+    const empty = await setup([
+      (req) => [call('a', 'apply_operations', { expectedRevision: empty.session.revision, operations: [{ type: 'page.create', title: 'January issue', route: '/january-issue/' }] })],
+      () => finish('Done.'),
+      () => finish('Still done.')
+    ]);
+    const first = await empty.run('Create a January issue page with a short notice');
+    expect(pageAt(empty.session.state, '/january-issue/')?.rootIds).toEqual([]);
+    expect(empty.adapter.requests).toHaveLength(3);
+    expect(first.result?.status).toBe('partial');
+    expect(first.result?.validation.join(' ')).toContain('January issue still has no sections');
+
+    const sample = await setup([() => [call('a', 'upsert_page_with_sections', { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page' }] })], () => finish('Done.'), () => finish('Still done.')]);
+    const second = await sample.run('Create a January issue page with a short notice');
+    expect(second.result?.status).toBe('partial');
+    expect(second.result?.validation.join(' ')).toContain('January issue still has only an opening section');
+  });
+
+  it('keeps a minimal page the nudge never named unfinished: the model was not told it may leave it (#2822)', async () => {
+    const notice = { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }] };
+    const { adapter, run } = await setup([
+      // The first try is rejected, so the one nudge is spent on the missing page before the stub exists.
+      () => [call('a', 'upsert_page_with_sections', { ...notice, sections: [{ componentId: 'nope' }] })],
+      () => finish('Created it.'),
+      () => [call('b', 'upsert_page_with_sections', notice)],
+      () => finish('Created it now.')
+    ]);
+    const { result } = await run('Create a January issue page with the sentence “More articles are in preparation.”');
+    expect(adapter.requests).toHaveLength(4);
+    expect(result?.status).toBe('partial');
+    expect(result?.validation.join(' ')).toContain('January issue still has only an opening section');
+  });
+
+  it('only lets a minimal page stand when it is new, says something, and nothing was asked to be built (#2822)', () => {
+    const before = createStarterState('business', 'Test', false);
+    const after = structuredClone(before);
+    const home = after.pages[after.site.homePageId];
+    const hero = home.rootIds[0];
+    const node: InstanceNode = { ...structuredClone(home.nodes[hero] as InstanceNode), props: { heading: 'January issue', lead: 'More articles are in preparation.' } };
+    after.pages.pg_jan = { ...structuredClone(home), id: 'pg_jan', title: 'January issue', route: '/january-issue/', rootIds: [hero], nodes: { [hero]: node } };
+    after.site.pageOrder.push('pg_jan');
+    const stand = (b: ProjectState, request: string) => findStubPages(b, after, request).map((p) => p.mayStand);
+    expect(stand(before, 'Create a public January issue hub with the sentence “More articles are in preparation.”')).toEqual([true]);
+    expect(stand(before, 'Build a January issue page')).toEqual([false]);
+    expect(stand(before, 'Create a January issue page and flesh it out')).toEqual([false]);
+    // An existing page asked to be built out is never let stand.
+    expect(stand(structuredClone(after), 'Finish the January issue page')).toEqual([false]);
+    // An opening section with none of its own text is the definition's sample, not a notice: blank text, the page's
+    // title alone (a starter's heading), or the sample with only its heading level, a link or a list changed.
+    const definition = after.components[(home.nodes[hero] as InstanceNode).definitionId];
+    const sample = { props: Object.fromEntries(Object.entries(definition.properties).map(([name, prop]) => [name, structuredClone(prop.default)])) };
+    for (const props of [
+      { heading: '  ' },
+      { heading: 'January Issue' },
+      { ...sample.props, headingLevel: 'h3' },
+      { ...sample.props, heading: 'January issue', buttons: [{ id: 'x', label: 'Read' }] }
+    ]) {
+      after.pages.pg_jan.nodes[hero] = { ...node, props };
+      expect(stand(before, 'Create a January issue page'), JSON.stringify(props)).toEqual([false]);
+    }
+    // List rows and rich text count by their text: new rows say something, sample rows with fresh ids or sample rich
+    // text with a mark added do not.
+    const rich = (text: string, marks?: string[]) => [{ type: 'p', spans: [{ text, ...(marks ? { marks } : {}) }] }];
+    definition.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'r1', label: 'Sample row' }] } as PropSchema;
+    definition.properties.body = { type: 'richtext', label: 'Body', default: rich('Sample body') } as PropSchema;
+    for (const [props, wanted] of [
+      [{ rows: [{ id: 'r9', label: 'Sample row' }] }, false],
+      [{ body: rich('Sample body', ['bold']) }, false],
+      [{ rows: [{ id: 'r9', label: 'Open Monday to Friday, 9 to 5' }] }, true],
+      [{ body: rich('More articles are in preparation.') }, true]
+    ] as const) {
+      after.pages.pg_jan.nodes[hero] = { ...node, props: { ...sample.props, ...props } };
+      expect(stand(before, 'Create a January issue page'), JSON.stringify(props)).toEqual([wanted]);
+    }
+  });
+
   it('does not nudge when a stub is what was asked for, or for a page the request only mentions', () => {
     const before = createStarterState('business', 'Test', false);
     const after = structuredClone(before);

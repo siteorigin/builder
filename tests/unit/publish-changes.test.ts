@@ -91,6 +91,7 @@ let readiness: {
   publishStopsNow: (s: unknown, host?: string) => Stop[];
   websiteReadiness: (s: ProjectState, today: string) => { held: string | null; samples: Array<{ value: string }>; [k: string]: unknown };
   contentFacts: (r: unknown, kept: string[]) => { samples: number; [k: string]: unknown };
+  failedSourceSyncs: (s: ProjectState, status: unknown) => Array<Record<string, unknown>>;
   heldBackOf: (s: unknown) => boolean;
 };
 let clean: ProjectState;
@@ -137,7 +138,7 @@ beforeEach(async () => {
 
 describe('the checks Publish changes and the dialog share', () => {
   it('lists what stops a publish before what to review, in the dialog’s order', () => {
-    const none = { readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, draftsStopWebsite: false, forms: 0, search: false, samples: 0, notices: 0 };
+    const none = { readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, draftsStopWebsite: false, forms: 0, search: false, samples: 0, notices: 0, sourceSyncs: 0 };
     expect(readiness.publishStops(none)).toEqual([]);
     expect(readiness.publishStops({ ...none, samples: 2, draftsStopWebsite: true, aiBusy: true }).map((s) => [s.at, s.kind])).toEqual([
       ['ai', 'blocker'],
@@ -146,18 +147,67 @@ describe('the checks Publish changes and the dialog share', () => {
     ]);
     // Read-only says it for itself: the AI's note is not added to it.
     expect(readiness.publishStops({ ...none, readOnly: true, aiBusy: true }).map((s) => s.at)).toEqual(['read-only']);
-    expect(readiness.publishStops({ ...none, forms: 1, search: true, notices: 1 }).map((s) => s.at)).toEqual(['forms', 'search', 'notices']);
+    expect(readiness.publishStops({ ...none, forms: 1, search: true, notices: 1, sourceSyncs: 1 }).map((s) => s.at)).toEqual(['forms', 'search', 'notices', 'source-sync']);
   });
 
   it('leaves sample details kept on purpose out, and counts a file changed outside the app or a missing code file', () => {
     const business = createStarterState('business', 'Studio', false);
-    const r = readiness.websiteReadiness(business, '2026-12-01');
+    const r = { ...readiness.websiteReadiness(business, '2026-12-01'), sourceSyncs: [] };
     expect(r.samples.length).toBeGreaterThan(0);
     expect(readiness.contentFacts(r, []).samples).toBe(r.samples.length);
     expect(readiness.contentFacts(r, r.samples.map((g) => g.value)).samples).toBe(0);
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [] })).toBe(false);
     expect(readiness.heldBackOf({ conflicts: [{ path: 'x' }], diagnostics: [] } as never)).toBe(true);
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [{ code: 'CODE_SOURCE_MISSING' }] } as never)).toBe(true);
+  });
+
+  it('stops at a collection whose source’s last sync failed, to review only, until a sync succeeds again (#2812)', async () => {
+    const { applyOperations } = await load('../../src/engine/apply');
+    const made: ProjectState = applyOperations(clean, [
+      { type: 'collection.create', collectionId: 'catalog', name: 'Catalog' },
+      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      { type: 'collection.create', collectionId: 'archive', name: 'Archive' },
+      { type: 'collection.create', collectionId: 'events', name: 'Events' }
+    ]).state;
+    const attach = (id: string, sourceId: string) => ({ ...made.collections[id], settings: { ...made.collections[id].settings, sourceId } });
+    const source = (id: string, name: string, collectionId: string) => ({ schemaVersion: 1, id, name, adapter: 'rest', collectionId, config: { url: 'https://example.com/items' } });
+    const s: ProjectState = {
+      ...made,
+      // Archive is attached to a source gone from the project; Events syncs fine.
+      collections: { ...made.collections, catalog: attach('catalog', 'stock'), archive: attach('archive', 'removed'), events: attach('events', 'feed') },
+      sources: {
+        // Team's source is saved but its first sync never landed; listed first, it still comes after Catalog by name.
+        crew: source('crew', 'Crew API', 'team'),
+        stock: source('stock', 'Stock API', 'catalog'),
+        // Saved for Catalog too, but Catalog is attached to Stock API: what it brings is none of Catalog's.
+        spare: source('spare', 'Spare API', 'catalog'),
+        // Saved for Archive, which is attached to another source: nothing of it is published either.
+        pending: source('pending', 'Pending API', 'archive'),
+        feed: source('feed', 'Feed API', 'events'),
+        gone: source('gone', 'Gone API', 'nothing')
+      }
+    } as unknown as ProjectState;
+    const OK = '2026-11-28T09:30:00.000Z';
+    const FAILED = '2026-11-29T14:05:00.000Z';
+    const failure = (code: string) => ({ at: FAILED, code });
+    const failed = { crew: { lastFailure: failure('auth') }, stock: { lastSuccessAt: OK, lastFailure: failure('network') }, spare: { lastFailure: failure('network') }, pending: { lastFailure: failure('network') }, feed: { lastSuccessAt: OK }, gone: { lastFailure: failure('network') } };
+    expect(readiness.failedSourceSyncs(s, failed)).toEqual([
+      { sourceId: 'stock', sourceName: 'Stock API', collectionId: 'catalog', collectionName: 'Catalog', failedAt: FAILED, code: 'network', lastSuccessAt: OK, attached: true },
+      { sourceId: 'crew', sourceName: 'Crew API', collectionId: 'team', collectionName: 'Team', failedAt: FAILED, code: 'auth', attached: false }
+    ]);
+    open(s, { sourceSyncStatus: failed });
+    // A review, never a blocker: the last entries that came through can still be published.
+    expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([{ at: 'source-sync', kind: 'review' }]);
+    // A sync that succeeds since clears its failure (controller.ts), and the stop with it.
+    const recovered = { ...failed, stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }, crew: { lastSuccessAt: '2026-11-30T08:00:00.000Z' } };
+    expect(readiness.failedSourceSyncs(s, recovered)).toEqual([]);
+    open(s, { sourceSyncStatus: recovered });
+    expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([]);
+    // No statuses read yet (none kept on this computer): nothing is said.
+    expect(readiness.failedSourceSyncs(s, undefined)).toEqual([]);
+    // Coming soon publishes the holding page alone: Publish changes doesn't stop for the collection's entries.
+    open({ ...s, site: { ...s.site, visibility: 'coming-soon' } } as ProjectState, { sourceSyncStatus: failed });
+    expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([]);
   });
 
   it('counts a form whose service can’t work on the host it publishes to, as Publish to web names it (#2657)', async () => {
@@ -508,13 +558,13 @@ describe('Publish changes', () => {
     for (const visibility of ['coming-soon', 'maintenance']) {
       const r = readiness.websiteReadiness({ ...business, site: { ...business.site, visibility } } as ProjectState, '2026-12-01');
       expect(r.held).toBe(visibility);
-      const facts = readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], searchNote: { message: 'y' }, noticeNotes: [{ message: 'z' }] }, []);
-      expect(facts).toMatchObject({ forms: 0, search: false, notices: 0, draftsStopWebsite: false });
+      const facts = readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], searchNote: { message: 'y' }, noticeNotes: [{ message: 'z' }], sourceSyncs: [{ collectionId: 'catalog' }] }, []);
+      expect(facts).toMatchObject({ forms: 0, search: false, notices: 0, sourceSyncs: 0, draftsStopWebsite: false });
       expect(facts.samples).toBe(r.samples.length);
     }
     // Public: every item counts.
     const r = readiness.websiteReadiness(business, '2026-12-01');
-    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }] }, []).forms).toBe(1);
+    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], sourceSyncs: [{ collectionId: 'catalog' }, { collectionId: 'team' }] }, [])).toMatchObject({ forms: 1, sourceSyncs: 2 });
   });
 
   it('says nothing of a publish for a project closed while it ran', async () => {
