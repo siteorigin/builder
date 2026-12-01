@@ -125,7 +125,8 @@ export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Re
         continue;
       }
       let v = row[source!];
-      if (cell.type === 'enum' && target.type !== 'enum') v = (Array.isArray(cell.options) ? cell.options.find((o) => o?.value === v)?.label : undefined) ?? v;
+      // A choice shown as words takes its option's label; an icon takes the value, which names the icon.
+      if (cell.type === 'enum' && (target.type === 'string' || target.type === 'richtext')) v = (Array.isArray(cell.options) ? cell.options.find((o) => o?.value === v)?.label : undefined) ?? v;
       else if (cell.type === 'number' && target.type !== 'number' && typeof v === 'number' && Number.isFinite(v)) v = shownNumber(v);
       item[name] = structuredClone(asType(target.type, v));
     }

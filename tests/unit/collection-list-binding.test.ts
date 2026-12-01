@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
-import { defaultListMap, listBindingProblem } from '@shared/entry-list-binding';
+import { defaultListMap, listBindingItems, listBindingProblem } from '@shared/entry-list-binding';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -138,6 +138,12 @@ describe('binding a section list to a list field', () => {
     const to = { type: 'list', label: 'FAQ', itemLabel: 'Question', default: [], fields: { question: { type: 'string', label: 'Question', required: true }, answer: { type: 'string', label: 'Answer', required: true }, level: { type: 'enum', label: 'Level', options: [{ value: 'basic', label: 'Basic' }] } } };
     // `answer` is named alike and fits; `level` offers an option the item's does not, so it is left at its default.
     expect(defaultListMap(FACTS as never, to as never)).toEqual({ question: 'name', answer: 'answer' });
+  });
+
+  it("hands an icon a choice's value, and text its words", () => {
+    const to = { type: 'list', label: 'Steps', itemLabel: 'Step', default: [], fields: { icon: { type: 'icon', label: 'Icon', default: 'star' }, title: { type: 'string', label: 'Title', default: '' } } };
+    const field = { ...FACTS, fields: { kind: { type: 'enum', label: 'Kind', options: [{ value: 'phone', label: 'Telephone' }] } } };
+    expect(listBindingItems(field as never, to as never, { icon: 'kind', title: 'kind' }, [{ id: 'i_a', kind: 'phone' }], String)).toEqual([{ id: 'i_a', icon: 'phone', title: 'Telephone' }]);
   });
 });
 
