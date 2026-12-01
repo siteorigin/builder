@@ -1292,7 +1292,7 @@ export function ExportModal() {
     if (readOnly) return [{ key: 'read-only', text: 'The project is open read-only, so neither export can start.' }];
     if (aiBusy) return [{ key: 'ai', text: awaiting ? 'Exporting waits until you answer the AI in the AI panel and it finishes.' : 'Exporting waits until the AI finishes its changes.' }];
     if (heldBack) {
-      return [{ key: 'conflict', danger: true, text: 'A problem with the project’s files stops both exports.', fix: locked ? undefined : { text: 'Open project health', go: () => setState({ modal: { kind: 'health' } }) } }];
+      return [{ key: 'conflict', danger: true, text: 'A problem with the project’s files stops both exports.', fix: { text: 'Open project health', go: () => setState({ modal: { kind: 'health' } }) } }];
     }
     const lines: ReturnType<typeof whyUnavailable> = [];
     if (state && draftsShown) {
@@ -1306,7 +1306,9 @@ export function ExportModal() {
         fix: only ? { text: only.text, name: `${only.text} to fix: ${only.said}`, go: only.go } : { text: 'Show links', name: 'Show links to drafts', go: showDraftLinks }
       });
     }
-    if (toolsSettingUp && !draftsStopWebsite) lines.push({ key: 'tools', text: 'The website export waits for the website tools to be set up.' });
+    // The website's own waits, which a link to a draft that stops it outlasts.
+    if (!draftsStopWebsite && toolsSettingUp) lines.push({ key: 'tools', text: 'The website export waits for the website tools to be set up.' });
+    else if (!draftsStopWebsite && modeSaving) lines.push({ key: 'saving', text: 'The website export waits while the way it publishes is saved.' });
     return lines;
   };
 
@@ -1409,7 +1411,7 @@ export function ExportModal() {
           {why.danger ? <CircleAlert aria-hidden /> : <Info aria-hidden />}
           <span id={`${whyId}-${why.key}`}>{why.text}</span>
           {why.fix && (
-            <button type="button" className="btn btn-sm" disabled={locked} aria-label={why.fix.name} aria-describedby={`${whyId}-${why.key}`} onClick={why.fix.go}>
+            <button type="button" className="btn btn-sm" aria-disabled={locked || undefined} aria-label={why.fix.name} aria-describedby={`${whyId}-${why.key}`} onClick={() => !locked && why.fix!.go()}>
               {why.fix.text}
             </button>
           )}
