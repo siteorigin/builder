@@ -86,7 +86,7 @@ function fakeNetlify() {
 type Domains = Required<Pick<HostingProviderAdapter, 'addDomain' | 'listDomains' | 'getDomain' | 'removeDomain'>>;
 
 function adapter(net: ReturnType<typeof fakeNetlify>, opts: NetlifyAdapterOptions = {}): Domains {
-  return createNetlifyAdapter({ fetch: net.fetch, sleep: async () => undefined, ownsZone: async () => false, ...opts }) as unknown as Domains;
+  return createNetlifyAdapter({ fetch: net.fetch, sleep: async () => undefined, ownsZone: async () => false, probe: async () => true, ...opts }) as unknown as Domains;
 }
 
 const failing = async (p: Promise<unknown>): Promise<HostingError> => {
@@ -121,7 +121,7 @@ describe('Netlify: attaching the author’s own domains', () => {
     expect(await a.addDomain(TOKEN, TARGET, 'www.example.com')).toEqual(waiting('www.example.com', cname('www.example.com')));
     expect(net.site).toMatchObject({ custom_domain: 'example.com', domain_aliases: ['shop.example.com', 'www.example.com'] });
     expect(net.patches()[0]).not.toHaveProperty('custom_domain');
-    expect((await a.listDomains(TOKEN, TARGET)).map((d) => d.name)).toEqual(['example.com', 'shop.example.com', 'www.example.com']);
+    expect(await a.listDomains(TOKEN, TARGET)).toEqual([waiting('example.com', apexRecord('example.com')), waiting('shop.example.com', cname('shop.example.com')), waiting('www.example.com', cname('www.example.com'))]);
   });
 
   it('tells a bare domain from a subdomain by the public suffix list, and by a zone of the subdomain’s own', async () => {
@@ -133,6 +133,8 @@ describe('Netlify: attaching the author’s own domains', () => {
     expect((await a.addDomain(TOKEN, TARGET, 'team.example.com')).records).toEqual([apexRecord('team.example.com')]);
     expect(asked).toEqual(['www.example.co.uk', 'team.example.com']);
     expect(registrableDomain('shop.me.uk')).toBe('shop.me.uk');
+    // A private suffix counts too: a name registered under one is a bare domain.
+    expect(registrableDomain('shop.eu.org')).toBe('shop.eu.org');
   });
 
   it('never takes a netlify.app address, a bare public suffix or a name not written as the app writes names', async () => {
@@ -144,7 +146,8 @@ describe('Netlify: attaching the author’s own domains', () => {
     net.site.custom_domain = 'example.com';
     net.site.domain_aliases = ['bookshop.netlify.app'];
     expect((await a.listDomains(TOKEN, TARGET)).map((d) => d.name)).toEqual(['example.com']);
-    expect((await failing(a.listDomains(TOKEN, { ...TARGET, kind: 'pages' }))).code).toBe('unsupported-target');
+    const pages: EnvTarget = { ...TARGET, kind: 'pages' };
+    for (const call of [a.addDomain(TOKEN, pages, 'example.com'), a.listDomains(TOKEN, pages), a.getDomain(TOKEN, pages, 'example.com'), a.removeDomain(TOKEN, pages, 'example.com')]) expect((await failing(call)).code).toBe('unsupported-target');
   });
 
   it('reports a domain the site has already, spelled otherwise at Netlify, without changing anything', async () => {
@@ -259,9 +262,64 @@ describe('Netlify: the TXT record it asks for first', () => {
     expect(net.site.custom_domain).toBeNull();
   });
 
+  it('is asked for an alias too, each registered domain with a value of its own', async () => {
+    const net = asking();
+    net.site.custom_domain = 'bookshop.example';
+    net.needsTxt.set('www.example.org', 'example.org');
+    const a = adapter(net);
+    const first = (await a.addDomain(TOKEN, TARGET, 'www.example.com')).records[0]!;
+    const second = (await a.addDomain(TOKEN, TARGET, 'www.example.org')).records[0]!;
+    expect(second.name).toBe('netlify-challenge.example.org');
+    expect(second.value).not.toBe(first.value);
+    net.txt.set(first.name, first.value);
+    expect(await a.getDomain(TOKEN, TARGET, 'www.example.com')).toEqual(waiting('www.example.com', cname('www.example.com')));
+    expect(net.site.domain_aliases).toEqual(['www.example.com']);
+  });
+
+  it('is kept through a list that read the name before it was removed and added again', async () => {
+    const net = asking();
+    net.site.custom_domain = 'www.example.com';
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let reached = () => {};
+    const asked = new Promise<void>((r) => (reached = r));
+    let hold = true;
+    net.intercept = async (r) => {
+      if (hold && r.path.endsWith('/ssl')) {
+        hold = false;
+        reached();
+        await held;
+      }
+      return undefined;
+    };
+    const a = adapter(net);
+    const stale = a.listDomains(TOKEN, TARGET);
+    await asked;
+    await a.removeDomain(TOKEN, TARGET, 'www.example.com');
+    const pending = await a.addDomain(TOKEN, TARGET, 'www.example.com');
+    release();
+    await stale;
+    expect(await a.getDomain(TOKEN, TARGET, 'www.example.com')).toEqual(pending);
+  });
+
+  it('is kept when a removal cannot reach Netlify', async () => {
+    const net = asking();
+    const a = adapter(net);
+    const pending = await a.addDomain(TOKEN, TARGET, 'www.example.com');
+    net.intercept = () => ({ status: 500 });
+    expect((await failing(a.removeDomain(TOKEN, TARGET, 'www.example.com'))).code).toBe('failed');
+    net.intercept = null;
+    expect(await a.listDomains(TOKEN, TARGET)).toEqual([pending]);
+  });
+
   it('is read from the refusal’s words, never from the domain’s own name', () => {
     expect(domainRefusal({ errors: { custom_domain: ['verify.example.com is owned by another account'] } }, 'verify.example.com')).toBe('in-use');
-    expect(domainRefusal({ errors: { subdomain: ['must be unique'] } }, 'example.com')).toBe('in-use');
+    expect(domainRefusal({ errors: { custom_domain: ['must be unique'] } }, 'example.com')).toBe('in-use');
+    expect(domainRefusal({ errors: { domain_aliases: ['is already taken'] } }, 'example.com')).toBe('in-use');
+    // No TXT record of this site's releases another's claim, whatever else the refusal says.
+    expect(domainRefusal({ message: 'is owned by the other account' }, 'example.com')).toBe('in-use');
+    expect(domainRefusal({ message: 'is owned by another account. Verify ownership.' }, 'example.com')).toBe('in-use');
+    expect(domainRefusal({ message: 'add the netlify-challenge record' }, 'example.com')).toBe('verification');
     expect(domainRefusal({ message: 'Another project is already using this domain' }, 'example.com')).toBe('in-use');
     expect(domainRefusal({ message: 'DNS verification required' }, 'example.com')).toBe('verification');
     expect(domainRefusal(null, 'txt.example.com')).toBe('other');
@@ -287,12 +345,31 @@ describe('Netlify: the HTTPS certificate', () => {
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /sites/site_1', 'GET /sites/site_1/ssl']);
   });
 
+  it('is not live until the name answers over HTTPS, as the certificate stays when its DNS is taken away', async () => {
+    const net = fakeNetlify();
+    net.site.custom_domain = 'example.com';
+    net.certificate = issued('example.com');
+    const probed: string[] = [];
+    const with_ = (probe: NetlifyAdapterOptions['probe']) => adapter(net, { probe }).getDomain(TOKEN, TARGET, 'example.com');
+    expect(await with_(async (name) => (probed.push(name), false))).toEqual(waiting('example.com', apexRecord('example.com')));
+    expect(probed).toEqual(['example.com']);
+    // No answer in time says neither: nothing for the author to change.
+    expect(await with_(async () => Promise.reject(new HostingError('failed', 'No answer.')))).toEqual({ name: 'example.com', status: 'verifying', records: [], needsManagedDns: false });
+    const stop = new AbortController();
+    const stopped = adapter(net, { probe: async () => (stop.abort(), Promise.reject(new Error('aborted'))) }).listDomains(TOKEN, TARGET, stop.signal);
+    expect((await failing(stopped)).code).toBe('cancelled');
+    net.certificate = { state: 'new', domains: ['example.com'] };
+    probed.length = 0;
+    expect((await with_(async (name) => (probed.push(name), true))).status).toBe('issuing-certificate');
+    expect(probed).toEqual([]);
+  });
+
   it('keeps a name waiting while an issued certificate is for other names', async () => {
     const net = fakeNetlify();
     net.site.custom_domain = 'example.com';
     net.site.domain_aliases = ['www.example.com'];
     net.certificate = issued('example.com');
-    expect((await adapter(net).listDomains(TOKEN, TARGET)).map((d) => d.status)).toEqual(['live', 'waiting-dns']);
+    expect(await adapter(net).listDomains(TOKEN, TARGET)).toEqual([{ name: 'example.com', status: 'live', records: [], needsManagedDns: false }, waiting('www.example.com', cname('www.example.com'))]);
   });
 
   it('covers a name it lists or one label under its wildcard, and only while it is current', () => {
@@ -301,6 +378,7 @@ describe('Netlify: the HTTPS certificate', () => {
     expect(certificateFor(issued('*.example.com'), 'example.com', now)).toBe('none');
     expect(certificateFor(issued('*.example.com'), 'a.b.example.com', now)).toBe('none');
     expect(certificateFor(issued('WWW.Example.com'), 'www.example.com', now)).toBe('issued');
+    expect(certificateFor({ ...issued('example.com'), state: 'new' }, 'example.com', now)).toBe('pending');
     expect(certificateFor({ ...issued('example.com'), expires_at: '2026-11-01T00:00:00Z' }, 'example.com', now)).toBe('none');
   });
 
@@ -340,6 +418,14 @@ describe('Netlify: removing a domain', () => {
     await a.removeDomain(TOKEN, TARGET, 'www.example.com');
     expect(net.site).toMatchObject({ custom_domain: null, domain_aliases: [] });
     expect(net.patches().at(-1)).toEqual({ custom_domain: null, domain_aliases: [] });
+  });
+
+  it('skips the bare twin too, when the removed primary is the www name', async () => {
+    const net = fakeNetlify();
+    net.site.custom_domain = 'www.example.com';
+    net.site.domain_aliases = ['example.com', 'shop.example.com'];
+    await adapter(net).removeDomain(TOKEN, TARGET, 'www.example.com');
+    expect(net.site).toMatchObject({ custom_domain: 'shop.example.com', domain_aliases: ['example.com'] });
   });
 
   it('says so when Netlify answers the removal and still has the domain', async () => {
@@ -388,6 +474,29 @@ describe('Netlify: changing domains safely', () => {
       expect((await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).code).toBe('outcome-unknown');
       expect(net.patches()).toHaveLength(1);
     }
+  });
+
+  it('reports a domain it added even when the caller stops before its certificate is read', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    net.intercept = (r) => {
+      if (r.path.endsWith('/ssl')) stop.abort();
+      return undefined;
+    };
+    expect(await adapter(net).addDomain(TOKEN, TARGET, 'example.com', stop.signal)).toEqual(waiting('example.com', apexRecord('example.com')));
+    expect(net.site.custom_domain).toBe('example.com');
+  });
+
+  it('reads the site again when the caller stops while a change is under way', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    net.intercept = (r) => {
+      if (r.method !== 'PATCH') return undefined;
+      stop.abort();
+      return 'lost';
+    };
+    expect((await adapter(net).addDomain(TOKEN, TARGET, 'example.com', stop.signal)).name).toBe('example.com');
+    expect(net.patches()).toHaveLength(1);
   });
 
   it('changes nothing once stopped before the change is sent', async () => {

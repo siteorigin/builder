@@ -422,7 +422,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       return domainCall(() =>
         inTurn(siteId, async () => {
           const site = await attach(token, siteId, name, apex, signal);
-          return site ? domainOn(token, siteId, site, name, apex, signal) : waitingForTxt(siteId, name, apex);
+          if (!site) return waitingForTxt(siteId, name, apex);
+          // The site has the name now, so it is reported as added even when how far it is cannot be read, or the
+          // caller stopped meanwhile: asking after it reads that again.
+          return domainOn(token, siteId, site, name, apex, signal).catch(() => attachedDomain(name, apex, site.address, 'none'));
         })
       );
     },
@@ -430,31 +433,31 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     async listDomains(token, target, signal) {
       const siteId = domainTarget(target);
       return domainCall(async () => {
-        const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
-        const names = siteDomains(site);
+        // Read in the site's turn, so what is read of it and the names still waiting are of one moment.
+        const { site, names, waiting } = await inTurn(siteId, async () => {
+          const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
+          const names = siteDomains(site);
+          // A name added by now, at Netlify or here, waits for no TXT record any more.
+          for (const name of names) unverified.get(siteId)?.delete(name);
+          return { site, names, waiting: [...(unverified.get(siteId) ?? [])] };
+        });
         const certificate = names.length ? await readCertificate(token, siteId, signal) : null;
-        // A name added by now, at Netlify or here, waits for no TXT record any more.
-        for (const name of names) unverified.get(siteId)?.delete(name);
-        const attached = await Promise.all(names.map((name) => describe(site, certificate, name, registrableDomain(name) ?? name)));
-        return [...attached, ...[...(unverified.get(siteId) ?? [])].map((name) => waitingForTxt(siteId, name, domainApex(name)))];
+        const attached = await Promise.all(names.map((name) => describe(site, certificate, name, registrableDomain(name) ?? name, signal)));
+        return [...attached, ...waiting.map((name) => waitingForTxt(siteId, name, domainApex(name)))];
       });
     },
 
     async getDomain(token, target, name, signal) {
       const siteId = domainTarget(target);
       return domainCall(async () => {
-        let site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
-        if (!siteDomains(site).includes(name)) {
-          // Asking after a name that waits for its TXT record is how the author checks it: it is added again. One that
-          // waits for none by its turn may have been added since the site was read, so the site is read again.
-          const now = await inTurn(siteId, () =>
-            unverified.get(siteId)?.has(name) ? attach(token, siteId, name, domainApex(name), signal) : readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 })
-          );
-          if (!now) return waitingForTxt(siteId, name, domainApex(name));
+        const site = await inTurn(siteId, async () => {
+          // Asking after a name that waits for its TXT record is how the author checks it: it is added again.
+          if (unverified.get(siteId)?.has(name)) return attach(token, siteId, name, domainApex(name), signal);
+          const now = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
           if (!siteDomains(now).includes(name)) throw new HostingError('not-found', `This Netlify site does not have ${name}.`);
-          site = now;
-        }
-        unverified.get(siteId)?.delete(name);
+          return now;
+        });
+        if (!site) return waitingForTxt(siteId, name, domainApex(name));
         return domainOn(token, siteId, site, name, registrableDomain(name) ?? name, signal);
       });
     },
@@ -679,15 +682,23 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     }
   }
 
-  async function describe(site: NetlifyDomainSite, certificate: unknown, name: string, apex: string): Promise<HostingDomain> {
-    const state = certificateFor(certificate, name, Date.now());
+  async function describe(site: NetlifyDomainSite, certificate: unknown, name: string, apex: string, signal?: AbortSignal): Promise<HostingDomain> {
+    let state: Parameters<typeof attachedDomain>[3] = certificateFor(certificate, name, Date.now());
+    if (state === 'issued') {
+      // The certificate stays when the domain's DNS is taken away, so the name is asked too (production-address.ts).
+      const served = await probe(name, signal).catch(() => {
+        if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+        return null;
+      });
+      if (served !== true) state = served === false ? 'none' : 'unconfirmed';
+    }
     // A subdomain with a zone of its own takes a bare domain's records. Asked only when records are to be listed.
     const bare = state === 'none' && name !== apex && (await ownsZone(name).catch(() => false));
     return attachedDomain(name, bare ? name : apex, site.address, state);
   }
 
   async function domainOn(token: string, siteId: string, site: NetlifyDomainSite, name: string, apex: string, signal?: AbortSignal): Promise<HostingDomain> {
-    return describe(site, await readCertificate(token, siteId, signal), name, apex);
+    return describe(site, await readCertificate(token, siteId, signal), name, apex, signal);
   }
 
   /**
@@ -736,9 +747,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * twin with it, which would bring the removed name back.
    */
   async function detach(token: string, siteId: string, name: string, signal?: AbortSignal): Promise<void> {
-    unverified.get(siteId)?.delete(name);
+    // A name still waiting is forgotten only once Netlify is known not to have it.
+    const forget = () => void unverified.get(siteId)?.delete(name);
     const site = await readDomains(token, siteId, { signal, timeoutMs: requestMs, attempts: 3 });
-    if (!siteDomains(site).includes(name)) return;
+    if (!siteDomains(site).includes(name)) return forget();
     const kept = site.aliases.filter((a) => netlifyDomainName(a) !== name);
     let change: Record<string, unknown> = { domain_aliases: kept };
     if (site.primary && netlifyDomainName(site.primary) === name) {
@@ -751,6 +763,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     }
     try {
       await writeDomains(token, siteId, change, (s) => !siteDomains(s).includes(name), signal);
+      forget();
     } catch (e) {
       if (!(e instanceof NetlifyHttpError) || ![400, 409, 422].includes(e.status)) throw e;
       if (domainRefusal(e.body, name) === 'locked') throw new HostingError('failed', MESSAGES.domainLocked);

@@ -97,8 +97,13 @@ export function certificateFor(certificate: unknown, name: string, now: number):
   return (certificate as Record<string, unknown>).state === 'issued' ? 'issued' : 'pending';
 }
 
-/** A domain the site has, as far on as its certificate says: its records are listed until a certificate covers it. */
-export function attachedDomain(name: string, apex: string, address: string, certificate: 'issued' | 'pending' | 'none'): HostingDomain {
+/**
+ * A domain the site has, as far on as its certificate says: its records are listed until a certificate covers it, and
+ * again when the name does not answer over HTTPS with one issued (`none`). `unconfirmed`: issued, and the name gave no
+ * answer in time, which says neither.
+ */
+export function attachedDomain(name: string, apex: string, address: string, certificate: 'issued' | 'pending' | 'none' | 'unconfirmed'): HostingDomain {
+  if (certificate === 'unconfirmed') return { name, status: 'verifying', records: [], needsManagedDns: false };
   if (certificate === 'none') return { name, status: 'waiting-dns', records: [routingRecord(name, apex, address)], needsManagedDns: false };
   return { name, status: certificate === 'issued' ? 'live' : 'issuing-certificate', records: [], needsManagedDns: false };
 }
@@ -118,7 +123,9 @@ export function domainRefusal(body: unknown, name: string): 'verification' | 'in
   // The name itself is left out, as one such as verify.example.com would be read as Netlify's own word.
   const said = words.join('\n').toLowerCase().split(name).join(' ');
   if (/provisioning a certificate/.test(said)) return 'locked';
+  // Another's claim is read first: no TXT record of this site's releases it, whatever else the refusal says.
+  if (/owned by (another|the other)/.test(said)) return 'in-use';
   if (/netlify-challenge|txt_record|\btxt\b|verif/.test(said)) return 'verification';
-  if (/owned by another|must be unique|already (been )?(taken|in use|used|using|registered)|another (project|site|account|team) is (already )?using/.test(said)) return 'in-use';
+  if (/must be unique|already (been )?(taken|in use|used|using|registered)|another (project|site|account|team) is (already )?using/.test(said)) return 'in-use';
   return 'other';
 }

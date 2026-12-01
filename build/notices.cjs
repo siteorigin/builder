@@ -129,6 +129,12 @@ function readmeLicence(dir) {
   return null;
 }
 
+/** Data a package is built from under a licence of its own, which its licence files leave out. */
+const PUBLIC_SUFFIX_LIST = {
+  file: 'Public Suffix List',
+  text: 'This package contains data from the Public Suffix List, which is subject to the terms of the Mozilla Public License, v. 2.0 (https://mozilla.org/MPL/2.0/). Its source is at https://publicsuffix.org/list/public_suffix_list.dat.'
+};
+
 /**
  * A package's notice: name, version, declared licence, repository, and the full text of every licence file it carries.
  * With none, the file `SEE LICENSE IN` names, then its README's Licence section; `missing` says when neither was there.
@@ -152,6 +158,7 @@ function readPackage(dir) {
       missing = !readme?.complete;
     }
   }
+  if (pkg.name === 'tldts') texts.push(PUBLIC_SUFFIX_LIST);
   return { name: pkg.name ?? dir.split(sep).pop(), version: pkg.version ?? '0.0.0', licence, repository: repositoryOf(pkg), texts, missing };
 }
 

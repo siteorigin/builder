@@ -188,6 +188,13 @@ describe('the licence text a package carries', () => {
     expect(notices.productionPackages(root).map((d) => d.slice(root.length + 1).split('\\').join('/'))).toEqual(['node_modules/@img/sharp-linux-x64', 'node_modules/svelte']);
   });
 
+  it('adds the Public Suffix List’s own terms to the package built from it, which its licence file leaves out', () => {
+    const tldts = notices.readPackage(join(process.cwd(), 'node_modules', 'tldts'));
+    expect(tldts.texts.map((t: { file: string }) => t.file)).toEqual(['LICENSE', 'Public Suffix List']);
+    expect(tldts.texts[1].text).toMatch(/Mozilla Public License, v\. 2\.0.*publicsuffix\.org\/list\/public_suffix_list\.dat/);
+    expect(tldts.missing).toBe(false);
+  });
+
   it('carries Lucide’s ISC licence with the Feather attribution it keeps', () => {
     const lucide = notices.readPackage(join(process.cwd(), 'node_modules', 'lucide-react'));
     expect(lucide.licence).toBe('ISC');
