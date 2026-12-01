@@ -549,6 +549,16 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  // A window that loses the room for the AI column beside the dock (#2895, lib/layout aiBesideDock) puts the dock away
+  // for the AI, as opening the AI in it would, unless the author is working in the dock: then the AI gives way. One
+  // that gains the room brings nothing back by itself (#2964): the author opens what they want beside the other. It runs
+  // before the one-panel layout below, so a window narrowed straight into it settles the pair first, as one stopping
+  // at a middle width would, and widening never brings back both.
+  const roomForBoth = aiBesideDock(windowWidth);
+  useLayoutEffect(() => {
+    const s = getState();
+    if (!roomForBoth && s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
+  }, [roomForBoth, opening]);
   const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; dock: boolean; yielded: boolean; ai: boolean; kept: 'left' | 'right' } | null>(null);
   // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
   // The dock and the AI column are the right side's one panel. Widening brings the other panel back if the author
@@ -578,22 +588,15 @@ export function Editor() {
     if (keepRight) setState({ leftTab: null });
     else layoutChange({ dockOpen: false, aiOpen: false });
   }, [onePanel, opening]);
-  // The AI hidden by the author while the compact layout holds it back is not brought back with the room.
+  // The AI hidden by the author while the compact layout holds it back is not brought back with the room, and the AI
+  // shown again by the author is (their latest choice).
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
-        if (prev.aiOpen && !s.aiOpen && aiOpenAsked() && !layoutDrivenNow() && beforeZoom.current) beforeZoom.current.ai = false;
+        if (prev.aiOpen !== s.aiOpen && aiOpenAsked() && !layoutDrivenNow() && beforeZoom.current) beforeZoom.current.ai = s.aiOpen;
       }),
     []
   );
-  // A window that loses the room for the AI column beside the dock (#2895, lib/layout aiBesideDock) puts the dock away
-  // for the AI, as opening the AI in it would, unless the author is working in the dock: then the AI gives way. One
-  // that gains the room brings nothing back by itself (#2964): the author opens what they want beside the other.
-  const roomForBoth = aiBesideDock(windowWidth);
-  useLayoutEffect(() => {
-    const s = getState();
-    if (!roomForBoth && s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
-  }, [roomForBoth, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.
   const aiShown = aiOpen && aiOffered;

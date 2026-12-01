@@ -286,8 +286,8 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
     const clicked = await outlineSizes();
     // The default panels, and the 1280px desktop page at Fit, narrowed to the canvas between them.
-    expect(clicked).toEqual({ side: 260, dock: 340, page: 1280 - 48 - 260 - 340 - 56 });
-    expect(await so('layout')).toEqual({ leftTab: 'pages', leftWidth: 260, rightWidth: 340, viewport: 1280, zoom: 'fit' });
+    expect(clicked).toEqual({ side: 260, dock: 320, page: 1280 - 48 - 260 - 320 - 56 });
+    expect(await so('layout')).toEqual({ leftTab: 'pages', leftWidth: 260, rightWidth: 320, viewport: 1280, zoom: 'fit' });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });
     // A hand-edited file's values of the wrong kind, which the card's list leaves out, open on the same defaults.

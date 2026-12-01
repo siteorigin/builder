@@ -291,7 +291,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await layout()).toMatchObject({ ai: 0 });
     await page!.setViewportSize({ width: 1728, height: 860 });
     await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
-    expect((await layout()).dock).toBeGreaterThan(0);
+    // The right panel was put away for the AI as the window narrowed past the room for both (#2964): it stays away.
+    expect((await layout()).dock).toBe(0);
   });
 
   it('keeps a right panel put away for the AI put away when a one-panel zoom gives the room back wider (#2964)', async () => {
@@ -307,6 +308,32 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await toggle().click();
     expect(await layout()).toMatchObject({ ai: 0 });
     expect((await layout()).dock).toBeGreaterThan(0);
+  });
+
+  it('settles the pair before a one-panel zoom when the window narrows straight into it, so widening brings back only the AI (#2964)', async () => {
+    await open(1728, { aiOpen: true });
+    await page!.locator('.rail [data-rail="pages"]').focus();
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(0);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
+    expect((await layout()).dock).toBe(0);
+    expect(await state('[s.dockOpen, s.dockYielded, s.aiOpen]')).toEqual([false, true, true]);
+  });
+
+  it('brings the AI back with the room when the author hid it and showed it again in the compact layout (#2964)', async () => {
+    await open(1600, { aiOpen: true });
+    await page!.locator('.rail [data-rail="pages"]').focus();
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(0);
+    await toggle().click();
+    await toggle().click();
+    await toggle().click();
+    await page!.locator('.rail [data-rail="pages"]').click();
+    expect(await layout()).toMatchObject({ ai: 0 });
+    await page!.setViewportSize({ width: 1600, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
+    expect((await layout()).dock).toBe(0);
   });
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room', async () => {

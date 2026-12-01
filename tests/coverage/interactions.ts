@@ -3076,7 +3076,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the open view is listed but cannot be chosen again; the others can' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the sidebar hides from the menu, focus going to the view’s rail button, and shows again' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a drag ends when the layout changes under it, instead of jumping' },
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the Inspector, the first of its views, and the AI has a column of its own beside it' },
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the views in that order' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
       { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },

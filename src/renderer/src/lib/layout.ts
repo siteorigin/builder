@@ -34,7 +34,7 @@ export const compactSidePanels = (width: number): boolean =>
   Math.floor(width) <
   RAIL_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
 
-/** The canvas the window must still leave beside the sidebar, the right panel and the AI column, all at their default widths, for AI to show beside the right panel (#2964): a 1280px page reads at about 54% in it. */
+/** The canvas the window must still leave beside the sidebar, the right panel and the AI column, all at their default widths, for AI to show beside the right panel (#2964): a 1280px desktop page shows at about 50% in it at Fit. */
 export const CANVAS_BESIDE_BOTH = 692;
 /** The narrowest window that shows AI beside the right panel: 1680px. */
 export const AI_BESIDE_DOCK_MIN =
