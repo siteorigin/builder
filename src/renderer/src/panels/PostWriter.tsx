@@ -1142,7 +1142,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // Nor once the writer was put away meanwhile (another panel, the SEO view), even if it is back: the author went
     // elsewhere (#700).
     const now = getState();
-    if (now.snapshot?.workspaceKey !== key || now.post?.collectionId !== post.collectionId || now.post?.entryId !== post.entryId || putAway.current !== away || now.leftTab !== 'posts' || now.postView !== 'write') return;
+    if (now.snapshot?.workspaceKey !== key || now.post?.collectionId !== post.collectionId || now.post?.entryId !== post.entryId || putAway.current !== away || now.workspace !== 'posts' || now.postView !== 'write') return;
     setState({ postView: 'preview' });
     setMode('preview');
     // Once the canvas shows again; a preview still starting opens the post once it is ready.

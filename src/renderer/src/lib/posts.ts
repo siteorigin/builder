@@ -112,8 +112,8 @@ export function postAt(state: ProjectState, ref: PostRef | null | undefined): En
  * the sidebar shows. Null while neither is: the editor shows its page. The toolbar and the Inspector speak of the post
  * meanwhile, never of the page under the writer, so nothing changed there lands on that page.
  */
-export function postWorkspace(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): 'write' | 'preview' | null {
-  if (s.leftTab === 'posts' && s.postView === 'write') return 'write';
+export function postWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): 'write' | 'preview' | null {
+  if (s.workspace === 'posts' && s.postView === 'write') return 'write';
   return s.postView === 'preview' && s.mode === 'preview' && s.post ? 'preview' : null;
 }
 
@@ -123,9 +123,9 @@ export function postWorkspace(s: { leftTab: string | null; postView: 'write' | '
  * ends once a mode is chosen, the post is previewed some other way or another opening starts, and once the writer is
  * left with Preview still on it is undone (Edit comes back), since no preview began.
  */
-export function waitingPreview(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined }, askedIn: string | undefined): 'waits' | 'ends' | 'undone' {
+export function waitingPreview(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined }, askedIn: string | undefined): 'waits' | 'ends' | 'undone' {
   if (s.workspaceKey !== askedIn || s.mode !== 'preview' || s.postView !== 'write') return 'ends';
-  return s.leftTab === 'posts' ? 'waits' : 'undone';
+  return s.workspace === 'posts' ? 'waits' : 'undone';
 }
 
 /**

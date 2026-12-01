@@ -474,7 +474,7 @@ export function Chat() {
   const openPostRef = useStore((s) => s.post);
   /** The collection the Content list shows, whose entry a change from the writer with nothing open waits for. */
   const listed = useStore((s) => s.contentCollection);
-  const leftTab = useStore((s) => s.leftTab);
+  const centre = useStore((s) => s.workspace);
   const postView = useStore((s) => s.postView);
   const editorMode = useStore((s) => s.mode);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
@@ -912,7 +912,7 @@ export function Chat() {
   // the page its preview went on to, is. While the SEO view is, the page or post it has chosen is (#700); with its
   // Overview or an archive in front (#1962), or the writer with no post open (#895, #1424), no page is: a change reaches
   // the whole site, and a question reads the site.
-  const workspace = activeWorkspace({ leftTab, postView, mode: editorMode, post: openPostRef });
+  const workspace = activeWorkspace({ workspace: centre, postView, mode: editorMode, post: openPostRef });
   const shownPost = workspace === 'write' || workspace === 'preview' ? postShown(st, workspace, openPostRef, postPreviewAt, listed) : null;
   const seoDoc = workspace === 'seo' ? seoDocument(st, seoSubject) : undefined;
   const seoPicked = seoDoc?.subject;
@@ -3377,7 +3377,7 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     const leavePosts = backToSeo
       ? backToSeo
       : ctx?.post === undefined && covering
-        ? { ...(getState().leftTab === 'posts' || getState().leftTab === 'seo' ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
+        ? { ...(getState().workspace ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
         : {};
     const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
     // Images still being added to the draft this replaces were for that draft, not this one.

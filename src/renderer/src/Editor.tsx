@@ -5,14 +5,14 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, type LeftTab, type RightTab } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
-import { activeWorkspace, canvasCovered, stylesShortcutCloses } from './lib/workspace';
+import { activeWorkspace, canvasCovered, stylesShortcutCloses, workspaceFor } from './lib/workspace';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -159,7 +159,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // With Shift held, macOS reports the backslash key as "|".
   if (mod && (key === '\\' || key === '|')) {
     if (shift) setState({ dockOpen: !s.dockOpen });
-    else setState({ leftTab: s.leftTab ? null : 'pages' });
+    // Inside the SEO view or the writer, its own list: the workspace stays either way (#2886).
+    else toggleSidebar();
     return true;
   }
   // Settings (the menu's Cmd/Ctrl+,). A key forwarded from the preview frame never reaches the menu's accelerator (#2240).
@@ -190,7 +191,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (s.modal) setState({ modal: null });
     // The page's selection under the writer or the SEO view is kept for when the page shows again.
     // The SEO view: Escape steps from a document to the overview, then leaves the view. Not over an open menu.
-    else if (s.leftTab === 'seo' && !openMenus.count && !openDialogs.length) {
+    else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
       if (s.seoSubject) setState({ seoSubject: null });
       else leaveSeoView();
     } else if (covered) return true;
@@ -480,6 +481,7 @@ export function Editor() {
   // Where a project moved, renamed or copied outside the app published to, for its author to keep or replace (#2654).
   usePublishingRecovery();
   const leftTab = useStore((s) => s.leftTab);
+  const heldWorkspace = useStore((s) => s.workspace);
   const rightTab = useStore((s) => s.rightTab);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
@@ -499,7 +501,9 @@ export function Editor() {
   useEffect(() => {
     if (!remoteShell) return;
     const s = getState();
-    if (s.leftTab && !remoteLeftTabs(admittedRemote(s)?.role).has(s.leftTab)) setState({ leftTab: 'pages' });
+    const allowed = remoteLeftTabs(admittedRemote(s)?.role);
+    // A workspace held with its list hidden is the guest's only while its list is.
+    if ((s.leftTab && !allowed.has(s.leftTab)) || (s.workspace && !allowed.has(s.workspace))) setState({ leftTab: 'pages' });
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
@@ -507,7 +511,7 @@ export function Editor() {
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [remoteShell, remoteTabs, remoteLeft, leftTab, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
+  }, [remoteShell, remoteTabs, remoteLeft, leftTab, heldWorkspace, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {
@@ -532,7 +536,9 @@ export function Editor() {
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
       if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen) setState({ dockOpen: true });
-      if (from.kept === 'right' && s.dockOpen && !s.leftTab) setState({ leftTab: from.leftTab });
+      // The list a workspace entered since is its own; one it left is not opened again.
+      const back = s.workspace ?? (workspaceFor(from.leftTab) ? null : from.leftTab);
+      if (from.kept === 'right' && s.dockOpen && !s.leftTab && back) setState({ leftTab: back });
       return;
     }
     if (!s.leftTab || !s.dockOpen) return;
@@ -639,7 +645,7 @@ export function Editor() {
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && getState().leftTab === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      const typing = isTyping(e) && !(e.key === 'Escape' && getState().workspace === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
@@ -754,7 +760,7 @@ export function Editor() {
           showEditedPage();
         } else if (s.postView === 'preview' && prev.mode === 'preview' && s.mode === 'edit') setState({ postView: 'write' });
         // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
-        else if (prev.mode === 'edit' && s.mode === 'preview' && s.leftTab === 'posts' && s.postView === 'write') {
+        else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
           if (!s.post) return setState({ postView: 'preview' });
           // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
           const asked = s.post;
@@ -764,7 +770,7 @@ export function Editor() {
             if (pending !== request) return;
             pending = null;
             const now = getState();
-            if (now.mode !== 'preview' || now.leftTab !== 'posts' || now.postView !== 'write') return;
+            if (now.mode !== 'preview' || now.workspace !== 'posts' || now.postView !== 'write') return;
             // Another post opened while this one saved: the preview was this one's, and the other's text may not be saved.
             if (now.post?.collectionId !== asked.collectionId || now.post?.entryId !== asked.entryId) return setMode('edit');
             if (!saved) {
@@ -978,7 +984,8 @@ export function Editor() {
               title={t.label}
               aria-label={t.label}
               onFocus={() => setRailStop(t.id)}
-              onClick={() => setState({ leftTab: leftTab === t.id ? null : t.id })}
+              // The open view's button hides the sidebar; on a workspace's own list, it leaves the workspace too.
+              onClick={() => setState(leftTab === t.id ? { leftTab: null, ...(workspaceFor(t.id) ? { workspace: null } : {}) } : { leftTab: t.id })}
             >
               {t.icon}
             </button>
@@ -1030,7 +1037,7 @@ export function Editor() {
             </div>
           ))}
         </aside>
-        <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: lastLeftTab.current })} />
+        <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
         {/* While a post is being written, or the SEO view is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />

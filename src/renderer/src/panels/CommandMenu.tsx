@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
+import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
@@ -143,7 +143,7 @@ function Marked({ text, query }: { text: string; query: string }) {
  */
 function toggleSidebar() {
   const was = useStore.getState().leftTab;
-  setState({ leftTab: was ? null : 'pages' });
+  toggleStoreSidebar();
   if (!was) return;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -204,6 +204,7 @@ export function CommandMenu() {
   const mode = useStore((s) => s.mode);
   const dockOpen = useStore((s) => s.dockOpen);
   const leftTab = useStore((s) => s.leftTab);
+  const seoHeld = useStore((s) => s.workspace === 'seo');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
   const oneClick = useStore(publishesInOneClick);
@@ -283,7 +284,7 @@ export function CommandMenu() {
       { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'Project', icon: <Plus />, run: () => sendCommand('new-project') },
       { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'Project', icon: <FolderOpen />, run: () => sendCommand('open-project') },
       // From the SEO view, either mode leaves it, as the toolbar's Mode toggle does (#1583).
-      ...(leftTab === 'seo'
+      ...(seoHeld
         ? [
             { id: 'edit', label: 'Switch to editing', keywords: 'edit mode leave seo', action: undefined, group: 'View', icon: <MousePointer2 />, run: () => chooseMode('edit') },
             { id: 'preview', label: 'Switch to preview', keywords: 'preview mode leave seo', action: undefined, group: 'View', icon: <Eye />, run: () => chooseMode('preview') }
@@ -329,7 +330,7 @@ export function CommandMenu() {
       return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !DESIGN_COMMANDS.has(c.id));
     }
     return all;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
+  }, [snap, mode, dockOpen, leftTab, seoHeld, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);

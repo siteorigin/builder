@@ -13,7 +13,7 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
-import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
+import { activeWorkspace, canvasCovered, panelAfterSeo, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
@@ -1301,7 +1301,7 @@ function enterArchiveLayout(collectionId: string) {
  * workspace or the SEO view is in front of the page (#578, #700). A jump to something on the page (a match, a broken
  * link) opens it first.
  */
-export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'leftTab' | 'postView' | 'mode' | 'post'>, pageId: string): boolean {
+export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post'>, pageId: string): boolean {
   // A collection's layout open on the canvas covers its page too (#679).
   return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s);
 }
@@ -1318,7 +1318,7 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
   // (#578, #700); the page was not on screen, so it opens at its place as another page does.
   const before = getState();
   const covered = canvasCovered(activeWorkspace(before));
-  const away = before.leftTab === 'posts' || before.leftTab === 'seo' ? { leftTab: 'pages' as const } : {};
+  const away = before.workspace ? { leftTab: 'pages' as const } : {};
   if (before.postView === 'preview') setState({ postView: 'write', ...away });
   else if (covered) setState({ leftTab: 'pages' });
   const s = getState();
@@ -1590,8 +1590,7 @@ const putBack = (setAside: Record<string, string>, left: string, restored: strin
 export function setMode(mode: 'edit' | 'preview') {
   // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
   // front, it is not what the canvas shows, so the studio ends first.
-  const { leftTab } = getState();
-  if (mode === 'preview' && (leftTab === 'posts' || leftTab === 'seo')) leaveStudio();
+  if (mode === 'preview' && getState().workspace) leaveStudio();
   const s = getState();
   const editing = s.definitionMode?.definitionId ?? null;
   if (mode === 'preview') {
@@ -1652,7 +1651,7 @@ export function openComponentStudio(definitionId: string): boolean {
     rightTab: 'inspect',
     dockOpen: true,
     // The post writer or the SEO view covers the canvas the studio shows on: the component's layers show instead.
-    ...(now.leftTab === 'posts' || now.leftTab === 'seo' ? { leftTab: 'layers' as const } : {})
+    ...(now.workspace ? { leftTab: 'layers' as const } : {})
   });
   return true;
 }
@@ -1734,9 +1733,9 @@ export function openSiteStyles() {
 
 /** The sidebar panel that leaves a covering workspace: the one the SEO view replaced, else Pages. */
 function panelShowingCanvas(s: State): State['leftTab'] {
-  if (s.leftTab !== 'seo') return 'pages';
+  if (s.workspace !== 'seo') return 'pages';
   const back = panelAfterSeo() as State['leftTab'];
-  return canvasCovered(activeWorkspace({ ...s, leftTab: back })) ? 'pages' : back;
+  return canvasCovered(activeWorkspace({ ...s, workspace: workspaceFor(back) })) ? 'pages' : back;
 }
 
 /** Whether the SEO view's open button leads to a collection's own index layout on the canvas. */
@@ -1820,7 +1819,7 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
   requestAnimationFrame(() => {
     const s = getState();
     const tab = s.leftTab;
-    if (s.snapshot?.workspaceKey === workspaceKey && tab && tab !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+    if (s.snapshot?.workspaceKey === workspaceKey && tab && s.workspace !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
   });
 }
 
@@ -1876,7 +1875,7 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
 export type ToolbarMode = 'edit' | 'preview' | 'seo';
 
 /** What the toolbar's Mode toggle shows as chosen: SEO while the view is open, else the canvas's mode. */
-export const toolbarMode = (s: { leftTab: string | null; mode: 'edit' | 'preview' }): ToolbarMode => (s.leftTab === 'seo' ? 'seo' : s.mode);
+export const toolbarMode = (s: { workspace: string | null; mode: 'edit' | 'preview' }): ToolbarMode => (s.workspace === 'seo' ? 'seo' : s.mode);
 
 /**
  * Choose one of the toolbar's Mode options. SEO opens the SEO view on the document it last chose. Edit or Preview, from
@@ -2135,7 +2134,7 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
   noteContentChoice();
   const choice = contentChoiceCount();
   const start = getState();
-  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
   const from = view(start);
   // Another page chosen, not one that stands in for a page removed meanwhile.
   const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
