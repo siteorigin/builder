@@ -4580,17 +4580,29 @@ export class ProjectSession extends EventEmitter {
   /** Library images whose files are missing from the project folder, as `refreshAssetFiles` last found them. */
   missingAssets: MissingAssetFiles[] = [];
   private assetCheck = 0;
+  /** The newest check of the library's image files, which an older one still going waits for. */
+  private assetLook: Promise<boolean> = Promise.resolve(false);
 
   /**
    * Look for the library's image files again. True when what is missing changed; an older check that finishes after a
-   * newer one started changes nothing.
+   * newer one started changes nothing, and resolves only once that newer one has landed, so whoever awaits any check
+   * reads `missingAssets` as at least as new as the moment they asked (a folder watch's check starting during an
+   * explicit one never leaves the explicit one's caller reading the state from before both).
    */
-  async refreshAssetFiles(): Promise<boolean> {
+  refreshAssetFiles(): Promise<boolean> {
     const check = ++this.assetCheck;
-    const found = await findMissingAssetFiles(this.dir, this.state.assets.assets);
-    if (check !== this.assetCheck || JSON.stringify(found) === JSON.stringify(this.missingAssets)) return false;
-    this.missingAssets = found;
-    return true;
+    const look = (async () => {
+      const found = await findMissingAssetFiles(this.dir, this.state.assets.assets);
+      if (check !== this.assetCheck) {
+        await this.assetLook.catch(() => false);
+        return false;
+      }
+      if (JSON.stringify(found) === JSON.stringify(this.missingAssets)) return false;
+      this.missingAssets = found;
+      return true;
+    })();
+    this.assetLook = look;
+    return look;
   }
 
   /** The sample content the author kept as it is, and the Component showcase's own placements (see withoutKeptSamples). */

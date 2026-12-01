@@ -102,7 +102,9 @@ describe('the publication history', () => {
     await expect(commitPublication(repo, [file('index.html', 'three')], last)).rejects.toMatchObject({ code: 'conflict' });
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
     const commit = await repo.readCommit(second.commit);
+    // No author given: the app, as both.
     expect(commit.author).toMatchObject({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
+    expect(commit.committer).toMatchObject({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
     expect(new TextDecoder().decode(await repo.readBlob(second.commit, 'index.html'))).toBe('two');
     // The website as it was when the branch was read, while another publication moved it since: not said to be the last.
     await expect(commitPublication(repo, [file('index.html', 'one')], last)).rejects.toMatchObject({ code: 'conflict' });
@@ -110,6 +112,22 @@ describe('the publication history', () => {
     const drifted = { ...file('index.html', 'four'), read: async () => text('five') };
     await expect(commitPublication(repo, [drifted], { commit: second.commit, tree: second.tree })).rejects.toMatchObject({ code: 'changed' });
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
+  });
+
+  it('names the person publishing as the author and keeps the app as the committer, and makes no commit for an author changed alone (#2662)', async () => {
+    const repo = viaClient(root);
+    const jane = { name: 'Jane Citizen', email: 'jane@example.com' };
+    const first = await commitPublication(repo, [file('index.html', 'one')], null, { now: 1_790_000_000_000, author: jane });
+    const c = await repo.readCommit(first.commit);
+    expect(c.author).toEqual({ name: 'Jane Citizen', email: 'jane@example.com', timestamp: 1_790_000_000, timezoneOffset: 0 });
+    expect(c.committer).toEqual({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 });
+    const last = { commit: first.commit, tree: first.tree };
+    const sam = { name: 'Sam Doe', email: 'sam@example.com' };
+    expect(await commitPublication(repo, [file('index.html', 'one')], last, { author: sam }), 'the same website is no new publication').toEqual({ ...last, changed: false });
+    const second = await commitPublication(repo, [file('index.html', 'two')], last, { author: sam });
+    const c2 = await repo.readCommit(second.commit);
+    expect(c2.author).toMatchObject(sam);
+    expect(c2.committer).toMatchObject({ email: 'publish@siteorigin.invalid' });
   });
 
   it('reads the branch back when the worker lost whether it moved, and says so only when it cannot tell', async () => {

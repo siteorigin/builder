@@ -21,7 +21,7 @@ import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
-import { ownSiteAddress, redirectKey, showsEntryText, type SiteLink } from '@generator/checks';
+import { ownSiteAddress, redirectKey, websiteShowsText, type SiteLink } from '@generator/checks';
 import { isLibraryImage } from '@generator/seo-graph';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
@@ -441,13 +441,13 @@ const brokenOwnLinks: SeoAuditRule = {
   }
 };
 
-/** The published entries whose page shows their text, as the website shows it, each with its collection and a name for messages. */
+/** The published entries whose text the website shows, as it shows it, each with its collection and a name for messages. */
 function shownEntries(state: ProjectState, documents: readonly EffectiveSeo[]) {
   const live = publishedState(state);
   return documents.flatMap((d) => {
     const e = entryOf(state, d);
     // Damaged text (a block that is not one) is Project health's to report.
-    return e && Array.isArray(e.entry.body) && e.entry.body.every(isRichBlock) && showsEntryText(live, live.collections[e.collection.settings.id] ?? e.collection, e.entry) ? [{ ...e, what: `${e.collection.settings.name}: “${e.entry.title}”` }] : [];
+    return e && Array.isArray(e.entry.body) && e.entry.body.every(isRichBlock) && websiteShowsText(live, live.collections[e.collection.settings.id] ?? e.collection, e.entry) ? [{ ...e, what: `${e.collection.settings.name}: “${e.entry.title}”` }] : [];
   });
 }
 

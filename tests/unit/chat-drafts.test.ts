@@ -138,6 +138,15 @@ class GatedAdapter implements AgentModelAdapter {
   }
 }
 
+/**
+ * Wait for `ok` to hold, then insist on it. Bounded by a deadline well inside the test's own timeout rather than by a
+ * count of short sleeps: a run, and the save after it, take as long as a loaded runner makes them.
+ */
+async function until(ok: () => boolean, ms = 20_000) {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+  expect(ok()).toBe(true);
+}
+
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 afterEach(async () => {
@@ -165,12 +174,12 @@ async function setup() {
   // Finished, and its transcript written (that happens just after the assistant counts as idle).
   const settle = async () => {
     adapter.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     expect(orch.busy).toBe(false);
     const file = join(chatDir, `${orch.conversation!.id}.json`);
     const sent = orch.conversation!.messages.filter((m) => m.role === 'user').length;
     const saved = () => existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').length === sent;
-    for (let i = 0; i < 200 && !saved(); i++) await new Promise((r) => setTimeout(r, 10));
+    await until(saved);
     expect(saved()).toBe(true);
   };
   return { session, orch, ctx, settle, adapter, swap: (s: ProjectSession | null) => (current = s), chatDir };
@@ -223,7 +232,7 @@ describe('conversations in the assistant', () => {
     const { orch, ctx, adapter, chatDir } = await setup();
     await orch.send('Earlier request', ctx);
     adapter.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     const earlier = orch.conversation!.id;
     const fresh = new GatedAdapter();
     (orch as unknown as { deps: { adapter: unknown } }).deps.adapter = async () => ({ adapter: fresh, model: 'fake', provider: 'openai' });
@@ -248,9 +257,9 @@ describe('conversations in the assistant', () => {
     expect(back.messages.at(-1)).toMatchObject({ role: 'assistant' });
     expect(back.messages.at(-1)!.result).toBeUndefined();
     fresh.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     const file = join(chatDir, `${running.id}.json`);
-    for (let i = 0; i < 200 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => existsSync(file));
     // The run's messages were saved to its own conversation, and the earlier one kept its own.
     expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect((JSON.parse(readFileSync(join(chatDir, `${earlier}.json`), 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['Earlier request']);
@@ -259,11 +268,16 @@ describe('conversations in the assistant', () => {
   });
 
   it('a conversation opened while a request is starting opens, and the request keeps its own', async () => {
-    const { orch, ctx, adapter, chatDir } = await setup();
+    const { orch, ctx, settle, chatDir } = await setup();
     await orch.send('Earlier request', ctx);
-    adapter.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await settle();
+    // Until its queued save lands, the earlier thread is still held in memory, and opening it would not wait for its
+    // file at all: it would be open before Send below starts. Drain that queue, as the next test does.
+    await orch.loadConversations();
     const earlier = orch.conversation!.id;
+    // Its own gate: the first one is open, and a run through it could end before it is read below as running.
+    const held = new GatedAdapter();
+    (orch as unknown as { deps: { adapter: unknown } }).deps.adapter = async () => ({ adapter: held, model: 'fake', provider: 'openai' });
     const running = await orch.newConversation();
     // History's pick is still reading its file when Send starts a request in the open conversation.
     const switching = orch.openConversation(earlier);
@@ -276,10 +290,10 @@ describe('conversations in the assistant', () => {
     expect(read.run).toMatchObject({ conversationId: running.id, mode: 'edit' });
     // Read from any other thread, the request still says where it runs.
     expect((await orch.readConversation(earlier)).run).toMatchObject({ conversationId: running.id });
-    adapter.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    held.release();
+    await until(() => !orch.busy);
     const file = join(chatDir, `${running.id}.json`);
-    for (let i = 0; i < 200 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => existsSync(file));
     expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['Running request']);
     expect((await orch.readConversation(earlier)).run).toBeNull();
   });
@@ -309,7 +323,7 @@ describe('conversations in the assistant', () => {
     const { orch, ctx, adapter, chatDir } = await setup();
     await orch.send('Earlier request', ctx);
     adapter.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     const earlier = orch.conversation!.id;
     const fresh = new GatedAdapter();
     (orch as unknown as { deps: { adapter: unknown } }).deps.adapter = async () => ({ adapter: fresh, model: 'fake', provider: 'openai' });
@@ -321,7 +335,7 @@ describe('conversations in the assistant', () => {
       // Switched away while it answers, and the answer lands with nothing written.
       expect((await orch.openConversation(earlier)).id).toBe(earlier);
       fresh.release();
-      for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+      await until(() => !orch.busy);
       await orch.loadConversations();
       expect(existsSync(join(chatDir, `${asking.id}.json`))).toBe(false);
       // Still listed, read and opened as it is in memory, its answer in it.
@@ -347,7 +361,7 @@ describe('conversations in the assistant', () => {
     const kept = (await orch.loadConversations()).active;
     adapter.release();
     expect((await orch.send('Write an About page', ctx, kept.id)).ok).toBe(true);
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     await orch.loadConversations();
     const file = join(chatDir, `${kept.id}.json`);
     expect(existsSync(file)).toBe(false);
@@ -372,7 +386,7 @@ describe('conversations in the assistant', () => {
     const kept = (await orch.loadConversations()).active;
     adapter.release();
     expect((await orch.send('Write an About page', ctx, kept.id)).ok).toBe(true);
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     await orch.loadConversations();
     fail = false;
     const other = await orch.newConversation();
@@ -388,7 +402,7 @@ describe('conversations in the assistant', () => {
     const saved = JSON.parse(readFileSync(join(chatDir, `${kept.id}.json`), 'utf8')) as Conversation;
     expect([saved.title, saved.messages.map((m) => m.role)]).toEqual(['About page', ['user', 'assistant']]);
     fresh.release();
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
   });
 
   it('an earlier save that lands never lets go of a later turn whose save failed', async () => {
@@ -407,10 +421,10 @@ describe('conversations in the assistant', () => {
     const thread = (await orch.loadConversations()).active;
     adapter.release();
     expect((await orch.send('First request', ctx, thread.id)).ok).toBe(true);
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     // The second turn ends while the first one's save is still being written.
     expect((await orch.send('Second request', ctx, thread.id)).ok).toBe(true);
-    for (let i = 0; i < 200 && orch.busy; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => !orch.busy);
     land();
     await orch.loadConversations();
     expect(calls).toBe(2);

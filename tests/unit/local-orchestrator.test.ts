@@ -2,7 +2,7 @@
  * The real orchestrator, session and tools driven by the local adapter over HTTP. Proves the constrained-JSON
  * path gets the same scope checks, validation, rollback and undo as any other provider.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -292,16 +292,28 @@ describe('orchestrator with constrained JSON', () => {
       // A silent server would trip the idle timeout long before the limit; this one keeps sending real content.
       const { session, run, header } = await setup({}, { firstTokenTimeoutMs: 300, idleTimeoutMs: 300 });
       const before = headerName(session, header);
-      server.script(envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'), { frames: [sseChunk({ role: 'assistant' })], endless: { frame: sseChunk({ content: ' and more' }), everyMs: 20 } });
+      // The run's clock stands still until the endless reply is asked for, then runs at its own pace: the limit is all
+      // the endless reply's, never eaten by the first turn's work (applying and checking the rename), which takes as
+      // long as a loaded runner makes it and could otherwise use up the limit before the endless reply was asked for.
+      const realNow = Date.now.bind(Date);
+      const from = realNow();
+      let asked: number | null = null;
+      vi.spyOn(Date, 'now').mockImplementation(() => (asked === null ? from : realNow() - (asked - from)));
+      server.script(envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'), () => {
+        asked = realNow();
+        return { frames: [sseChunk({ role: 'assistant' })], endless: { frame: sseChunk({ content: ' and more' }), everyMs: 20 } };
+      });
       const { runId, result } = await run('Rename the site, then keep going');
       expect(result).toMatchObject({ status: 'partial', canUndo: true, incomplete: true, error: 'time limit' });
       expect(result?.summary).toMatch(/time limit/);
       expect(headerName(session, header)).toBe('Harbor Coffee');
-      await expect.poll(() => server.disconnects).toBe(1);
+      // The cut reply's connection closes as the abort reaches the socket, which a loaded runner can take a moment over.
+      await expect.poll(() => server.disconnects, { timeout: 10_000 }).toBe(1);
       expect(server.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
       expect((await session.undoGroup(runId)).ok).toBe(true);
       expect(headerName(session, header)).toBe(before);
     } finally {
+      vi.restoreAllMocks();
       LIMITS.localActiveMs = limit;
     }
   });

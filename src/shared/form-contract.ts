@@ -169,7 +169,7 @@ export const FORM_SERVICES: Record<string, { prop: string; setup: string; missin
 
 /**
  * The endpoint service's words for a form whose code also sends to one of the site's own API endpoints, on a site
- * built as a Node.js server, which runs them (#1879).
+ * set to Full site, which runs them (#1879).
  */
 export const PROJECT_ENDPOINT_WORDS = {
   setup: 'Paste the HTTPS endpoint a form service such as Formspree, Basin or Getform gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
@@ -177,7 +177,7 @@ export const PROJECT_ENDPOINT_WORDS = {
   invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
 };
 /** Why a form sending to one of the site's own API endpoints cannot send: the site is not built to run them. */
-export const PROJECT_ENDPOINT_STATIC = 'Only a full site runs the site’s own API endpoints, such as /api/contact: choose Full site under Deployment in Site settings, or use the HTTPS endpoint your form service gives you.';
+export const PROJECT_ENDPOINT_STATIC = 'Only a full site runs the site’s own API endpoints, such as /api/contact: choose Full site under Deployment in Site settings, then publish it or export it as a Node.js server, or use the HTTPS endpoint your form service gives you.';
 
 /** The site a form is placed in, as far as its sending goes: how the site is deployed. */
 export type FormSite = Pick<SiteDoc, 'deployTarget'>;

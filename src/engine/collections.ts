@@ -35,6 +35,7 @@ import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
+import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
@@ -761,6 +762,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.language !== undefined) setCollectionLanguage(settings, op.language);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
+  if (op.archivePreset) setArchivePreset(state.collections[op.collectionId], op.archivePreset);
   // Two versions in one language are refused once the batch is applied (applyOperations), so one batch can link and
   // give its versions their languages in any order.
   if (op.linkTranslationTo) linkCollectionTranslation(state, state.collections[op.collectionId], op.linkTranslationTo);
@@ -860,6 +862,9 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     if (op.archiveTemplate === null) delete c.settings.archiveTemplate;
     else setArchiveLayout(state, c, op.archiveTemplate);
   }
+  // After it, so one change can let a layout of its own go and choose the ready-made one that takes its place.
+  if (op.archivePreset === null) delete c.settings.archivePreset;
+  else if (op.archivePreset !== undefined) setArchivePreset(c, op.archivePreset);
   if (op.pageSize !== undefined) c.settings.pageSize = pageSizeOf(op.pageSize);
   if (op.termArchives !== undefined) c.settings.termArchives = op.termArchives;
   // In or out of the site's RSS feed, or back to what its kind says.
@@ -1858,6 +1863,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   if (term) return `what the category “${typeof term[1].label === 'string' ? term[1].label : term[0]}” tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
   const cards = s.cardFields === undefined ? null : cardFieldsProblem(s, s.cardFields);
   if (cards) return cards;
+  const preset = archivePresetProblem(s.archivePreset);
+  if (preset) return preset;
   return browseProblem(s, (k) => `"${k.slice(0, 80)}"`);
 }
 
@@ -1948,6 +1955,17 @@ function archiveLayoutOf(state: ProjectState, collectionId: string, raw: { rootI
   };
   const rootIds = src.rootIds.map((id) => take(id, 0));
   return { rootIds, nodes };
+}
+
+/**
+ * A collection's choice of ready-made index layout, as `collection.create` or `collection.update` sets it. A layout of
+ * the collection's own is never discarded by it: the same change has to let that go.
+ */
+function setArchivePreset(c: Collection, preset: ArchivePreset): void {
+  if (c.settings.archiveTemplate) fail(`The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`);
+  const { layout, columns, imageShape, show } = preset;
+  const shown = Object.fromEntries(Object.entries(show ?? {}).filter(([, on]) => typeof on === 'boolean'));
+  c.settings.archivePreset = { layout, ...(columns ? { columns } : {}), ...(imageShape ? { imageShape } : {}), ...(Object.keys(shown).length ? { show: shown } : {}) };
 }
 
 /** A collection's archive layout as `collection.create` or `collection.update` sets it. */

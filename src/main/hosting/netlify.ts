@@ -24,7 +24,7 @@
  */
 import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, type HostingAccount, type HostingDomain, type HostingSite } from '@shared/hosting';
-import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, HostingUnreachable, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
@@ -115,7 +115,11 @@ class NetlifyHttpError extends Error {
 
 /** Netlify could not be reached, or did not answer in time: what it did with the request is not known. */
 class NetlifyTransportError extends Error {
-  constructor(readonly timedOut: boolean) {
+  /** `answered`: Netlify answered, but the answer was cut off on the way, so it was reached. */
+  constructor(
+    readonly timedOut: boolean,
+    readonly answered = false
+  ) {
     super(timedOut ? 'Netlify did not answer in time' : 'Netlify could not be reached');
   }
 }
@@ -351,7 +355,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           // Any other answer cut off is no answer: tried again as one that never came.
           const by = stopped();
           if (by) throw by;
-          if (attempt >= opts.attempts || method !== 'GET') throw new NetlifyTransportError(timeout.aborted);
+          if (attempt >= opts.attempts || method !== 'GET') throw new NetlifyTransportError(timeout.aborted, true);
           continue;
         }
       }
@@ -561,6 +565,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       } catch (e) {
         throw failure(e, 'This Netlify token cannot reach that team. Choose another team, or connect with a token that can.');
       }
+    },
+
+    async checkTarget(token, target, signal) {
+      let site: unknown;
+      try {
+        site = await call(token, `/sites/${encodeURIComponent(target.siteId)}`, { signal, timeoutMs: requestMs, attempts: 1 });
+      } catch (e) {
+        if (e instanceof NetlifyTransportError && !e.timedOut && !e.answered) throw new HostingUnreachable(MESSAGES.unreachable);
+        throw failure(e);
+      }
+      // Another site than the one asked for is not the target. Its team is not compared: a deployment goes to the site
+      // whatever team it is in, and the sites list joins some to their team by its slug alone.
+      if (isRecord(site) && str(site.id) && site.id !== target.siteId) throw new HostingError('not-found', MESSAGES.siteGone);
     },
 
     deployFiles(token, request) {

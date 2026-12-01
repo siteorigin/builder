@@ -5,12 +5,12 @@
  * website export stops naming it instead of failing in the build.
  */
 import { EventEmitter } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { SavedAltReview } from '../../src/shared/api';
 
@@ -136,6 +136,9 @@ async function damagedPng(): Promise<Buffer> {
 }
 
 describe('importing a picture no browser can show', () => {
+  // Its open projects' pictures, made once and before any test's clock starts (openProject).
+  beforeAll(() => starterPictures().then(() => undefined));
+
   it('refuses an empty file, naming it', async () => {
     await expect(importFile('empty.jpg', Buffer.alloc(0))).rejects.toThrow(/^empty\.jpg was not imported because the file is empty\./);
   });
@@ -457,6 +460,9 @@ describe('bringing missing files back', () => {
 });
 
 describe('a smaller copy that is there but damaged (#1459)', () => {
+  // Its open projects' pictures, made once and before any test's clock starts (openProject).
+  beforeAll(() => starterPictures().then(() => undefined));
+
   /** Cut a photo's first copy in `ext` to its first 24 bytes in place, as the issue found it. */
   const cut = (dir: string, record: AssetRecord, ext: string) => {
     const file = record.variants!.find((v) => v.file.endsWith(`.${ext}`))!.file;
@@ -513,6 +519,25 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
     for (const [file, bytes] of Object.entries(kept)) expect(readFileSync(join(dir, file)).equals(bytes), file).toBe(true);
     expect(await findMissingAssetFiles(dir, { [record.id]: record })).toEqual([]);
     expect(await restoreAssetFiles(dir, record)).toEqual({ written: [], failed: [] });
+  });
+
+  it('answers a check that a newer one overtook only once the newer one has landed', async () => {
+    const { dir, record } = await photoProject();
+    const state = createStarterState('blank', 'Checks', false);
+    state.assets.assets[record.id] = record;
+    const s = await ProjectSession.create(dir, state);
+    try {
+      const { file } = cut(dir, record, 'webp');
+      // The folder watch's check starts while the one asked for is still looking: the one asked for changes nothing,
+      // but whoever awaits it reads what the newer one found, never the state from before both.
+      const asked = s.refreshAssetFiles();
+      const watched = s.refreshAssetFiles();
+      expect(await asked).toBe(false);
+      expect(s.missingAssets).toEqual([{ assetId: record.id, original: false, variants: [file], damaged: [file] }]);
+      expect(await watched).toBe(true);
+    } finally {
+      await s.close();
+    }
   });
 
   it('in an open project, shows in Project health, is made again from Assets, and stops a website export that uses it', async () => {
@@ -593,14 +618,33 @@ describe('giving a library image a new file', () => {
   });
 });
 
+/**
+ * The Business starter's sample pictures, imported once for the whole file: making every one's smaller copies (WebP and
+ * AVIF at each width) is most of the work of opening a project, and on a loaded runner took most of a test's time.
+ * Each project opened copies the files, which are named for their content, and takes the records as they are.
+ */
+let starterImport: Promise<{ dir: string; records: Record<string, AssetRecord> }> | null = null;
+const starterPictures = () =>
+  (starterImport ??= (async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-asset-starter-')));
+    const records: Record<string, AssetRecord> = {};
+    for (const a of STARTER_ASSETS) {
+      const { record } = await importAsset(dir, join('resources/starter-assets', a.source), []);
+      records[a.id] = { ...record, id: a.id, name: a.name, altSuggestion: a.alt };
+    }
+    return { dir, records };
+  })());
+afterAll(async () => {
+  if (starterImport) rmSync((await starterImport).dir, { recursive: true, force: true });
+});
+
 /** A Business site with its sample pictures imported, its preview tools in place, opened in the Controller. */
 async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir: string }> {
   const dir = temp('project');
   const state = createStarterState('business', 'Reading Room', true);
-  for (const a of STARTER_ASSETS) {
-    const { record } = await importAsset(dir, join('resources/starter-assets', a.source), []);
-    state.assets.assets[a.id] = { ...record, id: a.id, name: a.name, altSuggestion: a.alt };
-  }
+  const starter = await starterPictures();
+  cpSync(join(starter.dir, 'static'), join(dir, 'static'), { recursive: true });
+  for (const [id, record] of Object.entries(starter.records)) state.assets.assets[id] = structuredClone(record);
   const created = await ProjectSession.create(dir, state);
   await created.close();
   const pkg = '{"name":"site","type":"module"}';
@@ -618,19 +662,23 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
   return { c, dir };
 }
 
-async function until(check: () => boolean, what: string, ms = 3000) {
-  for (let i = 0; i < ms / 10 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+/** Wait for `check`, by the clock rather than a count of short sleeps, which a loaded runner stretches past the test's timeout. */
+async function until(check: () => boolean, what: string, ms = 10_000) {
+  for (const end = Date.now() + ms; !check() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
   if (!check()) throw new Error(`Timed out waiting for ${what}`);
 }
 
 describe('a project whose picture was moved out of its folder', () => {
+  // Its open projects' pictures, made once and before any test's clock starts (openProject).
+  beforeAll(() => starterPictures().then(() => undefined));
+
   it('notices a removed asset even when the platform folder watch sends no event', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;
     await s.refreshAssetFiles();
     for (const watcher of (c as unknown as { watchers: Array<{ close(): void }> }).watchers) watcher.close();
     unlinkSync(join(dir, s.state.assets.assets.a_reading.file));
-    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === 'a_reading' && m.original), 'the silent watch to be recovered by the asset poll', 5000);
+    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === 'a_reading' && m.original), 'the silent watch to be recovered by the asset poll', 20_000);
   });
 
   it('lists it in Project health with its uses kept, and relinks a new picture in one step that can be undone', async () => {
@@ -856,6 +904,9 @@ describe('exporting with missing image files', () => {
 });
 
 describe('a font whose file left the project folder (#1425)', () => {
+  // Its open projects' pictures, made once and before any test's clock starts (openProject).
+  beforeAll(() => starterPictures().then(() => undefined));
+
   const LORA = 'node_modules/@fontsource-variable/lora/files/lora-latin-wght-normal.woff2';
   const LORA_ITALIC = 'node_modules/@fontsource-variable/lora/files/lora-latin-wght-italic.woff2';
   const fileName = (r: AssetRecord) => r.file.split('/').pop()!;

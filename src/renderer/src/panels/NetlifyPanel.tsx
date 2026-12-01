@@ -8,6 +8,7 @@ import { CircleAlert, ExternalLink } from 'lucide-react';
 import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
+import { HostSignUp } from '../components/HostPlan';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 
@@ -29,7 +30,7 @@ function Alert({ id, children }: { id?: string; children: string }) {
   );
 }
 
-export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget, refused, setRefused, setWorking: tellWorking }: HostPanelProps) {
+export function NetlifyPanel({ connection, binding, mode, disabled, refresh, setTarget, refused, setRefused, setWorking: tellWorking }: HostPanelProps) {
   const ids = useId();
   // A project open read-only takes no site, so none is made for it either; the connection is the user's own.
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
@@ -217,7 +218,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   };
 
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
-  const bound = binding?.mode === 'static' ? binding.siteId : '';
+  // The site chosen for the way the website goes out: one chosen the other way is chosen again for this one.
+  const bound = binding?.mode === mode ? binding.siteId : '';
   const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? null;
 
   const create = async (e: FormEvent) => {
@@ -254,7 +256,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static' });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode });
       if (!mounted.current) return;
       if (!r.ok) setUseProblem(r.message);
       else setNote(`This project now publishes to ${picked.name}.`);
@@ -306,9 +308,12 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
             </span>
           </div>
           {tokenProblem && <Alert id={`${ids}-token-problem`}>{tokenProblem}</Alert>}
-          <button type="button" className="link-btn publish-netlify-link" onClick={() => void api.app.openExternal(NETLIFY_TOKEN_URL)}>
-            Create a token in Netlify’s settings <ExternalLink size={12} aria-hidden />
-          </button>
+          <div className="host-connect-links">
+            <button type="button" className="link-btn publish-netlify-link" onClick={() => void api.app.openExternal(NETLIFY_TOKEN_URL)}>
+              Create a token in Netlify’s settings <ExternalLink size={12} aria-hidden />
+            </button>
+            <HostSignUp provider="netlify" />
+          </div>
         </form>
       )}
 

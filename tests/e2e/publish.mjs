@@ -5,9 +5,10 @@
 // are the app's own. Export files still saves the website as before. Publish to web chooses Static site or Full site
 // (#2525), the same setting as Site settings › Deployment: Full site only at a host that takes one, Static site not while
 // an endpoint needs a server, and a full site built with Netlify's own adapter goes to a target chosen for one, checked
-// at the host (answered by the test) to a receipt.
+// at the host (answered by the test) to a receipt. Before it goes, the variables its endpoints read say whether the host
+// has each (#2526); one is set typed and one sent from .env, and publishing with one missing warns first.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MOD, answerChoosers, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
@@ -28,12 +29,15 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null });
+    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [] });
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
-      // A Netlify site takes a static site or a full site (#2525).
-      capabilities: { targets: { site: { modes: ['static', 'full'], env: false, domains: false } } },
+      // A Netlify site takes a static site or a full site (#2525), and its variables are read and set here (#2526).
+      capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
+      // The variables the fake host keeps, by name: the test reads them, the app is told only which are set.
+      listEnv: async (_token, _target, names) => names.filter((n) => host.env.has(n)),
+      setEnv: async (_token, _target, name, value) => void (host.env.set(name, value), host.envSets.push(name)),
       verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
       listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
       createSite: async (_token, { name }) => {
@@ -225,7 +229,7 @@ try {
   await radio('Full site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
-  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choosing a site for the full site at Netlify isn’t available in this version yet/));
+  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choose a site for the full site below to publish it\./));
   const goButton = target.getByRole('button', { name: 'Publish' });
   assert.equal(await goButton.getAttribute('aria-disabled'), 'true', 'the static site’s target takes no full site');
   await goButton.click({ force: true });
@@ -254,8 +258,6 @@ try {
 
   step('a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt');
   const FULL_LIVE = 'https://studio-archive.netlify.app/';
-  const fullBound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'studio-archive', mode: 'full' });
-  assert.equal(fullBound.ok, true, `the project publishes its full site there: ${fullBound.message}`);
   // The host's address is the fake's: the check there is answered by the test, as the host would answer it.
   await app.evaluate(() =>
     globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(async (url) => {
@@ -266,12 +268,60 @@ try {
       return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
     })
   );
+  // The endpoints read four variables (#2526): one the host has, one in .env on this computer only, two set nowhere.
+  const projectDir = join(sitesDir, projectFolder);
+  writeFileSync(join(projectDir, 'src/env-names.json'), JSON.stringify(['HOST_KEY', 'LOCAL_KEY', 'MISSING_A', 'MISSING_B']));
+  const DOTENV = 'LOCAL_KEY=from-this-computer-42\n';
+  writeFileSync(join(projectDir, '.env'), DOTENV);
   await publishButton.click();
   await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
+  // Chosen with Netlify's own controls, for the full site (#2526): a Netlify site takes either way.
+  await eventually(async () => assert.match(await picker.innerText(), /studio-archive/));
+  await picker.selectOption('site-1');
+  await netlify.getByRole('button', { name: 'Use this site' }).click();
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to studio-archive on Netlify/));
+  const fullBound = (await hosting('hostingBinding')).binding;
+  assert.deepEqual([fullBound?.siteId, fullBound?.mode], ['site-1', 'full'], 'the project publishes its full site there');
   await eventually(async () => assert.match(await target.innerText(), /Not published from this project yet\./, 'the full site’s target is a new one'));
   await eventually(async () => assert.equal(await goButton.getAttribute('aria-disabled'), null, 'Publish is offered'));
+
+  step('the full site’s variables say where each is set, and one is set typed and one sent from .env, only when asked');
+  const envRow = (name) => dialog.getByTestId('publish-env').locator(`[data-name="${name}"]`);
+  await eventually(async () => assert.equal(await envRow('MISSING_B').getAttribute('data-place'), 'none'), 30000);
+  assert.equal(await envRow('HOST_KEY').getAttribute('data-place'), 'host');
+  assert.match(await envRow('HOST_KEY').innerText(), /Set on Netlify/);
+  assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'local');
+  assert.match(await envRow('LOCAL_KEY').innerText(), /Set only on this computer/);
+  assert.match(await envRow('MISSING_A').innerText(), /Not set anywhere/);
+  assert.deepEqual(await app.evaluate(() => globalThis.__fakeNetlify.envSets), [], 'nothing is sent to the host on opening');
+  await envRow('MISSING_A').getByRole('button', { name: 'Set the value of MISSING_A' }).click();
+  const valueField = envRow('MISSING_A').getByLabel('Value for MISSING_A on Netlify');
+  await valueField.fill('typed-at-publish-7');
+  await envRow('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
+  await eventually(async () => assert.equal(await envRow('MISSING_A').getAttribute('data-place'), 'host'));
+  assert.equal(await valueField.count(), 0, 'the typed value is gone with its field');
+  await envRow('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+  await eventually(async () => assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'host'));
+  const keptEnv = await app.evaluate(() => Object.fromEntries(globalThis.__fakeNetlify.env));
+  assert.deepEqual(keptEnv, { HOST_KEY: 'kept-at-host', MISSING_A: 'typed-at-publish-7', LOCAL_KEY: 'from-this-computer-42' }, 'the host has the values set');
+  assert.equal(readFileSync(join(projectDir, '.env'), 'utf8'), DOTENV, '.env is as it was');
+  assert.match(await dialog.getByTestId('publish-env-changed').innerText(), /MISSING_A and LOCAL_KEY were set on Netlify from this dialog/);
+  assert.ok(!(await dialog.innerText()).includes('typed-at-publish-7') && !(await dialog.innerText()).includes('from-this-computer-42'), 'no value is shown');
+
+  step('publishing with a variable the host lacks warns first, and goes ahead only when the author says so');
+  const deploysBefore = (await fake()).deploys;
   await goButton.click();
+  const missingQuestion = win.getByRole('dialog', { name: 'MISSING_B isn’t set on Netlify' });
+  await missingQuestion.waitFor({ timeout: 120000 });
+  await missingQuestion.getByRole('button', { name: 'Review variables' }).click();
+  await missingQuestion.waitFor({ state: 'hidden' });
+  await eventually(async () => assert.equal(await goButton.getAttribute('aria-disabled'), null, 'Publish is offered again'));
+  assert.equal((await fake()).server, null, 'nothing was published');
+  assert.equal((await fake()).deploys, deploysBefore, 'nor asked for');
+  await goButton.click();
+  await missingQuestion.waitFor({ timeout: 120000 });
+  await missingQuestion.getByRole('button', { name: 'Publish anyway' }).click();
   const fullOutcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await fullOutcome.getAttribute('data-outcome'), 'live', `the full site went live: ${await fullOutcome.innerText().catch(() => '')}`), 600000, 500);
   assert.equal(await fullOutcome.getByTestId('publish-receipt-url').innerText(), FULL_LIVE);

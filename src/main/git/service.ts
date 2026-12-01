@@ -6,7 +6,7 @@
 import { isAbsolute } from 'node:path';
 import git from 'isomorphic-git';
 import { openRepo, type Repo, type RepoOptions } from './repo';
-import { compareRemote, pushCommit, remoteTip, type RemoteOptions } from './remote';
+import { compareRemote, pushCommit, remoteHead, remoteTip, type RemoteOptions } from './remote';
 import { GitError, type GitOp, type GitReply, type GitRequest } from './protocol';
 
 export interface GitService {
@@ -61,6 +61,8 @@ export function createGitService(send: (reply: GitReply) => void, opts: RepoOpti
         return remoteTip(m.target, token.abort.signal, opts.remote);
       case 'compareRemote':
         return compareRemote(repo(m.root), m.target, token.abort.signal, opts.remote);
+      case 'remoteHead':
+        return remoteHead(m.target, token.abort.signal, opts.remote);
       default:
         throw new GitError('invalid', 'The versions repository was asked for something it does not do.');
     }

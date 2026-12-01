@@ -3,7 +3,7 @@
  * in its "test" mode, beside a preview that may be running on it in the same folder. And the adapter it builds with
  * (#2523): a static website's, or a server's, for Node.js unless SITEORIGIN_ADAPTER names a host for that build.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserConfig } from 'vite';
 
 const kit = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>>, paths: '{}', made: [] as string[] }));
@@ -72,6 +72,30 @@ describe('the starter’s vite.config.js', () => {
 
 describe('the adapter the starter builds with', () => {
   const server = { base: '', deployTarget: 'node' };
+
+  // Whatever the machine running the tests has set, no host is building unless a test says so.
+  beforeEach(() => {
+    for (const name of ['VERCEL', 'NETLIFY', 'CF_PAGES', 'WORKERS_CI']) vi.stubEnv(name, undefined);
+  });
+
+  it('builds a server for the host that is building it, unless SITEORIGIN_ADAPTER names another (#2661)', async () => {
+    for (const [variable, adapter] of [['VERCEL', 'vercel'], ['NETLIFY', 'netlify'], ['WORKERS_CI', 'cloudflare']] as const) {
+      vi.stubEnv(variable, '1');
+      expect((await adapterFor(server)).name, variable).toBe(adapter);
+      expect((await adapterFor(server, 'node')).name, variable).toBe('node');
+      vi.stubEnv(variable, undefined);
+    }
+    vi.stubEnv('CF_PAGES', '1');
+    await expect(adapterFor(server)).rejects.toThrow('Cloudflare Workers');
+    expect((await adapterFor(server, 'node')).name).toBe('node');
+  });
+
+  it('pays no heed to a host’s variables outside a build', async () => {
+    vi.stubEnv('VERCEL', '1');
+    for (const env of [{ command: 'serve', mode: 'development' }, { command: 'serve', mode: 'production', isPreview: true }] as const)
+      expect(await adapterFor(server, undefined, env)).toEqual({ name: 'static', options: { pages: 'build', assets: 'build', fallback: undefined, strict: true } });
+    expect(hostsMade()).toEqual([]);
+  });
 
   it('builds a server for Node.js unless SITEORIGIN_ADAPTER names a host, and makes no host’s adapter for it', async () => {
     expect(await adapterFor(server)).toEqual({ name: 'node', options: { out: 'build' } });

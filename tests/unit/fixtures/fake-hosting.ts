@@ -105,6 +105,10 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
     envSets: [] as string[],
+    /** Each target the host was asked about before a publish built anything (checkTarget), in order. */
+    checked: [] as Array<{ accountId: string; kind: HostingTargetKind; siteId: string }>,
+    /** Runs as the target is checked, before the host answers: a test holds or fails the check here. */
+    duringCheck: null as null | ((signal: AbortSignal) => Promise<void>),
     /** Runs as an upload starts, before any file is read: a test holds or fails the upload here. */
     duringUpload: null as null | ((request: DeployRequest | ServerDeployRequest) => Promise<void>),
     /** Runs as a variable is set or listed, before the host keeps it: a test fails or holds it here. */
@@ -144,6 +148,12 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         const site: HostingSite = { id: `site-${sites.length + 1}`, name: named, accountId, kind, url: servedAt(provider, kind, named) };
         sites.push(site);
         return site;
+      },
+      async checkTarget(token, target, signal) {
+        host.checked.push({ accountId: target.accountId, kind: target.kind, siteId: target.siteId });
+        await host.duringCheck?.(signal);
+        authorized(token);
+        targetOf(target, target.kind);
       },
       async deployFiles(token, request) {
         authorized(token);
