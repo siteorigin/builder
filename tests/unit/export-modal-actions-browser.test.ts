@@ -2551,10 +2551,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(formNotes).toEqual([expect.stringContaining('Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on Vercel.')]);
     // Named on Before you publish's one line, and listed with its way to the form once that is opened (#2736).
     expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 form visitors can’t send yet\b/);
+    // Under Before you publish, folded to its line until it is opened.
     await openChecks(page);
     const note = page.getByTestId('publish-readiness').getByTestId('export-form-note');
-    // Under Before you publish, folded to its line until it is opened.
-    await page.getByTestId('publish-checks').locator('.publish-checks-toggle').click();
     expect(await note.getByRole('button', { name: 'Go to form' }).count()).toBe(1);
     // Files exported go wherever the author puts them: the host's note is Publish to web's alone.
     await tab('Export files').click();
@@ -2753,7 +2752,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
     expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
     expect(await radio('Static site').getAttribute('aria-checked')).toBe('false');
-    expect(await page.getByTestId('publish-mode').innerText()).toContain('server code');
+    expect(await page.getByTestId('publish-mode').innerText()).toContain('runs your site’s own code');
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -2972,20 +2971,23 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__applied[2].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
   });
 
-  it('shows Full site unavailable at a host that takes static sites only, saying why (#2525)', async () => {
+  it('moves Full site off a host that takes static sites only, saying why, and keeps that host unchosen (#2525, #2736)', async () => {
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
     await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
-    // Its adapter here declares a Pages project, for a static site, alone.
-    await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-full-unavailable').innerText()).toBe('Full site isn’t available at Cloudflare: it takes a static site only from SiteOrigin Builder for now.');
-    await radio('Full site').click({ force: true });
-    expect(await page.evaluate('window.__applied.length')).toBe(0);
-    expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
-    // Netlify takes one.
-    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    // Its adapter here declares a Pages project, for a static site, alone; other hosts take a full site, so Full site stays on offer.
     await expect.poll(() => radio('Full site').getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-full-unavailable').count()).toBe(0);
+    await radio('Full site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    expect(await page.evaluate('window.__applied[0].operations')).toEqual([{ type: 'site.update', deployTarget: 'node' }]);
+    await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // Cloudflare can't take it, so another host is shown and the move is said; Cloudflare's card can't be chosen while Full site is.
+    await expect.poll(() => page.getByTestId('publish-host-moved').innerText()).toMatch(/^Cloudflare takes a static site only from SiteOrigin Builder for now, so (Netlify|Vercel) is shown above\.$/);
+    const cloudflare = hosts.getByRole('radio', { name: 'Cloudflare' });
+    expect(await cloudflare.getAttribute('aria-disabled')).toBe('true');
+    expect(await cloudflare.getAttribute('title')).toBe('Cloudflare takes a static site only from SiteOrigin Builder for now.');
+    expect(await hosts.getByRole('radio', { name: 'Cloudflare' }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('makes Static site unavailable while an endpoint needs a server, naming it (#2525)', async () => {
