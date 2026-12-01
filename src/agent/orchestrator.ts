@@ -3189,7 +3189,7 @@ export class Orchestrator {
       selectionNarrow: () => authority.kind === 'selection' && (!!authority.part || authority.owner.kind === 'component'),
       componentLimited: () => authority.kind === 'component',
       pageLimit: () => (authority.kind === 'page' ? { pageId: authority.pageId, label: authority.label } : null),
-      entryLimit: () => (authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
+      entryLimit: () => (!ask && authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',

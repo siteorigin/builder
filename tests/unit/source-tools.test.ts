@@ -428,6 +428,11 @@ describe('what a model is offered', () => {
     const ask = toolsForRun({ state: s.state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ask: true });
     expect(names(ask)).toContain('inspect_source_sample');
     expect(names(ask)).not.toContain('write_source_converter');
+    // A question with a post or a collection layout open still reads the source (#2789).
+    const open = toolsForRun({ state: s.state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ask: true, entry: { collectionId: 'posts', entryId: 'en_x' } });
+    expect(names(open)).toContain('inspect_source_sample');
+    const inLayout = toolsForRun({ state: s.state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ask: true, layout: { owner: { kind: 'template', id: 'posts' } } });
+    expect(names(inLayout)).toContain('inspect_source_sample');
     const page = toolsForRun({ state: s.state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, page: { route: '/' } });
     expect(names(page)).not.toContain('write_source_converter');
     expect(names(page)).not.toContain('inspect_source_sample');
