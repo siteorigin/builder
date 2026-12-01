@@ -447,8 +447,9 @@ async function uploadOnce(
   /** Whether the file at `path` has the bytes whose digest is `digest` (read back, never taken on its size), or null when the server won't hand it over. */
   const holds = async (path: string, digest: string): Promise<boolean | null> => {
     try {
+      // Only listed files are asked for, so one the server doesn't hand over is unreadable, not missing.
       const bytes = await remote.read(at(path));
-      return !!bytes && sha256(bytes) === digest;
+      return bytes ? sha256(bytes) === digest : null;
     } catch (e) {
       if (e instanceof ConnectionLost) return fail('upload', `${path} could not be read`, e);
       return null;
@@ -486,7 +487,10 @@ async function uploadOnce(
       const aside = asideOf(put.temp);
       const asideEntry = await entryOf(aside);
       if (asideEntry?.type !== 'file') continue;
-      if (await entryOf(path)) leftovers.add(aside);
+      // Deleted only once the file in place has the new bytes: until then it may be the only whole copy of the old one.
+      if (await entryOf(path)) {
+        if ((await holds(path, put.sha256)) === true) leftovers.add(aside);
+      }
       else if (!(await plainWay(path))) fail('upload', `A folder on the way to ${path} is no longer a plain folder, so the file an earlier upload moved aside there was not put back`);
       else {
         // Moved aside, and the connection dropped before its new file took its place: it goes back first.

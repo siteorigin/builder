@@ -516,6 +516,20 @@ describe('the upload against a folder in memory', () => {
     expect([...refusing.files.keys()].filter((k) => k.includes('.so-old'))).toEqual([]);
   });
 
+  it('keeps a file moved aside while the file in place is not yet the new one', async () => {
+    const m = memoryFolder();
+    await run(m.remote, build({ 'index.html': 'old home' }));
+    const record = JSON.parse(m.files.get(PUBLISH_RECORD)!.bytes.toString());
+    const temp = '.index.html.0123456789abcdef.so-part';
+    record.pending = { phase: 'applying', puts: { 'index.html': { sha256: sha256(Buffer.from('new home')), size: 8, temp } } };
+    m.seed(PUBLISH_RECORD, JSON.stringify(record));
+    // Dropped while the old page was being written back: what is in place is cut short, and the copy aside is whole.
+    m.seed('index.html', 'old h');
+    m.seed('.index.html.0123456789abcdef.so-old', 'old home');
+    await run(m.remote, build({ 'index.html': 'old home' }));
+    expect(m.files.get('.index.html.0123456789abcdef.so-old')?.bytes.toString()).toBe('old home');
+  });
+
   it('takes the record moved aside when the drop left no other, and refuses one it cannot read', async () => {
     const m = memoryFolder();
     await run(m.remote, build({ 'a.html': 'a', 'b.html': 'b' }));
