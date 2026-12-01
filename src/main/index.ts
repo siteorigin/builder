@@ -1157,10 +1157,11 @@ function registerIpc() {
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
-  // The author's own domains on the target (#2645): read by anyone, added or removed only by the editor holding the project.
+  // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
+  // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
   handle('project:hostingAddDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)));
-  handle('project:hostingCheckDomain', (request: unknown) => controller.hostingCheckDomain(request));
+  handle('project:hostingCheckDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)));
   handle('project:hostingRemoveDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveDomain(request)));
   // Publishing to a Git repository over HTTPS (#2289). A token comes from the editor only to connect, and never goes back.
   // Checking only reads (the host's branches and the project's publications), so a project open read-only can be checked.

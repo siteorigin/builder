@@ -26,8 +26,8 @@ describe('the hosting IPC', () => {
     }
   );
 
-  it('refuses choosing the target, publishing, setting a host variable or adding and removing a domain in a project open read-only, before the controller is asked', () => {
-    for (const method of ['hostingSetBinding', 'hostingPublish', 'hostingSetEnv', 'hostingAddDomain', 'hostingRemoveDomain', 'publishingAdopt']) {
+  it('refuses choosing the target, publishing, setting a host variable or adding, checking and removing a domain in a project open read-only, before the controller is asked', () => {
+    for (const method of ['hostingSetBinding', 'hostingPublish', 'hostingSetEnv', 'hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain', 'publishingAdopt']) {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.

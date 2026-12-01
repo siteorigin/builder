@@ -1071,6 +1071,8 @@ type LandingFailure = { stale?: boolean; rejected?: boolean };
 const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
 /** What an adapter has to have for a target to take the author's own domains (hosting/provider.ts). */
 const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
+/** How long a host has to answer about the author's domains (#2645) before the dialog is told it took too long. */
+const DOMAIN_MS = 60_000;
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -8507,10 +8509,12 @@ export class Controller {
    * project is not held up by one still under way.
    */
   private hostingEnvWrites = new Set<{ owner: DeployOwner }>();
+  /** The domains being added, checked or removed at a host (#2645), held the same way. */
+  private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
   private settingEnv(s: ProjectSession | null): boolean {
     if (!s) return false;
     const owner = this.deployOwner(s);
-    return [...this.hostingEnvWrites].some((w) => w.owner.projectId === owner.projectId && w.owner.dir === owner.dir);
+    return [...this.hostingEnvWrites, ...this.hostingDomainWrites].some((w) => w.owner.projectId === owner.projectId && w.owner.dir === owner.dir);
   }
   /**
    * Targets made from this app since it started (#2656), by provider, account, kind and ID: the project they were made
@@ -9030,7 +9034,7 @@ export class Controller {
     if (o.replaceLive !== undefined && !opaqueOk(o.replaceLive)) return { ok: false, code: 'invalid', message: 'That is not a deployment at the host.' };
     const blocked = await this.remoteBlocked(s);
     if (blocked || !s) return blocked as HostingFailure;
-    if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
+    if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     const t = target as Partial<HostingBinding> | null;
     if (t !== null && (!t || !isHostingProvider(t.provider) || !opaqueOk(t.accountId) || !opaqueOk(t.siteId) || !opaqueOk(t.siteName) || !isHostingTargetKind(t.kind) || !isHostingPublishMode(t.mode) || (t.connectionId !== undefined && (typeof t.connectionId !== 'string' || !HOSTING_CONNECTION_ID_RE.test(t.connectionId)))))
       return { ok: false, code: 'invalid', message: 'That is not a site the project can publish to.' };
@@ -9106,7 +9110,7 @@ export class Controller {
       await writeDeployBindings(s.dir, owner, t && all ? { ...all, [t.mode!]: next } : { static: null, full: null });
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
-    if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
+    if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     await this.refreshPublishing(s);
     return { ok: true, binding: next };
   }
@@ -9201,7 +9205,7 @@ export class Controller {
     const s = this.session;
     if (!s || r.opening !== this.workspaceKey) return Promise.resolve({ ok: false, code: 'closed', message: 'No project open.' });
     const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'Where this project published to changed before it was kept, so nothing was changed. Check it again.' };
-    const busyNow: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then try again.' };
+    const busyNow: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then try again.' };
     return this.onePublication(async (): Promise<AdoptPublishingResult> => {
       const blocked = await this.remoteBlocked(s);
       if (blocked) return blocked as HostingFailure;
@@ -9314,7 +9318,7 @@ export class Controller {
     const force = r.force === true;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
-    if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
+    if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Publish once it is done.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.
     // `closed` ends what is still done once the host has the deployment (its check there): only the project closing does.
@@ -9919,6 +9923,43 @@ export class Controller {
     return { ok: true, domain };
   }
 
+  /** What a host's refusal about a domain says: its own words, without a saved secret, or that it took too long. */
+  private domainFailed(e: unknown, secrets: readonly string[]): HostingFailure {
+    if (e instanceof HostingError && e.code === 'cancelled') return { ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' };
+    return this.hostingFailed(e, secrets);
+  }
+
+  /**
+   * Change the target's domains at its host with `write` (#2645): a check is one too, as Netlify adds a domain again
+   * when it is asked after one waiting for its TXT record. Looked at under the project's write lock first, as setting a
+   * variable is, so it goes to the target the author sees and no other: the same target for the way the website goes
+   * out now, and no publish begun. Counted until the host answers, so no publish starts and no target is chosen meanwhile.
+   */
+  private async hostingDomainWrite<T extends { ok: boolean }>(at: { s: ProjectSession; binding: HostingBinding; secrets: string[] }, write: (signal: AbortSignal) => Promise<T>): Promise<T | HostingFailure> {
+    const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then try again.' };
+    if (this.hostingRun) return busy;
+    const writing = { owner: this.deployOwner(at.s) };
+    this.hostingDomainWrites.add(writing);
+    try {
+      let refused = null as HostingFailure | null;
+      const fenced = await this.writeFence(at.s)(async () => {
+        if (this.hostingRun) return void (refused = busy);
+        const mode: HostingPublishMode = runsOnNode(at.s.state.site) ? 'full' : 'static';
+        const now = mode === at.binding.mode ? await readDeployBinding(at.s.dir, this.deployOwner(at.s), mode).catch(() => null) : null;
+        if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || !sameHostingTarget(now, at.binding)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+      }).catch(() => false);
+      if (refused) return refused;
+      if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+      try {
+        return await write(AbortSignal.timeout(DOMAIN_MS));
+      } catch (e) {
+        return this.domainFailed(e, at.secrets);
+      }
+    } finally {
+      this.hostingDomainWrites.delete(writing);
+    }
+  }
+
   /** The author's own domains on the target the author confirmed (`bindingId`), as its host has them now (#2645). */
   hostingDomains(bindingId: unknown): Promise<HostingDomainsResult> {
     return timed('controller.hostingDomains', () => this.hostingDomainsNow(bindingId), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
@@ -9930,9 +9971,9 @@ export class Controller {
       if ('ok' in at) return at;
       let listed: unknown;
       try {
-        listed = await at.adapter.listDomains!(at.token, at.target);
+        listed = await at.adapter.listDomains!(at.token, at.target, AbortSignal.timeout(DOMAIN_MS));
       } catch (e) {
-        return this.hostingFailed(e, at.secrets);
+        return this.domainFailed(e, at.secrets);
       }
       if (!Array.isArray(listed)) return { ok: false, code: 'failed', message: 'The host’s list of domains could not be read. Try again.' };
       const domains = listed.map((d) => shownDomain(d, at.secrets)).filter((d): d is HostingDomain => !!d);
@@ -9963,13 +10004,10 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      let said: unknown;
-      try {
-        said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name) : await at.adapter.getDomain!(at.token, at.target, name);
-      } catch (e) {
-        return this.hostingFailed(e, at.secrets);
-      }
-      return Controller.domainShown(said, name, at.secrets);
+      return await this.hostingDomainWrite(at, async (signal) => {
+        const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
+        return Controller.domainShown(said, name, at.secrets);
+      });
     } catch {
       return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
     }
@@ -9986,12 +10024,10 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      try {
-        await at.adapter.removeDomain!(at.token, at.target, asked.name);
-      } catch (e) {
-        return this.hostingFailed(e, at.secrets);
-      }
-      return { ok: true };
+      return await this.hostingDomainWrite(at, async (signal): Promise<HostingRemoveDomainResult> => {
+        await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
+        return { ok: true };
+      });
     } catch {
       return { ok: false, code: 'failed', message: `${asked.name} could not be removed. Try again.` };
     }

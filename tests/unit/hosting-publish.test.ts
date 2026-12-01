@@ -2771,6 +2771,75 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     expect(host.domains.size).toBe(0);
   });
 
+  it('changes no domain while a publish is under way, and holds a publish and a new target while one is being changed', async () => {
+    const { c, host, binding } = await bound();
+    // A publish held in its build: no domain is added, checked or removed meanwhile.
+    let building!: () => void;
+    const reached = new Promise<void>((r) => (building = r));
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    env.duringBuild = async () => {
+      building();
+      await held;
+    };
+    const publishing = publish(c, 'domains-1');
+    await reached;
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    // Listing changes nothing, so it goes on.
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    finish();
+    env.duringBuild = null;
+    expect(await publishing).toMatchObject({ ok: true });
+    expect(host.domains.size).toBe(0);
+
+    // A domain being added: no publish starts and no other target is chosen until the host answers.
+    const add = host.adapter.addDomain!;
+    let asked!: () => void;
+    const atHost = new Promise<void>((r) => (asked = r));
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    host.adapter.addDomain = async (...args) => {
+      asked();
+      await answered;
+      return add(...args);
+    };
+    const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+    await atHost;
+    expect(await publish(c, 'domains-2')).toMatchObject({ ok: false, code: 'busy' });
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-two');
+    if (!other.ok) throw new Error(other.message);
+    expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: false, code: 'busy' });
+    answer();
+    expect(await adding).toMatchObject({ ok: true, domain: { name: 'www.books.example' } });
+    host.adapter.addDomain = add;
+
+    // The target changed since the dialog read it: the host is not asked about the old one.
+    expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: true });
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect([...host.domains.values()].flatMap((m) => [...m.keys()])).toEqual(['www.books.example']);
+  });
+
+  it('bounds each call to the host, and says one that took too long', async () => {
+    const { c, host, binding } = await bound();
+    const signals: unknown[] = [];
+    // A host that ran out of time: the adapter ends the call as called off.
+    host.adapter.listDomains = async (_token, _target, signal) => {
+      signals.push(signal);
+      throw new HostingError('cancelled', 'Canceled.');
+    };
+    host.adapter.addDomain = async (_token, _target, _name, signal) => {
+      signals.push(signal);
+      throw new HostingError('cancelled', 'Canceled.');
+    };
+    const slow = { ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' };
+    expect(await c.hostingDomains(binding.id)).toEqual(slow);
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toEqual(slow);
+    expect(signals).toHaveLength(2);
+    for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('says the host’s own refusals, and never shows a record holding a saved token or one it can’t read', async () => {
     const { c, host, binding } = await bound();
     const add = host.adapter.addDomain!;
