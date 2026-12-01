@@ -245,7 +245,16 @@ export interface HostingReceipt {
   mode: HostingPublishMode;
   /** A full site's check at the host once it went live (#2524); a static site has none. */
   smoke?: HostingSmoke;
+  /**
+   * The forms the website went live with (#2657): a fingerprint of each one's settings, by a fingerprint of the form's
+   * place on the website (both 16 hex digits, so the file stays small however the place is named), so the next publish knows which forms are new or changed and asks for a test from them. At most
+   * HOSTING_RECEIPT_FORMS of them.
+   */
+  forms: Record<string, string>;
 }
+
+/** The most forms a receipt keeps the fingerprints of. */
+export const HOSTING_RECEIPT_FORMS = 500;
 
 /** What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint. */
 export type HostingSmokeKind = 'page' | 'not-found' | 'redirect' | 'endpoint';
@@ -392,6 +401,8 @@ export type HostingPublishResult =
       browserCheck?: ExportBrowserCheck;
       /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
       laterEdits?: true;
+      /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
+      formTests: string[];
     }
   | {
       /**
@@ -408,6 +419,7 @@ export type HostingPublishResult =
       warnings: string[];
       notes: ExportNote[];
       laterEdits?: true;
+      formTests: string[];
     }
   | (HostingFailure & { warnings: string[]; details?: string });
 
