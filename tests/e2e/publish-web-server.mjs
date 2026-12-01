@@ -130,11 +130,26 @@ try {
   const edited = await apply([{ type: 'page.create', pageId: 'pg_news', title: 'News', route: '/news/' }]);
   assert.equal(edited.ok, true, `the edit is made: ${JSON.stringify(edited)}`);
   await target.getByRole('button', { name: 'Publish' }).click();
-  await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), BUILD, 500), BUILD + 10000, 'The second publish');
+  // Live again only once this publish has put its record in place: the outcome still says the first one until then.
+  const recorded = () => sftp.requests.slice(mark).filter((r) => r.startsWith('RENAME ') && r.endsWith(` -> /public_html/${RECORD}`)).length;
+  await withTimeout(
+    eventually(
+      async () => {
+        assert.ok(recorded() >= 1, 'the second publish finished its upload');
+        assert.equal(await outcome.getAttribute('data-outcome'), 'live');
+      },
+      BUILD,
+      500
+    ),
+    BUILD + 10000,
+    'The second publish'
+  );
   const second = digests(served);
   const resent = sentFrom(mark);
   const changed = [...second.keys()].filter((p) => p !== RECORD && first.get(p) !== second.get(p));
   assert.ok(resent.includes('news/index.html'), 'the new page was sent');
+  // The new page is listed in the sitemap, which went up again with it.
+  if (first.has('sitemap.xml')) assert.match(readFileSync(join(served, 'sitemap.xml'), 'utf8'), /\/news\//);
   assert.deepEqual([...resent].sort(), changed.sort(), 'exactly the files whose bytes changed were sent');
   assert.ok(resent.length < firstSent.length, `fewer files than the whole website (${resent.length} of ${firstSent.length})`);
   assert.equal(sftp.requests.slice(mark).some((r) => r.startsWith('OPEN w /public_html/') && r.includes('.htaccess.')), false, 'the unchanged .htaccess was not sent again');

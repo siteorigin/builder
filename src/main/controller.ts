@@ -8551,6 +8551,11 @@ export class Controller {
    * port), for the project it was browsed from: saving a target on that server keeps it, so publishing doesn't ask again.
    */
   private webServerBrowseTrust = new Map<string, { s: ProjectSession; fingerprint: string }>();
+  /**
+   * The identity a server last showed a browse of its folders (#2660), by the server, for the project browsing: the only
+   * fingerprint a browse may then sign in with, once the author accepts it.
+   */
+  private webServerBrowseShown = new Map<string, { s: ProjectSession; fingerprint: string }>();
   /** The browses of a web server's folders under way: called off when their project closes. */
   private webServerBrowses = new Set<AbortController>();
 
@@ -9433,50 +9438,66 @@ export class Controller {
    */
   async hostingBrowseWebServer(request: unknown): Promise<WebServerBrowseResult> {
     const s = this.session;
-    const blocked = await this.remoteBlocked(s);
-    if (blocked || !s) return blocked as HostingFailure;
-    const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof WebServerBrowseRequest, unknown>>;
-    const conn = Controller.webServerConnection(r);
-    if (!conn.ok) return conn;
-    const { protocol, host, port, username, auth, given } = conn;
-    const directory = webServerFolder(r.directory === undefined ? '.' : r.directory);
-    if (!directory) return { ok: false, code: 'invalid', message: 'That is not a folder on the server.' };
-    const fingerprint = typeof r.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(r.trustedFingerprint) ? r.trustedFingerprint : null;
-    const account = webServerAccountId({ protocol, host, port, username });
-    const endpoint = Controller.webServerEndpoint({ protocol, host, port });
-    // The target the open project publishes to now, on the same account: its credential and the identity accepted there.
-    const bound = await readDeployBinding(s.dir, this.deployOwner(s), 'static').catch(() => null);
-    const was = bound?.server ? bound : null;
-    const sameAccount = !!was?.server && was.accountId === account && was.server.auth === auth;
-    const credential = given ?? (sameAccount ? await this.webServerCredentials.resolve(was!.id, this.webServerOwner(s, was!.server!)).catch(() => null) : null);
-    if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
-    const pinned = was?.server && Controller.webServerEndpoint(was.server) === endpoint ? was.server.trustedFingerprint : null;
-    const server: WebServerFolder = { protocol, host, port, username, folder: directory, publicUrl: '', auth, trustedFingerprint: fingerprint ?? pinned };
-    const target = webServerTarget(server, credential);
-    let secrets: string[];
-    try {
-      secrets = [...(await this.hostingSecretValues()), ...credentialSecrets(target)];
-    } catch (e) {
-      return { ok: false, code: 'failed', message: (e as Error).message };
-    }
+    // One browse at a time: a new one calls off the one before (the author moved on), so connections never pile up.
+    for (const b of this.webServerBrowses) b.abort();
     const abort = new AbortController();
     this.webServerBrowses.add(abort);
+    const closed: HostingFailure = { ok: false, code: 'closed', message: 'No project open.' };
     try {
-      const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal);
-      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
-      if (!folders) return { ok: false, code: 'not-found', message: `The server has no folder ${directory === '.' ? 'home' : directory}.` };
-      // Signed in with the identity the author accepted here: saving this server keeps it.
-      if (fingerprint) this.webServerBrowseTrust.set(endpoint, { s, fingerprint });
-      const shown = folders.filter((name) => !holdsSecretValue(name, secrets));
-      return { ok: true, directory, folders: shown.slice(0, WEB_SERVER_BROWSE_MAX), truncated: shown.length > WEB_SERVER_BROWSE_MAX };
-    } catch (e) {
-      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
-      if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
-        const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
-        return { ok: false, code: 'untrusted-server', message: reasonOf(e, secrets), identity };
+      const blocked = await this.remoteBlocked(s);
+      if (blocked || !s) return blocked as HostingFailure;
+      const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof WebServerBrowseRequest, unknown>>;
+      const conn = Controller.webServerConnection(r);
+      if (!conn.ok) return conn;
+      const { protocol, host, port, username, auth, given } = conn;
+      const directory = webServerFolder(r.directory === undefined ? '.' : r.directory);
+      if (!directory) return { ok: false, code: 'invalid', message: 'That is not a folder on the server.' };
+      const account = webServerAccountId({ protocol, host, port, username });
+      const endpoint = Controller.webServerEndpoint({ protocol, host, port });
+      // The target the open project publishes to now, on the same account: its credential and the identity accepted there.
+      const bound = await readDeployBinding(s.dir, this.deployOwner(s), 'static').catch(() => null);
+      const was = bound?.server ? bound : null;
+      const sameAccount = !!was?.server && was.accountId === account && was.server.auth === auth;
+      const credential = given ?? (sameAccount ? await this.webServerCredentials.resolve(was!.id, this.webServerOwner(s, was!.server!)).catch(() => null) : null);
+      if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
+      const pinned = was?.server && Controller.webServerEndpoint(was.server) === endpoint ? was.server.trustedFingerprint : null;
+      // The identity to sign in with: the one accepted for the target, or one this server showed a browse from this
+      // project and the author then accepted. Any other fingerprint is not taken: the server is asked again, and its
+      // answer (an identity to show) is what the author accepts. So nothing the server never showed is ever trusted.
+      const asked = typeof r.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(r.trustedFingerprint) ? r.trustedFingerprint : null;
+      const shownHere = this.webServerBrowseShown.get(endpoint);
+      const fingerprint = asked && asked !== pinned && shownHere?.s === s && shownHere.fingerprint === asked ? asked : null;
+      const server: WebServerFolder = { protocol, host, port, username, folder: directory, publicUrl: '', auth, trustedFingerprint: fingerprint ?? pinned };
+      const target = webServerTarget(server, credential);
+      const secrets = [...(await this.hostingSecretValues()), ...credentialSecrets(target)];
+      // Called off (another browse, the project closing) while the credential was read: nothing is sent.
+      if (abort.signal.aborted || this.session !== s) return closed;
+      try {
+        const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal);
+        if (this.session !== s) return closed;
+        if (!folders) return { ok: false, code: 'not-found', message: `The server has no folder ${directory === '.' ? 'home' : directory}, or won’t list it.` };
+        // Signed in with the identity the author accepted here: saving this server keeps it.
+        if (fingerprint) this.webServerBrowseTrust.set(endpoint, { s, fingerprint });
+        const own = credentialSecrets(target).filter((v): v is string => !!v && v.length >= 3);
+        const listed = folders.filter((name) => !holdsSecretValue(name, secrets) && !own.some((v) => name.includes(v)));
+        // At the account's home, public_html is kept in a list cut short: it is the folder suggested.
+        let cut = listed.slice(0, WEB_SERVER_BROWSE_MAX);
+        if (directory === '.' && listed.length > WEB_SERVER_BROWSE_MAX && listed.includes('public_html') && !cut.includes('public_html')) cut = [...cut.slice(0, -1), 'public_html'];
+        return { ok: true, directory, folders: cut, truncated: listed.length > WEB_SERVER_BROWSE_MAX };
+      } catch (e) {
+        if (this.session !== s) return closed;
+        if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
+          const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
+          // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
+          this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
+          if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
+          return { ok: false, code: 'untrusted-server', message: reasonOf(e, secrets), identity };
+        }
+        if (e instanceof HostingError) return { ok: false, code: e.code, message: reasonOf(e, secrets) };
+        return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
       }
-      if (e instanceof HostingError) return { ok: false, code: e.code, message: reasonOf(e, secrets) };
-      return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
+    } catch (e) {
+      return { ok: false, code: 'failed', message: e instanceof Error ? e.message : 'The web server could not be reached.' };
     } finally {
       this.webServerBrowses.delete(abort);
     }

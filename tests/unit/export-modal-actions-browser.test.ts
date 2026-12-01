@@ -407,6 +407,7 @@ const HOSTING_BRIDGE = `
     : key === 'hostingBrowseWebServer' ? async (request) => {
         window.__calls.push(['browse', { ...request }]);
         if (window.__browseHold) await new Promise((r) => (window.__settleBrowse = r));
+        window.__browsesAnswered = (window.__browsesAnswered ?? 0) + 1;
         return window.__browseAnswer(request);
       }
     : key === 'hostingTrustServer' ? async (id, fingerprint) => {
@@ -1918,8 +1919,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
     await panel.getByLabel('User name').fill('books');
     await panel.locator('input[type="password"]').fill('s3cret-password');
-    expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('public_html');
+    // No folder is assumed: one is chosen or typed before the server is used.
+    expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('');
     await panel.getByLabel('Public URL').fill('https://books.example/');
+    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Choose the folder the website goes in.');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(0);
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html');
     await panel.getByRole('button', { name: 'Use this server' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")')).toEqual([['setWebServer', { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' }]]);
@@ -1979,7 +1985,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
     await panel.getByLabel('User name').fill('books');
     await panel.locator('input[type="password"]').fill('s3cret-password');
-    await panel.getByLabel('Folder', { exact: true }).fill('');
     await panel.getByRole('button', { name: 'Browse…' }).click();
     const browser = panel.getByTestId('web-server-browser');
     // The first connection asks about the server's identity before signing in.
@@ -1995,6 +2000,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await browser.getByRole('button', { name: /public_html/ }).click();
     await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html');
     expect(await browser.getByTestId('web-server-folders').innerText()).toContain('blog');
+    // Into blog and back up again.
+    await browser.getByRole('button', { name: /blog/ }).click();
+    await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html / blog');
+    await browser.getByRole('button', { name: 'Up one folder' }).click();
+    await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html');
     await browser.getByRole('button', { name: 'Use public_html' }).click();
     expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('public_html');
     expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
@@ -2002,6 +2012,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(browses).toEqual([
       { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
       { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint },
+      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html/blog', trustedFingerprint: fingerprint },
       { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
     ]);
     await panel.getByLabel('Public URL').fill('https://books.example/');
@@ -2028,7 +2040,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Port').fill('2121');
     expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
     await page.evaluate('window.__settleBrowse()');
-    await page.waitForTimeout(100);
+    // The answer has reached the editor, and React has had frames to show it, were it shown.
+    await expect.poll(() => page.evaluate('window.__browsesAnswered')).toBe(1);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
     expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
     expect(await panel.innerText()).not.toContain('Suggested');
 

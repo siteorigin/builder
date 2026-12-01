@@ -49,8 +49,8 @@ export function parentFolder(dir: string): string | null {
 /** Folder `name` in `dir`. */
 export const childFolder = (dir: string, name: string): string => (dir === '.' ? name : dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-/** Where `dir` is, as the author reads it: from the account's home, or from the server's top for an absolute folder. */
-export const folderTrail = (dir: string): string[] => (dir === '.' ? ['Home'] : dir.startsWith('/') ? ['/', ...dir.split('/').filter(Boolean)] : ['Home', ...dir.split('/')]);
+/** Where `dir` is, as the author reads it: from the account's home, or as it is for an absolute folder. */
+export const folderTrail = (dir: string): string => (dir === '.' ? 'Home' : dir.startsWith('/') ? dir : `Home / ${dir.split('/').join(' / ')}`);
 
 /** What browsing the server's folders is showing. */
 type Browse =
@@ -75,7 +75,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     host: server?.host ?? '',
     port: server ? String(server.port) : '',
     username: server?.username ?? '',
-    folder: server ? (server.folder === '.' ? '' : server.folder) : 'public_html',
+    // A new target's folder is chosen (Browse…) or typed: none is assumed, as not every host serves from public_html.
+    folder: server ? (server.folder === '.' ? '' : server.folder) : '',
     publicUrl: server?.publicUrl ?? (checkPublicUrl(siteUrl).ok ? siteUrl : ''),
     auth: server?.auth ?? 'password',
     password: '',
@@ -103,6 +104,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   const boundKey = server ? `${binding!.id}:${server.trustedFingerprint ?? ''}` : '';
   useEffect(() => {
     closeBrowse();
+    setAccepted(null);
     if (!server) return setEditing(true);
     setEditing(false);
     setDraft(fresh());
@@ -113,6 +115,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   useEffect(() => {
     if (!subfolder || !server) return;
     subfolderTaken?.();
+    closeBrowse();
     setDraft({ ...fresh(), ...subfolderOf(server.folder, server.publicUrl) });
     setEditing(true);
     setProblem('');
@@ -167,14 +170,20 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   };
   const chooseFolder = (directory: string) => {
     closeBrowse();
-    setDraft((d) => ({ ...d, folder: directory === '.' ? '' : directory }));
+    setDraft((d) => ({ ...d, folder: directory }));
     requestAnimationFrame(() => folderRef.current?.focus());
   };
   const keepsCredential = !!server && draft.auth === server.auth && draft.protocol === server.protocol && draft.host.trim().toLowerCase() === server.host && (draft.port.trim() || String(WEB_SERVER_DEFAULT_PORTS[draft.protocol])) === String(server.port) && draft.username === server.username;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (off) return;
+    // A browse on its way may be the one that signs in with the identity just accepted: saved once it answers.
+    if (off || browse?.status === 'loading') return;
+    if (!server && !draft.folder.trim()) {
+      setProblem('Choose the folder the website goes in. Browse… lists the folders in your account.');
+      requestAnimationFrame(() => folderRef.current?.focus());
+      return;
+    }
     // The project the form was saved in: an answer that comes once another is open changes nothing of that one.
     const opening = getState().snapshot?.workspaceKey;
     const url = checkPublicUrl(draft.publicUrl);
@@ -191,6 +200,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       ...(draft.auth === 'password' ? (draft.password ? { password: draft.password } : {}) : draft.privateKey ? { privateKey: draft.privateKey, ...(draft.passphrase ? { passphrase: draft.passphrase } : {}) } : {}),
       ...(acceptedNow ? { trustedFingerprint: acceptedNow } : {})
     };
+    closeBrowse();
     const release = hold();
     // Web server stays the host shown until the save lands, so what it comes to (or why it failed) is said.
     setWorking(true);
@@ -245,7 +255,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           <span>{server ? `${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}` : 'Hosting you already have, such as cPanel, reached over SFTP or FTPS.'}</span>
         </span>
         {server && !editing && (
-          <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && (setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
+          <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
             Change
           </button>
         )}
@@ -340,11 +350,11 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
             <span className="field-hint">The address visitors reach that folder at. Site details › Public URL is set to it.</span>
           </div>
           <div className="web-server-actions">
-            <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
+            <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
               <Server size={13} aria-hidden /> {server ? 'Save changes' : 'Use this server'}
             </button>
             {server && (
-              <button type="button" className="btn btn-sm" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setDraft(fresh()), setProblem(''), setNote(''))}>
+              <button type="button" className="btn btn-sm" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setDraft(fresh()), setProblem(''), setNote(''))}>
                 Cancel
               </button>
             )}
@@ -387,7 +397,7 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
               <ShieldCheck size={13} aria-hidden /> Trust this server
             </button>
             <button type="button" className="btn btn-sm" onClick={close}>
-              Cancel
+              Close
             </button>
           </div>
         </div>
@@ -398,7 +408,7 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
               <ArrowUp size={13} aria-hidden />
             </button>
             <span className="web-server-trail" data-testid="web-server-trail">
-              {trail.join(trail[0] === '/' ? ' ' : ' / ').replace(/^\/ /, '/')}
+              {trail}
             </span>
           </div>
           {browse.status === 'loading' ? (
@@ -434,7 +444,7 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
               Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
             </button>
             <button type="button" className="btn btn-sm" onClick={close}>
-              Cancel
+              Close
             </button>
           </div>
         </>

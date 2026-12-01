@@ -47,6 +47,7 @@ describe('the hosting IPC', () => {
     expect(body('hostingDisconnect')).toContain('controller.hostingDisconnect(provider, connectionId)');
     expect(body('hostingConnect')).toContain('controller.hostingConnect(provider, token, replace)');
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
+    expect(body('hostingBrowseWebServer')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingBrowseWebServer\(request\)/);
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
     expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');
     for (const method of ['hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain']) expect(body(method)).toMatch(new RegExp(`\\(request: unknown\\) =>[^\\n]*controller\\.${method}\\(request\\)`));

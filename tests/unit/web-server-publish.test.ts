@@ -348,9 +348,9 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     // Shown but not signed in with: still not taken.
     expect(await c.hostingBrowseWebServer(browseOf(at))).toMatchObject({ code: 'untrusted-server' });
     expect(await c.hostingSetWebServer(at.request({ folder: 'a', trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: null } } });
-    // A fingerprint the server doesn't show is refused by the server's own key, and pins nothing.
+    // A fingerprint the server never showed isn't signed in with: the server is asked as new, and nothing is pinned.
     const wrong = `SHA256:${'A'.repeat(43)}`;
-    expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: wrong }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: host.fingerprint, changed: true } });
+    expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: wrong }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: host.fingerprint, changed: false } });
     expect(await c.hostingSetWebServer(at.request({ folder: 'b', trustedFingerprint: wrong }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: null } } });
     // Signed in with it on one server: another server (another port) keeps nothing of it.
     expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true });
@@ -359,6 +359,32 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     expect(await c.hostingSetWebServer(at.request({ port: other.port, trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: null } } });
     // The server it was signed in with keeps it.
     expect(await c.hostingSetWebServer(at.request({ trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: host.fingerprint } } });
+  });
+
+  it('never signs in with an identity the server didn’t show a browse, over the one accepted for the target', async () => {
+    const at = await site();
+    const { c, host } = at;
+    await trusted(at);
+    const before = host.signIns.length;
+    // The server's key changes: the saved password is never sent on the editor's word for a key nobody was shown.
+    const next = await host.changeHostKey();
+    expect(await c.hostingBrowseWebServer(browseOf(at, { password: undefined, trustedFingerprint: next }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: next, changed: true } });
+    expect(host.signIns).toHaveLength(before);
+    // Shown, and then accepted: the browse signs in with it, and saving keeps it in place of the old one.
+    expect(await c.hostingBrowseWebServer(browseOf(at, { password: undefined, trustedFingerprint: next }))).toMatchObject({ ok: true });
+    expect(await c.hostingSetWebServer({ ...at.request({ trustedFingerprint: next }), password: undefined })).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: next } } });
+  });
+
+  it('keeps nothing a server didn’t show: an accepted identity is dropped once the server shows another', async () => {
+    const at = await site();
+    const { c, host } = at;
+    expect(await c.hostingBrowseWebServer(browseOf(at))).toMatchObject({ code: 'untrusted-server' });
+    expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true });
+    const next = await host.changeHostKey();
+    expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: host.fingerprint }))).toMatchObject({ code: 'untrusted-server', identity: { fingerprint: next } });
+    // The one accepted before is not kept by a later save; nor is the one shown now, until a browse signs in with it.
+    expect(await c.hostingSetWebServer(at.request({ trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: null } } });
+    expect(await c.hostingSetWebServer(at.request({ folder: 'b', trustedFingerprint: next }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: null } } });
   });
 
   it('browses with the password kept for the target on the same account, and never says or lists a password', async () => {
@@ -382,8 +408,10 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     const { c } = at;
     let started!: () => void;
     const begun = new Promise<void>((r) => (started = r));
+    let seen: AbortSignal | null = null;
     c.webServerConnect = (_target, signal) =>
       new Promise((_resolve, reject) => {
+        seen = signal;
         started();
         signal.addEventListener('abort', () => reject(new (class extends Error {})('aborted')), { once: true });
       });
@@ -391,5 +419,6 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     await begun;
     await c.close();
     expect(await browsing).toMatchObject({ ok: false });
+    expect(seen!.aborted).toBe(true);
   });
 });
