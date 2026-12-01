@@ -241,7 +241,7 @@ export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = 
     // An answer other than a refusal: visitors got something without a password. None at all: nothing is known.
     const open = failed.filter((c) => c.answer !== 'no answer');
     return open.length
-      ? `The new version is live, and it may be open to anyone: ${open.map((c) => `${c.path ?? 'an address'} answered ${c.answer}`).join('; ')} without asking for a password. Turn on ${label}’s protection for the live address now, then publish again to check it.`
+      ? `The new version is live, and it may be open to anyone. Asked without a password, ${open.map((c) => `${c.path ?? 'an address'} answered ${c.answer}`).join('; ')}. Turn on ${label}’s protection for the live address now, then publish again to check it.`
       : `The new version is live, but it didn’t answer when checked, so whether ${label} asks for a password there isn’t known. Open it in a private window and check that it does.`;
   }
   const said = failed.map((c) => {

@@ -77,7 +77,8 @@ const BRIDGE = `
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
     hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
-    hostingPublish: (...a) => answer('publish', a, () => ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
+    hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
+    hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
     reviewEditions: async () => []
   };
@@ -128,7 +129,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project}; if (window.__protect) Object.assign(window.__project.site, { visibility: 'password', baseUrl: 'https://harbour-lane.vercel.app' });</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await (choose ? showVercel() : card().waitFor());
@@ -332,6 +333,36 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.evaluate("window.__release('list')");
     await card().getByLabel('Account or team').waitFor();
     expect(await focused()).toBe('Disconnect');
+  });
+
+  it('holds a Password protected site’s Publish until Vercel’s protection is confirmed, for the site chosen (#2620)', async () => {
+    await open(CONNECTED + BOUND + "window.__protect = true;");
+    const block = page.getByTestId('publish-host-password');
+    const confirm = block.getByRole('checkbox', { name: 'Vercel’s password protection is turned on for harbour-lane, including its live address' });
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
+    expect(await block.innerText()).toContain('Standard Protection leaves the production address open');
+    await publish().click({ force: true });
+    await page.waitForTimeout(500);
+    expect(await calls('publish')).toEqual([]);
+    await confirm.check();
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    await publish().click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(1);
+    expect((await calls('publish'))[0][0]).toMatchObject({ hostProtected: true });
+    // That one put nothing live, so what was confirmed still stands.
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    expect(await confirm.isChecked()).toBe(true);
+    // Once one went live, the next is confirmed afresh.
+    await page.evaluate(`window.__published = { ok: true, receipt: { url: 'https://harbour-lane.vercel.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] }`);
+    await publish().click();
+    await page.getByTestId('publish-outcome').waitFor();
+    await expect.poll(() => confirm.isChecked()).toBe(false);
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    // A fresh dialog asks again.
+    await confirm.check();
+    await page.evaluate('window.__reopen()');
+    await showVercel();
+    expect(await confirm.isChecked()).toBe(false);
   });
 
   it('holds Publish back while the project is being chosen', async () => {
