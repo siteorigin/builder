@@ -69,7 +69,7 @@ const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: st
 export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns } = {}) {
   const provider = opts.provider ?? 'netlify';
   const sites: HostingSite[] = [];
-  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[] }> = [];
+  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true }> = [];
   const servers: FakeServerDeploy[] = [];
   /** Each target's variables, by `accountId/kind/siteId`: what the host keeps, values and all. */
   const variables = new Map<string, Map<string, string>>();
@@ -111,6 +111,12 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     duringCheck: null as null | ((signal: AbortSignal) => Promise<void>),
     /** Runs as an upload starts, before any file is read: a test holds or fails the upload here. */
     duringUpload: null as null | ((request: DeployRequest | ServerDeployRequest) => Promise<void>),
+    /** The deployment each target serves, by targetKey: the last one handed to it, unless a test puts another there. */
+    live: new Map<string, string | null>(),
+    /** How many times the host was asked which deployment a target serves. */
+    liveAsked: 0,
+    /** Runs as the host is asked which deployment a target serves: a test fails or holds the answer here. */
+    duringLive: null as null | ((signal?: AbortSignal) => Promise<void>),
     /** Runs as a variable is set or listed, before the host keeps it: a test fails or holds it here. */
     duringEnv: null as null | ((call: { name: string | null; value: string | null; signal?: AbortSignal }) => Promise<void>),
     /**
@@ -161,8 +167,17 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         const site = targetOf(request, null);
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
-        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files });
-        return { deployId: `dpl_${deploys.length + servers.length}`, url: site.url! };
+        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true } : {}) });
+        const deployId = `dpl_${deploys.length + servers.length}`;
+        host.live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId: site.id }), deployId);
+        return { deployId, url: site.url! };
+      },
+      async liveDeployment(token, target, signal) {
+        authorized(token);
+        host.liveAsked++;
+        await host.duringLive?.(signal);
+        targetOf(target, target.kind);
+        return host.live.get(targetKey(target)) ?? null;
       }
     } as HostingProviderAdapter
   };
@@ -188,7 +203,9 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         server: { dir: artifact.server.dir, entries: [...artifact.server.entries], files: server },
         config: { dir: artifact.config.dir, files: config }
       });
-      return { deployId: `dpl_${deploys.length + servers.length}`, url: site.url! };
+      const deployId = `dpl_${deploys.length + servers.length}`;
+      host.live.set(targetKey({ accountId: site.accountId, kind: site.kind, siteId: site.id }), deployId);
+      return { deployId, url: site.url! };
     };
     host.adapter.listEnv = async (token, target, names, signal) => {
       authorized(token);

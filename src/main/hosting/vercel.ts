@@ -557,6 +557,20 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
     },
 
+    async liveDeployment(token, target, signal) {
+      // The deployment the project's production target points at, which a rollback at Vercel points elsewhere: asked once.
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const got = await api(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), signal, { attempts: 1 });
+        // A paused project serves its visitors an error, whatever deployment it points at: not the site published.
+        if (!isRecord(got) || got.paused === true) return null;
+        const production = isRecord(got.targets) && isRecord(got.targets.production) ? got.targets.production : null;
+        return production && str(production.id) ? (production.id as string) : null;
+      } catch (e) {
+        throw failure(e, token);
+      }
+    },
+
     async listEnv(token, target, names, signal) {
       const project = envProject(target);
       const wanted = [...new Set(Array.isArray(names) ? names.filter((n) => typeof n === 'string' && n) : [])];
@@ -735,8 +749,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         ...(how.full ? {} : { projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: VERCEL_OUTPUT_DIR, rootDirectory: null } })
       };
       // A full site is always a new deployment, never one Vercel already has of the same files: its functions read the
-      // project's variables as they are when it is made, and one set since must reach them.
-      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
+      // project's variables as they are when it is made, and one set since must reach them. So is one published anyway.
+      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : request.force ? '/v13/deployments?skipAutoDetectionConfirmation=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
       const total = files.length;
       const uploaded = new Set<string>();
       let deployment: Deployment | null = null;

@@ -47,6 +47,8 @@ export type FakeWorkerDomain = {
 export interface FakeProject {
   name: string;
   subdomain: string;
+  /** The deployment the project serves, when a test puts one there (a rollback): else its latest. */
+  canonical?: string | null;
 }
 
 /** One moment of a Pages custom domain, as Cloudflare reports it. */
@@ -201,7 +203,12 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     const got = items.slice((p - 1) * per, p * per);
     return envelope(got, { page: p, per_page: per, count: got.length, total_count: items.length, ...(withPages ? { total_pages: Math.max(1, Math.ceil(items.length / per)) } : {}) });
   };
-  const project = (p: FakeProject) => ({ id: `id-${p.name}`, name: p.name, subdomain: p.subdomain, domains: [p.subdomain, `www.${p.name}.example`], production_branch: 'main', source: null, created_on: '2026-11-01T00:00:00Z' });
+  /** The deployment a project serves: the one a test put there, or its latest. */
+  const canonical = (p: FakeProject) => {
+    const id = p.canonical !== undefined ? p.canonical : (cf.deployments.filter((d) => d.project === p.name).at(-1)?.id ?? null);
+    return id ? { id, environment: 'production', latest_stage: { name: 'deploy', status: 'success' } } : null;
+  };
+  const project = (p: FakeProject) => ({ id: `id-${p.name}`, name: p.name, subdomain: p.subdomain, domains: [p.subdomain, `www.${p.name}.example`], production_branch: 'main', source: null, created_on: '2026-11-01T00:00:00Z', canonical_deployment: canonical(p) });
   const polled = new Map<string, number>();
   const deployment = (id: string, stage: number) => ({
     id,

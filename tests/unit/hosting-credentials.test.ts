@@ -76,14 +76,14 @@ describe('the hosting credential store', () => {
 
 describe('the project’s deployment target', () => {
   const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
-  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', forms: {}, ...over });
+  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', digest: 'a'.repeat(64), kind: 'site', mode: 'static', forms: {}, ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
     expect(await readDeployBinding(dir, owner, 'static')).toBeNull();
     expect(await readDeployBindings(dir, owner)).toEqual({ static: null, full: null });
-    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const, forms: { '00000000000000ff': '0123456789abcdef' } };
+    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', digest: 'a'.repeat(64), kind: 'site' as const, mode: 'static' as const, forms: { '00000000000000ff': '0123456789abcdef' } };
     await writeDeployBinding(dir, owner, { ...binding, receipt });
     expect(await readDeployBinding(dir, owner, 'static')).toEqual({ ...binding, receipt });
     expect(await readDeployBinding(dir, owner, 'full')).toBeNull();

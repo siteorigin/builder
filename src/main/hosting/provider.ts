@@ -47,6 +47,8 @@ export interface DeployRequest {
   signal: AbortSignal;
   /** How many of the files the provider now has. */
   onProgress?(done: number, total: number): void;
+  /** Publish anyway (#2651): a new deployment, never one the host already has of the same files. */
+  force?: true;
 }
 
 /**
@@ -130,6 +132,14 @@ export interface HostingProviderAdapter {
    * UnconfirmedAddressError when it said the host's own address but a custom domain could not be checked.
    */
   readProductionUrl?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null>;
+  /**
+   * The deployment the target serves to its visitors now, named as deployFiles and deployServer name the one they
+   * confirm (DeployOutcome.deployId), or null when it serves none, or none wholly (Cloudflare splitting a Worker's
+   * traffic between versions). Asked before a publish whose website built the same as the last one to the target
+   * (#2651): only while the host still serves that deployment is nothing sent. Throws as the other calls do; a publish
+   * that cannot tell sends the website.
+   */
+  liveDeployment?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null>;
   /**
    * Which of `names` are set on the target: only names, never a value. A name the provider has that is not one of
    * `names` is no concern of the app's, and is left out.

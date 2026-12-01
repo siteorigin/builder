@@ -299,6 +299,22 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return siteOf(o.accountId, project);
   }
 
+  /**
+   * The deployment the target serves now: a Pages project's canonical deployment (its production one, which a rollback
+   * at Cloudflare changes), or a Worker's (cloudflare-workers.ts). Asked once.
+   */
+  async function liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
+    if (target.kind === 'worker') return workers.liveDeployment(token, target, signal);
+    if (target.kind !== 'pages') return null;
+    try {
+      const { result } = await call<unknown>(projectPath(target.accountId, target.siteId), { auth: token, signal });
+      const live = isObject(result) ? deploymentOf(result.canonical_deployment) : null;
+      return live?.id ?? null;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Pages projects', 'Cloudflare has no such Pages project in this account.');
+    }
+  }
+
   async function deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome> {
     const { signal, files } = request;
     const total = files.length;
@@ -526,6 +542,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
     listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
     getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
-    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal)
+    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal),
+    liveDeployment
   };
 }

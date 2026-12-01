@@ -1073,13 +1073,15 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
-  const publishNow = () => {
+  /** Publish, or with `force` Publish anyway: sent even when the host already serves the website as it builds (#2651). */
+  const publishNow = (force?: boolean) => {
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
     void hosting.publish({
+      ...(force ? { force: true } : {}),
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
       // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.

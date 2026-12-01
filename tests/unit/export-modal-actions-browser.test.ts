@@ -1702,7 +1702,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   let built: { script: string; styles: string };
   let page: Page;
   let errors: string[];
-  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', kind: 'site', mode: 'static', forms: {} };
+  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', digest: 'a'.repeat(64), kind: 'site', mode: 'static', forms: {} };
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(true), chromium.launch({ headless: true })]);
@@ -1734,7 +1734,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const banner = () => page.locator('.export-progress').innerText();
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
-  const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[] }>('window.__publishes.at(-1)');
+  const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
 
   it('opens a static website on Publish to web, with the readiness checks shared by both tabs and no hosting notice', async () => {
     await open({ state: createStarterState('business', 'Test Studio', false) });
@@ -1881,6 +1881,46 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
     expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+  });
+
+  it('says the live site is already up to date when nothing was sent, and publishes anyway when asked (#2651)', async () => {
+    await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect((await lastPublish()).force).toBeUndefined();
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('up-to-date');
+    expect(await outcome.innerText()).toContain('The live site on Netlify is already up to date.');
+    expect(await outcome.getByTestId('publish-up-to-date').innerText()).toContain('Nothing was sent');
+    expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
+    // The receipt it names is the target's own, drawn once.
+    expect(await page.getByTestId('publish-receipt').count()).toBe(1);
+
+    // Not while a publish runs.
+    const anyway = outcome.getByRole('button', { name: 'Publish anyway' });
+    expect(await anyway.getAttribute('aria-disabled')).toBeNull();
+    await anyway.click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    expect((await lastPublish()).force).toBe(true);
+    const sent = { ...RECEIPT, deployId: 'dep-3', revision: 8 };
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(sent)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+    expect(await page.getByTestId('publish-outcome').innerText()).toContain('Your website is live on Netlify.');
+  });
+
+  it('publishes anyway only to the target said to be up to date, not one chosen elsewhere since (#2651)', async () => {
+    await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    // Another site chosen for the project meanwhile, as the target read after the result finds it.
+    await page.evaluate(`window.__binding = { ...window.__binding, id: 'hb_999999999999999999999999', siteId: 'other-site', siteName: 'Other', receipt: null }`);
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Other');
+    const anyway = page.getByTestId('publish-outcome').getByRole('button', { name: 'Publish anyway' });
+    expect(await anyway.getAttribute('aria-disabled')).toBe('true');
+    await anyway.click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
 
   it('shows the last receipt kept with the target when the dialog opens', async () => {

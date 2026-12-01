@@ -603,6 +603,17 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       return deploy(token, { ...rest, files: payload.files }, payload.functions);
     },
 
+    async liveDeployment(token, target, signal) {
+      // The deploy the site serves (its published deploy), as the deploy made by a publish is named: asked once.
+      try {
+        const site = await api(token, `/sites/${encodeURIComponent(target.siteId)}`, signal, { attempts: 1 });
+        const live = isRecord(site) && isRecord(site.published_deploy) ? site.published_deploy : null;
+        return live && str(live.id) ? (live.id as string) : null;
+      } catch (e) {
+        throw failure(e);
+      }
+    },
+
     async listEnv(token, target, names, signal) {
       const { account, site } = envPath(target);
       try {

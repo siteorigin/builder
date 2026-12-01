@@ -862,5 +862,30 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
+  /**
+   * The deployment the Worker serves now, named as deployServer names the one it confirms: the latest deployment, while
+   * one version takes all its traffic and the Worker is where a publish leaves it (#2647): served at a custom domain of
+   * its own, or at workers.dev, on; null otherwise. Asked once.
+   */
+  async function liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
+    if (target.kind !== 'worker') return null;
+    try {
+      const path = scriptPath(target.accountId, target.siteId);
+      const latest = latestDeployment((await call<unknown>(`${path}/deployments`, { auth: token, signal })).result);
+      const whole = latest?.versions.length === 1 && latest.versions[0].percentage === 100 ? latest.versions[0].id : null;
+      if (!whole) return null;
+      const id = latest!.id ?? whole;
+      const route = (await call<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
+      if (isObject(route) && route.enabled === true) return id;
+      // A publish turns workers.dev on for a Worker without a domain of its own: one turned off since is not as a
+      // publish leaves it, so the next one goes out and turns it on again. Domains that cannot be listed say nothing.
+      const own = await domains.production(token, target.accountId, target.siteId).catch(() => null);
+      return own?.some((d) => d.enabled) ? id : null;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read the Worker’s deployments', goneMessage(target.siteId), NEEDS_WORKERS);
+    }
+  }
+
+  return { scriptsByAccount, siteOf, createWorker, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain, liveDeployment };
+
 }

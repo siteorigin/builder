@@ -1108,10 +1108,60 @@ describe('Netlify: a built website published end to end', () => {
       signal: new AbortController().signal,
       stage: (s, d, t) => stages.push([s, d, t])
     });
-    expect(result).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 9 });
+    expect(result).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 9, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(Object.keys((net.requests.find((r) => r.method === 'POST')!.json as { files: object }).files).sort()).toEqual(Object.keys(website).map((p) => `/${p}`).sort());
     expect(net.uploads.map((u) => u.path).sort()).toEqual(Object.keys(website).filter((p) => p !== 'twin/two.css').sort());
     expect(stages.at(-1)).toEqual(['upload', 9, 9]);
+  });
+
+  it('makes no deployment for a website Netlify already serves, though none of its files would be uploaded, unless published anyway (#2651)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'netlify-same-'));
+    dirs.push(root);
+    for (const [path, content] of Object.entries(website)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    const net = fakeNetlify();
+    const a = adapter(net).a;
+    const publish = (extra: Partial<Parameters<typeof deployBuilt>[0]> = {}) =>
+      deployBuilt({ root, adapter: a, token: TOKEN, accountId: 'acc_books', siteId: 'site_1', secrets: [], signal: new AbortController().signal, stage: () => undefined, ...extra });
+    const first = await publish();
+    if (!first.ok || !('outcome' in first)) throw new Error('not published');
+    const last = { digest: first.digest, deployId: first.outcome.deployId };
+    const creates = () => net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys').length;
+    expect(creates()).toBe(1);
+
+    // Netlify has every file now: a deployment of them would upload none, and still count. None is made.
+    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toEqual({ ok: true, upToDate: true, files: 9, digest: first.digest });
+    expect(creates()).toBe(1);
+    expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1').length).toBeGreaterThanOrEqual(1);
+
+    // Published anyway: made, though it uploads nothing.
+    const uploads = net.uploads.length;
+    const anyway = await publish({ force: true, unchanged: { kind: 'site', last: async () => last } });
+    expect(anyway).toMatchObject({ ok: true, outcome: { deployId: 'dpl_2' }, digest: first.digest });
+    expect(creates()).toBe(2);
+    expect(net.uploads.length).toBe(uploads);
+
+    // Netlify now serves dpl_2, not the deployment the comparison names: sent.
+    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toMatchObject({ ok: true, outcome: { deployId: 'dpl_3' } });
+    expect(creates()).toBe(3);
+  });
+
+  it('says which deployment a site serves, as the one a publish made is named, and a refused token as such (#2651)', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    // Nothing published from here yet: the deployment Netlify serves is another's.
+    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBe('dpl_before');
+    const { files } = filesOf({ 'index.html': 'home' });
+    const { deployId } = await a.deployFiles(TOKEN, request(files));
+    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBe(deployId);
+    net.intercept = (req) => (req.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop' } } : undefined);
+    expect(await a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toBeNull();
+    net.intercept = () => ({ status: 401, json: { message: `Bad token ${TOKEN}` } });
+    const refused = await failing(a.liveDeployment!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }));
+    expect(refused.code).toBe('auth-rejected');
+    expect(refused.message).not.toContain(TOKEN);
   });
 
   it('publishes a full site’s build from the staged project: its pages as files, its server code as a function', async () => {

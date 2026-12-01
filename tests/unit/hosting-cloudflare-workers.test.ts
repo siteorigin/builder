@@ -617,6 +617,35 @@ describe('a Worker served at its own domain (#2647)', () => {
   });
 });
 
+describe('the deployment a Worker serves (#2651)', () => {
+  it('is its latest deployment while one version takes all its traffic and it is served where a publish leaves it', async () => {
+    const { cf, adapter } = await withWorker();
+    const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
+    const { deployId } = await deploy(adapter).run;
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBe(deployId);
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    // Its address turned off at Cloudflare since: a publish turns it on again, so the Worker is not as published.
+    w.route.enabled = false;
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
+    // Served at a domain of its own, workers.dev off is as a publish leaves it; a domain turned off is none.
+    attach(cf, 'www.example.com', { enabled: false });
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
+    attach(cf, 'shop.example.com');
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBe(deployId);
+    cf.workerDomains.set(ACCOUNT, []);
+    w.route.enabled = true;
+    // Traffic split with another version: no one deployment is what visitors get.
+    w.deployments[0].versions = [
+      { version_id: w.deployments[0].versions[0].version_id, percentage: 90 },
+      { version_id: '9d0e1f2a-3b4c-4d5e-8f60-718293a4b5c6', percentage: 10 }
+    ];
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
+    // A Worker the account does not have.
+    expect(await failure(adapter.liveDeployment!(TOKEN, { ...target, siteId: 'no-such-worker' }))).toMatchObject({ code: 'not-found' });
+  });
+});
+
 describe('a Worker’s preview setting', () => {
   it('is kept as the author has it when workers.dev is turned on, even when changed during the publish', async () => {
     const { cf, adapter } = await withWorker();

@@ -621,6 +621,21 @@ describe('publishing a website by Direct Upload', () => {
   });
 });
 
+describe('the deployment a Pages project serves (#2651)', () => {
+  it('is the project’s canonical deployment, named as the publish that made it names it, and moves with a rollback', async () => {
+    const { cf, adapter } = setup();
+    const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBeNull();
+    const { deployId } = await deploy(adapter, website()).run;
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBe(deployId);
+    // Rolled back at Cloudflare to a deployment before.
+    cf.projects.get(ACCOUNT)![0].canonical = '0b5c9e2a-1f3d-4e6a-8b7c-000000000000';
+    expect(await adapter.liveDeployment!(TOKEN, target)).toBe('0b5c9e2a-1f3d-4e6a-8b7c-000000000000');
+    expect(await failure(adapter.liveDeployment!(TOKEN, { ...target, siteId: 'gone-shop' }))).toMatchObject({ code: 'not-found' });
+    expect(await failure(adapter.liveDeployment!('cf-wrong-token-000000000000000000', target))).toMatchObject({ code: 'auth-rejected' });
+  });
+});
+
 describe('following a deployment until it is live', () => {
   it('waits while Cloudflare queues and deploys it, through a busy moment and a dropped connection', async () => {
     const { cf, adapter, time } = setup();
@@ -865,7 +880,8 @@ describe('a file changed after the website was checked', () => {
     expect(await deployBuilt({ root, adapter, token: TOKEN, accountId: ACCOUNT, siteId: 'bookshop', secrets: [], signal: new AbortController().signal, stage: () => undefined })).toEqual({
       ok: true,
       outcome: { deployId: '0b5c9e2a-1f3d-4e6a-8b7c-000000000001', url: 'https://bookshop-4xk.pages.dev/' },
-      files: 2
+      files: 2,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/)
     });
   });
 });

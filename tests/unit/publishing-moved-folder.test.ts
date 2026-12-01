@@ -98,7 +98,7 @@ async function published(parent = temp('parent'), name = 'bookshop') {
   const projectId = c.snapshot()!.state.manifest.projectId;
   await close(c);
   // Published there once: what the host said of it is kept with the target.
-  const host = { ...set.binding, receipt: { url: 'https://bookshop.netlify.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_3', kind: 'site' as const, mode: 'static' as const, forms: {} } };
+  const host = { ...set.binding, receipt: { url: 'https://bookshop.netlify.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_3', digest: 'a'.repeat(64), kind: 'site' as const, mode: 'static' as const, forms: {} } };
   await writeDeployBinding(dir, { projectId, dir }, host);
   // And the repository's branch holds a publication of it.
   const remoteFile = join(dir, REMOTE_STATE_FILE);
