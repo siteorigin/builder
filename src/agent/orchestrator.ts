@@ -51,7 +51,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -2761,7 +2761,7 @@ export class Orchestrator {
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
                   { seoView: seoViewGlance(readState(), ctx.seo) }
-                : { currentPage: glance ?? (ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
+                : { currentPage: glance ?? (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title } : ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
@@ -2968,6 +2968,9 @@ export class Orchestrator {
         const widen = !ask && !!widenScope && authority.kind !== 'site';
         const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' || authority.kind === 'template' ? authority.label : 'the selection';
         const [yes, no] = widenChoices(authority);
+        // A request that names exactly one other page may be allowed that page alone (#2611), by its ID as it was offered.
+        const single = widen ? singlePageChoice(readState(), authority, requestText, ctx?.mentions) : null;
+        const offered = widen ? (single ? [yes, single.choice, no] : [yes, no]) : choices;
         const id = newId('q');
         run.pendingQuestion = {
           id,
@@ -2986,13 +2989,22 @@ export class Orchestrator {
               // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
               requestItem.text = requestMessage();
               resolve(`${a}. You may now change anything needed for this request.`);
+            } else if (widen && single && a === single.choice) {
+              // That page alone, for this request: the conversation's scope stays as it was, and nothing else may change.
+              const page = Object.hasOwn(session.state.pages, single.pageId) ? session.state.pages[single.pageId] : undefined;
+              if (!page) return resolve(`${a}. That page is no longer in the site, so nothing more is allowed. Keep changes within ${limit}.`);
+              authority = { kind: 'page', pageId: single.pageId, label: pageLabel(page.title) };
+              // The run starts again from that page's sections, as a request sent from it would.
+              if (glance) glance = pageGlance(readState(), single.pageId, glanceChars, indent, slotDetails);
+              requestItem.text = requestMessage();
+              resolve(`${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings. Nothing else, including the page it was sent from: keep changes within it.`);
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);
           }
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
