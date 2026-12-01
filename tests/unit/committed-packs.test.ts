@@ -156,7 +156,8 @@ describe('the committed theme releases', () => {
     // some tokens' values; a change made to one committed release and not the other is one a rebuild would not make.
     const read = (r: (typeof LOCKED_RELEASES)[number]) => JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
     const [foundation, alt] = ['foundation', 'foundation-alt'].map((id) => read(LOCKED_RELEASES.find((r) => r.id === id)!));
-    const OWN = new Set(['id', 'name', 'description', 'devOnly', 'tokens', 'components', 'previews', 'files']);
+    // The thumbnails are drawn in each pack's own tokens, so only their file contents differ: the paths and the fonts are the same.
+    const OWN = new Set(['id', 'name', 'description', 'devOnly', 'tokens', 'components', 'files']);
     const shared = (m: PackManifest) => Object.fromEntries(Object.entries(m).filter(([k]) => !OWN.has(k)));
     expect(shared(alt)).toEqual(shared(foundation));
     // The same tokens in the same order, differing in value at most.
@@ -164,6 +165,8 @@ describe('the committed theme releases', () => {
     expect(valueless(alt)).toEqual(valueless(foundation));
     const component = (pack: string) => ({ id: _id, provenance, ...c }: PackManifest['components'][number]) => ({ ...c, provenance: { ...provenance, pack } });
     expect(alt.components.map(component('foundation'))).toEqual(foundation.components.map(component('foundation')));
+    const fonts = (m: PackManifest) => Object.entries(m.files).filter(([path]) => path.startsWith('fonts/'));
+    expect(fonts(alt)).toEqual(fonts(foundation));
   });
 
   it('refuse a release that is not the one the lock pins', async () => {
