@@ -11,6 +11,7 @@ import { claimDialogFocus } from '../components/ui';
 import { openPost, revealSection, selectPage, setMode } from './actions';
 import { refreshNotes } from './notes-feed';
 import { openEditorDestination } from './open-destination';
+import { flushOpenPost } from './post-draft';
 import { isRemoteShell } from './remote-session';
 import { activeWorkspace } from './workspace';
 import { postShown } from './posts';
@@ -52,7 +53,7 @@ export function taskTargetLabel(state: ProjectState, target: ProjectTaskTarget):
 }
 
 /** Open where a task leads, as the editor's own controls for it do; a place that has gone since is said, and nothing moves. */
-export async function openTaskTarget(target: ProjectTaskTarget): Promise<boolean> {
+export async function openTaskTarget(target: ProjectTaskTarget, still?: () => boolean): Promise<boolean> {
   const s = getState();
   const state = s.snapshot?.state;
   if (!state) return false;
@@ -73,6 +74,11 @@ export async function openTaskTarget(target: ProjectTaskTarget): Promise<boolean
     }
     case 'entry': {
       const found = findEntry(state, target.entryId)!;
+      if (s.post?.entryId !== target.entryId && !(await flushOpenPost())) {
+        toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error');
+        return false;
+      }
+      if (still && !still()) return false;
       return openPost(found.collection.settings.id, target.entryId);
     }
     case 'site':

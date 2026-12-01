@@ -71,7 +71,11 @@ export function NotesControl({ compact }: { compact?: boolean }) {
       if (mode === 'trigger') {
         trigger.current?.focus();
       } else if (!document.activeElement || document.activeElement === document.body) {
-        (document.querySelector<HTMLElement>('.canvas[tabindex], .canvas [tabindex]') ?? document.querySelector<HTMLElement>('.toolbar .project-title') ?? trigger.current)?.focus();
+        for (const q of ['.posts-writer :is(input, textarea, [contenteditable="true"], button):not(:disabled)', '.canvas[tabindex], .canvas [tabindex]', '.toolbar .project-title']) {
+          const el = [...document.querySelectorAll<HTMLElement>(q)].find((n) => !n.closest('[inert]'));
+          if (el) { el.focus(); if (document.activeElement === el) return; }
+        }
+        trigger.current?.focus();
       }
     });
   }, []);
@@ -143,6 +147,7 @@ function NotesPopover({
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const leaving = useStore((s) => s.leaving);
   const remote = useStore(isRemoteShell);
   const notes = useStore((s) => s.notes);
   const focusRequest = useStore((s) => s.notesFocusRequest);
@@ -337,7 +342,7 @@ function NotesPopover({
       ref={box}
       id={id}
       className={`share-popover notes-popover${asking ? ' behind' : ''}`}
-      inert={asking || undefined}
+      inert={asking || leaving || undefined}
       role="dialog"
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
@@ -364,7 +369,7 @@ function NotesPopover({
         }
       }}
       onKeyDown={(e) => {
-        if (e.defaultPrevented || isImeComposing(e)) return;
+        if (leaving || e.defaultPrevented || isImeComposing(e)) return;
         if (e.key === 'Escape') {
           if (e.repeat) return;
           e.preventDefault();

@@ -267,8 +267,9 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
               title={link.gone ? undefined : `Open ${link.text}`}
               onClick={() => {
                 const startOpening = useStore.getState().snapshot?.workspaceKey;
-                void openTaskTarget(task.target!).then((ok) => {
-                  if (ok && alive.current && useStore.getState().snapshot?.workspaceKey === startOpening) onNavigate?.();
+                const still = () => alive.current && useStore.getState().snapshot?.workspaceKey === startOpening && !useStore.getState().modal;
+                void openTaskTarget(task.target!, still).then((ok) => {
+                  if (ok && still()) onNavigate?.();
                 });
               }}
             >
