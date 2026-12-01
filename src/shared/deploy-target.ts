@@ -7,7 +7,9 @@
  *
  * A server is built for Node.js unless a build names a host (SERVER_HOSTS): the project's `SITEORIGIN_ADAPTER` then
  * builds it with that host's own SvelteKit adapter instead, for that build alone, so the same site can be exported as
- * a Node.js server and published to a host without changing its settings. A static website ignores it.
+ * a Node.js server and published to a host without changing its settings. A static website ignores it. A host that builds
+ * from the Git repository itself is told apart by its own variables (VERCEL, NETLIFY, CF_PAGES, WORKERS_CI), which
+ * the app's own builds never carry.
  */
 import type { DeployTarget, SiteDoc } from './types';
 

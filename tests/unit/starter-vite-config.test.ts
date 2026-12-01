@@ -73,6 +73,24 @@ describe('the starter’s vite.config.js', () => {
 describe('the adapter the starter builds with', () => {
   const server = { base: '', deployTarget: 'node' };
 
+  it('builds a server for the host that is building it, unless SITEORIGIN_ADAPTER names another (#2661)', async () => {
+    for (const [variable, adapter] of [['VERCEL', 'vercel'], ['NETLIFY', 'netlify'], ['WORKERS_CI', 'cloudflare']] as const) {
+      vi.stubEnv(variable, '1');
+      expect((await adapterFor(server)).name, variable).toBe(adapter);
+      expect((await adapterFor(server, 'node')).name, variable).toBe('node');
+      vi.unstubAllEnvs();
+    }
+    vi.stubEnv('CF_PAGES', '1');
+    await expect(adapterFor(server)).rejects.toThrow('Cloudflare Workers');
+  });
+
+  it('pays no heed to a host’s variables outside a build', async () => {
+    vi.stubEnv('VERCEL', '1');
+    for (const env of [{ command: 'serve', mode: 'development' }, { command: 'serve', mode: 'production', isPreview: true }] as const)
+      expect(await adapterFor(server, undefined, env)).toEqual({ name: 'static', options: { pages: 'build', assets: 'build', fallback: undefined, strict: true } });
+    expect(hostsMade()).toEqual([]);
+  });
+
   it('builds a server for Node.js unless SITEORIGIN_ADAPTER names a host, and makes no host’s adapter for it', async () => {
     expect(await adapterFor(server)).toEqual({ name: 'node', options: { out: 'build' } });
     expect(await adapterFor(server, 'node')).toEqual({ name: 'node', options: { out: 'build' } });
