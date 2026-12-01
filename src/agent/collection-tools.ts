@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
-import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionHasBody, collectionKind, entryRoute, hasArchivePages, hasDetailPages, hasTermArchives, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
@@ -1404,9 +1404,10 @@ export async function runUpdateTerm(args: UpdateTermArgs, host: ToolHost, callId
   return { ok: true, mutated: true, ops, results: res.results, content };
 }
 
-/** Why a term has no archive address to report: its collection shows none, or nothing published is filed under it yet. */
+/** Why a term has no archive address to report. */
 function noArchiveNote(collection: Collection): string {
-  return collection.settings.termArchives === false ? `${collection.settings.name} has no term archive pages (termArchives is off).` : 'It has no archive page yet: no published entry is filed under it.';
+  if (!hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return `${collection.settings.name} has no archive pages for its terms.`;
+  return 'It has no archive page now: one shows once a published entry is filed under it.';
 }
 
 /** The two companions' schemas for one run: the collection a closed choice, or open in a run offered define_collection (#1952). */

@@ -329,6 +329,12 @@ describe('update_collection_term', () => {
     const same = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'studio-news', action: 'rename', label: 'Studio news' });
     expect(same.content.note).toMatch(/Nothing to change/);
     expect(same).not.toHaveProperty('mutated');
+    // With term archives off, a published post filed under it still gives no address, and the result says why.
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', termArchives: false })).ok).toBe(true);
+    const quiet = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'studio-news', action: 'rename', label: 'Local news' });
+    expect(quiet.ok, JSON.stringify(quiet.content)).toBe(true);
+    expect(quiet.content).toMatchObject({ termId: 'local-news', archive: null, previousArchive: null });
+    expect(quiet.content.note).toMatch(/no archive pages for its terms/);
   });
 
   it('refuses a grouping or term the collection lacks, a rename without a name and a removal with one', async () => {
@@ -502,6 +508,14 @@ describe('the project checks the new grants itself', () => {
       expect(s.state.collections.team.settings.entryOrder).toEqual(ids);
       expect((await s.apply({ operations: [rename] }, { ...ai, collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' } })).error).toBeUndefined();
       expect(s.state.collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
+      // A rename that moves the ID is one step: one undo puts the term, its entries and its ID back (#2820).
+      const moved = { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Local news', newTermId: 'local-news' } as EditOperation;
+      await refused([moved], { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Local news' });
+      const renamed = structuredClone(s.state.collections.posts);
+      expect((await s.apply({ operations: [moved] }, { ...ai, collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Local news', newTermId: 'local-news' } })).error).toBeUndefined();
+      expect(s.state.collections.posts.entries.en_spring.terms.categories).toEqual(['local-news', 'events']);
+      expect((await s.undo()).error).toBeUndefined();
+      expect(s.state.collections.posts).toEqual(renamed);
       await s.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
