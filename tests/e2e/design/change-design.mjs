@@ -9,7 +9,7 @@
 // image of anything else. Files are `{state}--{theme}.png`, cropped to the dialog with a margin of the window.
 import { mkdirSync, readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { createProject, launch, scratch } from '../harness.mjs';
+import { createProject, launch, scratch, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('change design capture: set DESIGN_CAPTURE=1 to run');
@@ -91,7 +91,7 @@ async function select(id, parentId) {
     }
   }
   await row(id).click();
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click().catch(() => {});
+  await showRightPanel(win, 'inspect').catch(() => {});
   await pause(500);
 }
 /** Open Change design from the Inspector's menu for the selected placement. */

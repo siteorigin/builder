@@ -116,10 +116,10 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['page']);
     await page.locator('#rail-layers').focus();
     expect(await walk('F6', 1)).toEqual(['canvas']);
-    // Still there with both right-side panels closed.
+    // Still there with both right-side panels closed, on the button focus last left in it.
     await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'`);
     await page.locator('#canvas').focus();
-    expect(await walk('F6', 1)).toEqual(['rail-inspect']);
+    expect(await walk('F6', 1)).toEqual(['rail-ai']);
   });
 
   it('lands on the right panel’s shown view, never on one hidden behind it', async () => {

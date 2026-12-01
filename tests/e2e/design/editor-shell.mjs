@@ -66,6 +66,10 @@ async function region(name) {
     const b = await box('.workspace');
     return { x: 0, y: Math.floor(b.y - 1), width: 360, height: 320 };
   }
+  if (name === 'right-rail') {
+    const b = await box('.rail-right');
+    return { x: Math.floor(b.x + b.width - 360), y: Math.floor(b.y - 1), width: 360, height: 320 };
+  }
   if (name === 'dock-head') {
     const b = await box('.dock');
     return { x: Math.floor(b.x - 24), y: Math.floor(b.y - 1), width: Math.ceil(b.width + 24), height: 140 };
@@ -124,7 +128,8 @@ const openRail = async (name, open = true) => {
   if (((await b.getAttribute('aria-pressed')) === 'true') !== open) await b.click();
   await pause(300);
 };
-const dockTab = (name) => win.locator('.dock [role="tab"]', { hasText: name });
+// The right panel's views are shown from the right rail (#2965).
+const dockTab = (name) => win.locator(`.rail-right [aria-label="${name}"]`);
 const setDock = async (open) => {
   const b = win.locator('.toolbar [aria-label="Right panel"]');
   if (((await b.getAttribute('aria-pressed')) === 'true') !== open) await b.click();
@@ -168,11 +173,11 @@ await pause(500);
 await shot('shell-ai', '.toolbar .ai-toggle[aria-pressed="true"]', { themes: ['light'] });
 await dockTab('Site styles').click();
 await pause(700);
-await shot('shell-styles', '#dock-tab-styles[aria-selected="true"]');
+await shot('shell-styles', '.rail-right [data-rail="styles"][aria-pressed="true"]');
 await dockTab('Inspector').click();
 await pause(300);
 
-// Keyboard focus on the rail and on the dock's tabs.
+// Keyboard focus on each rail.
 await railButton('Layers').focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
@@ -180,11 +185,10 @@ await pause(200);
 if (!(await win.evaluate(() => !!document.querySelector('.rail :focus-visible')))) throw new Error('no focus-visible rail button; refusing to write rail-focus');
 await shot('rail-focus', '.rail :focus-visible', { area: 'rail', pointer: null });
 await dockTab('Inspector').focus();
-await win.keyboard.press('ArrowRight');
+await win.keyboard.press('ArrowDown');
 await pause(400);
-if (!(await win.evaluate(() => !!document.querySelector('.dock [role="tab"]:focus-visible')))) throw new Error('no focus-visible dock tab; refusing to write dock-tabs-focus');
-await shot('dock-tabs-focus', '.dock [role="tab"]:focus-visible', { themes: ['light'], area: 'dock-head', pointer: null });
-await dockTab('Inspector').click();
+if (!(await win.evaluate(() => !!document.querySelector('.rail-right :focus-visible')))) throw new Error('no focus-visible right rail button; refusing to write right-rail-focus');
+await shot('right-rail-focus', '.rail-right :focus-visible', { themes: ['light'], area: 'right-rail', pointer: null });
 await win.evaluate(() => document.activeElement && document.activeElement.blur());
 await pause(300);
 
@@ -264,16 +268,16 @@ await shot('shell-closed', '.rail');
 await setDock(true);
 await openRail('Pages');
 
-// The AI working: the dock tab's live mark while another view is showing. Pushed through the agent's own
+// The AI working: the right rail's AI button's live mark while the AI is hidden. Pushed through the agent's own
 // event channel; it ends with a stop.
 {
   const ev = (status) => ({ runId: 'r_shell', conversationId: 'shell', kind: 'status', status });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('running'));
   await pause(500);
-  await shot('dock-ai-busy', '.dock [role="tab"] .live', { area: 'dock-head' });
+  await shot('rail-ai-busy', '.rail-right .rail-ai .live', { area: 'right-rail' });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('awaiting-input'));
   await pause(500);
-  await shot('dock-ai-waiting', '.dock [role="tab"] .live.asking', { themes: ['light'], area: 'dock-head' });
+  await shot('rail-ai-waiting', '.rail-right .rail-ai .live.asking', { themes: ['light'], area: 'right-rail' });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('cancelled'));
   await pause(800);
 }

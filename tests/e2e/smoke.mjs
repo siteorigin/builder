@@ -49,12 +49,14 @@ const samples = Object.values((await win.evaluate(() => window.builder.project.s
 assert.ok(samples.length, 'the sample images are in the library');
 assert.deepEqual(samples.filter((a) => 'originalName' in a).map((a) => a.id), [], 'a bundled sample is no file of the author’s, so none has an original name');
 
-step('the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964)');
-const dockTabs = win.locator('#editor-dock > .dock-tabs > [role="tab"]');
-assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-inspect', 'dock-tab-styles']);
-assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['Inspector', 'Site styles']);
-const selectedTab = () => win.locator('#editor-dock > .dock-tabs > [role="tab"][aria-selected="true"]').getAttribute('id');
-assert.equal(await selectedTab(), 'dock-tab-inspect', 'a new window opens on the Inspector');
+step('the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964, #2965)');
+// The right rail holds AI, then the right panel's views, and the right panel has no tabs of its own.
+const rightRail = win.getByRole('toolbar', { name: 'Right panels' });
+assert.deepEqual(await rightRail.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label'))), ['AI', 'Inspector', 'Site styles']);
+assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
+/** The right panel's view the right rail presses: what the window shows. */
+const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
+assert.equal(await selectedTab(), 'inspect', 'a new window opens on the Inspector');
 // A new project shows the Inspector alone; the default window has no room for the AI beside it, so the AI takes its place.
 const aiToggle = win.locator('.toolbar .ai-toggle');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
@@ -65,7 +67,7 @@ assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes
 await aiToggle.click();
 await eventually(async () => assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and gives it back when hidden'));
 
-step('the AI toggle’s icon keeps the accent colour, in light and dark, and the dock’s tabs stay plain');
+step('the AI toggle’s icon keeps the accent colour, in light and dark, and the right rail’s other views stay plain');
 const icons = () =>
   win.evaluate(() => {
     const accent = document.createElement('span');
@@ -77,7 +79,7 @@ const icons = () =>
       const style = getComputedStyle(document.querySelector(sel));
       return { colour: style.color, shown: style.display !== 'none' };
     };
-    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('#dock-tab-styles svg') };
+    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('.rail-right [data-rail="styles"] svg') };
   });
 const appearance = await win.evaluate(() => document.documentElement.dataset.appearance ?? null);
 for (const theme of ['light', 'dark']) {
@@ -88,23 +90,26 @@ for (const theme of ['light', 'dark']) {
 }
 await win.evaluate((a) => (a === null ? delete document.documentElement.dataset.appearance : (document.documentElement.dataset.appearance = a)), appearance);
 
-step('the arrow keys move through the views in that order');
-await win.locator('#dock-tab-inspect').focus();
-const focusedTab = () => win.evaluate(() => document.activeElement?.id);
-/** The key selects the view and moves the focus to its tab. */
-async function key(name, tab, message) {
+step('the arrow keys move through the right rail in that order, and Enter shows the focused view');
+await rightRail.getByRole('button', { name: 'Inspector', exact: true }).focus();
+const focusedTab = () => win.evaluate(() => document.activeElement?.getAttribute('data-rail'));
+/** The key moves the focus along the rail, and leaves the view shown as it was. */
+async function key(name, to, message) {
   await win.keyboard.press(name);
   await eventually(async () => {
-    assert.equal(await selectedTab(), tab, message);
-    assert.equal(await focusedTab(), tab, `${message ?? tab}: the focus follows`);
+    assert.equal(await focusedTab(), to, message);
+    assert.equal(await selectedTab(), 'inspect', `${message ?? to}: the view stays`);
   });
 }
-await key('ArrowRight', 'dock-tab-styles');
-await key('ArrowRight', 'dock-tab-inspect', 'Right from the last view wraps to the Inspector');
-await key('ArrowLeft', 'dock-tab-styles', 'Left from the Inspector wraps to the last view');
-await key('Home', 'dock-tab-inspect');
-await key('End', 'dock-tab-styles');
-await key('Home', 'dock-tab-inspect');
+await key('ArrowDown', 'styles');
+await key('ArrowDown', 'ai', 'Down from the last button wraps to the AI');
+await key('ArrowUp', 'styles', 'Up from the AI wraps to the last button');
+await key('Home', 'ai');
+await key('End', 'styles');
+await win.keyboard.press('Enter');
+await eventually(async () => assert.equal(await selectedTab(), 'styles', 'Enter shows Site styles'));
+await rightRail.getByRole('button', { name: 'Inspector', exact: true }).click();
+await eventually(async () => assert.equal(await selectedTab(), 'inspect'));
 
 step('select the hero, then its heading');
 const h1 = frame.locator('h1').first();
@@ -120,19 +125,19 @@ assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and so does 
 
 step('a view chosen in the project is the one it reopens on, and so is the AI column hidden');
 const projectDir = (await win.evaluate(() => window.builder.project.snapshot())).dir;
-await win.locator('#dock-tab-styles').click();
-await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles'));
+await rightRail.getByRole('button', { name: 'Site styles', exact: true }).click();
+await eventually(async () => assert.equal(await selectedTab(), 'styles'));
 await eventually(() => assert.deepEqual((({ rightTab, aiOpen }) => ({ rightTab, aiOpen }))(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8'))), { rightTab: 'styles', aiOpen: false }, 'the view and the hidden AI are saved with the project'));
 assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
 await win.waitForSelector('.welcome');
 assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
 await win.waitForSelector('.editor');
-await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles', 'the saved view is kept'));
+await eventually(async () => assert.equal(await selectedTab(), 'styles', 'the saved view is kept'));
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
 
 step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI and Project tabs too) opens the Inspector');
 const workspaceFile = join(projectDir, '.siteorigin', 'workspace.json');
-for (const [saved, opens] of [['styles', 'dock-tab-styles'], ['project', 'dock-tab-inspect'], ['outline', 'dock-tab-inspect'], ['chat', 'dock-tab-inspect']]) {
+for (const [saved, opens] of [['styles', 'styles'], ['project', 'inspect'], ['outline', 'inspect'], ['chat', 'inspect']]) {
   assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
   await win.waitForSelector('.welcome');
   writeFileSync(workspaceFile, JSON.stringify({ ...JSON.parse(readFileSync(workspaceFile, 'utf8')), rightTab: saved }));

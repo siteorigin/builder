@@ -10,6 +10,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('site settings capture: set DESIGN_CAPTURE=1 to run');
@@ -119,7 +120,7 @@ await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 await closeAll();
 for (const t of Object.values(SECTIONS)) if (!(await head(t).count())) throw new Error(`no "${t}" section`);

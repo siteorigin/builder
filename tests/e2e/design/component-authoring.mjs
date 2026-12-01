@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { openAppSettings } from '../harness.mjs';
+import { openAppSettings, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('component authoring capture: set DESIGN_CAPTURE=1 to run');
@@ -85,7 +85,7 @@ async function select(name) {
   const layers = win.locator('.rail [aria-label="Layers"]');
   if ((await layers.getAttribute('aria-pressed')) !== 'true') await layers.click();
   await win.getByRole('treeitem', { name }).first().click();
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click().catch(() => {});
+  await showRightPanel(win, 'inspect').catch(() => {});
   await pause(500);
 }
 async function componentSection() {

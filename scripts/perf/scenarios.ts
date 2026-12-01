@@ -1147,12 +1147,12 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
   return { m, windows: { click: [begin, clicked], edit: [editing, end] } as Record<'click' | 'edit', [PerfRecord | undefined, PerfRecord | undefined]> };
 }
 
-/** The sidebar's views and the dock's, each as its rail button or tab chooses it, in the order `showEveryPanel` shows them. */
+/** The sidebar's views and the dock's, each as its rail button chooses it (the right rail's for the dock, #2965), in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
   ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
   // The AI has a column of its own (#2895), shown by its toolbar toggle.
   { id: 'chat' as const, trigger: '.toolbar .ai-toggle', shown: '#editor-ai .ai-column-body > *' },
-  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `#dock-tab-${id}`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
+  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `.rail-right [data-rail="${id}"]`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
 ];
 
 /**
@@ -1360,9 +1360,9 @@ export const FIRST_SHOW = [
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
   { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },
-  { id: 'inspect', trigger: '#dock-tab-inspect', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
-  { id: 'styles', trigger: '#dock-tab-styles', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
-  { id: 'project', trigger: '#dock-tab-project', ready: '#dock-panel-project:not([hidden]) .brief' },
+  { id: 'inspect', trigger: '.rail-right [data-rail="inspect"]', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
+  { id: 'styles', trigger: '.rail-right [data-rail="styles"]', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
+  { id: 'project', trigger: '.rail-right [data-rail="project"]', ready: '#dock-panel-project:not([hidden]) .brief' },
   { id: 'seo', trigger: '.rail [data-rail="seo"]', ready: '.seo-view-holder:not([hidden]) .seo-view [data-seo-row]' }
 ] as const;
 /** How long a shown panel is left before its window ends, so the work its showing set off (focus, effects) is counted. */
@@ -1416,7 +1416,7 @@ export const firstShow: Scenario = {
     expect(snap, 'no project is open');
     // The opening's own panels, as a project opens on them by default: every other one is shown here for the first time.
     expect((await win.locator('.rail [data-rail="pages"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on Pages in the sidebar');
-    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('#dock-tab-inspect').getAttribute('aria-selected')) === 'true', 'the project did not open on the Inspector in the dock');
+    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on the Inspector in the dock');
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'firstShow' });
     let postsScroll = 0;
@@ -1462,8 +1462,8 @@ export const firstShow: Scenario = {
     // Untimed: each panel shown again is the content it had, with Insert's search and the Posts list's scroll kept.
     for (const p of FIRST_SHOW) {
       await win.locator(p.trigger).first().click();
-      // Chosen (its rail button pressed, its tab selected), and its content in the page.
-      await win.locator(`${p.trigger}${p.trigger.startsWith('#dock-tab-') ? '[aria-selected="true"]' : '[aria-pressed="true"]'}`).first().waitFor({ timeout: 15_000 });
+      // Chosen (its rail button pressed), and its content in the page.
+      await win.locator(`${p.trigger}[aria-pressed="true"]`).first().waitFor({ timeout: 15_000 });
       await win.locator(firstShowHolder(p.id)).first().waitFor({ state: 'attached', timeout: 15_000 });
       const kept = await win.locator(firstShowHolder(p.id)).first().evaluate((el) => (el as unknown as { __perfKept?: string }).__perfKept ?? null);
       expect(kept === p.id, `the ${p.id} panel, shown again, is ${kept ? `the ${kept} panel’s content` : 'new content'}, not what it showed before`);
@@ -6016,7 +6016,8 @@ export const colour: Scenario = {
     const path = colourPath();
     const last = path[path.length - 1];
     if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
-    await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+    // Site styles from the right rail (#2965), left alone when it already shows: pressing it then would hide it.
+    if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="styles"]').click();
     const section = win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Basics' }) });
     const picker = section.locator('[data-ss-row]').first().locator('input[type="color"]');
     await picker.waitFor({ timeout: 15_000 });

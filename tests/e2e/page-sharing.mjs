@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('page-sharing');
 const { app, win, errors } = await launch(WORK);
@@ -29,7 +29,7 @@ const inspectPage = async (title) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
   await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+  await showRightPanel(win, 'inspect');
   await inspectorSection().waitFor();
 };
 /** The page opened in the SEO view from its Inspector section (#708), on its link preview. */

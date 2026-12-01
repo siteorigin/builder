@@ -138,11 +138,19 @@ export async function openAppSettings(win) {
   await win.getByRole('menuitem', { name: 'App settings…' }).click();
 }
 
-/** The right panel opens on the AI (#696): a script that works in the Inspector opens its tab first, as a person would. */
+/**
+ * Shows a view of the right panel (`inspect` or `styles`) from the right rail (#2965), as a person would. Its button is
+ * pressed only while the view is hidden: pressing a shown view's button hides it.
+ */
+export async function showRightPanel(win, view) {
+  const button = win.locator(`.rail-right [data-rail="${view}"]`);
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await win.locator(`#dock-panel-${view}`).waitFor();
+}
+
+/** A script that works in the Inspector shows it first, as a person would. */
 export async function openInspector(win) {
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
-  await win.locator('#dock-panel-inspect').waitFor();
+  await showRightPanel(win, 'inspect');
 }
 
 /**

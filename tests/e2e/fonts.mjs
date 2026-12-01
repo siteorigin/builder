@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('fonts');
 const { app, win, errors } = await launch(WORK);
@@ -120,7 +120,7 @@ await paintedWith(canvasFrame(), uprightSel, IN_SANS_UPRIGHT, 'the canvas body t
 await paintedWith(canvasFrame(), italicSel, IN_SANS_ITALIC, 'the canvas italic words');
 
 step('Site styles draws its samples in the imported files');
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 await win.locator('[data-token-id="font.display"] .ss-font-sample').waitFor();
 await paintedWith(win, '[data-token-id="font.display"] .ss-font-sample', IN_LORA, 'the heading font’s “Aa”');

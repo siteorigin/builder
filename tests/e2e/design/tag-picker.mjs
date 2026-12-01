@@ -10,6 +10,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('tag picker capture: set DESIGN_CAPTURE=1 to run');
@@ -132,7 +133,7 @@ if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 240000 });
 await pause(1500);
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 await win.evaluate(() => {
   for (const k of Object.keys(localStorage)) if (k.startsWith('section:')) localStorage.removeItem(k);
 });

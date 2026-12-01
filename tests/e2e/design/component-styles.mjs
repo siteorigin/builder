@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openInspector } from '../harness.mjs';
+import { openInspector, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('component styles capture: set DESIGN_CAPTURE=1 to run');
@@ -157,7 +157,7 @@ await pause(400);
 await win.locator('.insert-tile', { hasText: 'Stack' }).first().click();
 await pause(1200);
 if ((await win.locator('.rail [aria-label="Insert"]').getAttribute('aria-pressed')) === 'true') await win.locator('.rail [aria-label="Insert"]').click();
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click().catch(() => {});
+await showRightPanel(win, 'inspect').catch(() => {});
 await pause(400);
 await openStyle('prim-style');
 await shot('primitive-rest', ['.style-row']);
@@ -221,7 +221,7 @@ await pasteDialog.waitFor({ state: 'detached' });
 // ---- Edit everywhere: the same controls on the component's own design ----
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 await pause(500);
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click().catch(() => {});
+await showRightPanel(win, 'inspect').catch(() => {});
 await pause(300);
 const componentSection = win.locator('.section-head', { hasText: 'Component' }).first();
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();

@@ -11,6 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('content editors capture harness: set DESIGN_CAPTURE=1 to run');
@@ -69,7 +70,7 @@ await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 
 // ---- The data table ----
 await win.getByRole('button', { name: 'Insert', exact: true }).click();

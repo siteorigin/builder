@@ -9,7 +9,7 @@
 // in one undo step.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('page-navigation');
 const { app, win, errors } = await launch(WORK);
@@ -82,7 +82,7 @@ await eventually(async () => assert.equal((await snapshot()).state.pages[portfol
 
 step('rename from the inspector, choosing only the heading');
 await pageRow('Lookbook').click();
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 const titleField = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Title', exact: true });
 await titleField.fill('Gallery');
 // Leaving the field for the next control commits the rename, and focus stays where the author put it.
@@ -165,7 +165,7 @@ const before = await stored();
 assert.notDeepEqual(before.footer, before.header, 'the footer starts with links of its own');
 // The canvas is scaled to fit beside the panels, so the footer is selected with a click on its site name.
 await frame.locator('footer:not(main footer) p').first().dispatchEvent('click');
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 const footerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const copy = footerList.getByRole('button', { name: 'Copy from header menu' });
 await copy.waitFor({ timeout: 10000 });
