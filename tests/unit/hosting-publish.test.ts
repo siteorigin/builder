@@ -261,7 +261,7 @@ describe('publishing straight to a host', () => {
     const revision = c.snapshot()!.revision;
     const r = await publish(c, 'run-1');
     if (!r.ok) throw new Error(r.message);
-    expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', publishedAt: expect.any(String), kind: 'site', mode: 'static' } });
+    expect(r).toMatchObject({ ok: true, receiptSaved: true, firstPublish: true, form: null, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', publishedAt: expect.any(String), kind: 'site', mode: 'static' } });
 
     // The website as the website export builds it, each file with its own bytes and digests.
     expect(host.deploys).toHaveLength(1);
@@ -291,6 +291,8 @@ describe('publishing straight to a host', () => {
     // Nothing of a local export: no folder listed, nothing left in staging.
     expect(c.snapshot()!.recentExports ?? []).toEqual([]);
     expect(stagingLeft()).toEqual([]);
+    // Published again to the same target, it is no longer the first publish (#2664).
+    expect(await publish(c, 'run-2')).toMatchObject({ ok: true, firstPublish: false });
   });
 
   it('never carries the target or the token into a duplicate, an editable ZIP file, or a copy of the folder made elsewhere', async () => {

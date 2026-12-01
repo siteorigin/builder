@@ -24,7 +24,7 @@ import { findTheme, installedThemeNote, installedThemeRequirement } from '@catal
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
-import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
+import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
@@ -8634,13 +8634,14 @@ export class Controller {
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
-        await this.notePublished(s, live, warn);
+        await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
-            : { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');
@@ -9203,7 +9204,7 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
-    warn(...overlongHostRules(live).map(overlongRuleMessage));
+    notes.push(...overlongHostRules(live).map((from): ExportNote => ({ message: overlongRuleMessage(from), destination: { kind: 'site', field: 'redirects' } })));
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
@@ -9351,7 +9352,9 @@ export class Controller {
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
     if (placeholders) warn(placeholders === 1 ? 'One image has not been chosen yet and shows a placeholder.' : `${placeholders} images have not been chosen yet and show placeholders.`);
-    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
+    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
+    notes.push(...formNameNotes(live));
+    warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
     warn(...assetSizeWarnings(state, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
@@ -9362,7 +9365,7 @@ export class Controller {
     const recorded = mediaLocationRemovedNote(media.located);
     if (recorded) warn(recorded);
     const relative = notFoundAddressWarning(notFound);
-    if (relative) warn(relative);
+    if (relative) notes.push({ message: relative, destination: { kind: 'site', field: 'notFound' } });
     const pages = live.site.pageOrder.length;
     // In the Export dialog's words: "3 pages and 3 entries from Posts".
     const exported = exportedCounts(pages, siteEntries(live));
@@ -9440,7 +9443,7 @@ export class Controller {
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
-    await this.notePublished(s, live, warn);
+    await this.notePublished(s, live, warn, (n) => void notes.push(n));
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
@@ -9746,7 +9749,7 @@ export class Controller {
    * Record the page addresses an export delivered, so pages that move from them keep them working. The export is done
    * either way: a record that cannot be written is a note, since a page moved later then leaves no old address.
    */
-  private async notePublished(s: ProjectSession, live: ProjectState, warn: (...messages: string[]) => void) {
+  private async notePublished(s: ProjectSession, live: ProjectState, warn: (...messages: string[]) => void, note: (n: ExportNote) => void = (n) => warn(n.message)) {
     const problem = this.session !== s ? 'the project was closed before the export finished' : await s.recordPublished(live).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (problem) return warn(`The exported page addresses couldn’t be recorded in the project (${problem.replace(/\.$/, '')}), so a page moved before the next export won’t keep its old address working. Export again once the project can be saved.`);
     // A page moved while the export ran left an address the export has just published, with nothing kept there.
@@ -9754,7 +9757,7 @@ export class Controller {
       const now = Object.hasOwn(s.state.pages, p.id) ? s.state.pages[p.id] : undefined;
       const at = (route: string) => route.toLowerCase() === p.route.toLowerCase();
       if (now && now.route !== p.route && !Object.values(s.state.pages).some((q) => at(q.route)) && !liveRedirects(s.state).some((r) => at(r.from)) && !collectionRouteOwner(s.state, p.route))
-        warn(`“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`);
+        note({ message: `“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`, destination: { kind: 'site', field: 'redirects', from: p.route } });
     }
   }
 
