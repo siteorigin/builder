@@ -3543,7 +3543,7 @@ export function useRevealedItem(place: ListPlace | undefined, item: ListItem | u
   };
   return {
     typed: (field: string) => (itemId ? (text: string) => show({ field, text }) : undefined),
-    reverted: (field: string) => (itemId ? () => show(null, field) : undefined),
+    reverted: (field: string) => (itemId ? () => getState().revealedItem?.draft?.field === field && show(null, field) : undefined),
     handlers: {
       onFocus: claim,
       // Typing ended: the page shows the saved text again once the save has arrived, or at once when it was cancelled.

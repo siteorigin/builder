@@ -1489,11 +1489,7 @@ function DraftField({
   onRevertRef.current = onRevert;
   /** Show the saved value, unless what is shown already says the same. */
   const showSaved = (saved: string) => {
-    if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) {
-      setDraft(saved);
-      // What was typed was shown as it came (a live preview); the preview is told the text is gone.
-      onRevertRef.current?.();
-    }
+    if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) setDraft(saved);
   };
   // A field follows the project until the author types in it, focused or not, so typing always starts
   // from what the project holds. Text refused for being too long stays whatever the project does meanwhile.
@@ -1851,6 +1847,9 @@ function DraftField({
         held.current = false;
         mark(false);
         forget();
+        // Text that was typed and not kept (held or refused) was shown as it came (a live preview): that preview is
+        // told it is gone, as the field puts the saved value back.
+        if (draftRef.current !== valueRef.current) onRevertRef.current?.();
         showSaved(valueRef.current);
       }, 400)
     );
