@@ -33,6 +33,8 @@ export interface FakeServerDeploy {
   assets: { dir: string; files: FakeHostFile[] };
   server: { dir: string; entries: string[]; files: FakeHostFile[] };
   config: { dir: string; files: FakeHostFile[] };
+  /** Password protected (#2619): sent with the password check, which must go live with it. */
+  passwordGate?: true;
 }
 
 /** A static and full site host, with variables and domains: what the fake claims unless told otherwise. */
@@ -234,7 +236,8 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         provider: artifact.provider,
         assets: { dir: artifact.assets.dir, files: assets },
         server: { dir: artifact.server.dir, entries: [...artifact.server.entries], files: server },
-        config: { dir: artifact.config.dir, files: config }
+        config: { dir: artifact.config.dir, files: config },
+        ...(request.passwordGate ? { passwordGate: true as const } : {})
       });
       const deployId = `dpl_${deploys.length + servers.length}`;
       goLive(request, site, deployId);

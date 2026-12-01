@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, type HostingLiveDeployment } from '@shared/hosting';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
@@ -75,6 +76,8 @@ const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
 const { fakeCloudflare } = await import('./fake-cloudflare');
+const { hashSitePassword } = await import('@shared/site-visibility');
+const { isWorkerGate } = await import('../../src/main/password-gate-worker');
 type HostingProgress = import('@shared/hosting').HostingProgress;
 type HostingPublishMode = import('@shared/hosting').HostingPublishMode;
 type StagedServerBuild = import('../../src/main/hosting/provider').StagedServerBuild;
@@ -110,12 +113,13 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
  * under a sub-path, `redirect` keeps an old address working (/old/ to /contact/), and `form` puts a contact form on
  * Contact, posting to an endpoint.
  */
-async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean } = {}) {
+async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
   if (opts.redirect) state = applyOperations(state, [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
+  if (opts.password) state = applyOperations(state, [{ type: 'site.update', visibility: 'password', password: await hashSitePassword(opts.password) }]).state;
   if (opts.form) {
     const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
     const node = makeInstance(state.components[installComponent(state, 'contact.form')], { provider: 'endpoint', endpoint: 'https://forms.example.com/f/one' });
@@ -157,7 +161,7 @@ async function publish(c: InstanceType<typeof Controller>, id: string, mode?: Ho
 const netlifySite = (siteId: string, siteName: string, mode: HostingPublishMode = 'static') => ({ provider: 'netlify' as const, accountId: 'team_books', kind: 'site' as const, siteId, siteName, mode });
 
 /** Connected to the fake host, with a site made and chosen as the project's target: a full site's for a server site. */
-async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean; form?: boolean } = {}) {
+async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean; form?: boolean; password?: string } = {}) {
   const at = await site(opts);
   expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
   const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
@@ -1503,6 +1507,75 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   });
 });
 
+describe('publishing a password-protected website to Cloudflare Pages (#2619)', () => {
+  const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
+  const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
+
+  /** A protected site bound to a Pages project at the fake Cloudflare, whose live answers are `live`'s. */
+  async function protectedOnPages(live: (cf: ReturnType<typeof fakeCloudflare>) => (url: string, init?: RequestInit) => Promise<Response>) {
+    const cf = fakeCloudflare({ token: CF_TOKEN });
+    cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
+    cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-7qx.pages.dev' }]);
+    vi.stubGlobal('fetch', cf.fetch);
+    const at = await site({ password: 'harbour-pass', redirect: true });
+    const fresh = new Controller(() => null);
+    controllers.push(fresh);
+    at.c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
+    at.c.hostingSmoke = { fetch: live(cf) as typeof fetch, budgetMs: 0, backoffMs: [0] };
+    expect(await at.c.hostingConnect('cloudflare', CF_TOKEN)).toMatchObject({ ok: true });
+    const set = await at.c.hostingSetBinding({ provider: 'cloudflare', accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop', siteName: 'bookshop', mode: 'static' });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, cf };
+  }
+
+  /** The website as Cloudflare Pages would serve it: the password check that was deployed, in front of every request. */
+  const deployedGate = (cf: ReturnType<typeof fakeCloudflare>) => {
+    let gate: Promise<{ default: { fetch: (r: Request, env: unknown) => Promise<Response> } }> | null = null;
+    return async (url: string, init?: RequestInit) => {
+      gate ??= (async () => {
+        const file = join(temp('gate'), 'worker.mjs');
+        writeFileSync(file, cf.deployments.at(-1)!.parts['_worker.js']);
+        return import(pathToFileURL(file).href);
+      })();
+      const files = { fetch: async () => new Response('<h1>Home</h1>', { headers: { 'content-type': 'text/html' } }) };
+      return (await gate).default.fetch(new Request(url, init), { ASSETS: files });
+    };
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('deploys the password check with the website, and checks the live site answers with the lock page', async () => {
+    const { c, cf, dir } = await protectedOnPages(deployedGate);
+    const r = await publish(c, 'cf-locked');
+    if (!r.ok) throw new Error(r.message);
+    expect(r.receipt).toMatchObject({ kind: 'pages', mode: 'static', smoke: { status: 'passed' } });
+    const [deployed] = cf.deployments;
+    expect(isWorkerGate(deployed.parts['_worker.js'])).toBe(true);
+    expect(deployed.fields).toContain('_worker.js');
+    expect(Object.keys(deployed.manifest)).not.toContain('/_worker.js');
+    // The rules still go up beside it, applied to what a visitor with the password is sent.
+    expect(deployed.parts._redirects).toContain('/old/');
+    // The project now keeps the site locked once the account's free requests run out.
+    expect(cf.projects.get(ACCOUNT)![0].failOpen).toBe(false);
+    // The password itself never leaves the computer, nor is it in the project.
+    expect(JSON.stringify(cf.deployments)).not.toContain('harbour-pass');
+    expect(holds(dir, 'harbour-pass')).toEqual([]);
+  });
+
+  it('says so when the live site does not answer with the lock page', async () => {
+    const open = () => async () => new Response('<h1>Home</h1>', { status: 200, headers: { 'content-type': 'text/html' } });
+    const { c } = await protectedOnPages(open);
+    const r = await publish(c, 'cf-open');
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('instead of HTTP 401 and the lock page'), receipt: { smoke: { status: 'failed' } } });
+  });
+
+  it('publishes nothing to a host that can’t check the password', async () => {
+    const { c, host } = await bound({ password: 'harbour-pass' });
+    expect(await publish(c, 'nf-locked')).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t check a password on Netlify yet') });
+    expect(host.deploys).toEqual([]);
+  });
+});
+
 describe('the kinds of target a token may not use (#2530)', () => {
   it('are passed on with each account, only kinds the host has, so the editor can say which permission to add', async () => {
     const { c } = await site();
@@ -2071,6 +2144,29 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect((c.hostingServerBuilder as ReturnType<typeof fixtureServerBuilder>).calls.length).toBe(builds);
     expect(cf.servers).toHaveLength(1);
     expect(cf.deploys).toEqual([]);
+  });
+
+  it('publishes a password-protected full site to a Cloudflare Worker with the check in front of its files (#2619)', async () => {
+    const { c } = await site({ node: true, password: 'harbour-pass' });
+    const cf = fakeHost({ provider: 'cloudflare' });
+    c.hostingProviders = { cloudflare: cf.adapter };
+    const lock = (await import('../../src/main/password-gate')).LOCK_HEADERS;
+    // Live, every address answers with the lock page, as the check does.
+    c.hostingSmoke = { fetch: fakeLiveSite(() => new Response('<main class="so-holding so-lock"><input type="password"></main>', { status: 401, headers: lock })).fetch, budgetMs: 0, backoffMs: [0] };
+    expect(await c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    const worker = await c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', 'worker');
+    if (!worker.ok) throw new Error('not made');
+    expect(await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'worker', siteId: worker.site.id, siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: true });
+    const r = await publish(c, 'cf-locked');
+    expect(r).toMatchObject({ ok: true, receipt: { kind: 'worker', mode: 'full', smoke: { status: 'passed' } } });
+    const [sent] = cf.servers;
+    expect(sent.passwordGate).toBe(true);
+    const text = (path: string) => sent.server.files.find((f) => f.path === path)?.bytes.toString('utf8') ?? '';
+    expect(isWorkerGate(text('index.js'))).toBe(true);
+    expect(text('siteorigin-site.js')).toContain('respond');
+    const wrangler = JSON.parse(sent.config.files.find((f) => f.path.endsWith('wrangler.json'))!.bytes.toString('utf8'));
+    expect(wrangler.assets.run_worker_first).toBe(true);
+    expect(JSON.stringify(sent)).not.toContain('harbour-pass');
   });
 
   it('uploads nothing when the full site’s target is replaced while the server is built', async () => {

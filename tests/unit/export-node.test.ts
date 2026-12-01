@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
+import { isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
 
 const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false as boolean | 'bypass', oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
 vi.mock('electron', () => ({
@@ -341,17 +342,33 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     }
   });
 
-  it('stops, delivering nothing, while no password is set, or built as a static website', async () => {
+  it('stops, delivering nothing, while no password is set, or built as a static website for a host that can’t check it', async () => {
     env.handoff = true;
     const unset = await site('node', { visibility: 'password' });
     const dest = join(temp('out'), 'server');
     expect(await unset.c.buildStaticTo(dest)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
     expect(existsSync(dest)).toBe(false);
     for (const ctl of controllers.splice(0)) await ctl.close();
-    const plain = await site('static', { visibility: 'password', password: 'harbour-pass' });
+    const plain = await site('static', { visibility: 'password', password: 'harbour-pass', vercel: true });
     const files = join(temp('out'), 'site');
-    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: expect.stringContaining('a static website is plain files, so it can’t check a password, and it wasn’t exported') });
+    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: expect.stringContaining('a static website is plain files, so it can’t check a password on the host chosen under Redirects, and it wasn’t exported') });
     expect(existsSync(files)).toBe(false);
+  });
+
+  it('exports a static website written for Cloudflare with the check Pages runs in front of it (#2619)', async () => {
+    const { c } = await site('static', { visibility: 'password', password: 'harbour-pass' });
+    const dest = join(temp('out'), 'site');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true });
+    expect(existsSync(join(dest, 'index.html'))).toBe(true);
+    const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
+    expect(isWorkerGate(gate)).toBe(true);
+    expect(gate).not.toContain('harbour-pass');
+    // The author is told where it works, how to set the project up, and what it costs.
+    const note = r.notes?.find((n) => n.message.includes('_worker.js'))?.message;
+    expect(note).toContain('asks for the password on Cloudflare Pages, and nowhere else');
+    expect(note).toContain('Fail closed');
+    expect(note).toContain('100,000 requests a day');
   });
 
   it('stops, delivering nothing, when its server still sends a page without the password, even with no browser to open it', async () => {
