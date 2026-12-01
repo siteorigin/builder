@@ -736,23 +736,23 @@ const ASK_NO_IMAGE_VISION =
 
 /**
  * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, or the compatible server
- * at a loopback address (which the local adapter checks before sending) or at another machine's. The address is only
+ * at a loopback address (which the local adapter checks before sending) or at another address. The address is only
  * where Builder sends it: a server there may pass the request on, so where the model runs is never claimed. A
- * collaborator's question in a live session goes to the host's Builder first, and from there to the host's AI.
+ * collaborator's question in a live session hears only that it went through the host to the host's AI: a guest is never
+ * told where the host's AI runs (shared/live/ai.ts), so it is never given the provider or the address to repeat.
  */
 export function askDestination(to: { provider: ProviderId; localServer?: string | null }, delegated = false): string {
-  const via = delegated ? "This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder, and from there " : '';
-  const settings = delegated ? "the host's Settings > AI assistant" : 'Settings > AI assistant';
-  const lead = `${via}Builder sends this request`;
   const current = ' This is where the current request goes: an earlier reply in the conversation may describe an earlier request sent elsewhere.';
-  if (to.provider !== 'local') return `${lead} to ${PROVIDER_LABELS[to.provider]}, a hosted AI provider, over the internet, as chosen in ${settings}: the model does not run on this computer.${current}`;
+  if (delegated)
+    return `This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder, which sends this request to the host's AI, as the host chose in their Settings > AI assistant. Which AI that is and where it runs is the host's to tell: never guess or name it. The host's project brief and to-do list are not sent with a guest's question.${current}`;
+  if (to.provider !== 'local') return `Builder sends this request to ${PROVIDER_LABELS[to.provider]}, a hosted AI provider, over the internet, as chosen in Settings > AI assistant: the model does not run on this computer.${current}`;
   const check = to.localServer ? checkLocalBaseURL(to.localServer, true) : null;
-  if (!check?.ok) return `${lead} to the compatible server chosen in ${settings}, and its address is not known here: say so rather than guess whether it is on this computer.${current}`;
+  if (!check?.ok) return `Builder sends this request to the compatible server chosen in Settings > AI assistant, and its address is not known here: say so rather than guess whether it is on this computer.${current}`;
   const host = new URL(check.url).host;
   const onward = ' Where the model runs depends on that server, which may pass the request on to another service.';
   return check.remote
-    ? `${lead} to the compatible server at ${host}, an address on another machine, as chosen in ${settings} (Allow a server on another machine is on), so it crosses the network to that machine.${onward}${current}`
-    : `${lead} to the compatible server at the loopback address ${host}, on the computer running SiteOrigin Builder${delegated ? " (the host's)" : ''}, as chosen in ${settings}.${onward}${current}`;
+    ? `Builder sends this request to the compatible server at ${host}, as chosen in Settings > AI assistant (Allow a server on another machine is on): not a loopback address, so usually another machine, reached over the network.${onward}${current}`
+    : `Builder sends this request to the compatible server at the loopback address ${host}, on the computer running SiteOrigin Builder, as chosen in Settings > AI assistant.${onward}${current}`;
 }
 
 /**
@@ -777,7 +777,7 @@ const EXPORTS_GUIDANCE =
 
 /** The same, in the fewest words, for a grammar-constrained local model's question. */
 const EXPORTS_SHORT =
-  "Exports (Publish your website, Export files) put nothing on a host until uploaded, or published with Publish to web. Website files, ready to upload (Node.js server for a full site) is the public website: no drafts, no library files only drafts use, no brief or to-do list. Editable project keeps drafts by default (draft-only library files in `siteorigin/draft-assets/`, left out of its build); Published content only leaves out drafts, unused library files and cropped images' originals, and photo locations. The brief and to-do list go with it only when Include the project brief (or to-do list) is ticked, with Published content only on or off. To keep draft pictures off the website, keep them as drafts and export Website files: never delete drafts for it.";
+  "Exports (Publish your website, Export files) put nothing on a host until uploaded, or published with Publish to web (though exporting again into a folder a server already serves updates it). Website files, ready to upload (Node.js server for a full site) is the public website: no drafts, no library files only drafts use, no brief or to-do list. Editable project keeps drafts by default (draft-only library files in `siteorigin/draft-assets/`, left out of its build); Published content only leaves out drafts, unused library files and cropped images' originals, and photo locations. The brief and to-do list go with it only when Include the project brief (or to-do list) is ticked, with Published content only on or off. To keep draft pictures off the website, keep them as drafts and export Website files: never delete drafts for it.";
 
 /**
  * The instructions for a read-only question, for every model: what it can read, and how to point at a field. A

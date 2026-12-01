@@ -405,8 +405,8 @@ describe('A question about the AI or exports hears where the request goes and wh
     ['a hosted Anthropic question', { provider: 'anthropic' } as To, native, /Builder sends this request to Anthropic, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/],
     ['a loopback local question', { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, native, /compatible server at the loopback address 127\.0\.0\.1:8080, on the computer running SiteOrigin Builder/],
     ['a constrained loopback local question', { provider: 'local', localServer: 'http://localhost:11434/v1' } as To, constrained, /compatible server at the loopback address localhost:11434, on the computer running SiteOrigin Builder/],
-    ['a remote compatible server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, native, /compatible server at 10\.0\.0\.5:8080, an address on another machine[^.]*crosses the network to that machine/],
-    ['a constrained remote server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, constrained, /compatible server at 10\.0\.0\.5:8080, an address on another machine[^.]*crosses the network to that machine/],
+    ['a remote compatible server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, native, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
+    ['a constrained remote server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, constrained, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
     ['a local question whose server is unknown', { provider: 'local' } as To, native, /compatible server chosen in Settings > AI assistant, and its address is not known here/]
   ] as const)('tells %s where the request goes, what it carries and what each export holds', async (_name, to, capabilities, where) => {
     const system = await systemFor(to, 'ask', capabilities);
@@ -437,20 +437,23 @@ describe('A question about the AI or exports hears where the request goes and wh
     expect(first.system).toContain('loopback address 127.0.0.1:8080');
     // The part kept for the provider's cache is rebuilt for the new server.
     const stable = second.system.slice(0, second.stableSystem);
-    expect(stable).toContain('compatible server at 10.0.0.5:8080, an address on another machine');
+    expect(stable).toContain('compatible server at 10.0.0.5:8080');
     expect(second.system).not.toContain('127.0.0.1:8080');
     // The earlier answer is replayed, so the model is told which destination is current.
     expect(second.items.some((i) => JSON.stringify(i).includes('Here is how it works.'))).toBe(true);
     expect(stable).toContain('This is where the current request goes');
   });
 
-  it('tells a live-session guest’s question that it went through the host, to the host’s AI', () => {
-    for (const to of [{ provider: 'openai' as const }, { provider: 'local' as const, localServer: 'http://127.0.0.1:8080/v1' }]) {
+  it('tells a live-session guest’s question that it went through the host, never where the host’s AI runs', () => {
+    for (const to of [{ provider: 'openai' as const }, { provider: 'local' as const, localServer: 'http://127.0.0.1:8080/v1' }, { provider: 'local' as const, localServer: 'http://10.0.0.5:8080/v1' }]) {
       const text = askDestination(to, true);
       expect(text).toMatch(/^This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder/);
-      expect(text).toContain("the host's Settings > AI assistant");
+      expect(text).toContain("the host's AI, as the host chose in their Settings > AI assistant");
+      expect(text).toContain("never guess or name it");
+      expect(text).toContain("The host's project brief and to-do list are not sent with a guest's question");
+      // A guest is never told where the host's AI runs (shared/live/ai.ts).
+      expect(text).not.toMatch(/OpenAI|127\.0\.0\.1|10\.0\.0\.5|loopback|hosted AI provider/);
     }
-    expect(askDestination({ provider: 'local', localServer: 'http://127.0.0.1:8080/v1' }, true)).toContain("on the computer running SiteOrigin Builder (the host's)");
     expect(askDestination({ provider: 'openai' })).not.toMatch(/guest|host's/);
   });
 
