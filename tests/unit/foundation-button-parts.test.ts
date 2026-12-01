@@ -90,7 +90,9 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
     const hidden = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: one, partId: 'action', scope: 'base', property: 'hidden', value: true } as EditOperation]).state;
     const overridesAfter = (componentId: string) => {
       const swapped = applyOperations(hidden, [{ type: 'instance.swapComponent', owner, nodeId: one, componentId, allowDrops: true } as EditOperation]).state;
-      return (swapped.pages.pg_one.nodes[one] as { overrides?: Record<string, unknown> }).overrides ?? {};
+      const node = swapped.pages.pg_one.nodes[one] as { definitionId: string; overrides?: Record<string, unknown> };
+      expect(node.definitionId).toBe(`foundation.${componentId}`);
+      return node.overrides ?? {};
     };
     const layout = overridesAfter('layout.split');
     expect(layout.primary).toBeUndefined();
