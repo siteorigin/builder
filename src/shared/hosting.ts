@@ -196,11 +196,21 @@ export interface HostingSite {
   url: string | null;
 }
 
-/** Whether a provider can be used here (the app has its adapter), whether a token is saved for it, and what it can take. */
+/** How a host was connected: an API token the author pasted, or a sign-in through the browser. */
+export type HostingConnectionMethod = 'token' | 'oauth';
+
+/** A connection's ID in the user's credential file, which a project's binding names: random, and nothing else. */
+export const HOSTING_CONNECTION_ID_RE = /^hc_[0-9a-f]{24}$/;
+
+/**
+ * Whether a provider can be used here (the app has its adapter), whether it is connected and how (its latest
+ * connection's way: null when it has none), and what it can take. Never a secret.
+ */
 export interface HostingConnection {
   provider: HostingProviderId;
   available: boolean;
   connected: boolean;
+  method: HostingConnectionMethod | null;
   capabilities: HostingCapabilities;
 }
 
@@ -259,12 +269,16 @@ export interface HostingTarget {
   siteId: string;
   siteName: string;
   mode: HostingPublishMode;
+  /** The connection to publish with, as the sites were listed with it: left out, the provider's latest. */
+  connectionId?: string;
 }
 
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
   id: string;
+  /** The connection it publishes with (HOSTING_CONNECTION_ID_RE): its ID alone, never a secret. */
+  connectionId: string;
   receipt: HostingReceipt | null;
 }
 
@@ -320,10 +334,11 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-/** `user`: who the token belongs to, as the provider names them, where its adapter says. */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
-export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
-export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
+/** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
+export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
+export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;

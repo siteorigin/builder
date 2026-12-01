@@ -62,7 +62,7 @@ import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type O
 import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
 import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult } from '@shared/git-publish';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
-import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
+import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
@@ -88,6 +88,7 @@ import {
   type HostingSetEnvResult,
   type HostingTargetKind,
   HOSTING_CANCELLED,
+  HOSTING_CONNECTION_ID_RE,
   HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
   hostingTokenOk,
@@ -279,6 +280,15 @@ interface SnapshotOptions {
    */
   host?: RedirectHost;
 }
+/** `provider`'s latest connection, the one the editor shows until it can choose between them (#2653). */
+const latestConnection = (provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnectionInfo | undefined => connections.filter((c) => c.provider === provider).at(-1);
+
+/**
+ * How long a sign-in's access token must still be good for when a publish starts its upload: the upload itself, the
+ * host's polling until the deployment is live, and the cleanup after it. One that would expire sooner is renewed first.
+ */
+export const HOSTING_UPLOAD_WINDOW_MS = 30 * 60_000;
+
 /** The drafts a review build is asked to show: each draft page's and draft entry's address, by its ID. */
 interface ReviewDraftRoutes {
   pages: ReadonlyMap<string, string>;
@@ -391,7 +401,7 @@ const CHECKS_END_MS = 10_000;
 /** The longest a host is given to say where a target is served (#2640). */
 const ADDRESS_MS = 20_000;
 /** Whether two bindings name the same target at the same host, published the same way. */
-const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
+const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.connectionId === b.connectionId && a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
 const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
 
@@ -8329,8 +8339,20 @@ export class Controller {
   /** How long a publish waits for the host to say whether the token still reaches the target (#2652): tests shorten it. */
   hostingTargetCheckMs = TARGET_CHECK_MS;
 
-  /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
-  hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
+  /**
+   * The connections to hosting providers, pasted tokens and sign-ins: the user's own file in the app's data folder,
+   * never a project. A sign-in is renewed through its provider's adapter.
+   */
+  hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE), {
+    renew: (provider, refreshToken, signal) => {
+      const adapter = this.hostingProviders[provider];
+      if (!adapter?.renew) return Promise.reject(new Error('This host’s sign-in cannot be renewed in this version.'));
+      return adapter.renew(refreshToken, signal);
+    }
+  });
+
+  /** How long signing out waits for the host to revoke a sign-in before saying it could not. */
+  hostingRevokeTimeoutMs = 5000;
 
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */
   private hostingRun: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
@@ -8376,8 +8398,10 @@ export class Controller {
     return { ok: false, code: 'failed', message: redactSecrets(`The host could not be reached: ${e instanceof Error ? e.message : String(e)}`, secrets) };
   }
 
-  private hostingConnection(provider: HostingProviderId, connected: readonly HostingProviderId[]): HostingConnection {
-    return { provider, available: !!this.hostingProviders[provider], connected: connected.includes(provider), capabilities: this.hostingCapabilities(provider) };
+  /** `provider` as the editor is told of it: whether, and how, its latest connection was made. Never a secret. */
+  private hostingConnection(provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnection {
+    const latest = latestConnection(provider, connections);
+    return { provider, available: !!this.hostingProviders[provider], connected: !!latest, method: latest?.method ?? null, capabilities: this.hostingCapabilities(provider) };
   }
 
   /**
@@ -8427,8 +8451,8 @@ export class Controller {
   /** Every hosting provider: whether the app can publish to it yet, and whether a token is saved for it. Never a token. */
   async hostingStatus(): Promise<HostingStatusResult> {
     try {
-      const connected = await this.hostingCredentials.connected();
-      return { ok: true, connections: HOSTING_PROVIDERS.map((p) => this.hostingConnection(p, connected)) };
+      const connections = await this.hostingCredentials.list();
+      return { ok: true, connections: HOSTING_PROVIDERS.map((p) => this.hostingConnection(p, connections)) };
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
@@ -8436,7 +8460,8 @@ export class Controller {
 
   /**
    * Connect `provider` with the API token the author gave: checked with the provider first, and kept only once it
-   * accepts it, in place of the one kept before. The only call a token is sent with, and none sends it back.
+   * accepts it, as a connection for the first account it reaches, which becomes the provider's latest (the same token
+   * again keeps its connection). The only call a token is sent with, and none sends it back.
    */
   hostingConnect(provider: unknown, token: unknown): Promise<HostingConnectResult> {
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
@@ -8451,41 +8476,84 @@ export class Controller {
         const accounts = this.shownAccounts(checked.accounts, [typed]);
         // A publish to this provider that began while the token was checked keeps the token it started with.
         if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
-        await this.hostingCredentials.set(provider, typed);
-        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.connected()), accounts, ...this.shownUser(checked.user, [typed]) };
+        // The connection is for the account the host names: who the token belongs to, or else the first account it reaches.
+        const user = this.shownUser(checked.user, [typed]);
+        const accountName = user.user ?? accounts[0]?.name;
+        if (!accountName) return { ok: false, code: 'invalid', message: 'That token reaches no account at the host, so it was not kept.' };
+        await this.hostingCredentials.connect(provider, accountName, { kind: 'token', token: typed });
+        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), accounts, ...user };
       } catch (e) {
         return this.hostingFailed(e, [typed]);
       }
     });
   }
 
-  /** Forget the token kept for `provider`. Each project keeps the site it publishes to, for when it is connected again. */
+  /**
+   * Forget `provider`'s latest connection. Each project keeps the site it publishes to, for when it is connected again.
+   * A sign-in is forgotten here first, then revoked at the host: one the host could not revoke, or did not in time, is
+   * still forgotten, and the result's `warning` says so.
+   */
   hostingDisconnect(provider: unknown): Promise<HostingConnectResult> {
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
       if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then disconnect.' };
+      let forgotten: HostingAuth | null = null;
       try {
-        await this.hostingCredentials.forget(provider);
-        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.connected()), accounts: [] };
+        const latest = latestConnection(provider, await this.hostingCredentials.list());
+        if (latest) forgotten = await this.hostingCredentials.forget(latest.id);
       } catch (e) {
         return { ok: false, code: 'failed', message: (e as Error).message };
       }
+      const revoked = !forgotten || forgotten.kind === 'token' || (await this.hostingRevoke(provider, forgotten));
+      let connections: HostingConnectionInfo[] = [];
+      try {
+        connections = await this.hostingCredentials.list();
+      } catch {
+        // Forgotten all the same: the connection is said as it would be read next.
+      }
+      return { ok: true, connection: this.hostingConnection(provider, connections), accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
     });
   }
 
-  /** The adapter and saved token for `provider`, or why there is none. */
-  private async hostingAccess(provider: unknown): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string } | HostingFailure> {
+  /** Ask `provider` to revoke the sign-in `auth`, waiting no longer than hostingRevokeTimeoutMs: whether it did. */
+  private async hostingRevoke(provider: HostingProviderId, auth: HostingAuth): Promise<boolean> {
+    const revoke = this.hostingProviders[provider]?.revoke;
+    if (!revoke) return false;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<false>((resolve) => {
+        timer = setTimeout(() => {
+          abort.abort();
+          resolve(false);
+        }, this.hostingRevokeTimeoutMs);
+      });
+      return await Promise.race([revoke.call(this.hostingProviders[provider], auth, abort.signal).then(() => true), timeout]);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * The adapter, and a token good for `minValidMs` more (renewed first when it would expire sooner), of the connection
+   * `connectionId` names at `provider`, or with none named, the provider's latest; or why there is none.
+   */
+  private async hostingAccess(provider: unknown, opts: { connectionId?: string; minValidMs?: number } = {}): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; connectionId: string; secrets: string[] } | HostingFailure> {
     if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
     const adapter = this.hostingProviders[provider];
     if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
-    let token: string | null;
     try {
-      token = await this.hostingCredentials.get(provider);
+      const connectionId = opts.connectionId ?? latestConnection(provider, await this.hostingCredentials.list())?.id;
+      if (!connectionId) return { ok: false, code: 'not-connected', message: 'Connect to the host first.' };
+      const access = await this.hostingCredentials.access(connectionId, { provider, ...(opts.minValidMs !== undefined ? { minValidMs: opts.minValidMs } : {}) });
+      if (!access.ok) return access.code === 'not-connected' && opts.connectionId ? { ok: false, code: 'not-connected', message: `The ${HOSTING_PROVIDER_LABELS[provider]} account this project publishes with is no longer connected. Connect it, then choose the site again.` } : access;
+      // Every saved secret, not only this token, is kept out of what the host's answers carry to the editor.
+      return { adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])] };
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    if (!token) return { ok: false, code: 'not-connected', message: 'Connect to the host first.' };
-    return { adapter, token };
   }
 
   /** The accounts the token saved for `provider` reaches, every one of them, and their sites. */
@@ -8494,10 +8562,10 @@ export class Controller {
     if ('ok' in access) return access;
     try {
       const listed = await access.adapter.listSites(access.token);
-      const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, [access.token])).filter((site): site is HostingSite => !!site);
-      return { ok: true, accounts: this.shownAccounts(listed?.accounts, [access.token]), sites, ...this.shownUser(listed?.user, [access.token]) };
+      const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
+      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets) };
     } catch (e) {
-      return this.hostingFailed(e, [access.token]);
+      return this.hostingFailed(e, access.secrets);
     }
   }
 
@@ -8518,11 +8586,11 @@ export class Controller {
     if (!isHostingTargetKind(k) || !HOSTING_PROVIDER_KINDS[p].includes(k)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
     if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${HOSTING_KIND_LABELS[k].toLowerCase()} at this host yet.` };
     try {
-      const site = this.shownSite(p, await access.adapter.createSite(access.token, siteName ? { accountId, name: siteName, kind: k } : { accountId, kind: k }), [access.token]);
+      const site = this.shownSite(p, await access.adapter.createSite(access.token, siteName ? { accountId, name: siteName, kind: k } : { accountId, kind: k }), access.secrets);
       if (!site || site.kind !== k) return { ok: false, code: 'failed', message: 'The host made the site, but its reply could not be read. Choose it from the host’s sites.' };
-      return { ok: true, site };
+      return { ok: true, connectionId: access.connectionId, site };
     } catch (e) {
-      return this.hostingFailed(e, [access.token]);
+      return this.hostingFailed(e, access.secrets);
     }
   }
 
@@ -8552,14 +8620,14 @@ export class Controller {
     if (!bound.ok) return bound;
     const binding = bound.binding;
     if (!s || !binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
-    const access = await this.hostingAccess(binding.provider);
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!access.adapter.readProductionUrl) return { ok: false, code: 'unavailable', message: 'The app cannot ask this host for the site’s address yet.' };
     let url: string | null;
     try {
-      url = await this.readHostAddress(access.adapter, access.token, binding, [access.token], signal);
+      url = await this.readHostAddress(access.adapter, access.token, binding, access.secrets, signal);
     } catch (e) {
-      return this.hostingFailed(e, [access.token]);
+      return this.hostingFailed(e, access.secrets);
     }
     // Answered for the target as it was asked: another project, or another site chosen meanwhile, is not given it.
     const now = await this.hostingBinding();
@@ -8591,10 +8659,11 @@ export class Controller {
   }
 
   /**
-   * Choose the site the open project publishes to, and how (null: none). The same site again, the same kind and way,
-   * keeps what is known of it, its name refreshed; another, or the same site for the other way of publishing, starts
-   * afresh, under a new binding, so a publish under way never records onto it and a full site never goes to a target
-   * the author chose for a static one.
+   * Choose the site the open project publishes to, how, and with which connection (null: none): the one the sites were
+   * listed with (`connectionId`), or with none named, the provider's latest. The same site again, the same kind, way and
+   * connection, keeps what is known of it, its name refreshed; another, the same site for the other way of publishing,
+   * or the same site with another account's connection, starts afresh, under a new binding, so a publish under way
+   * never records onto it and a full site never goes to a target the author chose for a static one.
    */
   async hostingSetBinding(target: unknown): Promise<HostingBindingResult> {
     const s = this.session;
@@ -8602,18 +8671,27 @@ export class Controller {
     if (blocked || !s) return blocked as HostingFailure;
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish or the variable being set to finish, then choose the site.' };
     const t = target as Partial<HostingBinding> | null;
-    if (t !== null && (!t || !isHostingProvider(t.provider) || !opaqueOk(t.accountId) || !opaqueOk(t.siteId) || !opaqueOk(t.siteName) || !isHostingTargetKind(t.kind) || !isHostingPublishMode(t.mode)))
+    if (t !== null && (!t || !isHostingProvider(t.provider) || !opaqueOk(t.accountId) || !opaqueOk(t.siteId) || !opaqueOk(t.siteName) || !isHostingTargetKind(t.kind) || !isHostingPublishMode(t.mode) || (t.connectionId !== undefined && (typeof t.connectionId !== 'string' || !HOSTING_CONNECTION_ID_RE.test(t.connectionId)))))
       return { ok: false, code: 'invalid', message: 'That is not a site the project can publish to.' };
     if (t && !HOSTING_PROVIDER_KINDS[t.provider!].includes(t.kind!)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
       return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the full site.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a full site only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
+    let connectionId: string | undefined;
     try {
       tokens = await this.hostingCredentials.values();
+      // The connection it publishes with: one of this provider's, as connected now.
+      if (t) {
+        const connections = (await this.hostingCredentials.list()).filter((c) => c.provider === t.provider);
+        // Left out only while the provider has one connection: with several, the one the sites were listed with is named.
+        if (t.connectionId === undefined && connections.length > 1) return { ok: false, code: 'invalid', message: 'Choose the site again from the host’s list.' };
+        connectionId = t.connectionId === undefined ? latestConnection(t.provider!, connections)?.id : connections.find((c) => c.id === t.connectionId)?.id;
+      }
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
+    if (t && !connectionId) return { ok: false, code: 'not-connected', message: t.connectionId === undefined ? 'Connect to the host first.' : 'That account is no longer connected to the host. Choose the site again from the host’s list.' };
     if (t && holdsSecretValue(`${t.accountId}\n${t.siteId}\n${t.siteName}`, tokens)) return { ok: false, code: 'invalid', message: 'The site’s name or ID holds an API token. Choose the site from the host’s list.' };
     const owner = this.deployOwner(s);
     let next: HostingBinding | null = null;
@@ -8624,10 +8702,10 @@ export class Controller {
       if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
       const old = await readDeployBinding(s.dir, owner).catch(() => null);
       if (t) {
-        const same = old && old.provider === t.provider && old.accountId === t.accountId && old.kind === t.kind && old.siteId === t.siteId && old.mode === t.mode;
+        const same = old && old.provider === t.provider && old.connectionId === connectionId && old.accountId === t.accountId && old.kind === t.kind && old.siteId === t.siteId && old.mode === t.mode;
         // A receipt edited by hand to name a token is not kept, nor sent.
         const receipt = same && old.receipt && holdsSecretValue(`${old.receipt.url}\n${old.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
-        next = same ? { ...old, siteName: t.siteName!, receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
+        next = same ? { ...old, siteName: t.siteName!, receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, connectionId: connectionId!, provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
       }
       await writeDeployBinding(s.dir, owner, next);
     }).catch(() => ((failed = true), false));
@@ -8695,7 +8773,14 @@ export class Controller {
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
       run.provider = binding.provider;
-      const access = await this.hostingAccess(binding.provider);
+      // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
+      try {
+        secretValues.push(...(await this.hostingCredentials.values()));
+      } catch (e) {
+        return fail('failed', (e as Error).message);
+      }
+      // Only with the connection the target was chosen with: another account's never publishes to it.
+      const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
       if ('ok' in access) return { ...access, warnings: [] };
       // The app builds a full site only once it has a builder for one (#2523, #2524).
       if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a full site is not available yet. Publish it as a static site, or export it to deploy by hand.');
@@ -8704,6 +8789,7 @@ export class Controller {
         return fail('unsupported-target', mode === 'full' ? `This host cannot take a full site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       secretValues.push(access.token);
+      let uploadedWith = access.token;
       const secrets = await this.publicationSecrets(s);
       if ('failed' in secrets) return fail('failed', secrets.failed.replace('so it was not prepared', 'so it was not published'));
       secretValues.push(...secrets.values);
@@ -8750,6 +8836,14 @@ export class Controller {
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
+          },
+          // A sign-in that would expire before the upload, the host's polling and the cleanup are done is renewed first.
+          uploadToken: async () => {
+            const fresh = await this.hostingAccess(bound.provider, { connectionId: bound.connectionId, minValidMs: HOSTING_UPLOAD_WINDOW_MS });
+            if ('ok' in fresh) return fresh;
+            if (!secretValues.includes(fresh.token)) secretValues.push(fresh.token);
+            uploadedWith = fresh.token;
+            return { ok: true, token: fresh.token };
           }
         });
         if (!d.ok) {
@@ -8774,7 +8868,8 @@ export class Controller {
         // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
         // closed meanwhile, keeps the address the deployment was confirmed at, kept above; one that cannot check a custom
         // domain gives its own address, as the deployment's may be that domain, not serving yet.
-        const address = await this.readHostAddress(access.adapter, access.token, bound, secretValues, run.closed.signal).catch((e: unknown) => {
+        // Asked with the token the upload went with: the one read before the build may have expired since.
+        const address = await this.readHostAddress(access.adapter, uploadedWith, bound, secretValues, run.closed.signal).catch((e: unknown) => {
           const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
           return own && !holdsSecretValue(own, secretValues) ? own : null;
         });
@@ -8871,7 +8966,7 @@ export class Controller {
     if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a full site only: this project publishes a static site there.' };
-    const access = await this.hostingAccess(binding.provider);
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
     if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
@@ -8985,7 +9080,7 @@ export class Controller {
         const fenced = await this.writeFence(at.s)(async () => {
           if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then set the variable.' });
           const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s)).catch(() => null);
-          if (!now || now.id !== at.binding.id || now.provider !== at.binding.provider || now.accountId !== at.binding.accountId || now.kind !== at.binding.kind || now.siteId !== at.binding.siteId || now.mode !== at.binding.mode)
+          if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || now.provider !== at.binding.provider || now.accountId !== at.binding.accountId || now.kind !== at.binding.kind || now.siteId !== at.binding.siteId || now.mode !== at.binding.mode)
             refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
         }).catch(() => false);
         if (refused) return refused;

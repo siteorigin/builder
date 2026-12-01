@@ -48,6 +48,8 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   const [made, setMade] = useState('');
   // Each list read's number: an answer to one asked before a later read, a disconnect or the panel going is dropped.
   const lists = useRef(0);
+  /** The connection the sites shown were listed or made with: the one a site chosen from them publishes with. */
+  const listedWith = useRef<string | undefined>(undefined);
   // Each action's number (connect, choose, make, disconnect): only the latest one's answer is said here.
   const acts = useRef(0);
   // A token Cloudflare accepted, before the dialog has read the connection again: connected from here on, so no
@@ -85,6 +87,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
         setProblem(said(r, 'The Pages projects could not be read.'));
         return;
       }
+      listedWith.current = r.connectionId;
       setAccounts(r.accounts);
       setSites(r.sites.filter((s) => s.kind === 'pages'));
     } catch {
@@ -188,7 +191,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     setProblem('');
     setMade('');
     try {
-      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static', ...(listedWith.current ? { connectionId: listedWith.current } : {}) });
       if (n === acts.current && workspace() === at && !r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be chosen.');
@@ -216,6 +219,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
         setProblem(said(r, 'The Pages project could not be made.'));
         return;
       }
+      listedWith.current = r.connectionId;
       setSites((all) => [...(all ?? []).filter((s) => !(s.accountId === r.site.accountId && s.id === r.site.id)), r.site]);
       setName('');
       setMade(r.site.name);

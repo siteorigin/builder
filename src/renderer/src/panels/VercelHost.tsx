@@ -38,6 +38,8 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const [name, setName] = useState<string | null>(null);
   // Each listing's number: an answer to one asked before a later one, or before disconnecting, is dropped.
   const reads = useRef(0);
+  /** The connection the sites shown were listed or made with: the one a site chosen from them publishes with. */
+  const listedWith = useRef<string | undefined>(undefined);
   const working = useRef(false);
   // False once this panel goes (another host chosen, the dialog closed, another project): nothing more is asked.
   const mounted = useRef(true);
@@ -57,7 +59,10 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
     const r = await api.project.hostingListSites('vercel').catch(() => null);
     if (n !== reads.current || !mounted.current) return;
     setLoading(false);
-    if (r?.ok) setListed({ accounts: r.accounts, sites: r.sites });
+    if (r?.ok) {
+      listedWith.current = r.connectionId;
+      setListed({ accounts: r.accounts, sites: r.sites });
+    }
     else setProblem({ at: 'list', message: r?.message || 'Your Vercel projects could not be listed.' });
   }, []);
 
@@ -137,7 +142,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
   const bind = async (site: HostingSite): Promise<string | null> => {
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
-    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static' });
+    const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static', ...(listedWith.current ? { connectionId: listedWith.current } : {}) });
     return r.ok ? null : r.message;
   };
 
@@ -156,6 +161,7 @@ export function VercelHost({ connection, binding, disabled, refresh, setTarget, 
     void run('create', async () => {
       const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site');
       if (!r.ok) return r.message;
+      listedWith.current = r.connectionId;
       if (mounted.current) {
         // Listed and picked whether or not it can be chosen, so choosing it again needs no second project. A listing
         // still on its way may have been read before it was made, so it is dropped.

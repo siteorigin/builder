@@ -290,7 +290,7 @@ const HOSTING_BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
+  window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
   window.__connected = ['netlify'];
   window.__teams = [{ id: 'acc-1', name: 'Test team' }];
   window.__sites = [{ id: 'site-1', name: 'test-studio', accountId: 'acc-1', kind: 'site', url: 'https://test-studio.netlify.app/' }, { id: 'site-2', name: 'other-site', accountId: 'acc-1', kind: 'site', url: 'https://other-site.netlify.app/' }];
@@ -344,7 +344,7 @@ const HOSTING_BRIDGE = `
     }
   };
   const base = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: true, domains: false } } } })) })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), method: window.__connected.includes(provider) ? 'token' : null, capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false, domains: false } } : { site: { modes: ['static', 'full'], env: true, domains: false } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
     : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })

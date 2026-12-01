@@ -59,7 +59,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
-const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
+const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
@@ -166,9 +166,9 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingStatus()).toEqual({
       ok: true,
       connections: [
-        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } },
-        { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
-        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } }
+        { provider: 'vercel', available: false, connected: false, method: null, capabilities: { targets: {} } },
+        { provider: 'netlify', available: true, connected: false, method: null, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
+        { provider: 'cloudflare', available: false, connected: false, method: null, capabilities: { targets: {} } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.
@@ -179,17 +179,21 @@ describe('connecting to a hosting provider', () => {
 
     const connected = await c.hostingConnect('netlify', ` ${TOKEN} `);
     const netlifyCaps = { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } };
-    expect(connected).toEqual({ ok: true, connection: { provider: 'netlify', available: true, connected: true, capabilities: netlifyCaps }, accounts: [{ id: 'team_books', name: 'Bookshop team' }] });
+    expect(connected).toEqual({ ok: true, connection: { provider: 'netlify', available: true, connected: true, method: 'token', capabilities: netlifyCaps }, accounts: [{ id: 'team_books', name: 'Bookshop team' }] });
+    // Kept as a connection for the account the host names.
+    const [connection] = await c.hostingCredentials.list();
+    expect(await c.hostingCredentials.list()).toEqual([{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), provider: 'netlify', accountName: 'Bookshop team', method: 'token' }]);
     expect(host.verified).toEqual([TOKEN]);
     // A token the provider refuses is said without itself, and the one kept stays.
     const wrong = `${TOKEN}-wrong`;
     const refused = await c.hostingConnect('netlify', wrong);
     expect(refused).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(JSON.stringify(refused)).not.toContain(wrong);
-    expect(await c.hostingCredentials.get('netlify')).toBe(TOKEN);
+    expect(await c.hostingCredentials.list()).toEqual([connection]);
+    expect(await c.hostingCredentials.access(connection!.id)).toMatchObject({ ok: true, token: TOKEN });
 
     const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
-    expect(made).toEqual({ ok: true, site: { id: 'site-1', name: 'bookshop', accountId: 'team_books', kind: 'site', url: 'https://bookshop.netlify.app/' } });
+    expect(made).toEqual({ ok: true, connectionId: connection!.id, site: { id: 'site-1', name: 'bookshop', accountId: 'team_books', kind: 'site', url: 'https://bookshop.netlify.app/' } });
     // A kind of target the provider has none of.
     expect(await c.hostingCreateSite('netlify', 'team_books', 'bookshop-worker', 'worker')).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingCreateSite('netlify', 'team_books', 'two\nlines')).toMatchObject({ ok: false, code: 'invalid' });
@@ -198,15 +202,15 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingCreateSite('netlify', 'team_books', undefined)).toMatchObject({ ok: true, site: { id: 'site-2', name: 'quiet-river-2' } });
     expect(await c.hostingCreateSite('netlify', 'team_books', '  ')).toMatchObject({ ok: true, site: { id: 'site-3', name: 'quiet-river-3' } });
     const listed = await c.hostingListSites('netlify');
-    expect(listed).toMatchObject({ ok: true, accounts: [{ id: 'team_books' }, { id: 'team_empty' }], sites: [{ id: 'site-1', name: 'bookshop' }, { id: 'site-2' }, { id: 'site-3' }] });
+    expect(listed).toMatchObject({ ok: true, connectionId: connection!.id, accounts: [{ id: 'team_books' }, { id: 'team_empty' }], sites: [{ id: 'site-1', name: 'bookshop' }, { id: 'site-2' }, { id: 'site-3' }] });
 
     // The token is in the user's own file alone: never the project, never what the window was sent.
     expect(holds(dir, TOKEN)).toEqual([]);
     expect(holds(env.userData, TOKEN)).toEqual([HOSTING_CREDENTIALS_FILE]);
     expect(JSON.stringify(sent)).not.toContain(TOKEN);
 
-    expect(await c.hostingDisconnect('netlify')).toEqual({ ok: true, connection: { provider: 'netlify', available: true, connected: false, capabilities: netlifyCaps }, accounts: [] });
-    expect(await c.hostingCredentials.get('netlify')).toBeNull();
+    expect(await c.hostingDisconnect('netlify')).toEqual({ ok: true, connection: { provider: 'netlify', available: true, connected: false, method: null, capabilities: netlifyCaps }, accounts: [] });
+    expect(await c.hostingCredentials.list()).toEqual([]);
     expect(holds(env.userData, TOKEN)).toEqual([]);
   });
 
@@ -235,12 +239,12 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     // The app builds a full site with the host's own adapter (#2524): Vercel takes it and its variables (#2527).
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, method: null, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, method: null, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }]) });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, method: null, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
   });
 
   it('has Netlify’s own adapter, which takes a full site and its variables when the app can build one', async () => {
@@ -254,6 +258,149 @@ describe('connecting to a hosting provider', () => {
     expect(await netlify()).toEqual({ targets: { site: { modes: ['static'], env: false, domains: false } } });
     c.hostingServerBuilder = fixtureServerBuilder();
     expect(await netlify()).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+  });
+});
+
+describe('connections and sign-ins (#2629)', () => {
+  const OTHER = 'nfp_0Zy9Xw8Vu7Ts6Rq5Po4Nm3Lk2Ji';
+  const OAUTH = 'nfo_3Ab5Cd7Ef9Gh1Ij3Kl5Mn7Op9Qr';
+
+  it('tells the editor whether a host is connected and how, never a secret, and signs out here even when the host cannot revoke the sign-in', async () => {
+    const { c, host, sent } = await site();
+    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
+    const status = await c.hostingStatus();
+    expect(status.ok && status.connections.find((x) => x.provider === 'netlify')).toEqual({ provider: 'netlify', available: true, connected: true, method: 'oauth', capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } });
+    const revoked: unknown[] = [];
+    // A host that refuses to revoke: forgotten here all the same, and said.
+    host.adapter.revoke = async (auth) => {
+      revoked.push(auth);
+      throw new HostingError('failed', `Netlify could not revoke ${OAUTH}.`);
+    };
+    const failed = await c.hostingDisconnect('netlify');
+    expect(failed).toMatchObject({ ok: true, connection: { provider: 'netlify', connected: false, method: null }, accounts: [], warning: expect.stringMatching(/could not confirm the sign-in was revoked/) });
+    expect(JSON.stringify(failed)).not.toContain(OAUTH);
+    expect(revoked).toEqual([{ kind: 'netlify-oauth', accessToken: OAUTH }]);
+    expect(await c.hostingCredentials.list()).toEqual([]);
+    expect(holds(env.userData, OAUTH)).toEqual([]);
+
+    // A host that never answers: forgotten, and said, once the wait is over.
+    c.hostingRevokeTimeoutMs = 20;
+    let aborted = false;
+    host.adapter.revoke = (_auth, signal) =>
+      new Promise(() => {
+        signal.addEventListener('abort', () => (aborted = true));
+      });
+    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
+    expect(await c.hostingDisconnect('netlify')).toMatchObject({ ok: true, connection: { connected: false }, warning: expect.any(String) });
+    expect(aborted).toBe(true);
+    expect(await c.hostingCredentials.list()).toEqual([]);
+
+    // A host that revokes it: nothing to say.
+    host.adapter.revoke = async () => undefined;
+    await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: OAUTH });
+    const clean = await c.hostingDisconnect('netlify');
+    expect(clean).toMatchObject({ ok: true, connection: { connected: false } });
+    expect(clean).not.toHaveProperty('warning');
+
+    // A pasted token is forgotten here alone: the host is never asked to revoke it.
+    host.adapter.revoke = async () => {
+      throw new Error('never asked');
+    };
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true, connection: { method: 'token' } });
+    const pasted = await c.hostingDisconnect('netlify');
+    expect(pasted).toMatchObject({ ok: true, connection: { connected: false } });
+    expect(pasted).not.toHaveProperty('warning');
+    expect(JSON.stringify(sent)).not.toMatch(/nfo_|nfp_/);
+  });
+
+  it('publishes with the connection the target was chosen with, whichever account was connected since, and asks for it again once it is gone', async () => {
+    const { c, dir, host } = await bound();
+    const [own] = await c.hostingCredentials.list();
+    const set = await c.hostingBinding();
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    expect(set.binding.connectionId).toBe(own!.id);
+    // A client's account at the same host, connected since: the provider's latest, which the project does not publish with.
+    const client = await c.hostingCredentials.connect('netlify', 'Client Co', { kind: 'token', token: OTHER });
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    expect(host.deploys.map((d) => d.token)).toEqual([TOKEN]);
+    // The same site chosen with the client's connection is a new target; named by the listing's connection, it keeps it.
+    const listed = await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), connectionId: own!.id });
+    expect(listed).toMatchObject({ ok: true, binding: { id: set.binding.id, connectionId: own!.id } });
+    // With two connections at the host, which one is named: the one the sites were listed with.
+    expect(await c.hostingSetBinding(netlifySite('site-1', 'bookshop'))).toMatchObject({ ok: false, code: 'invalid' });
+    const theirs = await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), connectionId: client.id });
+    expect(theirs).toMatchObject({ ok: true, binding: { connectionId: client.id, receipt: null } });
+    expect((theirs as { binding: { id: string } }).binding.id).not.toBe(set.binding.id);
+    expect(await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), connectionId: 'hc_000000000000000000000000' })).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), connectionId: TOKEN })).toMatchObject({ ok: false, code: 'invalid' });
+    const back = await c.hostingSetBinding({ ...netlifySite('site-1', 'bookshop'), connectionId: own!.id });
+    if (!back.ok || !back.binding) throw new Error('not bound');
+    // The project's connection removed: its target is kept, and publishing asks for the connection, sending nothing.
+    expect(await c.hostingCredentials.forget(own!.id)).toEqual({ kind: 'token', token: TOKEN });
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: back.binding });
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'not-connected', message: expect.stringMatching(/no longer connected. Connect it, then choose the site again/) });
+    expect(host.deploys).toHaveLength(1);
+    // The binding names the connection by its ID alone.
+    expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toMatch(/nfp_/);
+  });
+
+  it('renews a sign-in that would expire during the upload once the website is built, and uploads with the renewed token only once it is kept', async () => {
+    const { c, dir } = await site();
+    const cf = fakeHost({ provider: 'cloudflare' });
+    expect(await c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: false, code: 'unavailable' });
+    c.hostingProviders = { cloudflare: cf.adapter };
+    expect(await c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    const pages = await c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', 'pages');
+    if (!pages.ok) throw new Error(pages.message);
+    // Signed in through the browser since: its access token is good for 25 minutes more, enough to start, too
+    // little for the upload, the host's polling and the cleanup.
+    const OLD_ACCESS = 'cfat_old_0a1b2c3d4e5f6a7b8c9d';
+    const OLD_REFRESH = 'cfrt_old_9f8e7d6c5b4a39281706';
+    const ROTATED = 'cfrt_rotated_1q2w3e4r5t6y7u8i';
+    const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const renewals: string[] = [];
+    cf.adapter.renew = async (refreshToken) => {
+      renewals.push(refreshToken);
+      // Asked only once the website is built.
+      expect(env.builds).toBe(1);
+      return { accessToken: TOKEN, refreshToken: ROTATED, expiresAt: Date.now() + 60 * 60_000 };
+    };
+    const set = await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: signedIn.id });
+    expect(set).toMatchObject({ ok: true, binding: { connectionId: signedIn.id } });
+    // As the upload starts, the rotated refresh token is already kept.
+    const atUpload: string[] = [];
+    cf.duringUpload = async () => {
+      atUpload.push(readFileSync(join(env.userData, HOSTING_CREDENTIALS_FILE), 'utf8'));
+    };
+    const r = await publish(c, 'renewed');
+    expect(r).toMatchObject({ ok: true });
+    expect(renewals).toEqual([OLD_REFRESH]);
+    expect(cf.deploys.map((d) => d.token)).toEqual([TOKEN]);
+    expect(atUpload).toHaveLength(1);
+    expect(atUpload[0]).toContain(ROTATED);
+    expect(atUpload[0]).not.toContain(OLD_REFRESH);
+    expect(holds(dir, ROTATED)).toEqual([]);
+    expect(JSON.stringify(r)).not.toMatch(/cfat_|cfrt_/);
+
+    // A sign-in the host refuses to renew is removed, and the author is asked to sign in again: nothing is uploaded.
+    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: again.id });
+    cf.adapter.renew = async () => {
+      throw new HostingRenewalRefused('invalid_grant');
+    };
+    expect(await publish(c, 'refused')).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Cloudflare again/) });
+    expect(cf.deploys).toHaveLength(1);
+    expect((await c.hostingCredentials.list()).map((x) => x.id)).not.toContain(again.id);
+
+    // The target changed while the sign-in was renewed: the last check comes after the renewal, so nothing is sent.
+    const third = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: third.id });
+    cf.adapter.renew = async () => {
+      await writeDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, { id: `hb_${'1'.repeat(24)}`, connectionId: third.id, provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: 'elsewhere', siteName: 'elsewhere', mode: 'static', receipt: null });
+      return { accessToken: TOKEN, refreshToken: 'cfrt_third_5t6y7u8i9o0p1a2s3d', expiresAt: Date.now() + 60 * 60_000 };
+    };
+    expect(await publish(c, 'moved')).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(cf.deploys).toHaveLength(1);
   });
 });
 
@@ -858,9 +1005,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
       const c = new Controller(() => null);
       controllers.push(c);
       expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, capabilities: CF_FULL_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, method: null, capabilities: CF_FULL_CAPABILITIES }]) });
       c.hostingServerBuilder = null;
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, capabilities: CF_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, method: null, capabilities: CF_CAPABILITIES }]) });
       expect(requests).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
@@ -877,13 +1024,13 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     controllers.push(fresh);
     c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
     try {
-      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, capabilities: CF_FULL_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, method: 'token', capabilities: CF_FULL_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
       const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'pages');
-      expect(made).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
-      expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });
+      expect(made).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
+      expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });
       // A Worker, for a full site, is made beside it under the same name: its own kind of target.
       cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'worker', url: null } });
+      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'worker', url: null } });
       // Listed apart from the project of the same name: each is its own kind of target.
       expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, sites: [{ id: 'bookshop', kind: 'pages' }, { id: 'bookshop', kind: 'worker' }] });
       const set = await c.hostingSetBinding({ provider: 'cloudflare', accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop', siteName: 'bookshop', mode: 'static' });
@@ -1288,6 +1435,9 @@ describe('publishing a full site (#2522, #2524)', () => {
     // A kind of target that cannot take the way of publishing is never chosen: a Cloudflare Pages project for a full site.
     expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'pages', siteId: 'pg-1', siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('takes a static site only') });
     expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'site', siteId: 'pg-1', siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: false, code: 'invalid' });
+    // Nor one at a host with no connection to publish with.
+    expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'worker', siteId: 'w-1', siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: false, code: 'not-connected' });
+    await node.c.hostingCredentials.connect('cloudflare', 'Bookshop Ltd', { kind: 'token', token: TOKEN });
     expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'worker', siteId: 'w-1', siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: true, binding: { kind: 'worker', mode: 'full' } });
     expect(env.builds).toBe(0);
   });

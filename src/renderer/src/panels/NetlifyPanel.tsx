@@ -88,6 +88,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
 
   // Each read's number: an answer to one asked before a later read, or before disconnecting, is dropped.
   const reads = useRef(0);
+  /** The connection the sites shown were listed or made with: the one a site chosen from them publishes with. */
+  const listedWith = useRef<string | undefined>(undefined);
   const forget = () => {
     reads.current++;
     made.current = [];
@@ -109,6 +111,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
+      listedWith.current = r.connectionId;
       setUser(r.user ?? '');
       setTeams(r.accounts);
       const listed = r.sites.filter((s) => s.kind === 'site');
@@ -233,6 +236,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
         if (r.code !== 'invalid') void loadRef.current();
         return;
       }
+      listedWith.current = r.connectionId;
       made.current = [r.site, ...made.current];
       setSites((now) => [r.site, ...(now ?? []).filter((s) => s.id !== r.site.id)]);
       // Read again: a list on its way was asked for before the site was there, or none was read at all.
@@ -254,7 +258,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static' });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static', ...(listedWith.current ? { connectionId: listedWith.current } : {}) });
       if (!mounted.current) return;
       if (!r.ok) setUseProblem(r.message);
       else setNote(`This project now publishes to ${picked.name}.`);

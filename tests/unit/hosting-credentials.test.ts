@@ -1,17 +1,42 @@
 /**
- * The hosting providers' API tokens and a project's deployment target (#2492): tokens in the user's own 0600 file,
- * one per provider, read, replaced and forgotten without losing another's, and listed for the leak checks; the
- * target in `.siteorigin/deploy.json`, holding no token, and read as none in a copy of the folder made elsewhere.
+ * The hosting providers' connections and a project's deployment target (#2492, #2629): connections in the user's own
+ * 0600 file, several per provider, each with its account's name and how it was made (a pasted token, a Netlify or a
+ * Cloudflare sign-in), read, replaced and forgotten without losing another's, and every secret listed for the leak
+ * checks; a Cloudflare sign-in renewed one renewal at a time, its rotated refresh token kept on disk before the new
+ * access token is handed out, removed once when the host refuses it and kept when it could not answer. The target is
+ * in `.siteorigin/deploy.json`, holding no token, and read as none in a copy of the folder made elsewhere.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE } from '../../src/main/hosting/credentials';
-import { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } from '../../src/main/hosting/binding';
-import { isPrivateFileName } from '../../src/main/project/private-files';
-import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostingBinding } from '@shared/hosting';
+
+/** Writes of the credential file can be held, or made to fail, before the file is replaced. */
+const writes = vi.hoisted(() => ({ hold: null as null | Promise<void>, fail: 0, count: 0 }));
+vi.mock('../../src/main/project/fsutil', async (original) => {
+  const real = await original<typeof import('../../src/main/project/fsutil')>();
+  return {
+    ...real,
+    atomicWrite: async (path: string, data: string | Buffer, opts?: Parameters<typeof real.atomicWrite>[2]) => {
+      if (path.endsWith('hosting-credentials.json')) {
+        writes.count++;
+        await writes.hold;
+        if (writes.fail > 0) {
+          writes.fail--;
+          throw new Error('ENOSPC: no space left on device');
+        }
+      }
+      return real.atomicWrite(path, data, opts);
+    }
+  };
+});
+
+const { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
+const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
+const { isPrivateFileName } = await import('../../src/main/project/private-files');
+const { snapshotPlace } = await import('../../src/main/project/snapshot-inventory');
+type HostingRenewal = import('../../src/main/hosting/credentials').HostingRenewal;
 
 const VERCEL = 'vcl_4f9a2c7e1b3d5f6a8c0e2b4d';
 const NETLIFY = 'nfp_8B2d6F0h4J8l2N6p0R4t8V2x6Z0';
@@ -25,44 +50,388 @@ const temp = (name: string) => {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 describe('the hosting credential store', () => {
-  it('keeps one token per provider in a 0600 file, read, replaced and forgotten without touching another', async () => {
+  const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
+  const HOUR = 3600_000;
+  const CF_ACCESS = 'cfat_0a1b2c3d4e5f6a7b8c9d0e1f';
+  const CF_REFRESH = 'cfrt_9f8e7d6c5b4a39281706f5e4';
+  const NETLIFY_OAUTH = 'nfo_5s7u9w1y3a5c7e9g1i3k5m7o';
+  const cloudflare = (expiresAt: number) => ({ kind: 'cloudflare-oauth' as const, accessToken: CF_ACCESS, refreshToken: CF_REFRESH, expiresAt });
+  afterEach(() => {
+    writes.hold = null;
+    writes.fail = 0;
+    writes.count = 0;
+  });
+
+  /** A store on a new file, with the time at `clock.now` and renewals answered by `renew`. */
+  const storeWith = (renew?: (refreshToken: string) => Promise<HostingRenewal>, extra: { renewTimeoutMs?: number } = {}) => {
     const file = join(temp('userdata'), HOSTING_CREDENTIALS_FILE);
-    const store = createHostingCredentialStore(() => file);
-    expect(await store.connected()).toEqual([]);
-    expect(await store.get('vercel')).toBeNull();
+    const clock = { now: T0 };
+    const asked: string[] = [];
+    const make = () =>
+      createHostingCredentialStore(() => file, {
+        now: () => clock.now,
+        ...extra,
+        ...(renew
+          ? {
+              renew: (provider, refreshToken) => {
+                expect(provider).toBe('cloudflare');
+                asked.push(refreshToken);
+                return renew(refreshToken);
+              }
+            }
+          : {})
+      });
+    return { file, clock, asked, store: make(), again: make };
+  };
+
+  it('keeps several connections per provider in a 0600 file, each with its account and how it was made, and never a secret in what it lists', async () => {
+    const { file, store, again } = storeWith();
+    expect(await store.list()).toEqual([]);
     // Two at once: neither is lost.
-    await Promise.all([store.set('vercel', `  ${VERCEL}\n`), store.set('netlify', NETLIFY)]);
+    const [own, client] = await Promise.all([store.connect('netlify', 'Greg’s team', { kind: 'token', token: NETLIFY }), store.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH })]);
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR));
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect((await store.connected()).sort()).toEqual(['netlify', 'vercel']);
-    expect(await store.get('vercel')).toBe(VERCEL);
-    // Another store on the same file reads what was kept.
-    const again = createHostingCredentialStore(() => file);
-    expect(await again.get('netlify')).toBe(NETLIFY);
-    expect((await again.values()).sort()).toEqual([NETLIFY, VERCEL].sort());
-    await again.set('vercel', `${VERCEL}-renewed`);
-    expect(await store.get('vercel')).toBe(`${VERCEL}-renewed`);
-    await store.forget('vercel');
-    expect(await store.get('vercel')).toBeNull();
-    expect(await store.values()).toEqual([NETLIFY]);
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ netlify: { token: NETLIFY } });
+    for (const c of [own, client, cf]) expect(c.id).toMatch(/^hc_[0-9a-f]{24}$/);
+    expect(new Set([own.id, client.id, cf.id]).size).toBe(3);
+    expect(await store.list()).toEqual([
+      { id: own.id, provider: 'netlify', accountName: 'Greg’s team', method: 'token' },
+      { id: client.id, provider: 'netlify', accountName: 'Client Co', method: 'oauth' },
+      { id: cf.id, provider: 'cloudflare', accountName: 'Studio', method: 'oauth' }
+    ]);
+    expect(JSON.stringify(await store.list())).not.toMatch(/nfp_|nfo_|cfat_|cfrt_/);
+    // Another store on the same file reads what was kept, and hands out each connection's own token.
+    const other = again();
+    expect(await other.access(own.id)).toEqual({ ok: true, token: NETLIFY, expiresAt: Infinity });
+    expect(await other.access(client.id, { provider: 'netlify' })).toMatchObject({ ok: true, token: NETLIFY_OAUTH });
+    expect(await other.access(cf.id)).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR });
+    // Never another provider's, nor one that is no connection.
+    expect(await other.access(cf.id, { provider: 'netlify' })).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(await other.access('hc_000000000000000000000000')).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(await other.access('../etc')).toMatchObject({ ok: false, code: 'not-connected' });
+    // The same token again keeps its connection, renamed, as the provider's latest.
+    const renamed = await other.connect('netlify', 'Greg Priday', { kind: 'token', token: NETLIFY });
+    expect(renamed.id).toBe(own.id);
+    expect((await store.list()).map((c) => c.accountName)).toEqual(['Client Co', 'Studio', 'Greg Priday']);
+    // Forgetting one leaves the others; it says what it held, so a sign-in can be revoked.
+    expect(await store.forget(client.id)).toEqual({ kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH });
+    expect(await store.forget(client.id)).toBeNull();
+    expect((await store.list()).map((c) => c.id)).toEqual([cf.id, own.id]);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      connections: [
+        { id: cf.id, provider: 'cloudflare', accountName: 'Studio', auth: cloudflare(T0 + HOUR) },
+        { id: own.id, provider: 'netlify', accountName: 'Greg Priday', auth: { kind: 'token', token: NETLIFY } }
+      ]
+    });
   });
 
-  it('refuses what is no token, or no provider, leaving the saved token as it was', async () => {
-    const file = join(temp('userdata'), HOSTING_CREDENTIALS_FILE);
-    const store = createHostingCredentialStore(() => file);
-    await store.set('cloudflare', VERCEL);
-    for (const bad of ['short', 'has a space in it 1234567', `${VERCEL}\nsecond-line`, 'x'.repeat(5000), 42 as unknown as string]) await expect(store.set('cloudflare', bad)).rejects.toThrow(/not an API token/);
-    await expect(store.set('heroku' as never, VERCEL)).rejects.toThrow(/not a hosting provider/);
-    expect(await store.get('cloudflare')).toBe(VERCEL);
+  it('lists every secret each connection holds for the leak checks', async () => {
+    const { store } = storeWith();
+    await store.connect('vercel', 'Greg', { kind: 'token', token: VERCEL });
+    await store.connect('netlify', 'Client Co', { kind: 'netlify-oauth', accessToken: NETLIFY_OAUTH });
+    await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR));
+    expect((await store.values()).sort()).toEqual([VERCEL, NETLIFY_OAUTH, CF_ACCESS, CF_REFRESH].sort());
   });
 
-  it('stops at a damaged file instead of writing over every token', async () => {
+  it('refuses what is no token, no provider, no account, or a sign-in of another provider’s kind, leaving the saved ones as they were', async () => {
+    const { store } = storeWith();
+    const kept = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL });
+    for (const bad of ['short', 'has a space in it 1234567', `${VERCEL}\nsecond-line`, 'x'.repeat(5000), 42 as unknown as string]) await expect(store.connect('cloudflare', 'Studio', { kind: 'token', token: bad })).rejects.toThrow(/not an API token/);
+    await expect(store.connect('netlify', 'Studio', cloudflare(T0 + HOUR))).rejects.toThrow(/not an API token/);
+    await expect(store.connect('cloudflare', 'Studio', { ...cloudflare(T0 + HOUR), expiresAt: -1 })).rejects.toThrow(/not an API token/);
+    await expect(store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL, extra: NETLIFY } as never)).rejects.toThrow(/not an API token/);
+    await expect(store.connect('heroku' as never, 'Studio', { kind: 'token', token: VERCEL })).rejects.toThrow(/not a hosting provider/);
+    await expect(store.connect('cloudflare', '', { kind: 'token', token: VERCEL })).rejects.toThrow(/no account/);
+    await expect(store.connect('cloudflare', 'two\nlines', { kind: 'token', token: VERCEL })).rejects.toThrow(/no account/);
+    expect(await store.list()).toEqual([kept]);
+    expect(await store.values()).toEqual([VERCEL]);
+  });
+
+  it('stops at a damaged file, or one of the old shape, instead of writing over every connection', async () => {
+    const { file, store } = storeWith();
+    const entry = { id: 'hc_0123456789abcdef01234567', provider: 'vercel', accountName: 'Greg', auth: { kind: 'token', token: VERCEL } };
+    for (const bad of [
+      { vercel: { token: VERCEL } },
+      { connections: [{ ...entry, provider: 'heroku' }] },
+      { connections: [entry, { ...entry, accountName: 'Again' }] },
+      { connections: [{ ...entry, auth: { ...entry.auth, hidden: NETLIFY } }] },
+      { connections: [{ ...entry, auth: { kind: 'netlify-oauth', accessToken: NETLIFY } }] },
+      { connections: [{ ...entry, provider: 'cloudflare', auth: { kind: 'cloudflare-oauth', accessToken: NETLIFY, refreshToken: VERCEL } }] },
+      { connections: [entry], extra: NETLIFY }
+    ]) {
+      writeFileSync(file, JSON.stringify(bad));
+      await expect(store.values(), JSON.stringify(bad)).rejects.toThrow(/damaged/);
+      await expect(store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY })).rejects.toThrow(/damaged/);
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(bad);
+    }
+  });
+
+  it('renews a sign-in that would expire, once for everyone who needs it at the same moment, and keeps the rotated refresh token on disk before anyone uses the new access token', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { file, clock, asked, store, again } = storeWith(() => new Promise((resolve) => (answer = resolve)));
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 + 30_000));
+    // Good for 30 seconds more: too little for anyone.
+    const first = store.access(cf.id, { provider: 'cloudflare' });
+    const second = store.access(cf.id, { provider: 'cloudflare', minValidMs: 20 * 60_000 });
+    const third = store.access(cf.id);
+    await vi.waitFor(() => expect(asked).toEqual([CF_REFRESH]));
+    // The write of what the renewal brings is held: nobody is handed the new access token until it is on disk.
+    let release!: () => void;
+    writes.hold = new Promise((r) => (release = r));
+    const settled = vi.fn();
+    void Promise.all([first, second]).then(settled);
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await vi.waitFor(() => expect(writes.count).toBe(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).not.toHaveBeenCalled();
+    // A crash here loses nothing the host has not already been asked with: the file still holds the old pair.
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(CF_REFRESH);
+    release();
+    const fresh = { ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR };
+    expect(await first).toEqual(fresh);
+    expect(await second).toEqual(fresh);
+    // The rotated pair is what a restarted app reads.
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(await third).toEqual(fresh);
+    // Another store on the file, as a restarted app, uses the renewed token without asking again.
+    clock.now = T0 + 10 * 60_000;
+    expect(await again().access(cf.id)).toEqual(fresh);
+    expect(asked).toEqual([CF_REFRESH]);
+    expect((await store.values()).sort()).toEqual(['cfat_renewed_1a2b3c4d5e6f7a8b', 'cfrt_rotated_9z8y7x6w5v4u3t2s'].sort());
+  });
+
+  it('keeps a rotated refresh token that could not be written, never hands out its access token unsaved, and writes it before the host is asked again', async () => {
+    const rotated = { accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR };
+    const { file, asked, store, again } = storeWith(async (refreshToken) => {
+      if (refreshToken !== CF_REFRESH || asked.length > 1) throw new HostingRenewalRefused('invalid_grant');
+      return rotated;
+    });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    writes.fail = 1;
+    const failed = await store.access(cf.id);
+    expect(failed).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not be saved/) });
+    expect(JSON.stringify(failed)).not.toContain(rotated.accessToken);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(CF_REFRESH);
+    // Held in memory meanwhile, and searched for as every other secret is.
+    expect(await store.values()).toEqual(expect.arrayContaining([rotated.accessToken, rotated.refreshToken, CF_ACCESS, CF_REFRESH]));
+    // A restarted app before it was written has only the old refresh token: the host refuses it, once, and the
+    // connection is removed for the author to sign in again.
+    const restarted = again();
+    expect(await restarted.access(cf.id)).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Cloudflare again/) });
+    expect(asked).toEqual([CF_REFRESH, CF_REFRESH]);
+    expect(await restarted.access(cf.id)).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('writes a rotated refresh token it could not write before, without asking the host again', async () => {
+    const rotated = { accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR };
+    const { file, asked, store, again } = storeWith(async () => rotated);
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    writes.fail = 1;
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: rotated.accessToken, expiresAt: rotated.expiresAt });
+    expect(asked).toEqual([CF_REFRESH]);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
+    expect(await again().access(cf.id)).toMatchObject({ ok: true, token: rotated.accessToken });
+  });
+
+  it('never brings back a connection replaced or removed while its renewal could not be written', async () => {
+    const { asked, store } = storeWith(async () => ({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR }));
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    writes.fail = 1;
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    // Forgotten as it now stands, the renewed sign-in, so that is what is revoked.
+    expect(await store.forget(cf.id)).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    expect(await store.list()).toEqual([]);
+    expect(await store.values()).toEqual([]);
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('removes a sign-in the host refuses outright, once, with one request for everyone waiting, and leaves the others', async () => {
+    let refuse!: () => void;
+    const { asked, store } = storeWith(() => new Promise((_, reject) => (refuse = () => reject(new HostingRenewalRefused('invalid_grant')))));
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 + 1000));
+    const other = await store.connect('cloudflare', 'Client Co', { kind: 'token', token: VERCEL });
+    const waiting = [store.access(cf.id), store.access(cf.id, { minValidMs: 30 * 60_000 })];
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    refuse();
+    for (const r of await Promise.all(waiting)) expect(r).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Cloudflare again/) });
+    expect(asked).toHaveLength(1);
+    expect(await store.list()).toEqual([other]);
+    expect(await store.values()).toEqual([VERCEL]);
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('removes a refused sign-in it could not remove at once without asking the host again', async () => {
+    const { file, asked, store } = storeWith(async () => {
+      throw new HostingRenewalRefused('invalid_grant');
+    });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    writes.fail = 1;
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections).toHaveLength(1);
+    expect(await store.list()).toEqual([]);
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toHaveLength(1);
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections).toEqual([]);
+  });
+
+  it('keeps a sign-in the host could not renew just now (busy, failing, unreachable or answering nonsense), and tries again next time', async () => {
+    let answer: () => Promise<HostingRenewal> = async () => {
+      throw new Error('HTTP 429');
+    };
+    const { file, asked, store } = storeWith(() => answer(), { renewTimeoutMs: 50 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 + 1000));
+    const before = readFileSync(file, 'utf8');
+    for (const fail of [
+      async () => {
+        throw new Error('HTTP 429');
+      },
+      async () => {
+        throw new Error('HTTP 503');
+      },
+      async () => {
+        throw new TypeError('fetch failed');
+      },
+      async () => ({ accessToken: 'has a space in it 1234567', expiresAt: T0 + HOUR })
+    ]) {
+      answer = fail;
+      const r = await store.access(cf.id);
+      expect(r).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    }
+    expect(asked).toHaveLength(4);
+    // The queue goes on after each.
+    answer = async () => ({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR });
+    expect(await store.access(cf.id)).toMatchObject({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b' });
+    // A host that does not rotate the refresh token keeps the old one.
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(CF_REFRESH);
+  });
+
+  it('reads the connection again before renewing, so one removed or renewed meanwhile is never renewed', async () => {
+    const { asked, store } = storeWith(async () => ({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR }));
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 + 1000));
+    const [, gone] = await Promise.all([store.forget(cf.id), store.access(cf.id)]);
+    expect(gone).toMatchObject({ ok: false, code: 'not-connected' });
+    const again = await store.connect('cloudflare', 'Studio', cloudflare(T0 + 1000));
+    // Signed in again meanwhile, with an expiry far off: the connection is that one, kept under its ID.
+    const [replaced, renewed] = await Promise.all([store.connect('cloudflare', 'Studio', { ...cloudflare(T0 + HOUR), refreshToken: 'cfrt_replaced_0a0b0c0d0e0f0a0b' }), store.access(again.id)]);
+    expect(replaced.id).toBe(again.id);
+    expect(renewed).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR });
+    expect(asked).toEqual([]);
+  });
+
+  it('shares a renewal that failed with everyone waiting on it, whichever provider they named, so the host is asked once', async () => {
+    let fail!: () => void;
+    const { asked, store } = storeWith(() => new Promise((_, reject) => (fail = () => reject(new Error('HTTP 429')))));
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    const waiting = [store.access(cf.id), store.access(cf.id, { provider: 'cloudflare' }), store.access(cf.id, { minValidMs: 30 * 60_000 }), store.access(cf.id, { provider: 'netlify' })];
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    fail();
+    const [a, b, c, d] = await Promise.all(waiting);
+    for (const r of [a, b, c]) expect(r).toMatchObject({ ok: false, code: 'failed' });
+    expect(d).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toHaveLength(1);
+    expect(await store.list()).toHaveLength(1);
+  });
+
+  it('keeps what a renewal given up on brings when it answers late, and does not ask the host again meanwhile', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { file, asked, store } = storeWith(() => new Promise((resolve) => (answer = resolve)), { renewTimeoutMs: 30 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+    // Still in doubt: the refresh token may have been rotated, so it is not sent again.
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/has not finished renewing/) });
+    expect(asked).toHaveLength(1);
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe('cfrt_rotated_9z8y7x6w5v4u3t2s'));
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('removes a sign-in the host refused after it was given up on', async () => {
+    let refuse!: () => void;
+    const { asked, store } = storeWith(() => new Promise((_, reject) => (refuse = () => reject(new HostingRenewalRefused('invalid_grant')))), { renewTimeoutMs: 30 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    refuse();
+    await vi.waitFor(async () => expect(await store.list()).toEqual([]));
+    expect(asked).toHaveLength(1);
+  });
+
+  it('keeps a late answer that arrives while another write holds the file', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { file, store } = storeWith(() => new Promise((resolve) => (answer = resolve)), { renewTimeoutMs: 30 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    // Another connection is being written as the late answer comes in.
+    let release!: () => void;
+    writes.hold = new Promise((r) => (release = r));
+    const writing = store.connect('vercel', 'Greg', { kind: 'token', token: VERCEL });
+    await vi.waitFor(() => expect(writes.count).toBe(2));
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await new Promise((r) => setTimeout(r, 20));
+    writes.hold = null;
+    release();
+    await writing;
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).connections.find((c: { id: string }) => c.id === cf.id).auth.refreshToken).toBe('cfrt_rotated_9z8y7x6w5v4u3t2s'));
+  });
+
+  it('sends a refresh token again once a renewal given up on has not answered for long', async () => {
+    const { clock, asked, store } = storeWith(() => new Promise<HostingRenewal>(() => undefined), { renewTimeoutMs: 20 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, message: expect.stringMatching(/has not finished/) });
+    expect(asked).toHaveLength(1);
+    clock.now = T0 + 5 * 60_000;
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, message: expect.stringMatching(/could not renew/) });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('never renews, nor removes, a connection for a caller that named another provider', async () => {
+    const { asked, store } = storeWith(async () => {
+      throw new HostingRenewalRefused('invalid_grant');
+    });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id, { provider: 'netlify' })).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(asked).toEqual([]);
+    expect(await store.list()).toHaveLength(1);
+  });
+
+  it('answers a renewal that throws at once as one that rejects', async () => {
     const file = join(temp('userdata'), HOSTING_CREDENTIALS_FILE);
-    writeFileSync(file, JSON.stringify({ vercel: { token: VERCEL }, heroku: { token: NETLIFY } }));
-    const store = createHostingCredentialStore(() => file);
-    await expect(store.values()).rejects.toThrow(/damaged/);
-    await expect(store.set('netlify', NETLIFY)).rejects.toThrow(/damaged/);
-    expect(JSON.parse(readFileSync(file, 'utf8')).heroku).toEqual({ token: NETLIFY });
+    const store = createHostingCredentialStore(() => file, {
+      now: () => T0,
+      renew: () => {
+        throw new HostingRenewalRefused('invalid_grant');
+      }
+    });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('keeps one connection for one sign-in: connecting the same refresh token again replaces it', async () => {
+    const { store } = storeWith();
+    const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR));
+    const again = await store.connect('cloudflare', 'Studio Ltd', { ...cloudflare(T0 + 2 * HOUR), accessToken: 'cfat_other_0a1b2c3d4e5f6a7b8c' });
+    expect(again.id).toBe(first.id);
+    expect(await store.list()).toEqual([again]);
+    expect(await store.access(again.id)).toMatchObject({ token: 'cfat_other_0a1b2c3d4e5f6a7b8c' });
+    // Even when a pasted token is that sign-in's new access token: the sign-in is matched first.
+    const pasted = await store.connect('cloudflare', 'Pasted', { kind: 'token', token: 'cfat_pasted_1z2y3x4w5v6u7t8s9r' });
+    const moved = await store.connect('cloudflare', 'Studio', { ...cloudflare(T0 + 2 * HOUR), accessToken: 'cfat_pasted_1z2y3x4w5v6u7t8s9r' });
+    expect(moved.id).toBe(first.id);
+    expect((await store.list()).map((c) => c.id).sort()).toEqual([first.id, pasted.id].sort());
+  });
+
+  it('cannot renew a sign-in without its provider’s renewal, and keeps it', async () => {
+    const { store } = storeWith();
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    expect(await store.list()).toHaveLength(1);
   });
 
   it('is private wherever a copy of the file lands in a project, and never part of a snapshot', () => {
@@ -75,7 +444,7 @@ describe('the hosting credential store', () => {
 });
 
 describe('the project’s deployment target', () => {
-  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
+  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
   const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
@@ -116,6 +485,9 @@ describe('the project’s deployment target', () => {
     const owner = { projectId: 'prj_books', dir };
     for (const bad of [
       { ...binding, id: 'rb_0123456789abcdef01234567' },
+      // The connection it publishes with is named by its ID alone, never a token.
+      { ...binding, connectionId: undefined },
+      { ...binding, connectionId: VERCEL },
       { ...binding, provider: 'heroku' },
       { ...binding, siteName: 'two\nlines' },
       { ...binding, receipt: receiptOf({ url: 'http://bookshop.example/' }) },
