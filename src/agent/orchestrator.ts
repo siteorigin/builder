@@ -672,7 +672,7 @@ const READ_ONLY_REFUSAL = 'This is a read-only question: nothing on the site can
  * the author attached in chat, and the chat never uploads image files or screenshots, so it asks for words instead.
  */
 const ASK_NO_IMAGE_VISION =
-  "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description. Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows; a library description is a private note, so never offer it word for word as alt text.";
+  "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description. Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows. An image's description is a private note: never suggest it as alt text (start from altSuggestion).";
 
 /**
  * The instructions for a read-only question, for every model: what it can read, and how to point at a field. A

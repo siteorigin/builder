@@ -431,7 +431,9 @@ describe('a question about a picture (#2847)', () => {
     expect(system).toMatch(/You cannot see images: you never receive an image's pixels, even for an image attached in chat/);
     expect(system).toMatch(/Never ask the author to upload, attach or share an image or screenshot/);
     expect(system).toMatch(/ask the author to describe in words what it shows/);
-    expect(system).toMatch(/never offer it word for word as alt text/);
+    expect(system).toMatch(/An image's description is a private note: never suggest it as alt text \(start from altSuggestion\)/);
+    // Each model reads its own version of the question's instructions, and both carry the rule.
+    expect(system.includes('read_page shows a page')).toBe(!capabilities);
   });
 });
 
