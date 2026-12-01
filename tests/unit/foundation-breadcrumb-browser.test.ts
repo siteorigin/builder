@@ -22,6 +22,8 @@ const ORIGIN = 'http://crumbs.test';
 const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const TONES = ['default', 'muted', 'inverse'] as const;
 type Tone = (typeof TONES)[number];
+/** Each tone's ground, from Foundation's tokens, as the browser computes it. */
+const GROUND: Record<Tone, string> = { default: 'rgb(251, 250, 247)', muted: 'rgb(242, 239, 232)', inverse: 'rgb(20, 33, 29)' };
 
 /** A title of one unbroken word, wider than a phone, so its link has to break inside it. */
 const UNBROKEN = 'Handthrownstonewaretablewareandgardenpotsmadetoorderinourownworkshop';
@@ -90,6 +92,9 @@ interface Result {
   links: Box[];
   /** The separators and the current page's name, which a link's box must leave clear. */
   others: Box[];
+  /** The section's painted background and the direction its breadcrumb runs. */
+  ground: string;
+  direction: string;
   sideways: number;
 }
 
@@ -135,6 +140,8 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
             issues: e.data.payload.report.issues,
             links: boxes('.intro__crumb-link'),
             others: boxes('.intro__crumb-sep, .intro__crumb [aria-current]'),
+            ground: frame.contentWindow.getComputedStyle(doc.querySelector('.intro')).backgroundColor,
+            direction: frame.contentWindow.getComputedStyle(doc.querySelector('.intro__crumbs')).direction,
             sideways: doc.documentElement.scrollWidth - doc.documentElement.clientWidth
           });
         });
@@ -155,6 +162,7 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
   it.each([...cases, ['muted', 320, 'rtl'] as const])('reports nothing on the %s tone at %ipx, %s', async (tone, width, dir) => {
     const r = await inspect(tone, width, dir);
     expect(r.links.map((l) => l.text)).toEqual(['Home', 'U', UNBROKEN, 'Go']);
+    expect([r.ground, r.direction]).toEqual([GROUND[tone], dir]);
     expect(readability(r)).toEqual([]);
     // The links and their separators were all measured, not passed over.
     expect(r.checks.contrast.checked).toBeGreaterThanOrEqual(11);
@@ -166,6 +174,9 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
         expect(link.right - link.left, `${link.text} width`).toBeGreaterThanOrEqual(43.5);
         expect(link.bottom - link.top, `${link.text} height`).toBeGreaterThanOrEqual(43.5);
       }
+    } else {
+      // From tablet width up a step is a line of small text again.
+      for (const link of r.links) expect(link.bottom - link.top, `${link.text} height`).toBeLessThan(43.5);
     }
     expect(r.others).toHaveLength(5);
     for (const [i, a] of r.links.entries()) {
