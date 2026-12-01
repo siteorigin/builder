@@ -1,7 +1,8 @@
 /**
  * The AI assistant's own column (#2895), in the real editor with its own styles, at the widths a laptop gives the
- * window: beside the Inspector at 1440px, each resized on its own; in its place at 1100px, with the Inspector and focus
- * given back when the AI is hidden; and as the right side's one panel in the compact layout. The toolbar's AI toggle
+ * window: beside the Inspector at 1728px, each resized on its own; in its place at 1600px and under (#2964), with the
+ * Inspector and focus given back when the AI is hidden, and nothing brought back by a window that widens again; and as
+ * the right side's one panel in the compact layout. The toolbar's AI toggle
  * shows and hides it and carries a run's state, and a guest's role decides whether it is there at all.
  */
 import { existsSync } from 'node:fs';
@@ -136,14 +137,14 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect([l.ai, l.toggle]).toEqual([0, 'false']);
   });
 
-  it('shows AI beside the Inspector at 1440px, at the window’s right edge, each resized on its own', async () => {
-    await open(1440);
+  it('shows AI beside the Inspector at 1728px, at the window’s right edge, each resized on its own', async () => {
+    await open(1728);
     await toggle().click();
     let l = await layout();
-    expect(l).toMatchObject({ toggle: 'true', aiRight: 1440, dockRight: 1440 - l.ai });
-    expect(l.dock).toBeGreaterThanOrEqual(300);
-    expect(l.ai).toBeGreaterThanOrEqual(300);
-    expect(l.canvas).toBeGreaterThanOrEqual(440);
+    expect(l).toMatchObject({ toggle: 'true', aiRight: 1728, dockRight: 1728 - l.ai });
+    // Both at their default widths (#2964), with a readable canvas beside them.
+    expect([l.sidebar, l.dock, l.ai]).toEqual([260, 320, 360]);
+    expect(l.canvas).toBeGreaterThanOrEqual(692);
     // The AI's splitter widens the AI alone, and the right panel's widens the right panel alone.
     const dockBefore = l.dock;
     const aiBefore = l.ai;
@@ -194,16 +195,63 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await state('[s.workspace, s.aiOpen]')).toEqual(['seo', false]);
   });
 
-  it('gives the Inspector back beside the AI when the window grows from 1100px to 1440px', async () => {
-    await open(1100, { aiOpen: true });
-    expect((await layout()).dock).toBe(0);
-    await page!.setViewportSize({ width: 1440, height: 860 });
-    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
+  for (const width of [1280, 1440, 1600])
+    it(`shows one right-side panel at a time at ${width}px, opening one closing the other (#2964)`, async () => {
+      await open(width);
+      let l = await layout();
+      expect([l.sidebar, l.dock, l.ai]).toEqual([260, 320, 0]);
+      await toggle().click();
+      l = await layout();
+      expect([l.dock, l.ai > 0, l.aiRight]).toEqual([0, true, width]);
+      await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+      l = await layout();
+      expect([l.dock > 0, l.ai]).toEqual([true, 0]);
+      // The sidebar hidden and shown again never closes the right panel.
+      await page!.evaluate(`window.__set({ leftTab: null })`);
+      await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
+      expect((await layout()).dock).toBeGreaterThan(0);
+    });
+
+  it('opens the canvas wider at 1440px with the sidebar and the Inspector than the old 340px default left it (#2964)', async () => {
+    await open(1440);
+    const l = await layout();
+    expect([l.sidebar, l.dock, l.ai]).toEqual([260, 320, 0]);
+    expect(l.canvas).toBe(1440 - 48 - 260 - 320);
+    expect(l.canvas).toBeGreaterThan(1440 - 48 - 260 - 340);
+  });
+
+  it('closes the right panel, not the AI where focus is, as the window narrows with both open, and brings nothing back as it widens (#2964)', async () => {
+    await open(1728, { aiOpen: true });
+    expect((await layout()).dock).toBeGreaterThan(0);
+    await page!.locator('#editor-ai button').first().focus();
+    expect(await page!.evaluate(`!!document.activeElement?.closest('#editor-ai')`)).toBe(true);
+    await page!.setViewportSize({ width: 1600, height: 860 });
+    await expect.poll(async () => (await layout()).dock).toBe(0);
     expect((await layout()).ai).toBeGreaterThan(0);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    // Give a widening's effects time to run: the right panel stays put away.
+    await page!.waitForTimeout(100);
+    expect(await layout()).toMatchObject({ dock: 0, toggle: 'true' });
+    // Hiding the AI gives it back, as the author's own move.
+    await toggle().click();
+    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
+    expect((await layout()).dock).toBeGreaterThan(0);
+  });
+
+  it('closes the AI, not the right panel where focus is, as the window narrows with both open, and brings nothing back as it widens (#2964)', async () => {
+    await open(1728, { aiOpen: true });
+    await page!.locator('#dock-tab-inspect').focus();
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(0);
+    expect((await layout()).dock).toBeGreaterThan(0);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    await page!.waitForTimeout(100);
+    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
+    expect((await layout()).dock).toBeGreaterThan(0);
   });
 
   it('saves the author’s own choice to show or hide the AI, never a hide the window’s room made', async () => {
-    await open(1440, { aiOpen: true });
+    await open(1728, { aiOpen: true });
     const saved = () => page!.evaluate<boolean[]>(`window.__saved.filter((p) => 'aiOpen' in p).map((p) => p.aiOpen)`);
     // Working in the Inspector as the window narrows: the AI gives way, and is still the author's choice.
     await page!.locator('#dock-tab-inspect').focus();
@@ -218,7 +266,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
   });
 
   it('keeps the AI hidden when the window widens again, if the author hid it in the compact layout', async () => {
-    await open(1440, { aiOpen: true });
+    await open(1728, { aiOpen: true });
     await page!.locator('.rail [data-rail="pages"]').focus();
     await page!.setViewportSize({ width: 900, height: 860 });
     await expect.poll(async () => (await layout()).dock + (await layout()).ai).toBe(0);
@@ -227,13 +275,13 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await toggle().click();
     await toggle().click();
     await page!.locator('.rail [data-rail="pages"]').click();
-    await page!.setViewportSize({ width: 1440, height: 860 });
+    await page!.setViewportSize({ width: 1728, height: 860 });
     await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
     expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
   });
 
   it('brings the AI back with the room when only the sidebar took its place in the compact layout', async () => {
-    await open(1440, { aiOpen: true });
+    await open(1728, { aiOpen: true });
     await page!.locator('.rail [data-rail="pages"]').focus();
     await page!.setViewportSize({ width: 900, height: 860 });
     await expect.poll(async () => (await layout()).ai).toBe(0);
@@ -241,7 +289,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await toggle().click();
     await page!.locator('.rail [data-rail="pages"]').click();
     expect(await layout()).toMatchObject({ ai: 0 });
-    await page!.setViewportSize({ width: 1440, height: 860 });
+    await page!.setViewportSize({ width: 1728, height: 860 });
     await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
     expect((await layout()).dock).toBeGreaterThan(0);
   });
@@ -297,7 +345,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
     });
   it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
-    await open(1440, { aiOpen: true });
+    await open(1728, { aiOpen: true });
     const holder = (sel: string) => page!.evaluate<number>(`Math.round(document.querySelector('${sel}').getBoundingClientRect().right)`);
     // A dock control has focus as the SEO view comes in front: the panel steps aside, and focus goes to the view.
     await page!.locator('#dock-tab-project').click();
@@ -305,7 +353,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     let l = await layout();
     expect([l.dock, l.ai > 0]).toEqual([0, true]);
-    expect(await holder('.seo-view-holder')).toBe(1440 - l.ai);
+    expect(await holder('.seo-view-holder')).toBe(1728 - l.ai);
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.seo-view-holder')`)).toBe(true);
     expect(await page!.evaluate(`!!document.activeElement?.closest('.toolbar')`)).toBe(false);
     // Shift+Cmd+\ shows it there, on its tab, and the Inspector says in a line that it has nothing to inspect.
@@ -330,7 +378,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.post-writer-holder')`)).toBe(true);
     l = await layout();
     expect(l.dock).toBe(0);
-    expect(await holder('.post-writer-holder')).toBe(1440 - l.ai);
+    expect(await holder('.post-writer-holder')).toBe(1728 - l.ai);
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
     expect((await layout()).dock).toBeGreaterThan(0);
     expect(await page!.locator('#dock-tab-project').getAttribute('aria-selected')).toBe('true');
@@ -363,7 +411,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
   });
 
   it('brings the AI back with an owed right panel when the window widens again after a one-panel zoom (#2899)', async () => {
-    await open(1440, { aiOpen: true });
+    await open(1728, { aiOpen: true });
     // The one-panel window keeps Pages, and remembers the dock and the AI beside it.
     await page!.setViewportSize({ width: 800, height: 860 });
     await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['pages', false, false]);
@@ -371,7 +419,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
     expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside]')).toEqual(['pages', false, true]);
-    await page!.setViewportSize({ width: 1440, height: 860 });
+    await page!.setViewportSize({ width: 1728, height: 860 });
     await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen, s.dockSteppedAside]')).toEqual(['pages', true, true, false]);
   });
 });

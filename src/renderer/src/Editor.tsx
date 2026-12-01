@@ -586,13 +586,11 @@ export function Editor() {
   );
   // A window that loses the room for the AI column beside the dock (#2895, lib/layout aiBesideDock) puts the dock away
   // for the AI, as opening the AI in it would, unless the author is working in the dock: then the AI gives way. One
-  // that gains the room brings a dock put away that way back.
+  // that gains the room brings nothing back by itself (#2964): the author opens what they want beside the other.
   const roomForBoth = aiBesideDock(windowWidth);
   useLayoutEffect(() => {
     const s = getState();
-    if (roomForBoth) {
-      if (s.dockYielded && s.aiOpen && !s.dockOpen) layoutChange({ dockOpen: true });
-    } else if (s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
+    if (!roomForBoth && s.aiOpen && s.dockOpen) layoutChange(document.activeElement?.closest('.dock, .seam.right:not(.ai)') ? { aiOpen: false } : { dockOpen: false, dockYielded: true });
   }, [roomForBoth, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.

@@ -25,7 +25,7 @@ export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
 };
 export const PANEL_DEFAULTS: Record<PanelSide, number> = {
   left: 260,
-  right: 340,
+  right: 320,
   ai: 360,
 };
 
@@ -34,18 +34,24 @@ export const compactSidePanels = (width: number): boolean =>
   Math.floor(width) <
   RAIL_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
 
+/** The canvas the window must still leave beside the sidebar, the right panel and the AI column, all at their default widths, for AI to show beside the right panel (#2964): a 1280px page reads at about 54% in it. */
+export const CANVAS_BESIDE_BOTH = 692;
+/** The narrowest window that shows AI beside the right panel: 1680px. */
+export const AI_BESIDE_DOCK_MIN =
+  RAIL_WIDTH +
+  PANEL_DEFAULTS.left +
+  PANEL_DEFAULTS.right +
+  PANEL_DEFAULTS.ai +
+  CANVAS_BESIDE_BOTH;
+
 /**
- * Whether the AI column and the right panel can show side by side (#2895): every panel at its minimum, the sidebar
- * included, still leaves the canvas CANVAS_MIN. Decided by the window alone, so showing or hiding the sidebar never
- * moves the right panel. 1288px with the limits above: a 1440px window shows both, an 1100px one shows one at a time.
+ * Whether the AI column and the right panel can show side by side (#2895, #2964): the window keeps a readable canvas
+ * beside the sidebar and both at their default widths. Decided by the window's width alone, so showing or hiding the
+ * sidebar, or dragging a panel's edge, never moves a right-side panel. A 1728px window shows both; 1600px and under show
+ * one at a time.
  */
 export const aiBesideDock = (width: number): boolean =>
-  Math.floor(width) >=
-  RAIL_WIDTH +
-    PANEL_LIMITS.left.min +
-    PANEL_LIMITS.right.min +
-    PANEL_LIMITS.ai.min +
-    CANVAS_MIN;
+  Math.floor(width) >= AI_BESIDE_DOCK_MIN;
 
 /** The Insert panel's own width (its scrollbar included) at or under which it lays out narrow: one column of tiles, icons for its actions. */
 export const INSERT_NARROW_MAX = 232;

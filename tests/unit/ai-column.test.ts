@@ -1,6 +1,6 @@
 /**
  * The AI assistant has a column of its own at the window's right edge (#2895), apart from the right panel's Inspector,
- * Site styles and Project. In a window with room for both (1440px) they show side by side; without it (1100px) the AI
+ * Site styles and Project. In a window with room for both (1728px) they show side by side; without it (1600px and under, #2964) the AI
  * puts the right panel away and gives it back when it is hidden; in the one-panel compact layout the AI is the right
  * side's one panel. Every way into the AI opens the column, with the same context and draft as the tab had.
  */
@@ -43,7 +43,7 @@ let actions: {
 };
 /** Focus as the shortcut reads it: inside the AI column, or elsewhere. */
 let focusInAi = false;
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1440, addEventListener: () => {}, removeEventListener: () => {} };
+const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
 
 const state = createStarterState('business', 'Studio', false);
 const home = state.site.homePageId;
@@ -67,7 +67,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  win.innerWidth = 1440;
+  win.innerWidth = 1728;
   focusInAi = false;
   setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, dockYielded: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatCommand: null, toasts: [] });
 });
@@ -78,7 +78,7 @@ const panels = () => {
 };
 
 describe('the AI column beside the right panel', () => {
-  it('shows beside the Inspector at 1440px, each opened and closed on its own', () => {
+  it('shows beside the Inspector at 1728px, each opened and closed on its own', () => {
     setState({ aiOpen: true });
     expect(panels()).toEqual({ left: 'pages', dock: true, ai: true, yielded: false, tab: 'inspect' });
     setState({ rightTab: 'styles' });
@@ -90,8 +90,8 @@ describe('the AI column beside the right panel', () => {
     expect(panels()).toEqual({ left: 'pages', dock: true, ai: false, yielded: false, tab: 'styles' });
   });
 
-  it('puts the right panel away at 1100px, and gives it back on the view it showed when the AI is hidden', () => {
-    win.innerWidth = 1100;
+  it.each([1100, 1280, 1440, 1600])('puts the right panel away at %ipx, and gives it back on the view it showed when the AI is hidden', (width) => {
+    win.innerWidth = width;
     setState({ rightTab: 'styles' });
     setState({ aiOpen: true });
     expect(panels()).toEqual({ left: 'pages', dock: false, ai: true, yielded: true, tab: 'styles' });
@@ -123,7 +123,7 @@ describe('the AI column beside the right panel', () => {
   it('gives back a right panel it put away when the AI is hidden in a window grown since', () => {
     win.innerWidth = 1100;
     setState({ aiOpen: true });
-    win.innerWidth = 1440;
+    win.innerWidth = 1728;
     setState({ aiOpen: false });
     expect(panels()).toMatchObject({ dock: true, ai: false, yielded: false });
   });
@@ -179,11 +179,8 @@ describe('the author’s choice, as subscribers see it', () => {
 });
 
 describe('a project opening', () => {
-  it('shows the AI column beside the Inspector where there is room, and the Inspector alone where there is not', () => {
-    expect(restoreLayout({}).aiOpen).toBe(true);
-    win.innerWidth = 1100;
-    expect(restoreLayout({}).aiOpen).toBe(false);
-    win.innerWidth = 900;
+  it.each([900, 1100, 1280, 1440, 1600, 1728, 2560])('shows the Inspector alone the first time, AI closed, at %ipx (#2964)', (width) => {
+    win.innerWidth = width;
     expect(restoreLayout({}).aiOpen).toBe(false);
   });
 
