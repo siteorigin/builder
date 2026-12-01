@@ -116,7 +116,7 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { emptyContentNote, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
-import { isRemoteShell } from '../lib/remote-session';
+import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1257,11 +1257,13 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
   const askKeys = useAskAiKeys();
+  // A live session's viewer has no AI, and a collaborator only while the host allows it (#2778).
+  const offered = useStore(editWithAiOffered);
   // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
   const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
   return (
     <>
-      {ask && (
+      {ask && offered && (
         <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
