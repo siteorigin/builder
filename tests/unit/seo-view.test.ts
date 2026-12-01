@@ -74,27 +74,26 @@ const entry = (collectionId: string, entryId: string): SeoSubject => ({ kind: 'e
 const archive = (collectionId: string, term?: ArchiveTerm): ArchiveViewSubject => ({ kind: 'archive', collectionId, ...(term ? { term } : {}) });
 
 describe('what the editor puts in front of its page', () => {
-  const base = { leftTab: 'pages', postView: 'write', mode: 'edit', post: null } as const;
+  const base = { workspace: null, postView: 'write', mode: 'edit', post: null } as const;
   const spring = { collectionId: 'posts', entryId: 'en_spring' };
 
-  it('is the SEO view while its panel shows, over a page or a post’s preview, in Edit or Preview', () => {
-    expect(activeWorkspace({ ...base, leftTab: 'seo' })).toBe('seo');
-    expect(activeWorkspace({ ...base, leftTab: 'seo', mode: 'preview' })).toBe('seo');
+  it('is the SEO view while it is held, over a page or a post’s preview, in Edit or Preview', () => {
+    expect(activeWorkspace({ ...base, workspace: 'seo' })).toBe('seo');
+    expect(activeWorkspace({ ...base, workspace: 'seo', mode: 'preview' })).toBe('seo');
     // A post previewed on the canvas is under the view, and shows again once the view is left.
     const previewing = { ...base, postView: 'preview', mode: 'preview', post: spring } as const;
     expect(activeWorkspace(previewing)).toBe('preview');
-    expect(activeWorkspace({ ...previewing, leftTab: 'seo' })).toBe('seo');
-    expect(activeWorkspace({ ...previewing, leftTab: 'pages' })).toBe('preview');
+    expect(activeWorkspace({ ...previewing, workspace: 'seo' })).toBe('seo');
+    expect(activeWorkspace({ ...previewing, workspace: null })).toBe('preview');
   });
 
-  it('is the Posts workspace as before, and nothing once another panel or none shows', () => {
-    expect(activeWorkspace({ ...base, leftTab: 'posts' })).toBe('write');
+  it('is the Posts workspace as before, and nothing once no workspace is held', () => {
+    expect(activeWorkspace({ ...base, workspace: 'posts' })).toBe('write');
     // Preview chosen in the toolbar while writing: the writer stays in front until what it holds is saved.
-    expect(activeWorkspace({ ...base, leftTab: 'posts', post: spring, mode: 'preview' })).toBe('write');
-    expect(activeWorkspace({ ...base, leftTab: 'posts', post: spring })).toBe('write');
+    expect(activeWorkspace({ ...base, workspace: 'posts', post: spring, mode: 'preview' })).toBe('write');
+    expect(activeWorkspace({ ...base, workspace: 'posts', post: spring })).toBe('write');
     expect(activeWorkspace(base)).toBeNull();
-    expect(activeWorkspace({ ...base, leftTab: null })).toBeNull();
-    expect(activeWorkspace({ ...base, leftTab: 'layers', mode: 'preview' })).toBeNull();
+    expect(activeWorkspace({ ...base, mode: 'preview' })).toBeNull();
   });
 
   it('covers the canvas while the SEO view or the writer shows, never while a post is previewed on it', () => {
@@ -106,23 +105,22 @@ describe('what the editor puts in front of its page', () => {
 });
 
 describe('a post’s preview chosen in the toolbar while the writer saves', () => {
-  const writing = { leftTab: 'posts', postView: 'write', mode: 'preview', workspaceKey: 'w#1' } as const;
+  const writing = { workspace: 'posts', postView: 'write', mode: 'preview', workspaceKey: 'w#1' } as const;
 
   it('waits while the writer is in front in Preview, in the opening it was asked in', () => {
     expect(waitingPreview(writing, 'w#1')).toBe('waits');
   });
 
-  it('is undone once the writer is left with Preview still on: the SEO view, another panel, or none', () => {
-    expect(waitingPreview({ ...writing, leftTab: 'seo' }, 'w#1')).toBe('undone');
-    expect(waitingPreview({ ...writing, leftTab: 'pages' }, 'w#1')).toBe('undone');
-    expect(waitingPreview({ ...writing, leftTab: null }, 'w#1')).toBe('undone');
+  it('is undone once the writer is left with Preview still on: for the SEO view, or for none', () => {
+    expect(waitingPreview({ ...writing, workspace: 'seo' }, 'w#1')).toBe('undone');
+    expect(waitingPreview({ ...writing, workspace: null }, 'w#1')).toBe('undone');
   });
 
   it('ends without undoing anything once a mode is chosen, the post is previewed, or another opening starts', () => {
     expect(waitingPreview({ ...writing, mode: 'edit' }, 'w#1')).toBe('ends');
-    expect(waitingPreview({ ...writing, mode: 'edit', leftTab: 'seo' }, 'w#1')).toBe('ends');
+    expect(waitingPreview({ ...writing, mode: 'edit', workspace: 'seo' }, 'w#1')).toBe('ends');
     expect(waitingPreview({ ...writing, postView: 'preview' }, 'w#1')).toBe('ends');
-    expect(waitingPreview({ ...writing, leftTab: 'seo', workspaceKey: 'w#2' }, 'w#1')).toBe('ends');
+    expect(waitingPreview({ ...writing, workspace: 'seo', workspaceKey: 'w#2' }, 'w#1')).toBe('ends');
     expect(waitingPreview({ ...writing, workspaceKey: 'w#2' }, 'w#1'), 'another opening, the writer still in front').toBe('ends');
   });
 });
@@ -511,11 +509,11 @@ describe('Site styles opened over a workspace (#1108)', () => {
   });
 
   it('has the rail button bring the canvas back, not close, when Site styles already show beside a workspace', () => {
-    const showing = { dockOpen: true, rightTab: 'styles', leftTab: 'pages', postView: 'write', mode: 'edit', post: null } as const;
-    for (const leftTab of ['pages', 'layers', 'assets', null]) expect(stylesShortcutCloses({ ...showing, leftTab })).toBe(true);
-    expect(stylesShortcutCloses({ ...showing, leftTab: 'posts' })).toBe(false);
-    expect(stylesShortcutCloses({ ...showing, leftTab: 'seo' })).toBe(false);
-    expect(stylesShortcutCloses({ ...showing, leftTab: 'posts', postView: 'preview', mode: 'preview', post: spring })).toBe(true);
+    const showing = { dockOpen: true, rightTab: 'styles', workspace: null, postView: 'write', mode: 'edit', post: null } as const;
+    expect(stylesShortcutCloses(showing)).toBe(true);
+    expect(stylesShortcutCloses({ ...showing, workspace: 'posts' })).toBe(false);
+    expect(stylesShortcutCloses({ ...showing, workspace: 'seo' })).toBe(false);
+    expect(stylesShortcutCloses({ ...showing, workspace: 'posts', postView: 'preview', mode: 'preview', post: spring })).toBe(true);
     expect(stylesShortcutCloses({ ...showing, dockOpen: false })).toBe(false);
     expect(stylesShortcutCloses({ ...showing, rightTab: 'inspect' })).toBe(false);
   });
