@@ -54,7 +54,9 @@ describe('what each role may send (#2187)', () => {
   });
 
   it('lets a collaborator write an entry and add drafts, but never publish, date, move or hide one', () => {
-    const write = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring', author: 'Ana', excerpt: 'Soon.', body: 'Text', featuredImage: 'pic1', featuredImageAlt: 'The door', terms: {}, values: {}, seoTitle: 'Spring', description: 'Soon.', socialImage: 'pic1' };
+    const write = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring', author: 'Ana', excerpt: 'Soon.', body: 'Text', featuredImage: 'pic1', featuredImageAlt: 'The door', featuredImageDecorative: true, terms: {}, values: {}, seoTitle: 'Spring', description: 'Soon.', socialImage: 'pic1' };
+    // A picture's words in the text, alone (#2786), are a collaborator's too.
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', bodyPicture: { block: 0, decorative: true } }] })).toMatchObject({ ok: true });
     expect(checkEditBatch('collaborator', { operations: [write, { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'New', draft: true }, { type: 'entry.create', collectionId: 'posts', title: 'Another' }] })).toMatchObject({ ok: true });
     for (const field of [{ draft: false }, { draft: true }, { slug: 'moved' }, { publishedAt: '2020-01-01' }, { updatedAt: '2026-01-01' }, { updatedAt: null }, { noindex: true }, { searchHidden: true }, { canonical: 'https://example.com/' }, { structuredType: null }])
       expect(checkEditBatch('collaborator', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }), JSON.stringify(field)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
@@ -73,7 +75,8 @@ describe('what each role may send (#2187)', () => {
         ]
       })
     ).toMatchObject({ ok: true });
-    for (const field of [{ featuredImage: 'pic1' }, { socialImage: 'pic1' }, { terms: {} }, { draft: false }, { slug: 'x' }, { noindex: true }])
+    // Whether a picture is decorative is the host's and a collaborator's to say, as the picture itself is (#2786).
+    for (const field of [{ featuredImage: 'pic1' }, { socialImage: 'pic1' }, { terms: {} }, { draft: false }, { slug: 'x' }, { noindex: true }, { featuredImageDecorative: true }, { bodyPicture: { block: 0, decorative: true } }])
       expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }), JSON.stringify(field)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
     expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.create', collectionId: 'posts', title: 'No ID' }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', values: { summary: { $entry: 'title' } } }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
