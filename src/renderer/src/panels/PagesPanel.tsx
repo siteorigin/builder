@@ -1,7 +1,7 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
