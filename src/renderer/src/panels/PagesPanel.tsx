@@ -70,8 +70,8 @@ function pageMatches(page: { title: string; route: string } | undefined, query: 
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
 const MAX_DEPTH = 4;
-/** From this many pages the panel offers a find field; below it the whole list fits on screen. */
-const FIND_FROM = 8;
+/** From this many pages the panel offers a find field: a single page has nothing to find among. */
+const FIND_FROM = 2;
 
 /**
  * The address a new page with this title gets inside `parent` (an address such as "/services/", or "/" for the top
@@ -807,10 +807,20 @@ export function PagesPanel() {
     } else if (e.key === 'Enter' && finding && shown.length) {
       e.preventDefault();
       open(shown[0], true);
-    } else if (e.key === 'Escape' && query) {
+    } else if (e.key === 'Escape') {
+      // Clears the find, then gives focus back to the list, on the row that is its tab stop once all pages show.
       e.stopPropagation();
-      setQuery('');
+      flushSync(() => setQuery(''));
+      listRef.current?.querySelector<HTMLElement>('[data-page][tabindex="0"]')?.focus();
     }
+  };
+  /** Cmd/Ctrl+F with focus anywhere in the panel finds among its pages; Shift+Cmd/Ctrl+F stays Find and replace. */
+  const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+    if (!showFind || e.defaultPrevented || isImeComposing(e)) return;
+    e.preventDefault();
+    findInput.current?.focus();
+    findInput.current?.select();
   };
 
   const language = st.site.language;
@@ -859,7 +869,7 @@ export function PagesPanel() {
     menu.openAt(el, () => optionsShown.current, 'Pages options');
   };
   return (
-    <div className="pages-panel">
+    <div className="pages-panel" onKeyDown={onPanelKey}>
       <div className="panel-head">
         <h3>Pages</h3>
         {anyHeaderMenu && (
