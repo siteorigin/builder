@@ -1,7 +1,7 @@
 import type { ChatChange, ChatChangeView, ChatCheck, SiteStylesSection } from '@shared/api';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
-import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { pageArticle } from '@shared/articles';
@@ -15,6 +15,8 @@ import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
 import type { HomeChange } from '@engine/apply';
+import { sameValue } from '@engine/restore';
+import { translationPeers } from '@shared/languages';
 import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
@@ -65,7 +67,59 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   privacyConsent: 'site-integrations',
   verification: 'site-verification'
 };
-const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' };
+const PAGE_FIELDS = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' } as const;
+type PageField = keyof typeof PAGE_FIELDS;
+
+/** The normalized value a page holds for one `page.update` field, for comparing before and after a run. */
+function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): unknown {
+  const seo = page.seo && typeof page.seo === 'object' && !Array.isArray(page.seo) ? page.seo : undefined;
+  switch (field) {
+    case 'title':
+      return page.title;
+    case 'route':
+      return page.route;
+    case 'navLabel':
+      return page.navLabel || undefined;
+    case 'seoTitle':
+      return seo?.title || undefined;
+    case 'description':
+      return seo?.description || undefined;
+    case 'noindex':
+      return Boolean(seo?.noindex);
+    case 'searchHidden':
+      return Boolean(seo?.searchHidden);
+    case 'draft':
+      return Boolean(page.draft);
+    case 'showHeader':
+      return page.showHeader;
+    case 'showFooter':
+      return page.showFooter;
+    case 'preferStaticHtml':
+      return Boolean(page.preferStaticHtml);
+    case 'socialImage':
+      return seo?.socialImage || undefined;
+    case 'canonical':
+      return seo?.canonical || undefined;
+    case 'updatedAt':
+      return page.updatedAt || undefined;
+    case 'language':
+      return page.language || undefined;
+    case 'linkTranslationTo':
+      return translationPeers(state, page).map((p) => p.id).sort();
+    case 'articleDate':
+      return pageArticle(page)?.date;
+    case 'byline':
+      return pageArticle(page)?.byline;
+    case 'excerpt':
+      return pageArticle(page)?.excerpt;
+    case 'newsHidden':
+      return Boolean(pageArticle(page)?.hidden);
+    case 'article':
+      return Boolean(pageArticle(page));
+    case 'structuredData':
+      return seo?.structuredData;
+  }
+}
 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
 const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
@@ -242,6 +296,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) => ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
+  /** Initial settings of pages created or duplicated in this run, so later `page.update` ops compare against them. */
+  const createdPages = new Map<string, PageDoc>();
+  const pageIn = (state: ProjectState, id: string): PageDoc | undefined => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined);
+  const baselinePage = (id: string): PageDoc | undefined => pageIn(before, id) ?? createdPages.get(id);
 
   /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
   const sources = new Map<string, unknown>();
@@ -249,22 +307,91 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   ops.forEach((op, i) => {
     const res = (results[i] ?? {}) as Record<string, string | undefined>;
     switch (op.type) {
-      case 'page.create':
+      case 'page.create': {
+        const createdId = res.pageId ?? op.pageId;
+        if (createdId && !pageIn(before, createdId)) {
+          const finalPage = pageIn(after, createdId);
+          const language = op.language?.trim();
+          const articleDate = op.articleDate ?? (op.starter === 'article' ? finalPage?.article?.date : undefined);
+          const article = articleDate
+            ? {
+                date: articleDate,
+                ...(op.byline?.trim() ? { byline: op.byline.trim() } : {}),
+                ...(op.excerpt?.trim() ? { excerpt: op.excerpt.trim() } : {}),
+                ...(op.newsHidden ? { hidden: true } : {})
+              }
+            : undefined;
+          createdPages.set(createdId, {
+            schemaVersion: 1,
+            id: createdId,
+            title: op.title.trim(),
+            route: res.route ?? (op.route ? normalizeRoute(op.route) : finalPage?.route ?? '/'),
+            seo: {},
+            showHeader: true,
+            showFooter: true,
+            rootIds: [],
+            nodes: {},
+            ...(op.draft ? { draft: true } : {}),
+            ...(language ? { language } : {}),
+            ...(article ? { article } : {})
+          });
+        }
         return plain(op, `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+      }
       case 'page.update': {
         const o: OwnerRef = { kind: 'page', id: op.pageId };
-        const render = (d: string[]) => `Changed the ${d.length ? joinWords(d) : 'settings'} of page ${where(o)}`;
-        const fields = Object.keys(PAGE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
-        if (!fields.length) add(op, `page:${op.pageId}`, render, linkTo(o));
-        else fields.forEach((f) => add(op, `page:${op.pageId}`, render, linkTo(o), PAGE_FIELDS[f]));
+        const render = (d: string[]) => `Changed the ${joinWords(d)} of page ${where(o)}`;
+        const next = pageIn(after, op.pageId);
+        if (next) {
+          const prev = baselinePage(op.pageId);
+          const fields = (Object.keys(PAGE_FIELDS) as PageField[]).filter(
+            (f) =>
+              (op as Record<string, unknown>)[f] !== undefined &&
+              (!prev || !sameValue(pageFieldValue(before, prev, f), pageFieldValue(after, next, f)))
+          );
+          fields.forEach((f) => add(op, `page:${op.pageId}`, render, linkTo(o), PAGE_FIELDS[f]));
+        }
         // A new address moves the pages inside the page too (see shared/page-tree.ts): say so, naming them.
-        // Where each is at the end of the run.
-        const moved = ((results[i] ?? {}) as { moved?: Array<{ pageId: string }> }).moved?.filter((m) => m.pageId !== op.pageId && after.pages[m.pageId]) ?? [];
+        // Where each is at the end of the run, when its address actually ended up somewhere else.
+        const moved =
+          ((results[i] ?? {}) as { moved?: Array<{ pageId: string }> }).moved?.filter((m) => {
+            if (m.pageId === op.pageId) return false;
+            const movedAfter = pageIn(after, m.pageId);
+            if (!movedAfter) return false;
+            const movedBefore = baselinePage(m.pageId);
+            return !movedBefore || movedBefore.route !== movedAfter.route;
+          }) ?? [];
         if (moved.length) plain(op, `Moved ${joinWords(moved.map((m) => `${where({ kind: 'page', id: m.pageId })} (now ${after.pages[m.pageId].route})`))} with it`);
         return;
       }
-      case 'page.duplicate':
+      case 'page.duplicate': {
+        const copyId = res.pageId;
+        const src = baselinePage(op.pageId);
+        if (copyId && src && !pageIn(before, copyId)) {
+          const title = op.title?.trim() || `${src.title} copy`;
+          const seo = src.seo && typeof src.seo === 'object' && !Array.isArray(src.seo) ? { ...src.seo } : {};
+          delete seo.title;
+          delete seo.canonical;
+          const copy: PageDoc = {
+            ...src,
+            id: copyId,
+            title,
+            route: res.route ?? pageIn(after, copyId)?.route ?? '/',
+            seo,
+            rootIds: [],
+            nodes: {},
+            ...(op.draft ? { draft: true } : {})
+          };
+          delete copy.translationGroup;
+          delete copy.translationReview;
+          delete copy.importedFrom;
+          if (title !== src.title) delete copy.navLabel;
+          if (pageArticle(src)) delete copy.updatedAt;
+          delete copy.article;
+          createdPages.set(copyId, copy);
+        }
         return plain(op, `Duplicated page ${where({ kind: 'page', id: op.pageId })}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+      }
       case 'page.reorder':
         return plain(op, 'Reordered the pages');
       case 'page.remove': {

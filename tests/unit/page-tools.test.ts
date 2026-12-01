@@ -15,6 +15,8 @@ import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
 import { redirectRecords } from '@shared/redirects';
 import { redirectsRead } from '@agent/context';
+import { describeOps } from '@agent/report';
+import type { EditOperation } from '@shared/ops';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];
@@ -307,6 +309,225 @@ describe('upsert_page_with_sections page settings', () => {
     const small = toolsForRun({ state: session.state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
     const upsert = small.tools.find((t) => t.name === 'upsert_page_with_sections')!;
     expect(Object.keys((upsert.parameters as { properties: object }).properties)).toEqual(expect.arrayContaining(['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml']));
+  });
+
+  it('omits unchanged and default page settings from page.update on new and existing pages (#2901)', async () => {
+    const session = await sessionFor();
+    const applied: EditOperation[] = [];
+    const results: unknown[] = [];
+    const baseHost = hostFor(session);
+    const h: ToolHost = {
+      ...baseHost,
+      apply: async (operations, expectedRevision, label, key, opts) => {
+        const res = await baseHost.apply(operations, expectedRevision, label, key, opts);
+        if (res.ok) {
+          applied.push(...operations);
+          results.push(...(res.results ?? []));
+        }
+        return res;
+      }
+    };
+    const defaultSettings = {
+      navLabel: '',
+      description: '',
+      seoTitle: '',
+      socialImage: '',
+      noindex: false,
+      searchHidden: false,
+      showHeader: true,
+      showFooter: true,
+      preferStaticHtml: false,
+      canonical: '',
+      structuredData: { type: 'WebPage' as const },
+      draft: false,
+      language: '',
+      translationOf: ''
+    };
+
+    const beforeCreate = structuredClone(session.state);
+    const created = await tool(h, 'upsert_page_with_sections', {
+      slug: '/services/',
+      title: 'Services',
+      ...defaultSettings,
+      sections: [{ componentId: 'intro.page', props: { heading: 'Services', lead: 'What we offer.' } }]
+    });
+    expect(created.content, JSON.stringify(created.content)).toMatchObject({ ok: true, created: true });
+    expect(applied.filter((op) => op.type === 'page.update')).toEqual([]);
+    const createLabels = describeOps(applied, beforeCreate, session.state, results).map((c) => c.label);
+    expect(createLabels.some((l) => l.startsWith('Changed the '))).toBe(false);
+
+    // Updating an existing page with unchanged defaults emits no page.update; changing one field emits only that field.
+    applied.length = 0;
+    results.length = 0;
+    const beforeNoop = structuredClone(session.state);
+    const noop = await tool(h, 'upsert_page_with_sections', {
+      slug: '/services/',
+      title: 'Services',
+      ...defaultSettings
+    });
+    expect(noop.content, JSON.stringify(noop.content)).toMatchObject({ ok: true });
+    expect(applied).toEqual([]);
+    expect(describeOps(applied, beforeNoop, session.state, results)).toEqual([]);
+
+    const beforeOne = structuredClone(session.state);
+    const one = await tool(h, 'upsert_page_with_sections', {
+      slug: '/services/',
+      title: 'Services',
+      ...defaultSettings,
+      description: 'Architectural services across Cape Town.'
+    });
+    expect(one.content, JSON.stringify(one.content)).toMatchObject({ ok: true });
+    const updates = applied.filter((op): op is Extract<EditOperation, { type: 'page.update' }> => op.type === 'page.update');
+    expect(updates).toEqual([{ type: 'page.update', pageId: byRoute(session.state, '/services/')!, description: 'Architectural services across Cape Town.' }]);
+    expect(describeOps(applied, beforeOne, session.state, results).map((c) => c.label)).toEqual(['Changed the description of page Services']);
+
+    // Creating a new draft page with default values for every other field needs no page.update after page.create.
+    applied.length = 0;
+    results.length = 0;
+    const beforeDraft = structuredClone(session.state);
+    const createdDraft = await tool(h, 'upsert_page_with_sections', {
+      slug: '/coming-soon/',
+      title: 'Coming soon',
+      ...defaultSettings,
+      draft: true,
+      sections: [{ componentId: 'intro.page', props: { heading: 'Coming soon', lead: 'Opening shortly.' } }]
+    });
+    expect(createdDraft.content, JSON.stringify(createdDraft.content)).toMatchObject({ ok: true, created: true });
+    expect(applied.filter((op) => op.type === 'page.update')).toEqual([]);
+    expect(session.state.pages[byRoute(session.state, '/coming-soon/')!].draft).toBe(true);
+    expect(describeOps(applied, beforeDraft, session.state, results).map((c) => c.label).some((l) => l.startsWith('Changed the '))).toBe(false);
+  });
+
+  it('keeps populated settings unchanged when resent with equivalent values, preserves explicit clears, and keeps validation atomic (#2901)', async () => {
+    const session = await sessionFor();
+    await session.apply(
+      {
+        operations: [
+          {
+            type: 'asset.add',
+            asset: { id: 'as_share', name: 'Share photo', file: 'static/assets/share-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 1200, height: 630, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z' }
+          }
+        ],
+        expectedRevision: session.revision
+      },
+      { label: 'Add asset' }
+    );
+    const applied: EditOperation[] = [];
+    const results: unknown[] = [];
+    const baseHost = hostFor(session);
+    const h: ToolHost = {
+      ...baseHost,
+      apply: async (operations, expectedRevision, label, key, opts) => {
+        const res = await baseHost.apply(operations, expectedRevision, label, key, opts);
+        if (res.ok) {
+          applied.push(...operations);
+          results.push(...(res.results ?? []));
+        }
+        return res;
+      }
+    };
+
+    // Populate every optional setting on a new French translation of /about/.
+    const populated = {
+      navLabel: 'Services FR',
+      description: 'Nos services.',
+      seoTitle: 'Services | Studio',
+      socialImage: 'as_share',
+      noindex: true,
+      searchHidden: true,
+      showHeader: false,
+      showFooter: false,
+      preferStaticHtml: true,
+      canonical: 'https://example.com/fr/services',
+      structuredData: { type: 'Service' as const, serviceType: 'Architecture', areaServed: 'Cape Town' },
+      draft: true,
+      language: 'fr',
+      translationOf: '/about/'
+    };
+    const made = await tool(h, 'upsert_page_with_sections', {
+      slug: '/fr/services/',
+      title: 'Services',
+      ...populated,
+      sections: [{ componentId: 'intro.page', props: { heading: 'Services', lead: 'Nos services.' } }]
+    });
+    expect(made.content, JSON.stringify(made.content)).toMatchObject({ ok: true, created: true });
+    const servicesId = byRoute(session.state, '/fr/services/')!;
+
+    // Resending the same populated settings (with normalized-equivalent canonical URL and reordered/partial structuredData) is a no-op.
+    applied.length = 0;
+    results.length = 0;
+    const revBeforeNoop = session.revision;
+    const resent = await tool(h, 'upsert_page_with_sections', {
+      slug: '/fr/services/',
+      title: 'Services',
+      ...populated,
+      canonical: 'HTTPS://Example.com/fr/services',
+      structuredData: { areaServed: 'Cape Town', type: 'Service' }
+    });
+    expect(resent.content, JSON.stringify(resent.content)).toMatchObject({ ok: true, revision: revBeforeNoop });
+    expect(applied).toEqual([]);
+    expect(session.revision).toBe(revBeforeNoop);
+
+    // Explicitly clearing/resetting every populated setting emits page.update with those clears and resets the stored PageDoc.
+    const beforeClear = structuredClone(session.state);
+    const cleared = await tool(h, 'upsert_page_with_sections', {
+      slug: '/fr/services/',
+      navLabel: '',
+      description: '',
+      seoTitle: '',
+      socialImage: '',
+      noindex: false,
+      searchHidden: false,
+      showHeader: true,
+      showFooter: true,
+      preferStaticHtml: false,
+      canonical: '',
+      structuredData: { type: 'WebPage' },
+      draft: false,
+      language: '',
+      translationOf: ''
+    });
+    expect(cleared.content, JSON.stringify(cleared.content)).toMatchObject({ ok: true });
+    const clearUpdates = applied.filter((op): op is Extract<EditOperation, { type: 'page.update' }> => op.type === 'page.update');
+    expect(clearUpdates).toHaveLength(1);
+    expect(Object.keys(clearUpdates[0]).sort()).toEqual([
+      'canonical',
+      'description',
+      'draft',
+      'language',
+      'linkTranslationTo',
+      'navLabel',
+      'noindex',
+      'pageId',
+      'preferStaticHtml',
+      'searchHidden',
+      'seoTitle',
+      'showFooter',
+      'showHeader',
+      'socialImage',
+      'structuredData',
+      'type'
+    ]);
+    const pageAfterClear = session.state.pages[servicesId];
+    expect(pageAfterClear).toMatchObject({ showHeader: true, showFooter: true });
+    expect(pageAfterClear.navLabel).toBeUndefined();
+    expect(pageAfterClear.draft).toBeUndefined();
+    expect(pageAfterClear.preferStaticHtml).toBeUndefined();
+    expect(pageAfterClear.language).toBeUndefined();
+    expect(pageAfterClear.translationGroup).toBeUndefined();
+    expect(pageAfterClear.seo).toEqual({});
+    expect(describeOps(applied, beforeClear, session.state, results)).toHaveLength(1);
+
+    // Invalid structuredData ({}), self-link translationOf, and invalid canonical URL are still refused atomically.
+    const revBeforeErrors = session.revision;
+    const emptySd = await tool(h, 'upsert_page_with_sections', { slug: '/fr/services/', description: 'Should not save', structuredData: {} });
+    expect(emptySd.content).toMatchObject({ ok: false });
+    const selfLink = await tool(h, 'upsert_page_with_sections', { slug: '/fr/services/', description: 'Should not save', translationOf: '/fr/services/' });
+    expect(selfLink.content).toMatchObject({ ok: false });
+    const badCanonical = await tool(h, 'upsert_page_with_sections', { slug: '/fr/services/', description: 'Should not save', canonical: 'not-a-url' });
+    expect(badCanonical.content).toMatchObject({ ok: false });
+    expect(session.revision).toBe(revBeforeErrors);
+    expect(session.state.pages[servicesId].seo.description).toBeUndefined();
   });
 });
 
