@@ -13,7 +13,7 @@ import { sourceRemoval } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash } from './hash';
 import { oneLine } from './mapping';
-import { imageKey, isImageRef, isRow, recordImages, TEXT_IMAGE, textImages, type NormalizedRecord, type SourceImage } from './protocol';
+import { imageKey, isImageRef, recordImages, TEXT_IMAGE, textImages, type FieldKinds, type NormalizedRecord, type SourceImage } from './protocol';
 
 export class SyncPlanError extends Error {}
 
@@ -94,6 +94,8 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const rival = Object.values(state.sources ?? {}).find((s) => s.id !== source.id && s.collectionId === source.collectionId);
   if (rival) throw new SyncPlanError(`“${rival.name}” syncs into the ${c.settings.name} collection too. Remove one of them before syncing.`);
   const index = syncedIndex(c, source);
+  // Which of its fields are lists, whose values are rows rather than text.
+  const kinds: FieldKinds = Object.fromEntries(Object.entries(c.settings.fields ?? {}).map(([k, f]) => [k, f?.type]));
   const plan: SyncPlan = { sourceId: source.id, collectionId: c.settings.id, attach: !attached, creates: [], updates: [], republish: [], unpublish: [], remove: [], unchanged: 0, kept: 0, images: new Map(), provenance: {}, order: null };
   const planned = new Set<string>();
   const seen = new Set<string>();
@@ -116,7 +118,7 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
       planned.add(id);
       plan.creates.push({ entryId: id, record: r, hash });
       stamp(id, r.externalId, hash);
-      for (const img of recordImages(r)) plan.images.set(imageKey(img), img);
+      for (const img of recordImages(r, kinds)) plan.images.set(imageKey(img), img);
       continue;
     }
     const entry = c.entries[entryId];
@@ -131,7 +133,7 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     }
     plan.updates.push({ entryId, record: r, hash });
     stamp(entryId, r.externalId, hash);
-    for (const img of recordImages(r)) plan.images.set(imageKey(img), img);
+    for (const img of recordImages(r, kinds)) plan.images.set(imageKey(img), img);
   }
   const removal = sourceRemoval(source);
   for (const [externalId, entryId] of [...index].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -172,7 +174,7 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   const text = (blocks: unknown) =>
     Array.isArray(blocks)
       ? blocks.map((b: { type?: unknown; assetId?: unknown; alt?: unknown }) =>
-          b && !isRow(b) && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
+          b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
         )
       : blocks;
   // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.

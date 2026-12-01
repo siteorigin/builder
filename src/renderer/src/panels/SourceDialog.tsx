@@ -309,14 +309,14 @@ function richWords(v: unknown[]): string {
     Array.isArray(x) ? x.map(words).join('') : x && typeof x === 'object' ? (typeof (x as { text?: unknown }).text === 'string' ? (x as { text: string }).text : words((x as { spans?: unknown }).spans ?? (x as { items?: unknown }).items ?? '')) : '';
   return v.map(words).filter(Boolean).join(' ¶ ');
 }
-/** A value in an entry as text: a picture by its address, formatted text by its words and size, anything else as written. */
-function shown(v: unknown): string {
+/** A value in an entry as text: a picture by its address, formatted text by its words and size, a list's rows (`rows`) by their cells, anything else as written. */
+function shown(v: unknown, rows = false): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
-  // A list's rows (each with its own ID, which no block of text has): each by its cells' words and pictures.
-  if (Array.isArray(v) && v.length && v.every((r) => !!r && typeof r === 'object' && !Array.isArray(r) && typeof (r as { id?: unknown }).id === 'string'))
-    return `${v.map((r) => Object.entries(r as Record<string, unknown>).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ')).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+  // A list field's rows: each by its cells' words and pictures.
+  if (rows && Array.isArray(v) && v.length)
+    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
@@ -392,7 +392,7 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
   const rows = [
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
     ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
-    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f) })),
+    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f), rows: f.type === 'list' })),
     // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
       .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
@@ -410,7 +410,7 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
       </thead>
       <tbody>
         {rows.map((r) => {
-          const text = isEmpty(r.value) ? '' : shown(r.value);
+          const text = isEmpty(r.value) ? '' : shown(r.value, 'rows' in r && r.rows === true);
           return (
             <tr key={r.key}>
               <th scope="row">{r.label}</th>

@@ -139,7 +139,7 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
 
   it('reads a list field’s rows from the list, key and cells typed for it, and shows them in a Test (#2942)', async () => {
     const s = project();
-    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' } }, default: [] } as never;
+    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' }, type: { type: 'string', label: 'Kind', default: '' } }, default: [] } as never;
     const { page, errors } = await open(s);
     await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
     const list = page.getByLabel('Crew', { exact: true });
@@ -152,12 +152,13 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     expect(await said()).toMatch(/^The list in each record its rows are made from/);
     await page.evaluate(
       (r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]),
-      { ok: true, raw: [{ id: 1, title: 'Library', acf: { crew: [{ key: 'a', full_name: 'Ada' }, { key: 'b', full_name: 'Grace' }] } }], records: [{ externalId: '1', title: 'Library', values: { crew: [{ id: 'i_a', name: 'Ada', role: '' }, { id: 'i_b', name: 'Grace', role: '' }] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
+      { ok: true, raw: [{ id: 1, title: 'Library', acf: { crew: [{ key: 'a', full_name: 'Ada' }, { key: 'b', full_name: 'Grace' }] } }], records: [{ externalId: '1', title: 'Library', values: { crew: [{ id: 'i_a', name: 'Ada', role: '', type: 'image' }, { id: 'i_b', name: 'Grace', role: '', type: '' }] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
     );
     await page.getByTestId('source-test').click();
     const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
     await expect.poll(() => row.count()).toBe(1);
-    expect(await row.textContent()).toBe('Crewacf.crewAda · Grace (2 rows)');
+    // A row whose cell is called type is still a row, never a block of text.
+    expect(await row.textContent()).toBe('Crewacf.crewAda, image · Grace (2 rows)');
     const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
     expect(tested.map((d) => d.mapping)).toEqual([{ values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name' } } } }]);
     expect(errors).toEqual([]);

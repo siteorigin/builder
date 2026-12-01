@@ -78,17 +78,21 @@ describe('reading a list field’s rows from a record', () => {
     expect(rows[1]).toEqual({ id: expect.stringMatching(/^i_/), name: 'Grace Hopper', years: 30, active: false, photo: { $image: { url: 'https://cdn.example/grace.png' } } });
     expect(rows[0].id).not.toBe(rows[1].id);
     expect(r.values!.lead).toBe('Ada');
-    expect(recordProblem(r)).toBeNull();
+    expect(recordProblem(r, kinds())).toBeNull();
     // A picture or a link WordPress left blank is the cell's default too; a number left blank is said.
     expect((map(post([{ ...ada, headshot: '', website: '' }])).values!.members as Array<Record<string, unknown>>)[0]).not.toHaveProperty('photo');
     expect(() => map(post([{ ...ada, years: '' }]))).toThrow('record 1’s members row 1’s years at years is not a number');
   });
 
   it('keeps a row whose cell is called type, and says image, a row and never a block of text', () => {
-    const fields: FieldKinds = { members: { type: 'list', cells: { type: 'string', caption: 'string' }, max: 50 } };
-    const r = mapRecord(post([{ type: 'image', caption: 'Front view' }]), { ...MAPPING, values: { members: { path: 'acf.team_members', fields: { type: 'type', caption: 'caption' } } } }, fields, 0);
-    expect(recordProblem(r)).toBeNull();
-    expect(recordImages(r)).toEqual([]);
+    const fields: FieldKinds = { members: { type: 'list', cells: { type: 'string', caption: 'string', assetId: 'string' }, max: 50 } };
+    const r = mapRecord(post([{ type: 'image', caption: 'Front view', asset: 'as_front' }]), { ...MAPPING, values: { members: { path: 'acf.team_members', fields: { type: 'type', caption: 'caption', assetId: 'asset' } } } }, fields, 0);
+    expect(recordProblem(r, fields)).toBeNull();
+    expect(recordImages({ ...r, values: { members: [{ id: 'i_1', type: 'image', assetId: '$image:https://cdn.example/x.png' }] } }, fields)).toEqual([]);
+    // Read as text, the same row would be a picture by its library ID: the collection's field says which it is.
+    expect(recordProblem(r, {})).toMatch(/library ID/);
+    // A block of text a converter gives its own ID stays a block, its picture brought in.
+    expect(recordImages({ externalId: '1', title: 'x', body: [{ id: 'blk1', type: 'image', assetId: '$image:https://cdn.example/b.png', alt: '' } as never] }, fields)).toEqual([{ url: 'https://cdn.example/b.png' }]);
   });
 
   it('gives a keyed row the same ID wherever it is and whatever else it holds', () => {
@@ -156,7 +160,7 @@ describe('reading a list field’s rows from a record', () => {
     expect(rows[0]).toEqual({ id: expect.stringMatching(/^i_[0-9a-f]{16}$/), name: 'Ada', photo: { $image: { url: 'https://cdn.example/ada.png' } } });
     expect(rows[1]).toEqual({ id: 'i_own', name: 'Grace' });
     expect(new Set(rows.map((r) => r.id)).size).toBe(3);
-    expect(recordImages({ externalId: '1', title: 'x', values: { members: rows } })).toEqual([{ url: 'https://cdn.example/ada.png' }]);
+    expect(recordImages({ externalId: '1', title: 'x', values: { members: rows } }, kinds())).toEqual([{ url: 'https://cdn.example/ada.png' }]);
     // The same rows in another order keep their IDs; a row given the ID another would have been made never shares it.
     expect(shape([{ name: 'Ada' }, { name: 'Ada', photo: 'https://cdn.example/ada.png' }]).map((r) => r.id)).toEqual([rows[2].id, rows[0].id]);
     const taken = shape([{ id: rows[2].id, name: 'Ada Sr.' }, { name: 'Ada' }]);
