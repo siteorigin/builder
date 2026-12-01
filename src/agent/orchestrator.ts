@@ -3140,14 +3140,14 @@ export class Orchestrator {
      * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
      * the context budget has since cut short or dropped may run again.
      */
-    const readsDone = new Map<string, { item: CanonicalItem; content: string }>();
+    const readsDone = new Map<string, { item: CanonicalItem; content: string; turn: number }>();
     /** How many responses of a question asked for a read it already had, and whether it was told to answer (#2858). */
     let repeatedReads = 0;
     let repeatNudged = false;
     const readKey = (call: ToolCall): string | null => (ask ? snapshotReadKey(call.name, decodedArguments(call), session.revision) : null);
-    const alreadyRead = (key: string | null): boolean => {
+    const alreadyRead = (key: string | null) => {
       const done = key ? readsDone.get(key) : undefined;
-      return !!done && done.item.kind === 'tool_result' && done.item.content === done.content && items.includes(done.item);
+      return done && done.item.kind === 'tool_result' && done.item.content === done.content && items.includes(done.item) ? done : null;
     };
     /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
     const designRefusals = new Map<string, number>();
@@ -4699,7 +4699,8 @@ export class Orchestrator {
           // told to answer and asks again.
           const snapshot = offered && !protectedDesign ? readKey(call) : null;
           const repeat = alreadyRead(snapshot);
-          if (repeat && repeatNudged) {
+          // Only a read the model has seen the result of: the same new read sent twice in one response is answered from the first.
+          if (repeat && repeatNudged && repeat.turn < turns) {
             activity.status = 'error';
             await stopAtLimit('repeating the same step', 'The AI kept asking for the same information it already had instead of answering. Try asking again, or use a larger model.');
             return;
@@ -4816,7 +4817,7 @@ export class Orchestrator {
           this.emitMessage(msg, runId);
           const item = resultItem(call, outcome);
           items.push(item);
-          if (snapshot && !repeat && item.kind === 'tool_result') readsDone.set(snapshot, { item, content: item.content });
+          if (snapshot && !repeat && item.kind === 'tool_result') readsDone.set(snapshot, { item, content: item.content, turn: turns });
           if (mutatingCall(call)) msg.text = '';
         }
         endTurn();

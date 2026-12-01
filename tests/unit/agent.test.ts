@@ -2534,6 +2534,20 @@ describe('read-only questions (#203)', () => {
     expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/STALE_REVISION/);
   });
 
+  it('once told to answer, still runs a new read sent twice in one response (#2858)', async () => {
+    const check = (id: string) => (): ModelEvent[] => [call(id, 'validate_project', {})];
+    const { run, adapter } = await setup([check('v1'), check('v2'), check('v3'), () => [calls(['r1', 'read_project', {}], ['r2', 'read_project', {}])], () => finish('No problems.')]);
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(5);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    const reads = adapter.requests[4].items.slice(-2) as Array<{ callId: string; content: string }>;
+    expect(reads.map((r) => [r.callId, /Not run again/.test(r.content)])).toEqual([
+      ['r1', false],
+      ['r2', true]
+    ]);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'No problems.' });
+  });
+
   it('keys a repeated read by its arguments in any order, and leaves reads that can change at the same revision alone (#2858)', () => {
     expect(snapshotReadKey('read_page', '{"pageId":"a","nodeId":"b"}', 3)).toBe(snapshotReadKey('read_page', '{"nodeId":"b","pageId":"a"}', 3));
     expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 4));
