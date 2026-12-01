@@ -7454,6 +7454,8 @@ export class Controller {
       // Published content only (#2140): no draft, no file the website leaves out, no photo that says where it was taken.
       const clean = options.publishedOnly ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state))() : null;
       if (clean && !clean.ok) return { ok: false, message: clean.message, warnings: clean.warnings };
+      // The published-only copy rewrote the project's documents: where the site is published is said in its note again (#2655).
+      if (clean) await writeHandoverPublication(folder, await this.handoverPublication(s));
       // The state the handed-over project's documents hold.
       const handed = clean?.state ?? snap.state;
       // The exported source is the published site; its drafts are kept to edit but not built.

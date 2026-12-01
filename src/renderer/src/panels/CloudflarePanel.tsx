@@ -109,7 +109,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
   // Where the handover note says the project was published (#2655): shown first, or said to be missing.
   const handover = useStore((s) => s.snapshot?.state.handover);
   const published = handoverPublication(handover);
-  const publishedHere = published?.provider === 'cloudflare' ? published : null;
+  const publishedHere = published?.provider === 'cloudflare' && published.kind === 'pages' ? published : null;
   const wasPublished = publishedHere && sites && accounts ? publishedSiteIn(publishedHere, 'cloudflare', sites, new Map(accounts.map((a) => [a.id, a.name]))) : null;
   // The account shown: the one chosen here, else the target's, else the one that holds the published site, else the first.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);

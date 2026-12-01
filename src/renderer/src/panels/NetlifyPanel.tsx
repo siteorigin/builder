@@ -220,7 +220,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   // Where the handover note says the project was published (#2655): shown first among the sites, or said to be missing.
   const handover = useStore((s) => s.snapshot?.state.handover);
   const published = handoverPublication(handover);
-  const publishedHere = published?.provider === 'netlify' ? published : null;
+  const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
   const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
   const bound = binding?.mode === 'static' ? binding.siteId : '';

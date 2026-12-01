@@ -10,6 +10,7 @@ import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } fro
 import { HOSTING_CANCELLED, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS, runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
+import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
@@ -537,7 +538,8 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
   const targetId = useId();
   const { mode } = choice;
   const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
-  const shown: HostingProviderId = chosen ?? binding?.provider ?? connections?.find((c) => c.connected)?.provider ?? HOSTING_PROVIDERS[0];
+  const handedOver = handoverPublication(useStore((s) => s.snapshot?.state.handover))?.provider;
+  const shown: HostingProviderId = chosen ?? binding?.provider ?? handedOver ?? connections?.find((c) => c.connected)?.provider ?? HOSTING_PROVIDERS[0];
   const bound = binding ? connection(binding.provider) : null;
   const label = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const live = outcome?.kind === 'live' ? outcome : null;
