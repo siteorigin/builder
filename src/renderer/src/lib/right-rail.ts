@@ -1,0 +1,55 @@
+import { RIGHT_TABS, type RightTab, type State } from '../store';
+import { contentMode } from './content-mode';
+import { aiChatOffered, remoteRightTabs, shellRole } from './remote-session';
+
+/** A button on the right rail (#2965): the AI column, or one of the right panel's views. */
+export type RightRailId = 'ai' | RightTab;
+
+type RailState = Pick<State, 'remote' | 'snapshot' | 'aiOpen' | 'dockOpen' | 'rightTab'>;
+
+/**
+ * The right panel's views offered here, in RIGHT_TABS' order: a live session's guest gets those their role opens
+ * (a viewer the Inspector and Site styles, a copy editor the Inspector), and Content mode (#2403) leaves Site styles out.
+ */
+export function offeredRightTabs(s: Pick<State, 'remote' | 'snapshot'>): RightTab[] {
+  const role = shellRole(s);
+  if (role) {
+    const open = remoteRightTabs(role);
+    return RIGHT_TABS.filter((t) => open.has(t));
+  }
+  return contentMode(s.snapshot) ? RIGHT_TABS.filter((t) => t !== 'styles') : [...RIGHT_TABS];
+}
+
+/**
+ * The right panel's view on screen, or null while the panel is hidden. A view a role or Content mode has just taken away
+ * shows as the Inspector, as the editor puts it back to at once, so the rail never presses a view that is not drawn.
+ */
+export function shownDockView(s: RailState): RightTab | null {
+  if (!s.dockOpen) return null;
+  const views = offeredRightTabs(s);
+  return views.includes(s.rightTab) ? s.rightTab : (views[0] ?? null);
+}
+
+/** Whether the AI column is on screen: asked for, and offered here (a viewer or a copy editor has no AI). */
+export const aiShown = (s: RailState): boolean => s.aiOpen && aiChatOffered(s);
+
+/** The rail's buttons, top first: AI where it is offered, then the right panel's offered views. */
+export function rightRailIds(s: RailState): RightRailId[] {
+  return [...(aiChatOffered(s) ? (['ai'] as const) : []), ...offeredRightTabs(s)];
+}
+
+/** Whether a rail button is pressed: its panel is what the window shows. */
+export const rightRailPressed = (s: RailState, id: RightRailId): boolean => (id === 'ai' ? aiShown(s) : shownDockView(s) === id);
+
+/**
+ * What pressing a rail button asks for: the panel it shows is hidden, and a hidden one shown (the Inspector and Site styles
+ * share the right panel, so one brings the panel forward on its view). Site styles is opened by name (`'styles'`), through
+ * openSiteStyles, so Content mode's and the workspaces' rules apply to it as to every other way there. Null for a button
+ * no longer offered.
+ */
+export function rightRailPress(s: RailState, id: RightRailId): Partial<State> | 'styles' | null {
+  if (!rightRailIds(s).includes(id)) return null;
+  if (id === 'ai') return { aiOpen: !aiShown(s) };
+  if (shownDockView(s) === id) return { dockOpen: false };
+  return id === 'styles' ? 'styles' : { rightTab: id, dockOpen: true };
+}

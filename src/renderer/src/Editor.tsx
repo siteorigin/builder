@@ -1,9 +1,9 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed, X } from 'lucide-react';
+import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
-import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
+import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
@@ -36,6 +36,8 @@ import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
 import { CommandMenu } from './panels/CommandMenu';
 import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
+import { RightRail } from './panels/RightRail';
+import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import { SourceModal, PageSourceModal, NewCodeComponentModal } from './panels/SourceModal';
@@ -50,7 +52,7 @@ import { RecordImportDialog } from './panels/RecordImportDialog';
 import { SourceDialog } from './panels/SourceDialog';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
-import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, openSiteStyles, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
+import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -340,8 +342,8 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const a = document.activeElement;
-        // The AI column's seam goes with the column: its toggle takes focus instead.
-        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')) : null))?.focus();
+        // The AI column's seam goes with the column: its rail button takes focus instead.
+        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]') : null))?.focus();
       })
     );
   };
@@ -551,6 +553,8 @@ export function Editor() {
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
   }, [contentOn, leftTab, rightTab, definitionModeOn, templateModeOn, editMode]);
   const dockOpen = useStore((s) => s.dockOpen);
+  // The right panel's view on screen, or null while it is hidden: what the right rail presses (lib/right-rail).
+  const dockView = useStore(shownDockView);
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
@@ -871,8 +875,8 @@ export function Editor() {
   }, []);
 
   // A panel that closes around the focused control (its shortcut, its splitter's menu) hands focus to the
-  // control that opens it again: the view's rail button, or the toolbar's Right panel toggle. The AI column hands it
-  // back to where it was before the column opened (#2895), the dock it brings back included, or else to its toggle.
+  // control that opens it again: the view's rail button, on the left rail or the right (#2965). The AI column hands it
+  // back to where it was before the column opened (#2895), else to the dock it brings back, or else to its rail button.
   // A dock put away for the AI leaves focus to the AI.
   const beforeAi = useRef<HTMLElement | null>(null);
   useEffect(
@@ -880,8 +884,9 @@ export function Editor() {
       useStore.subscribe((s, prev) => {
         const a = document.activeElement;
         const label = LEFT_TABS.find((t) => t.id === prev.leftTab)?.label;
-        if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail [aria-label="${label}"]`)?.focus());
-        if (prev.dockOpen && !s.dockOpen && !s.dockYielded && !s.dockSteppedAside && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
+        if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail:not(.rail-right) [aria-label="${label}"]`)?.focus());
+        const hidden = shownDockView(prev);
+        if (hidden && !s.dockOpen && !s.dockYielded && !s.dockSteppedAside && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail-right [data-rail="${hidden}"]`)?.focus());
         // The dock stepped aside for a workspace (#2899) around the focused control, as one of its own links opened it, or
         // while a dialog that opened it has focus (the command menu), whose opener it may hide: focus goes to the
         // workspace, never the toolbar or nowhere, unless the workspace or the dialog puts it somewhere itself. Two
@@ -918,9 +923,8 @@ export function Editor() {
             requestAnimationFrame(() => {
               const now = document.activeElement;
               if (now && now !== document.body && !now.closest('#editor-ai')) return;
-              const tab = document.querySelector<HTMLElement>('#editor-dock [role="tab"][aria-selected="true"]');
-              // The toggle, or More where the overflow toolbar keeps it (Toolbar).
-              (canFocus(back) ? back : canFocus(tab) ? tab : (document.querySelector<HTMLElement>('.toolbar .ai-toggle') ?? document.querySelector<HTMLElement>('.toolbar .toolbar-more')))?.focus();
+              const dock = getState().dockOpen ? paneTarget('dock') : null;
+              (canFocus(back) ? back : (dock ?? document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]')))?.focus();
             })
           );
         }
@@ -965,15 +969,15 @@ export function Editor() {
     if (next) return view === 'studio' ? `${name} in Component Studio. Design changes apply everywhere; the preview choices change only what you see.` : `Editing ${name} everywhere. Design changes apply wherever it is used.`;
     return prev ? `Finished editing ${name} everywhere` : null;
   });
-  const dockViews: Record<RightTab, { label: ReactNode; icon: ReactNode; extra?: ReactNode; panel: () => ReactNode }> = {
+  // The right panel's views (#2965): the right rail names and switches them, and each has its own one header.
+  const dockViews: Record<RightTab, { label: string; panel: () => ReactNode }> = {
     inspect: {
       label: 'Inspector',
-      icon: <SlidersHorizontal />,
       panel: () =>
         timedPanel(
           'inspect',
-          <ShownOnce shown={dockOpen && rightTab === 'inspect'}>
-            <Hideable hidden={!dockOpen || rightTab !== 'inspect'}>
+          <ShownOnce shown={dockView === 'inspect'}>
+            <Hideable hidden={dockView !== 'inspect'}>
               <Inspector />
             </Hideable>
           </ShownOnce>
@@ -981,12 +985,11 @@ export function Editor() {
     },
     styles: {
       label: 'Site styles',
-      icon: <Palette />,
       panel: () =>
         timedPanel(
           'styles',
-          <ShownOnce shown={dockOpen && rightTab === 'styles'}>
-            <Hideable hidden={!dockOpen || rightTab !== 'styles'}>
+          <ShownOnce shown={dockView === 'styles'}>
+            <Hideable hidden={dockView !== 'styles'}>
               <SiteStyles />
             </Hideable>
           </ShownOnce>
@@ -1086,10 +1089,10 @@ export function Editor() {
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
-        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!writing}>
+        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
-        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!seoing}>
+        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!seoing}>
           {timedPanel(
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.
@@ -1098,7 +1101,7 @@ export function Editor() {
             </ShownOnce>
           )}
         </div>
-        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!siteSetting}>
+        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!siteSetting}>
           {timedPanel(
             'siteSettings',
             // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
@@ -1111,27 +1114,20 @@ export function Editor() {
           )}
         </div>
         {/* A dock put away for the AI column has no seam of its own: the AI's toggle gives it back. */}
-        {!dockYielded && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={shown.ai + shown.right} restore={() => setState({ dockOpen: true })} />}
+        {!dockYielded && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.ai + shown.right} restore={() => setState({ dockOpen: true })} />}
         <aside id="editor-dock" className="dock" style={{ width: shown.right, display: dockOpen ? undefined : 'none' }} aria-label="Right panel">
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
-              keeps its state while hidden. */}
-          <Tabs<RightTab>
-            className="dock-tabs"
-            label="Right panel views"
-            idBase="dock"
-            value={rightTab}
-            onChange={(v) => (v === 'styles' ? openSiteStyles() : setState({ rightTab: v }))}
-            keepMounted
-            panelClassName="dock-panel"
-            panelsStyle={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-            // The views run in RIGHT_TABS' order, so the tabs and their arrow keys follow it (#696).
-            options={rightTabs.map((value) => ({ value, ...dockViews[value] }))}
-          />
+              keeps its state while hidden. The right rail switches them (#2965). */}
+          {rightTabs.map((v) => (
+            <div key={v} id={`dock-panel-${v}`} className="dock-panel" role="region" aria-label={dockViews[v].label} hidden={dockView !== v}>
+              {dockViews[v].panel()}
+            </div>
+          ))}
         </aside>
         {aiOffered && (
           <>
             {/* Only while the column shows: hidden, its toggle brings it back, and a second hidden seam would sit on the dock's. */}
-            {aiShown && <Seam side="ai" width={shown.ai} max={panelMax('ai', windowWidth, prefs)} at={shown.ai} restore={() => setState({ aiOpen: true })} />}
+            {aiShown && <Seam side="ai" width={shown.ai} max={panelMax('ai', windowWidth, prefs)} at={RAIL_WIDTH + shown.ai} restore={() => setState({ aiOpen: true })} />}
             {/* The AI column (#2895), at the window's right edge. Built at once, shown or not, and never unmounted while
                 hidden: it announces a run's progress, which can start while it is hidden, and its conversation, draft
                 and waiting question are all there when it shows again. In the remote shell the AI is the host's, asked
@@ -1156,16 +1152,12 @@ export function Editor() {
                     </button>
                   </Tooltip>
                 )}
-                <Tooltip label="Hide AI" shortcut="askAi">
-                  <button type="button" className="icon-btn sm" aria-label="Hide AI" onClick={() => setState({ aiOpen: false })}>
-                    <X />
-                  </button>
-                </Tooltip>
               </div>
               <div className="ai-column-body">{timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)}</div>
             </aside>
           </>
         )}
+        <RightRail />
       </div>
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}

@@ -3,8 +3,10 @@
   .editor { display: grid; grid-template-rows: auto 1fr 28px; grid-template-columns: minmax(0, 1fr); height: 100%; }
   .workspace { display: flex; min-height: 0; position: relative; }
   .rail { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 5px 0 8px; background: var(--panel); border-right: 1px solid var(--border); }
-  /* The first rail button is centred on the 44px panel heads beside it, so the rail, the sidebar's title and the
-     dock's tabs share one line. */
+  /* The right rail (#2965), at the window's right edge: the left rail's match, its rule on the side facing the panels. */
+  .rail-right { border-right: 0; border-left: 1px solid var(--border); }
+  /* The first rail button is centred on the 44px panel heads beside it, so the rails and the panels' heads share one
+     line. */
   .rail .icon-btn { width: 34px; height: 34px; border-radius: var(--r-sm); transition: background 120ms, color 120ms, box-shadow 120ms; }
   .rail .icon-btn svg { width: 18px; height: 18px; }
   .rail .icon-btn:focus-visible { outline-offset: 1px; }
@@ -28,7 +30,8 @@
   :where(:root[data-appearance='dark']) {
     .side-panel { border-right-color: var(--border-strong); }
     .dock, .ai-column { border-left-color: var(--border-strong); }
-    .editor.no-sidebar .rail { border-right-color: var(--border-strong); }
+    .editor.no-sidebar .rail:not(.rail-right) { border-right-color: var(--border-strong); }
+    .rail-right { border-left-color: var(--border-strong); }
   }
   /* A panel's seam (Editor.tsx Seam) sits on the edge between the panel and the canvas, outside the panel, so it
      stays at the edge while the panel is hidden. `.seam` is a zero-width marker at that edge; the splitter and grip
@@ -82,14 +85,14 @@
   /* A sidebar squeezed below its default width keeps its one-line head, level with the dock's tabs: the head's
      text actions show their icons only (their names stay for assistive technology and in their tooltips). */
   .side-panel.narrow .panel-head > .btn { font-size: 0; gap: 0; padding: 0 7px; }
-  /* Forced colours drop fills and shadows: the open view and the selected dock tab keep a system-colour mark. */
+  /* Forced colours drop fills and shadows: the open views and a selected tab keep a system-colour mark. */
   @media (forced-colors: active) {
     .rail .icon-btn[aria-pressed='true'] { border: 2px solid ButtonText; }
     .dock-tab[aria-selected='true']::after { background: Highlight; forced-color-adjust: none; }
     .split-grip::before { background: ButtonText; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head) .live { background: Highlight; forced-color-adjust: none; }
+    :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live { background: Highlight; forced-color-adjust: none; }
     .resizer:focus-visible ~ .split-grip::before, .seam.collapsed .resizer:focus-visible::before, .seam.collapsed .resizer:focus-visible::after { background: Highlight; outline-color: Highlight; forced-color-adjust: none; }
-    :is(.ai-toggle, .toolbar-more, .ai-column-head) .live.asking { background: Canvas; border-color: Highlight; }
+    :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live.asking { background: Canvas; border-color: Highlight; }
   }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
   /* The first tab's icon starts on the dock's 14px content inset, like the sidebar's title. */
@@ -103,16 +106,17 @@
   /* One tab idiom: a short accent underline, as in dialog tabs. */
   .dock-tab[aria-selected='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -7px; height: 2px; border-radius: 2px; background: var(--accent); }
   .dock-tab[aria-selected='true'] svg { color: var(--accent-text); }
-  /* The AI's run mark (#2895), on the toolbar's AI toggle and in the AI column's head, sits in a corner, so nothing
+  /* The AI's run mark (#2895), on the toolbar's AI toggle, the right rail's AI button and in the AI column's head, sits in a corner, so nothing
      shifts while a run starts and ends. It differs by shape as well as motion: a solid dot that pulses while the AI
      works, a still ring while it waits for an answer. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
+  :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
   /* The ring is a real border, so it survives forced colours. */
-  :is(.ai-toggle, .toolbar-more, .ai-column-head) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
-  .ai-toggle, .toolbar-more { position: relative; }
+  :is(.ai-toggle, .toolbar-more, .ai-column-head, .rail-ai) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
+  .ai-toggle, .toolbar-more, .rail-ai { position: relative; }
   /* The toggle's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .ai-toggle svg { color: var(--accent-text); }
-  /* The AI column's head, level with the right panel's tabs: its name, its run mark and the way to hide it. */
+  /* The AI column's one head, level with the panels' heads: its name, its run mark and its working notes. The right
+     rail's AI button hides it. */
   .ai-column-head { position: relative; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--border); flex: none; }
   .ai-column-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: inherit; font-weight: 500; color: var(--text); border-radius: var(--r-sm); }
   .ai-column-title svg { width: 14px; height: 14px; color: var(--accent-text); }
@@ -121,14 +125,6 @@
   .ai-column-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-fill) 45%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fill) 0%, transparent); } }
   .dock-tabs .spacer + .icon-btn { margin-left: auto; }
-  /* The dock's views fit with their icons only in a wide dock. Narrower, each tab gives its name alone: plain words
-     are what tell the views apart. */
-  .dock > .dock-tabs { container: dock-views / inline-size; }
-  @container dock-views (max-width: 361px) {
-    .dock-tab { padding: 0 8px; }
-    .dock-tab > svg { display: none; }
-    .dock-tab[aria-selected='true']::after { left: 6px; right: 6px; }
-  }
 
   /* ---------- Lists (pages, layers, assets) ---------- */
   .list { display: flex; flex-direction: column; padding: 4px 6px 12px; gap: 1px; }

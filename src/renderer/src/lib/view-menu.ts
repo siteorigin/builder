@@ -7,18 +7,20 @@ import { openDialogs, openMenus } from '../components/ui';
 import { editRunStatus, getState, openRunThread, setState, toast, toggleSidebar, type State } from '../store';
 import { setMode } from './actions';
 import { aiChatUnavailable } from './remote-session';
+import { aiShown, shownDockView } from './right-rail';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
-export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'leftTab' | 'workspace' | 'dockOpen' | 'aiOpen' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
+export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'remote' | 'leftTab' | 'workspace' | 'dockOpen' | 'rightTab' | 'aiOpen' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
   const covered = canvasCovered(activeWorkspace(s));
   return {
     target: s.snapshot.workspaceKey,
     sidebar: s.leftTab !== null,
-    rightPanel: s.dockOpen,
-    ai: s.aiOpen,
+    // Checked as the right rail presses its buttons (#2965): what the window shows.
+    rightPanel: shownDockView(s) !== null,
+    ai: aiShown(s),
     mode: covered ? 'other' : s.mode
   };
 }
@@ -44,7 +46,7 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
   // When opening AI closed the sidebar in a compact window, Editor's own focus fallback moves focus to `.rail`; still focus AI then.
   const active = document.activeElement;
   // Nor does the AI column's own heading, which takes focus as the column puts the right panel away (#2895).
-  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail')) && !active.closest?.('#editor-ai')) return;
+  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail:not(.rail-right)')) && !active.closest?.('#editor-ai')) return;
   const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
   if (composer) composer.focus();
   else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true });

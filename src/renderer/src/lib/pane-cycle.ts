@@ -1,13 +1,13 @@
 /**
  * F6 and Shift+F6 move focus between the editor's panes (#2267), as they do between a browser's or an office app's:
- * the toolbar, the rail and sidebar, the canvas (or the post writer, SEO view or Site settings over it), the right panel and the AI
- * column (#2895). Each
+ * the toolbar, the rail and sidebar, the canvas (or the post writer, SEO view or Site settings over it), the right panel, the AI
+ * column (#2895) and the right rail (#2965). Each
  * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
  * hidden or inert is passed over.
  */
 
-export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai';
-export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai'];
+export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai' | 'rightRail';
+export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock', 'ai', 'rightRail'];
 
 const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], [contenteditable="true"]';
 
@@ -16,6 +16,7 @@ export function paneOf(el: Element | null): Pane | null {
   if (!el?.closest('.editor')) return null;
   // A mode band sits under the toolbar and is part of it.
   if (el.closest('.toolbar, .mode-band')) return 'toolbar';
+  if (el.closest('.rail-right')) return 'rightRail';
   if (el.closest('.rail, #editor-sidebar')) return 'sidebar';
   if (el.closest('.canvas-holder, .post-writer-holder, .seo-view-holder, .site-settings-holder')) return 'main';
   if (el.closest('#editor-dock')) return 'dock';
@@ -71,7 +72,7 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   }
   if (pane === 'sidebar') {
     // The rail's one Tab stop (the button last used, or the open view's), then what the sidebar shows.
-    const stop = editor.querySelector<HTMLElement>('.rail [tabindex="0"]');
+    const stop = editor.querySelector<HTMLElement>('.rail:not(.rail-right) [tabindex="0"]');
     return canFocus(stop) ? stop : firstStop(editor.querySelector('#editor-sidebar'));
   }
   if (pane === 'main') {
@@ -90,9 +91,15 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     const box = column?.querySelector<HTMLElement>('.composer textarea');
     return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column));
   }
-  const dock = editor.querySelector('#editor-dock');
-  const tab = dock?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-  return canFocus(tab) ? tab : firstStop(dock);
+  if (pane === 'rightRail') {
+    // The right rail's one Tab stop: the button last used, or the shown view's.
+    const stop = editor.querySelector<HTMLElement>('.rail-right [tabindex="0"]');
+    return canFocus(stop) ? stop : null;
+  }
+  // The view the right panel shows: its first control, else its heading.
+  const view = editor.querySelector('#editor-dock > .dock-panel:not([hidden])');
+  const heading = view?.querySelector<HTMLElement>('h3[tabindex="-1"]');
+  return firstStop(view) ?? (canFocus(heading) ? heading : null);
 }
 
 /**

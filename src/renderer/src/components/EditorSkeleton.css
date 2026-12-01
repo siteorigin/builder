@@ -51,6 +51,7 @@
   .sk-rail .sk-rail-btn { width: 34px; height: 34px; border-radius: var(--r-sm); }
   .sk-rail .sk-rail-btn:not(:first-child) { width: 22px; height: 22px; margin: 6px 0; }
   .sk-rail-sep { flex: none; width: 24px; height: 1px; margin: 3px 0; background: var(--border-strong); }
+  .sk-rail-right { border-right: 0; border-left: 1px solid var(--border); }
   .sk-side, .sk-dock { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
   .sk-side { border-right: 1px solid var(--border); }
   .sk-dock { border-left: 1px solid var(--border); }
@@ -60,8 +61,6 @@
   }
   .sk-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; flex: none; border-bottom: 1px solid var(--border); }
   .sk-head .sk-head-title { width: 64px; height: 12px; }
-  .sk-tabs { padding: 0 8px; }
-  .sk-tabs .sk-tab { width: 64px; height: 12px; margin: 0 6px; }
   .sk-rows { display: flex; flex-direction: column; gap: 16px; padding: 18px 14px; }
   .sk-canvas { flex: 1; min-width: 0; position: relative; overflow: hidden; }
   .sk-status { background: var(--panel); border-top: 1px solid var(--border); }

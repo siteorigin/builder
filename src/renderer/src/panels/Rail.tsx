@@ -5,8 +5,29 @@ import { railPress, railSelection } from '../lib/workspace';
 import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
 
+/**
+ * A rail's keyboard model (WAI-ARIA APG toolbar), shared by both rails: the rail is one stop in the Tab order, on the
+ * button last focused, else the selected one, and the arrow keys, Home and End move between its buttons without
+ * pressing them. A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the
+ * Tab order.
+ */
+export function useRailStop(ids: readonly string[], selected: string | null) {
+  const [stop, setStop] = useState<string | null>(null);
+  const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = ids.indexOf(current);
+    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
+    if (n === null || !ids.length) return;
+    e.preventDefault();
+    const id = ids[(n + ids.length) % ids.length];
+    setStop(id);
+    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
+  };
+  return { current, setStop, onKey };
+}
+
 /** A rail button's tooltip starts this far from the button: the 7px to the rail's edge, and 5px clear of it. */
-const RAIL_TIP_OFFSET = 12;
+export const RAIL_TIP_OFFSET = 12;
 
 /**
  * The left rail (#2893): the page tools, then below a rule the workspaces, each a named group. It says where the author
@@ -18,20 +39,8 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
   const leftTab = useStore((s) => s.leftTab);
   const selected = useStore(railSelection);
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
-  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the selected one.
-  const [stop, setStop] = useState<string | null>(null);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
-  // A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the Tab order.
-  const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = ids.indexOf(current);
-    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
-    if (n === null) return;
-    e.preventDefault();
-    const id = ids[(n + ids.length) % ids.length];
-    setStop(id);
-    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
-  };
+  const { current, setStop, onKey } = useRailStop(ids, selected);
 
   return (
     <TooltipProvider>
