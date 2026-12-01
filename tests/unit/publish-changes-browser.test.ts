@@ -38,9 +38,9 @@ const BRIDGE = `
   window.__emit = (channel, payload) => (listeners.get(channel) ?? []).forEach((cb) => cb(payload));
   window.__publishes = [];
   window.__calls = [];
-  window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
+  window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
   const project = new Proxy({}, { get: (_, key) =>
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }], capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [], complete: true })
     : key === 'hostingProductionUrl' ? async () => ({ ok: true, url: 'https://test-studio.netlify.app/' })
@@ -143,12 +143,12 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     // Focus is in the popover, so Escape and Cancel publish are a key away.
     expect(await page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(await lastId())}, stage: 'upload', done: 3, total: 9 })`);
-    await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Uploading to Netlify…');
+    await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Uploading to Studio’s Netlify…');
     expect(await page.getByTestId('publish-popover-stage').innerText()).toContain('3 of 9 files sent');
     expect(await modal()).toBeNull();
     await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
-    expect(await popover().innerText()).toContain('Your website is live on Netlify.');
+    expect(await popover().innerText()).toContain('Your website is live on Studio’s Netlify.');
     expect((await button().innerText()).trim()).toBe('Publish changes');
     await popover().getByRole('button', { name: 'Open live site' }).click();
     expect(await page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
@@ -249,8 +249,8 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
     expect(await popover().getByRole('heading').innerText()).toBe('Already up to date');
-    expect(await popover().innerText()).toContain('The live site on Netlify is already up to date.');
-    expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Netlify serves.');
+    expect(await popover().innerText()).toContain('The live site on Studio’s Netlify is already up to date.');
+    expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Studio’s Netlify serves.');
     await popover().getByRole('button', { name: 'Open details' }).click();
     expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
     expect(await page.evaluate('window.__publishes.length')).toBe(1);

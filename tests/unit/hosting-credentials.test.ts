@@ -428,15 +428,36 @@ describe('the hosting credential store', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
   });
 
-  it('keeps one pasted token per account: a new one for the same account replaces it under the same ID', async () => {
+  it('replaces a pasted token only under the connection named to be replaced, keeping its ID', async () => {
     const { store } = storeWith();
     const first = await store.connect('netlify', 'Greg', { kind: 'token', token: NETLIFY });
     const other = await store.connect('netlify', 'Client Co', { kind: 'token', token: VERCEL });
-    const replaced = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-new` });
+    const replaced = await store.connect('netlify', 'Greg', { kind: 'token', token: `${NETLIFY}-new` }, { replace: first.id });
     expect(replaced.id).toBe(first.id);
     expect((await store.list()).map((c) => c.id)).toEqual([other.id, first.id]);
     expect(await store.access(first.id)).toMatchObject({ token: `${NETLIFY}-new` });
+    expect(await store.access(other.id)).toMatchObject({ token: VERCEL });
     expect(await store.values()).not.toContain(NETLIFY);
+  });
+
+  it('keeps two accounts of one host apart, even under the same name, until one is named to be replaced (#2653)', async () => {
+    const { store } = storeWith();
+    // One person's tokens for their own account and for a client's: the host names both after that person.
+    const own = await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: NETLIFY });
+    const client = await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: VERCEL });
+    expect(client.id).not.toBe(own.id);
+    expect((await store.list()).map((c) => [c.id, c.accountName])).toEqual([
+      [own.id, 'greg@example.com'],
+      [client.id, 'greg@example.com']
+    ]);
+    expect(await store.access(own.id)).toMatchObject({ token: NETLIFY });
+    expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
+    // The same token again is the same connection.
+    expect((await store.connect('cloudflare', 'greg@example.com', { kind: 'token', token: VERCEL })).id).toBe(client.id);
+    // Forgetting one leaves the other.
+    await store.forget(own.id);
+    expect((await store.list()).map((c) => c.id)).toEqual([client.id]);
+    expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
   });
 
   it('keeps one connection for one sign-in: connecting the same refresh token again replaces it', async () => {

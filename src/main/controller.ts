@@ -68,7 +68,7 @@ import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteStat
 import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_BRANCH, EMPTY_REPOSITORY_BRANCH, publishBranchProblem, publishBranchRef, type GitPublicationAuthor, type GitPublicationAuthorResult, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemotePublishResult, type GitRemoteResult, type GitSetPublicationAuthorResult } from '@shared/git-publish';
 import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
-import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
+import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
@@ -303,7 +303,7 @@ interface SnapshotOptions {
    */
   host?: RedirectHost;
 }
-/** `provider`'s latest connection, the one the editor shows until it can choose between them (#2653). */
+/** `provider`'s latest connection: the one a call that names none uses. */
 const latestConnection = (provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnectionInfo | undefined => connections.filter((c) => c.provider === provider).at(-1);
 
 /**
@@ -8552,11 +8552,16 @@ export class Controller {
     return { ok: false, code: 'failed', message: redactSecrets(`The host could not be reached: ${e instanceof Error ? e.message : String(e)}`, secrets) };
   }
 
-  /** `provider` as the editor is told of it: whether, and how, its latest connection was made. Never a secret. */
+  /** `provider` as the editor is told of it: each account connected to it, by the name the host gives it, and how. Never a secret. */
   private hostingConnection(provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnection {
-    const latest = latestConnection(provider, connections);
+    const accounts = connections.filter((c) => c.provider === provider).map((c) => ({ id: c.id, name: c.accountName, method: c.method }));
     const adapter = this.hostingProviders[provider];
-    return { provider, available: !!adapter, connected: !!latest, method: latest?.method ?? null, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const } : {}) };
+    return { provider, available: !!adapter, connected: accounts.length > 0, accounts, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const } : {}) };
+  }
+
+  /** Whether `v` is a connection ID as a call may name one: left out, or one the credential file could hold. */
+  private static connectionIdOk(v: unknown): v is string | undefined {
+    return v === undefined || (typeof v === 'string' && HOSTING_CONNECTION_ID_RE.test(v));
   }
 
   /**
@@ -8623,10 +8628,12 @@ export class Controller {
 
   /**
    * Connect `provider` with the API token the author gave: checked with the provider first, and kept only once it
-   * accepts it, as a connection for the first account it reaches, which becomes the provider's latest (the same token
-   * again keeps its connection). The only call a token is sent with, and none sends it back.
+   * accepts it, as a connection for the account it is for, which becomes the provider's latest. Another token is another
+   * account's connection, beside those already connected (#2653); the same token again keeps its connection, and one
+   * given to `replace` a connection (its ID) takes its place, for the same account only, so the projects bound to it
+   * publish with the new token. The only call a token is sent with, and none sends it back.
    */
-  hostingConnect(provider: unknown, token: unknown): Promise<HostingConnectResult> {
+  hostingConnect(provider: unknown, token: unknown, replace?: unknown): Promise<HostingConnectResult> {
     // The sign-in through the browser under way as the token was given: only it gives way to the token, once accepted.
     const pending = this.hostingSigningIn;
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
@@ -8635,16 +8642,19 @@ export class Controller {
       if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
-      return this.hostingKeep(provider, adapter, { kind: 'token', token: typed }, { beforeKeep: () => (this.hostingSignInSuperseded(provider, pending), true) });
+      if (!Controller.connectionIdOk(replace)) return { ok: false, code: 'invalid', message: 'That is not a connection to the host.' };
+      return this.hostingKeep(provider, adapter, { kind: 'token', token: typed }, { ...(replace !== undefined ? { replace } : {}), beforeKeep: () => (this.hostingSignInSuperseded(provider, pending), true) });
     });
   }
 
   /**
    * Check `auth` with `provider` and keep it as a connection for the account the host names, in the hosting queue: the
    * same for a pasted token and a sign-in through the browser. `beforeKeep`, when given, says at the last moment
-   * whether to keep it after all (a sign-in called off while it was checked): false ends it `cancelled`.
+   * whether to keep it after all (a sign-in called off while it was checked): false ends it `cancelled`. `replace`, when
+   * given, is the connection it takes the place of, for the same account only (#2653): any other is kept beside those
+   * connected, as another account's.
    */
-  private async hostingKeep(provider: HostingProviderId, adapter: HostingProviderAdapter, auth: HostingAuth, o: { signal?: AbortSignal; beforeKeep?: () => boolean } = {}): Promise<HostingConnectResult> {
+  private async hostingKeep(provider: HostingProviderId, adapter: HostingProviderAdapter, auth: HostingAuth, o: { signal?: AbortSignal; beforeKeep?: () => boolean; replace?: string } = {}): Promise<HostingConnectResult> {
     const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
     if (this.hostingRun?.provider === provider) return busy;
     const token = auth.kind === 'token' ? auth.token : auth.accessToken;
@@ -8661,11 +8671,18 @@ export class Controller {
       const user = this.shownUser(checked.user, secrets);
       const accountName = user.user ?? accounts[0]?.name;
       if (!accountName) return { ok: false, code: 'invalid', message: auth.kind === 'token' ? 'That token reaches no account at the host, so it was not kept.' : `The sign-in reaches no account at ${HOSTING_PROVIDER_LABELS[provider]}, so it was not kept.` };
+      if (o.replace !== undefined) {
+        // Only the account it was connected for: another account's token is connected beside it, never in its place.
+        const old = (await this.hostingCredentials.list()).find((c) => c.id === o.replace && c.provider === provider);
+        if (!old) return { ok: false, code: 'not-connected', message: 'That account is no longer connected. Connect the token as another account.' };
+        if (old.accountName !== accountName) return { ok: false, code: 'invalid', message: `That token is for ${accountName}, not ${old.accountName}, so ${old.accountName}’s token was kept. Connect it as another account instead.` };
+      }
       if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
-      await this.hostingCredentials.connect(provider, accountName, auth);
-      return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), accounts, ...user };
+      const kept = await this.hostingCredentials.connect(provider, accountName, auth, o.replace !== undefined ? { replace: o.replace } : {});
+      return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), connectionId: kept.id, accounts, ...user };
     } catch (e) {
       if (o.signal?.aborted) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
+      if (e instanceof HostingCredentialError) return { ok: false, code: 'invalid', message: redactSecrets(e.message, secrets) };
       return this.hostingFailed(e, secrets);
     }
   }
@@ -8767,20 +8784,28 @@ export class Controller {
   }
 
   /**
-   * Forget `provider`'s latest connection. Each project keeps the site it publishes to, for when it is connected again.
-   * A sign-in is forgotten here first, then revoked at the host: one the host could not revoke, or did not in time, is
-   * still forgotten, and the result's `warning` says so.
+   * Forget the connection `connectionId` names at `provider` (left out: its latest), leaving its other accounts'
+   * connections as they are (#2653). Each project keeps the site it publishes to, and the connection it names, for when
+   * it is connected again; one bound to another account publishes as before. A sign-in is forgotten here first, then
+   * revoked at the host: one the host could not revoke, or did not in time, is still forgotten, and the result's
+   * `warning` says so.
    */
-  hostingDisconnect(provider: unknown): Promise<HostingConnectResult> {
+  hostingDisconnect(provider: unknown, connectionId?: unknown): Promise<HostingConnectResult> {
     const pending = this.hostingSigningIn;
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
       if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
+      if (!Controller.connectionIdOk(connectionId)) return { ok: false, code: 'invalid', message: 'That is not a connection to the host.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then disconnect.' };
       this.hostingSignInSuperseded(provider, pending);
       let forgotten: HostingAuth | null = null;
+      let gone: string | undefined;
       try {
-        const latest = latestConnection(provider, await this.hostingCredentials.list());
-        if (latest) forgotten = await this.hostingCredentials.forget(latest.id);
+        const connections = (await this.hostingCredentials.list()).filter((c) => c.provider === provider);
+        // None named, with several accounts connected: which one is never guessed (#2653).
+        if (connectionId === undefined && connections.length > 1) return { ok: false, code: 'invalid', message: `Choose which ${HOSTING_PROVIDER_LABELS[provider]} account to disconnect.` };
+        // Only this provider's: an ID of another's forgets nothing.
+        gone = connectionId === undefined ? connections[0]?.id : connections.find((c) => c.id === connectionId)?.id;
+        if (gone) forgotten = await this.hostingCredentials.forget(gone);
       } catch (e) {
         return { ok: false, code: 'failed', message: (e as Error).message };
       }
@@ -8791,7 +8816,7 @@ export class Controller {
       } catch {
         // Forgotten all the same: the connection is said as it would be read next.
       }
-      return { ok: true, connection: this.hostingConnection(provider, connections), accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
+      return { ok: true, connection: this.hostingConnection(provider, connections), ...(gone ? { connectionId: gone } : {}), accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
     });
   }
 
@@ -8875,15 +8900,22 @@ export class Controller {
    * The adapter, and a token good for `minValidMs` more (renewed first when it would expire sooner), of the connection
    * `connectionId` names at `provider`, or with none named, the provider's latest; or why there is none.
    */
-  private async hostingAccess(provider: unknown, opts: { connectionId?: string; minValidMs?: number } = {}): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; connectionId: string; secrets: string[] } | HostingFailure> {
+  private async hostingAccess(provider: unknown, opts: { connectionId?: string; minValidMs?: number; chosen?: boolean } = {}): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; connectionId: string; secrets: string[] } | HostingFailure> {
     if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
     const adapter = this.hostingProviders[provider];
     if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
     try {
-      const connectionId = opts.connectionId ?? latestConnection(provider, await this.hostingCredentials.list())?.id;
+      const mine = opts.connectionId === undefined ? (await this.hostingCredentials.list()).filter((c) => c.provider === provider) : [];
+      // None named, with several accounts connected: which one is never guessed (#2653).
+      if (mine.length > 1) return { ok: false, code: 'invalid', message: `Choose which ${HOSTING_PROVIDER_LABELS[provider]} account first.` };
+      const connectionId = opts.connectionId ?? mine[0]?.id;
       if (!connectionId) return { ok: false, code: 'not-connected', message: 'Connect to the host first.' };
       const access = await this.hostingCredentials.access(connectionId, { provider, ...(opts.minValidMs !== undefined ? { minValidMs: opts.minValidMs } : {}) });
-      if (!access.ok) return access.code === 'not-connected' && opts.connectionId ? { ok: false, code: 'not-connected', message: `The ${HOSTING_PROVIDER_LABELS[provider]} account this project publishes with is no longer connected. Connect it, then choose the site again.` } : access;
+      // `chosen`: the account chosen in the host's controls, rather than the one a project's target names.
+      if (!access.ok)
+        return access.code === 'not-connected' && opts.connectionId
+          ? { ok: false, code: 'not-connected', message: opts.chosen ? `That ${HOSTING_PROVIDER_LABELS[provider]} account is no longer connected. Choose another, or connect it again.` : `The ${HOSTING_PROVIDER_LABELS[provider]} account this project publishes with is no longer connected. Choose a connected account, then choose the site again.` }
+          : access;
       // Every saved secret, not only this token, is kept out of what the host's answers carry to the editor.
       return { adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])] };
     } catch (e) {
@@ -8891,9 +8923,10 @@ export class Controller {
     }
   }
 
-  /** The accounts the token saved for `provider` reaches, every one of them, and their sites. */
-  async hostingListSites(provider: unknown): Promise<HostingSitesResult> {
-    const access = await this.hostingAccess(provider);
+  /** The accounts the connection `connectionId` names at `provider` (left out: its latest) reaches, every one of them, and their sites. */
+  async hostingListSites(provider: unknown, connectionId?: unknown): Promise<HostingSitesResult> {
+    if (!Controller.connectionIdOk(connectionId)) return { ok: false, code: 'invalid', message: 'That is not a connection to the host.' };
+    const access = await this.hostingAccess(provider, connectionId === undefined ? {} : { connectionId, chosen: true });
     if ('ok' in access) return access;
     try {
       const listed = await access.adapter.listSites(access.token);
@@ -8907,10 +8940,12 @@ export class Controller {
   /**
    * Make a target of `kind` named `name` in account `accountId` at `provider`, or with no name (empty or left out), one
    * the provider names itself; a kind need not be named at a provider with one kind alone, Netlify's and Vercel's
-   * sites. It becomes no project's target until one chooses it.
+   * sites. Made with the connection `connectionId` names (left out: the provider's latest). It becomes no project's
+   * target until one chooses it.
    */
-  async hostingCreateSite(provider: unknown, accountId: unknown, name: unknown, kind?: unknown): Promise<HostingSiteResult> {
-    const access = await this.hostingAccess(provider);
+  async hostingCreateSite(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown): Promise<HostingSiteResult> {
+    if (!Controller.connectionIdOk(connectionId)) return { ok: false, code: 'invalid', message: 'That is not a connection to the host.' };
+    const access = await this.hostingAccess(provider, connectionId === undefined ? {} : { connectionId, chosen: true });
     if ('ok' in access) return access;
     const p = provider as HostingProviderId;
     const siteName = typeof name === 'string' ? name.trim() : '';

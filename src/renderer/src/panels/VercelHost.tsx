@@ -11,6 +11,7 @@ import { api, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
+import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import type { HostPanelProps } from './PublishPanel';
 import './VercelHost.css';
 
@@ -52,12 +53,16 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
+  // The connected account the projects are listed, made and chosen with (#2653).
+  const who = useHostAccount(connection, binding);
+  const connectionId = who.account?.id;
 
   const load = useCallback(async () => {
+    if (!connectionId) return;
     const n = ++reads.current;
     setLoading(true);
     setProblem((p) => (p?.at === 'list' ? null : p));
-    const r = await api.project.hostingListSites('vercel').catch(() => null);
+    const r = await api.project.hostingListSites('vercel', connectionId).catch(() => null);
     if (n !== reads.current || !mounted.current) return;
     setLoading(false);
     if (r?.ok) {
@@ -65,20 +70,19 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
       setListed({ accounts: r.accounts, sites: r.sites });
     }
     else setProblem({ at: 'list', message: r?.message || 'Your Vercel projects could not be listed.' });
-  }, []);
+  }, [connectionId]);
 
-  const connected = connection.connected;
+  const connected = !!connectionId;
+  // Another account (or none): nothing listed with the one before is shown, and its projects are read.
   useEffect(() => {
-    if (connected) void load();
-    else {
-      reads.current++;
-      setListed(null);
-      setLoading(false);
-      setScope('');
-      setPicked('');
-      setName(null);
-    }
-  }, [connected, load]);
+    reads.current++;
+    setListed(null);
+    setLoading(false);
+    setScope('');
+    setPicked('');
+    if (!connectionId) setName(null);
+    else void load();
+  }, [connectionId, load]);
 
   useEffect(() => {
     const to = focusNext.current === 'scope' ? scopeRef.current : focusNext.current === 'token' ? tokenRef.current : null;
@@ -117,6 +121,9 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
       if (!r.ok) return r.message;
       if (mounted.current) {
         setToken('');
+        // The account just connected is the one shown, beside any connected before it.
+        if (r.connectionId) who.choose(r.connectionId);
+        who.setAdding(false);
         focusNext.current = 'scope';
       }
       // Publish stays held until the shell shows the connection as it is now.
@@ -127,12 +134,15 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
 
   const disconnect = () =>
     void run('disconnect', async () => {
-      const r = await api.project.hostingDisconnect('vercel');
+      const r = await api.project.hostingDisconnect('vercel', connectionId);
       if (!r.ok) return r.message;
       reads.current++;
       if (mounted.current) {
         setListed(null);
         setLoading(false);
+        // Another account still connected is shown next; with none, the token field.
+        if (connectionId) who.forget(connectionId);
+        who.choose('');
         focusNext.current = 'token';
       }
       await refresh();
@@ -153,7 +163,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const project = projects.find((s) => s.id === picked) ?? projects.find((s) => s.id === binding?.siteId);
   // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
   const inUse = !!project && !!binding && binding.siteId === project.id && binding.accountId === project.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${project.accountId} ${project.id}`));
-  const missing = !!listed && !!binding && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
+  // Only of the account the target publishes with: another account's projects never have it.
+  const missing = !!listed && !!binding && binding.connectionId === connectionId && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
   const typed = name ?? vercelProjectName(siteName);
   const off = disabled || !!work;
 
@@ -162,7 +173,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     if (!account || readOnly) return;
     if (!typed.trim()) return setProblem({ at: 'create', message: 'Name the new project first.' });
     void run('create', async () => {
-      const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site');
+      const r = await api.project.hostingCreateSite('vercel', account.id, typed.trim(), 'site', connectionId);
       if (!r.ok) return r.message;
       rowsWith.current.set(`${r.site.accountId} ${r.site.id}`, r.connectionId);
       if (mounted.current) {
@@ -192,7 +203,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
         <HostMark provider="vercel" decorative className="host-panel-mark" />
         <span className="vercel-head-text">
           <strong id={`${ids}-title`}>Vercel</strong>
-          <span data-testid="vercel-account">{!connected ? 'Not connected.' : listed?.accounts.length ? `Connected as ${listed.accounts[0].name}.` : 'Connected.'}</span>
+          <span data-testid="vercel-account">{!connected ? 'Not connected.' : who.accounts.length > 1 ? `${connectedAs(who)}.` : listed?.accounts.length ? `Connected as ${listed.accounts[0].name}.` : 'Connected.'}</span>
         </span>
         {connected && (
           <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={disconnect}>
@@ -200,7 +211,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
           </button>
         )}
       </div>
-      {!connected ? (
+      {connected && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {!connected || who.adding ? (
         <form className="vercel-form" onSubmit={connect} noValidate>
           <div className="field">
             <label htmlFor={`${ids}-token`}>Access token</label>
