@@ -75,7 +75,7 @@ import { changedComponents, introducedReusability, reusabilityNudge } from './re
 import { modelInfo } from './models';
 import { hasBrief, withBrief } from './brief';
 import { asksAboutTasks, ticksOff, hasOpenTasks, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks, withTasks } from './task-tools';
-import { MAX_REPLAYED_ANSWER, PROVIDER_LABELS, readRecipient, turnModelText, type Recipient } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, PROVIDER_LABELS, readRecipient, turnModelTexts, type Recipient } from '@shared/turn-model';
 import { checkLocalBaseURL } from '@shared/local';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
 import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
@@ -2576,8 +2576,11 @@ export class Orchestrator {
     const intended = run.recipient;
     const server = ad.provider === 'local' ? (ad.localServer ?? null) : null;
     if (intended && (intended.provider !== ad.provider || (intended.model !== null && intended.model !== ad.model) || (intended.provider === 'local' && (intended.localServer ?? null) !== server))) {
-      const meant = turnModelText({ provider: intended.provider, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label, localServer: intended.localServer });
-      const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${turnModelText({ provider: ad.provider, label, localServer: server })}. Check where your next message goes, then send it again.`;
+      const [meant, now] = turnModelTexts([
+        { provider: intended.provider, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label, localServer: intended.localServer },
+        { provider: ad.provider, label, localServer: server }
+      ]);
+      const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${now}. Check where your next message goes, then send it again.`;
       await finish('failed', why, { error: 'recipient changed' });
       return;
     }
