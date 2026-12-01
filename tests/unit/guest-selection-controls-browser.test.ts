@@ -23,17 +23,17 @@ const ENTRY = [
   `import { LayersPanel } from ${renderer('panels/LayersPanel')};`,
   `import { useStore } from ${renderer('store')};`,
   'const state = window.__project;',
-  'const { role, ai } = window.__guest;',
+  'const { role, ai, text, dock } = window.__guest;',
   'const home = state.site.homePageId;',
   // Admitted as `role` to the host's project, shown under its remote opening; or the project on this computer.
   "const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
   "const readOnly = role === 'viewer' ? { reason: 'Viewing', canUnlock: false } : role === 'copy-editor' ? { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } : null;",
   "const remoteAi = role === 'collaborator' ? { joinId: 'join-1', access: { allowed: ai, turnsLeft: null }, turns: [], activeRunId: null } : null;",
   "const selection = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: state.pages[home].rootIds[1] };",
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', layersView: 'layers', dockOpen: false, rightTab: 'inspect', pageId: home, snapshot: { state, revision: 1, workspaceKey: role ? 'remote:join-1' : 'w1', readOnly }, remote, remoteAi, selection }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', layersView: 'layers', dockOpen: dock, rightTab: 'inspect', pageId: home, snapshot: { state, revision: 1, workspaceKey: role ? 'remote:join-1' : 'w1', readOnly }, remote, remoteAi, selection }));",
   'const noop = () => {};',
   "const more = { 'aria-haspopup': 'menu', 'aria-expanded': false, 'data-menu-trigger': 'chip' };",
-  "const chip = h(SelectionChip, { box: { left: 0, top: 80, width: 600, height: 200 }, frameWidth: 900, view: null, name: 'Hero', icon: null, parent: null, repeats: 1, repeatsLabel: 'heroes', item: null, sib: { index: 1, count: 3 }, canMove: true, editing: false, onMore: noop, more, onGrip: noop, onWidth: noop, onLostFocus: noop, onDone: noop, onMove: noop, onStep: noop, stepBlocked: null, onEditText: noop, onReveal: null });",
+  "const chip = h(SelectionChip, { box: { left: 0, top: 80, width: 600, height: 200 }, frameWidth: 900, view: null, name: 'Hero', icon: null, parent: null, repeats: 1, repeatsLabel: 'heroes', item: null, sib: { index: 1, count: 3 }, canMove: true, editing: false, onMore: noop, more, onGrip: noop, onWidth: noop, onLostFocus: noop, onDone: noop, onMove: noop, onStep: noop, stepBlocked: null, onEditText: text ? noop : null, onReveal: null });",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'side-panel-view' }, h(LayersPanel)), h('div', { id: 'chip', style: { position: 'relative', marginTop: '80px' } }, chip))));",
   'window.store = useStore;'
 ].join('\n');
@@ -71,7 +71,7 @@ async function bundle(): Promise<string> {
 type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
 
 /** What a guest's role may not be offered on the selection (#2778). */
-const STRUCTURAL = ['Move up', 'Move down', 'Duplicate', 'Delete', 'Copy style', 'Paste style', 'Rename', 'Move to page…', 'Copy', 'Paste'];
+const STRUCTURAL = ['Move up', 'Move down', 'Move into…', 'Move to page…', 'Duplicate', 'Delete', 'Copy style', 'Paste style…', 'Rename', 'Copy', 'Paste', 'Wrap in Stack', 'Create component…'];
 
 describe.skipIf(!browserInstalled)('the selection’s controls for a live session’s guest (#2778)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -92,11 +92,11 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     expect(errors).toEqual([]);
   });
 
-  async function open(role: Role, ai = true) {
+  async function open(role: Role, ai = true, { text = true, dock = false } = {}) {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const guest = JSON.stringify({ role, ai });
+    const guest = JSON.stringify({ role, ai, text, dock });
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -141,6 +141,11 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     const items = await rowMenu(1);
     for (const label of ['Inspect', 'Edit with AI…', 'Move up', 'Duplicate', 'Delete', 'Rename']) expect(has(items, label), label).toBe(true);
     expect(await sections().nth(1).getAttribute('draggable')).toBe('true');
+    // Each row has its eye, and F2 renames the row picked.
+    expect(await page.locator('.layers-tree .layer-eye:not(.layer-hider)').count()).toBeGreaterThan(0);
+    await sections().nth(1).locator('.layer-name').click();
+    await page.keyboard.press('F2');
+    await page.locator('.layers-tree input').waitFor();
   });
 
   it.each<Role>(['copy-editor', 'viewer'])('offers a %s Edit text and Inspect alone, with no AI, drag, move, copy, style or delete', async (role) => {
@@ -150,7 +155,7 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     expect(c.grip).toBe(false);
     expect(c.doubled).toBe(false);
     const items = await rowMenu(1);
-    expect(items).toContain('Inspect');
+    expect(items).toEqual(['Inspect']);
     expect(items).not.toContain('Edit with AI…');
     for (const label of STRUCTURAL) expect(items, label).not.toContain(label);
     expect(items.some((i) => /^(Hide|Show|Also hide)\b/.test(i))).toBe(false);
@@ -168,9 +173,30 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     await sections().nth(1).locator('.layer-name').click({ modifiers: ['Shift'] });
     await page.locator('.layers-picked').waitFor();
     expect(await page.locator('.layers-picked-actions').count()).toBe(0);
-    const items = await rowMenu(1);
-    expect(items).toContain('Inspect');
-    for (const label of ['Move up', 'Duplicate', 'Delete']) expect(items, label).not.toContain(label);
+    expect(await rowMenu(1)).toEqual(['Inspect']);
+    // The keyboard's way to a member's menu (Shift+F10) is its own too, and Escape gives the row its focus back.
+    await sections().nth(1).focus();
+    await page.keyboard.press('Shift+F10');
+    expect(await menuItems()).toEqual(['Inspect']);
+    await page.keyboard.press('Escape');
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+    const row = await sections().nth(1).getAttribute('data-node');
+    await expect.poll(() => page.evaluate(`document.activeElement?.closest('[role="treeitem"]')?.dataset.node ?? null`)).toBe(row);
+  });
+
+  it('leaves no separator standing alone when a copy editor’s chip has nothing between its name and More actions', async () => {
+    await open('copy-editor', true, { text: false, dock: true });
+    const c = await chip();
+    expect(c.controls).toEqual(['More actions']);
+    expect(c.doubled).toBe(false);
+  });
+
+  it('closes a collaborator’s open menu when the host makes it a copy editor', async () => {
+    await open('collaborator', true);
+    await sections().nth(1).locator('.layer-name').dispatchEvent('contextmenu');
+    expect(await menuItems()).toContain('Duplicate');
+    await page.evaluate(`window.store.setState((s) => ({ remote: { ...s.remote, role: 'copy-editor' }, snapshot: { ...s.snapshot, readOnly: { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } } }))`);
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
   });
 
   it('offers a collaborator the structure, and Edit with AI only while the host allows it', async () => {

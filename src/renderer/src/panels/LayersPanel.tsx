@@ -257,6 +257,9 @@ export function LayersPanel() {
   // A live session's viewer or copy editor changes no layer's place, look or name (#2778).
   const structure = useStore(structureOffered);
   const menu = useMenu();
+  // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
+  const askOffered = useStore(editWithAiOffered);
+  useEffect(() => menu.close(), [structure, askOffered]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownPage = useRef<string | null>(null);
   /** The switcher's pages, read again while it is open so a page added, renamed or removed meanwhile shows as it is. */
   const subjectRows = (): MenuItem[] => {

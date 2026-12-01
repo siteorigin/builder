@@ -108,6 +108,11 @@ describe('Edit with AI', () => {
       expect([s.rightTab, s.dockOpen, s.selection, s.chatMode]).toEqual(['inspect', false, headerRef, 'ask']);
       expect(saved).toEqual([]);
       expect(s.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said)]);
+      // The shortcut with nothing selected (or the selection out of sight) is told the same.
+      actions.askAiAbout(null, true);
+      const after = store.getState();
+      expect([after.rightTab, after.dockOpen, after.selection]).toEqual(['inspect', false, headerRef]);
+      expect(after.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said), expect.stringMatching(said)]);
     });
 
     it('opens a collaborator’s AI view', () => {

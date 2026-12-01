@@ -68,7 +68,7 @@ import { keyboardLeavesPage } from '../lib/clip-keys';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type PanelSide } from '../lib/layout';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
-import { editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
+import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
 import { elementMenu } from '../lib/element-menu';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
@@ -356,6 +356,9 @@ export function Canvas() {
   // What the page shows can change without a new version of the project (an answer opened): a new pick asks again.
   useEffect(() => setStepBlocked(null), [selection && refKey(selection)]); // eslint-disable-line react-hooks/exhaustive-deps
   const menu = useMenu();
+  // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
+  const offer = useStore((s) => `${structureOffered(s)}:${editWithAiOffered(s)}`);
+  useEffect(() => menu.close(), [offer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
   const pendingEdits = useRef(new Map<string, { ref: ElementRef; desc: string; base: ReturnType<typeof getState>['snapshot']; ai: number; code?: CodeTextTarget }>());
@@ -1429,7 +1432,10 @@ export function Canvas() {
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
             // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
             // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
-            if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
+            // A live session's viewer types nothing on the host's page (#2778): its role says so.
+            if (shellRole(s) === 'viewer') {
+              if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance') toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
+            } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
               toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
             // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
             else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance')) toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
@@ -4437,6 +4443,9 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const layerSet = useStore((s) => s.layerSet);
   // With the inspector out of sight (dock closed, or AI / Site styles showing), the chip offers the way back.
   const inspectorHidden = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect');
+  // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
+  const structure = useStore(structureOffered);
+  const askOffered = useStore(editWithAiOffered);
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef(0);
   /** Whether focus is in the chip, so a control that disappears under it (the parent link, after its
@@ -4456,7 +4465,7 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
    *  First Edit with AI and Edit text, which More actions also offers, step out and the labelled buttons keep only their
    *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent). */
   const [compact, setCompact] = useState(0);
-  useLayoutEffect(() => setCompact(0), [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => setCompact(0), [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const width = ref.current?.offsetWidth ?? 0;
     if (width && width !== w) (setW(width), onWidth(width));
@@ -4492,9 +4501,6 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const top = -CHIP_H - 6;
   const left = chipLeft(box.left, w, frameWidth, view);
   const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
-  // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
-  const structure = useStore(structureOffered);
-  const askOffered = useStore(editWithAiOffered);
   const structural = structure && !!t && !selection?.instancePath.length;
   // Not inside a locked layer (#2404), which takes no copy.
   const canEdit = structural && t!.owner.kind !== 'shell' && !(snapState && selectionLock(snapState, t)?.own === false);

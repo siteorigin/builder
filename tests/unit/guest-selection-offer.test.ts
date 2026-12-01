@@ -15,7 +15,8 @@ const load = (path: string) => import(/* @vite-ignore */ path);
 type Offer = (s: unknown) => boolean;
 let session: { aiChatOffered: Offer; structureOffered: Offer; editWithAiOffered: Offer; aiChatUnavailable: (s: unknown) => string | null };
 let actions: { canInlineEdit: (ref: ElementRef) => boolean };
-let menus: typeof import('../../src/renderer/src/lib/element-menu');
+type Item = { label?: string; heading?: string; separator?: boolean };
+let menus: { elementMenu: (offer: { ai: boolean; structure: boolean }, parts: Record<string, Item | Item[]>) => Item[] };
 let store: { getState: () => unknown; setState: (p: Record<string, unknown>) => void };
 
 const starter = createStarterState('business', 'Acme', false);
@@ -90,7 +91,7 @@ describe('the selection’s controls for a live session’s guest (#2778)', () =
       structure: [{ separator: true }, { label: 'Move up' }, { label: 'Move down' }, { label: 'Duplicate' }, { separator: true }, { label: 'Delete' }],
       lock: [{ separator: true }, { label: 'Lock Hero' }]
     });
-    const labels = (items: Array<{ label?: string; heading?: string; separator?: boolean }>) => items.map((i) => i.label ?? i.heading ?? '—');
+    const labels = (items: Item[]) => items.map((i) => i.label ?? i.heading ?? '—');
 
     it('offers everything where the AI and the structure are offered', () => {
       expect(labels(menus.elementMenu({ ai: true, structure: true }, parts()))).toEqual(['Hero', 'Edit text', 'Select Cards', 'Inspect', 'Edit with AI…', '—', 'Copy style', 'Paste style', '—', 'Move up', 'Move down', 'Duplicate', '—', 'Delete', '—', 'Lock Hero']);
