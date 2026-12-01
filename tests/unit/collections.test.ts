@@ -269,6 +269,25 @@ describe('collections', () => {
     // Entries of the same day go by ID, whatever order they were added in.
     const sameDay = run(site(), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_zzzz', title: 'Z', publishedAt: '2026-05-05' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_aaaa', title: 'A', publishedAt: '2026-05-05' });
     expect(ids(sameDay)).toEqual(['en_aaaa', 'en_zzzz']);
+    // Entries made in sequence on one day read in their titles' natural order, not their random IDs' (#2848).
+    const ids12 = ['en_q7', 'en_b2', 'en_x9', 'en_a1', 'en_m4', 'en_c3', 'en_z0', 'en_k5', 'en_d6', 'en_y8', 'en_f1', 'en_r2'];
+    const studies = run(
+      site(),
+      { type: 'collection.create', collectionId: 'studies', name: 'Studies' },
+      ...ids12.map((entryId, i): EditOperation => ({ type: 'entry.create', collectionId: 'studies', entryId, title: `Study ${i + 1}`, publishedAt: '2026-12-01' }))
+    );
+    const titles = (c: ProjectState['collections'][string]) => orderedEntries(c).map((e) => e.title);
+    const inSequence = ids12.map((_, i) => `Study ${i + 1}`);
+    expect(titles(studies.collections.studies)).toEqual(inSequence);
+    // Undated entries too, after every dated one.
+    const undated = structuredClone(studies.collections.studies);
+    for (const e of Object.values(undated.entries)) delete (e as Partial<EntryDoc>).publishedAt;
+    expect(titles(undated)).toEqual(inSequence);
+    // A later date still comes first; a chosen order still wins.
+    const later = run(studies, { type: 'entry.update', collectionId: 'studies', entryId: 'en_r2', publishedAt: '2026-12-02' });
+    expect(titles(later.collections.studies)).toEqual(['Study 12', ...inSequence.slice(0, 11)]);
+    const chosen = run(studies, { type: 'entry.reorder', collectionId: 'studies', entryIds: [...ids12].reverse() });
+    expect(titles(chosen.collections.studies)).toEqual([...inSequence].reverse());
     s = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
     expect(s.collections.posts.settings.entryOrder).toEqual(['en_spring', 'en_third']);
     s = run(s, { type: 'entry.reorder', collectionId: 'posts', entryIds: null });
