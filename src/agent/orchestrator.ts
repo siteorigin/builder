@@ -3314,11 +3314,11 @@ export class Orchestrator {
               if (!page) return resolve(`${a}. That page is no longer in the site, so nothing more is allowed. Keep changes within ${limit}.`);
               authority = { kind: 'page', pageId: single.pageId, label: pageLabel(page.title) };
               // The run goes on from that page's sections, in the room the first look had once the request fitted. A
-              // selection's run had no first look (#2904): it gets one, unless its request already had to shed detail to fit.
-              if (glance || (single.current && slotDetails)) glance = pageGlance(readState(), single.pageId, glanceRoom, indent, slotDetails);
+              // selection's run had no first look, and none is added now, past the room it was measured in: it reads the page.
+              if (glance) glance = pageGlance(readState(), single.pageId, glanceRoom, indent, slotDetails);
               requestItem.text = requestMessage();
               resolve(
-                `${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, ${single.current ? 'not other pages or anything they share' : 'not the page this request was sent from'}. Keep changes within it.`
+                `${a}. You may now change only ${authority.label} (page ${single.pageId}): its sections and its own settings, ${single.current ? 'not other pages' : 'not the page this request was sent from'}. Keep changes within it.`
               );
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);

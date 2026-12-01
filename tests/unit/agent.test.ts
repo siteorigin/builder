@@ -2974,8 +2974,7 @@ describe('page scope (#513)', () => {
         expect(toolResult(req)).toMatch(/You may now change only the Home page \(page pg_\w+\): its sections and its own settings, not other pages/);
         const context = requestContext(req);
         expect(context.allowedScope).toMatch(/^only the Home page \(page pg_\w+\)/);
-        // The page's sections, which a selection's run never started from.
-        expect(context.currentPage.sections.map((x: { id: string }) => x.id)).toEqual(env.session.state.pages[home].rootIds);
+        expect(context.currentPage.id).toBe(home);
         expect(req.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
         // Another page is still out of reach.
         return [call('s2', 'upsert_page_with_sections', { slug: '/about/', removeOtherSections: true, sections: [{ componentId: 'intro.page', props: { heading: 'Changed from Home' } }] })];
