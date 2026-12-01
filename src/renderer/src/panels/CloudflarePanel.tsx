@@ -5,19 +5,23 @@
  * takes, and the project keeps the target of each way apart. Publishing, its stages and its receipt are the tab's own
  * (PublishPanel.tsx), the same for every host.
  *
+ * Where the main process has Cloudflare's browser sign-in switched on, signing in through the browser is the main way
+ * to connect, with the token beside it (#2636).
+ *
  * The token goes to the main process once, to connect, and is never kept here: the field is emptied as it is sent.
  * Every answer is checked against the read it answers, the project the dialog is on and the connection it was asked
  * with: one that comes back after a later read, another project or a disconnect changes nothing.
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
-import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, type HostingAccount, type HostingBinding, type HostingPublishMode, type HostingSite } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, accountLabels, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, type HostingPublishMode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import type { HostPanelProps } from './PublishPanel';
 
 /** Where the author's Cloudflare API tokens are listed and edited. */
@@ -78,13 +82,13 @@ const deniedFor = (accounts: readonly HostingAccount[] | null, b: HostingBinding
 /** A site's key among those listed: a Pages project and a Worker may share a name. */
 const rowKey = (s: HostingSite): string => `${s.accountId} ${s.kind} ${s.id}`;
 
-const busyText = (busy: Busy, k: Kind): string =>
+const busyText = (busy: Busy, k: Kind, method: HostingConnectionMethod | null): string =>
   ({
     connect: 'Checking the token with Cloudflare…',
     list: `Reading the ${k.many}…`,
     create: `Making the ${k.one}…`,
     choose: `Choosing the ${k.one}…`,
-    disconnect: 'Disconnecting…'
+    disconnect: method === 'oauth' ? 'Signing out…' : 'Disconnecting…'
   })[busy];
 
 const said = (r: unknown, fallback: string): string => {
@@ -128,6 +132,30 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const connectionNow = useRef(connectionId);
   connectionNow.current = connectionId;
   const connected = !!connectionId || accepted;
+  // How the account shown was connected: as the dialog read it, or as connecting said it until the dialog reads it.
+  const [methodSaid, setMethodSaid] = useState<HostingConnectionMethod | null>(null);
+  useEffect(() => setMethodSaid(null), [connection]);
+  const method = connected ? (who.account?.method ?? methodSaid) : null;
+  // A sign-in through the browser waiting for it (#2636), and whether it could not be had, making the token the way in.
+  const [signingIn, setSigningIn] = useState(false);
+  const [tokenFirst, setTokenFirst] = useState(false);
+  const signIn = !!connection.browserSignIn;
+  // Signed out here, but Cloudflare could not be told to revoke the sign-in: said until the next connection change,
+  // whichever way of publishing or host is shown meanwhile.
+  const [warning, setWarning] = useSignOutWarning('cloudflare');
+  // Publish waits while the browser is open: a publish to Cloudflare under way when the browser comes back would make
+  // the main process refuse to keep the sign-in.
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
+  useEffect(() => (signingIn ? holdRef.current() : undefined), [signingIn]);
+  // The token field, once the sign-in that held it has ended: focused when it can take the focus.
+  const focusToken = useRef(false);
+  useEffect(() => {
+    const field = tokenRef.current;
+    if (!focusToken.current || !field || field.matches(':disabled')) return;
+    focusToken.current = false;
+    field.focus();
+  });
   const refusedRef = useRef(setRefused);
   refusedRef.current = setRefused;
   const setRefusedNow = useCallback((is: boolean, m?: HostingPublishMode) => refusedRef.current(is, m), []);
@@ -163,7 +191,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // the target of the way it was asked for and its answer is not lost.
   const tell = useRef(setWorking);
   tell.current = setWorking;
-  const working = busy === 'choose' || busy === 'create';
+  // A sign-in waiting for the browser, or a sign-out, keeps Cloudflare shown, so its card is there for the answer.
+  const working = busy === 'choose' || busy === 'create' || busy === 'disconnect' || signingIn;
   useEffect(() => {
     tell.current(working);
     return () => tell.current(false);
@@ -264,7 +293,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const connect = async (e: FormEvent) => {
     e.preventDefault();
     const field = tokenRef.current;
-    if (anyBusy || !field) return;
+    // A sign-in waiting for the browser is called off with Cancel first: the two never race to be kept.
+    if (anyBusy || signingIn || !field) return;
     const token = field.value.trim();
     // The token is never kept here, sent or not.
     field.value = '';
@@ -275,40 +305,62 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const n = ++acts.current;
     setBusy('connect');
     setProblem('');
+    setWarning('');
     setRefusedHere(false);
     let read = false;
     try {
       const r = await api.project.hostingConnect('cloudflare', token);
-      // Kept by the main process: the dialog reads the connection again whatever became of this panel meanwhile, and a
-      // token connected again in place of one a publish found refused lets the site be published to again.
-      if (r.ok) {
-        // Only the account the target publishes with: another account's token clears no refusal of it.
-        if (!r.connectionId) setRefused(false);
-        else for (const m of HOSTING_PUBLISH_MODES) if (bindings[m]?.connectionId === r.connectionId) setRefused(false, m);
-        refresh();
-      }
+      if (r.ok) kept(r);
       if (n !== acts.current) return;
       if (!r.ok) fail(r, 'Cloudflare could not be connected.');
-      else {
-        // Another account's token: shown once the dialog reads it, beside those connected before.
-        const another = !!connectionNow.current && r.connectionId !== connectionNow.current;
-        if (r.connectionId) who.choose(r.connectionId);
-        who.setAdding(false);
-        if (!another) {
-          setAccounts(r.accounts);
-          setListedWith(r.connectionId);
-        }
-        setAccepted(true);
-        // Already counted as connected (by a token connected meanwhile): its projects are read again with this one, in
-        // place of any read made with the other.
-        read = connectedNow.current && !another;
-      }
+      else read = accept(r);
     } catch {
       if (n === acts.current) setProblem('Cloudflare could not be connected.');
     } finally {
       if (n === acts.current) setBusy((b) => (b === 'connect' ? null : b));
     }
     if (read) void list();
+  };
+
+  /**
+   * A connection the main process kept, from a token or a sign-in: the dialog reads the connection again whatever became
+   * of this panel meanwhile, and a token connected again in place of one a publish found refused lets the site be
+   * published to again.
+   */
+  const kept = (r: Extract<HostingConnectResult, { ok: true }>) => {
+    // Only the account the target publishes with: another account's token clears no refusal of it.
+    if (!r.connectionId) setRefused(false);
+    else for (const m of HOSTING_PUBLISH_MODES) if (bindings[m]?.connectionId === r.connectionId) setRefused(false, m);
+    refresh();
+  };
+
+  /** That connection shown here, the one the panel works with now: whether its projects are for the caller to read. */
+  const accept = (r: Extract<HostingConnectResult, { ok: true }>): boolean => {
+    // Another account's connection: shown once the dialog reads it, beside those connected before.
+    const another = !!connectionNow.current && r.connectionId !== connectionNow.current;
+    if (r.connectionId) who.choose(r.connectionId);
+    who.setAdding(false);
+    if (!another) {
+      setAccounts(r.accounts);
+      setListedWith(r.connectionId);
+    }
+    setAccepted(true);
+    setMethodSaid(r.connection.accounts.find((a) => a.id === r.connectionId)?.method ?? null);
+    setTokenFirst(false);
+    // Already counted as connected (by a token connected meanwhile): its projects are read again with this one, in
+    // place of any read made with the other.
+    return connectedNow.current && !another;
+  };
+
+  /** Signed in through the browser: kept by the main process, so shown here as a token Cloudflare accepted is. */
+  const signedIn = (r: Extract<HostingConnectResult, { ok: true }>) => {
+    // Whatever was asked here meanwhile, the connection is the one now kept.
+    acts.current++;
+    setProblem('');
+    setWarning('');
+    setRefusedHere(false);
+    kept(r);
+    if (accept(r)) void list();
   };
 
   // A read still on its way is no reason to keep the token: Disconnect drops it.
@@ -320,14 +372,19 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     lists.current++;
     setBusy('disconnect');
     setProblem('');
+    setWarning('');
     setRefusedHere(false);
     // Publish waits until the dialog shows the connections as they are now: the target's account may be the one gone.
     const release = hold();
     let reread: Promise<void> | null = null;
     try {
       const gone = connectionNow.current;
+      const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
       const r = await api.project.hostingDisconnect('cloudflare', gone);
       if (r.ok) reread = refresh();
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
+      // still revoke the app's access to it at Cloudflare.
+      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
       // Only that account: another still connected is shown next.
       if (r.ok && gone) who.forget(gone);
       if (r.ok) who.choose('');
@@ -417,26 +474,32 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           <span className="faint" data-testid="cloudflare-connection">
             {!connected ? 'Not connected.' : who.accounts.length > 1 ? `${connectedAs(who)}.` : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected.'}
           </span>
+          {method && (
+            <span className="faint" data-testid="cloudflare-method">
+              {connectionMethodText(method)}
+            </span>
+          )}
         </span>
         {connected && (
           <button type="button" className="btn btn-sm btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
-            Disconnect
+            {disconnectLabel(method)}
           </button>
         )}
       </div>
 
-      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} />}
+      {connected && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} />}
+      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} />}
       {!connected || who.adding ? (
         <form className="host-panel-form" onSubmit={(e) => void connect(e)} noValidate aria-labelledby={`${id}-connect`}>
           <p className="host-panel-text" id={`${id}-connect`}>
-            Connect a Cloudflare API token to publish this website {mode === 'full' ? 'as a full site to a Cloudflare Worker' : 'to a Cloudflare Pages project'}. Make a token with the <strong>{k.permission}</strong> permission for the account to publish to.{mode === 'static' && (
+            {signIn ? 'Or connect' : 'Connect'} a Cloudflare API token to publish this website {mode === 'full' ? 'as a full site to a Cloudflare Worker' : 'to a Cloudflare Pages project'}. Make a token with the <strong>{k.permission}</strong> permission for the account to publish to.{mode === 'static' && (
               <>
                 {' '}
                 For custom domains whose DNS is on Cloudflare, also give it <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong> for their zones.
               </>
             )}
           </p>
-          <fieldset disabled={!!busy} className="host-panel-fields">
+          <fieldset disabled={!!busy || signingIn} className="host-panel-fields">
             <div className="field">
               <label htmlFor={`${id}-token`}>API token</label>
               <input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} aria-describedby={`${id}-token-hint`} />
@@ -445,7 +508,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               </span>
             </div>
             <div className="host-panel-actions">
-              <button type="submit" className="btn btn-sm btn-primary" aria-disabled={anyBusy || undefined}>
+              <button type="submit" className={signIn && !tokenFirst ? 'btn btn-sm' : 'btn btn-sm btn-primary'} aria-disabled={anyBusy || undefined}>
                 Connect
               </button>
               {/* A new token, with every permission publishing needs filled in (#2632). */}
@@ -566,6 +629,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
         </>
       )}
+      {warning && (
+        <p className="host-panel-problem" role="alert" data-testid="cloudflare-sign-out-warning">
+          <CircleAlert size={12} aria-hidden /> {warning}
+        </p>
+      )}
       {made && !problem && (
         <p className="host-panel-text" role="status" data-testid="cloudflare-made">
           Made <strong>{made}</strong>. Choose it above to publish there.
@@ -586,7 +654,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       <span className="host-panel-status" role="status">
         {busy && (
           <>
-            <Spinner decorative /> {busyText(busy, k)}
+            <Spinner decorative /> {busyText(busy, k, method)}
           </>
         )}
       </span>

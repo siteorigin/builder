@@ -1,16 +1,19 @@
 /**
  * Netlify's own controls on the Publish to web tab (#2500): connecting a personal access token and disconnecting it,
  * and choosing the site the project publishes to, or making one. Publishing, its progress and its receipt are the
- * shell's (PublishPanel.tsx). The token is held only while it is being typed: it is cleared as it is sent.
+ * shell's (PublishPanel.tsx). The token is held only while it is being typed: it is cleared as it is sent. Where the
+ * main process has Netlify's browser sign-in switched on, signing in through the browser is the main way to connect an
+ * account, with the token beside it (#2636).
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
 
@@ -35,11 +38,28 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   // What connecting or disconnecting came to, until the connection is read again.
   const [said, setSaid] = useState<boolean | null>(null);
-  useEffect(() => setSaid(null), [connection]);
+  // How the account connected last was connected, as connecting said it until the connection is read again.
+  const [methodSaid, setMethodSaid] = useState<HostingConnectionMethod | null>(null);
+  useEffect(() => {
+    setSaid(null);
+    setMethodSaid(null);
+  }, [connection]);
   // The connected account the sites are listed, made and chosen with (#2653).
   const who = useHostAccount(connection, binding);
   const connectionId = who.account?.id;
   const connected = said ?? !!connectionId;
+  const method = connected ? (who.account?.method ?? methodSaid) : null;
+  // A sign-in through the browser waiting for it (#2636), and whether it could not be had, making the token the way in.
+  const [signingIn, setSigningIn] = useState(false);
+  const [tokenFirst, setTokenFirst] = useState(false);
+  const signIn = !!connection.browserSignIn;
+  // Signed out here, but Netlify could not be told to revoke the sign-in: said until the next change.
+  const [warning, setWarning] = useSignOutWarning('netlify');
+  // Publish waits while the browser is open: a publish to Netlify under way when the browser comes back would make the
+  // main process refuse to keep the sign-in.
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
+  useEffect(() => (signingIn ? holdRef.current() : undefined), [signingIn]);
   // A refusal is of the account the project's target publishes with (#2653): another account shown neither says it,
   // nor sets or clears it.
   const boundId = binding?.connectionId;
@@ -78,10 +98,12 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const made = useRef<HostingSite[]>([]);
   const tell = useRef(tellWorking);
   tell.current = tellWorking;
+  // A sign-in waiting for the browser keeps Netlify shown, so its card is there when the browser comes back.
+  const holding = !!working || signingIn;
   useEffect(() => {
-    tell.current(!!working);
+    tell.current(holding);
     return () => tell.current(false);
-  }, [working]);
+  }, [holding]);
 
   // Nothing that comes back after the panel has gone (the dialog closed, another host or project) changes anything.
   const mounted = useRef(true);
@@ -99,6 +121,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     from.current = document.activeElement;
     setWorking(what);
     setNote('');
+    // A sign-out's warning stays through choosing or making a site with another account: only connecting or
+    // disconnecting says something newer.
+    if (what === 'connect' || what === 'disconnect') setWarning('');
     return true;
   };
   const done = () => {
@@ -185,6 +210,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
 
   const connect = async (e: FormEvent) => {
     e.preventDefault();
+    // A sign-in waiting for the browser is called off with Cancel first: the two never race to be kept.
+    if (signingIn) return;
     const typed = token.trim();
     if (!typed) {
       setTokenProblem('Paste a Netlify personal access token.');
@@ -203,27 +230,45 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         wantFocus.current = 'token';
         return;
       }
-      forget();
-      // Another account's token: its teams are shown once it is the account shown, never as this one's.
-      const same = !connectionId || !r.connectionId || r.connectionId === connectionId;
-      if (r.connectionId) who.choose(r.connectionId);
-      who.setAdding(false);
-      refuseFor(r.connectionId, false);
-      if (same) {
-        setUser(r.user ?? '');
-        setTeams(r.accounts);
-      }
-      setReplacing(false);
-      setSaid(true);
-      wantFocus.current = 'site';
-      // Already connected, with this account shown still (a token replaced), so nothing else reads the sites again.
-      if (connected && (!r.connectionId || r.connectionId === connectionId)) void loadRef.current();
-      refresh();
+      accept(r);
     } catch {
       if (mounted.current) setTokenProblem('Netlify could not be connected. Try again.');
     } finally {
       done();
     }
+  };
+
+  /** A connection the main process kept, from a token or a sign-in: shown as the account shown, and its sites read. */
+  function accept(r: Extract<HostingConnectResult, { ok: true }>) {
+    forget();
+    // Another account's connection: its teams are shown once it is the account shown, never as this one's.
+    const same = !connectionId || !r.connectionId || r.connectionId === connectionId;
+    if (r.connectionId) who.choose(r.connectionId);
+    who.setAdding(false);
+    refuseFor(r.connectionId, false);
+    if (same) {
+      setUser(r.user ?? '');
+      setTeams(r.accounts);
+    }
+    setReplacing(false);
+    setToken('');
+    setTokenProblem('');
+    setTokenFirst(false);
+    setWarning('');
+    setNote('');
+    setSaid(true);
+    setMethodSaid(r.connection.accounts.find((a) => a.id === r.connectionId)?.method ?? null);
+    wantFocus.current = 'site';
+    // Already connected, with this account shown still (a token replaced), so nothing else reads the sites again.
+    if (connected && (!r.connectionId || r.connectionId === connectionId)) void loadRef.current();
+    refresh();
+  }
+
+  /** Signed in through the browser: kept by the main process, so shown here as a token Netlify accepted is. */
+  const signedIn = (r: Extract<HostingConnectResult, { ok: true }>) => {
+    if (!mounted.current) return;
+    from.current = document.activeElement;
+    accept(r);
   };
 
   const disconnect = async () => {
@@ -235,7 +280,11 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     const release = hold();
     let reread: Promise<void> | null = null;
     try {
+      const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
       const r = await api.project.hostingDisconnect('netlify', connectionId);
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
+      // still revoke the app's access to it at Netlify.
+      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
       if (!mounted.current) return;
       if (!r.ok) {
         setListProblem({ code: r.code, message: r.message });
@@ -252,7 +301,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       who.choose('');
       const left = r.connection.accounts.filter((a) => a.id !== connectionId);
       setSaid(left.length > 0);
-      setNote(`Disconnected${name ? ` ${name}` : ''}. The token saved on this computer was forgotten; nothing at Netlify was changed.`);
+      if (!r.warning) setNote(method === 'oauth' ? `Signed out${name ? ` of ${name}` : ''}. The sign-in kept on this computer was forgotten, and Netlify revoked it.` : `Disconnected${name ? ` ${name}` : ''}. The token saved on this computer was forgotten; nothing at Netlify was changed.`);
       if (!left.length) wantFocus.current = 'token';
       reread = refresh();
     } catch {
@@ -345,22 +394,26 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         <div className="publish-netlify-who">
           <h4>Netlify</h4>
           <span data-testid="netlify-account">{!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}</span>
+          {method && <span data-testid="netlify-method">{connectionMethodText(method)}</span>}
         </div>
         {connected && (
           <button type="button" className="btn btn-sm btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
-            {working === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+            {working === 'disconnect' ? (method === 'oauth' ? 'Signing out…' : 'Disconnecting…') : disconnectLabel(method)}
           </button>
         )}
       </div>
+      {warning && <Alert>{warning}</Alert>}
 
-      {connected && !replacing && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {connected && !replacing && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
+      {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), tokenField.current?.focus())} />}
       {(!connected || replacing || who.adding) && (
         <form className="publish-netlify-form" onSubmit={(e) => void connect(e)} noValidate>
           <div className="field">
             <label htmlFor={`${ids}-token`}>Personal access token</label>
             <div className="publish-netlify-row">
-              <input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} readOnly={off} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />
-              <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || undefined}>
+              <input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />
+              <button type="submit" className={signIn && !tokenFirst && !replacing ? 'btn btn-sm' : 'btn btn-sm btn-primary'} aria-disabled={off || signingIn || undefined}>
                 {working === 'connect' ? 'Connecting…' : 'Connect'}
               </button>
             </div>
@@ -382,9 +435,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         <>
           {(listProblem || refused) && (
             <div className="publish-netlify-failure">
-              <Alert>{listProblem?.message ?? 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.'}</Alert>
+              <Alert>{listProblem?.message ?? (method === 'oauth' ? 'Netlify refused the sign-in kept for a publish. Sign out and sign in again, or try again if you have since allowed it at Netlify.' : 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.')}</Alert>
               <div className="publish-netlify-row">
-                {(refused || listProblem?.code === 'auth-rejected') && !replacing && (
+                {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
+                {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
                   <button
                     type="button"
                     className="btn btn-sm"

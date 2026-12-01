@@ -2185,6 +2185,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
       { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/e2e/publish-live.mjs', kind: 'e2e', step: 'publish a' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: its sign-in service out of reach, so the card says so and a token connects instead' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: signed in through the browser, then signed out, and Netlify was told' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
@@ -2240,6 +2242,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'the second account is picked, and a new Pages project made there and chosen from the list' },
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a publish shows its upload in the shared banner, and goes live at its .pages.dev address' },
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Sign in with Cloudflare is the main way in, with the token beside it' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: signing in waits for the browser, which comes back to the app, and the card says how it connected' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Cancel calls the sign-in off and leaves nothing listening' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: every loopback port busy, so the card says so and a token connects instead' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
     ],
     gaps: []
