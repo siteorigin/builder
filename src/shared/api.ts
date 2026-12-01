@@ -1770,6 +1770,8 @@ export interface PostImportPreview {
 export interface PostImportDownloads {
   offered: number;
   hosts: string[];
+  /** What shows the pictures offered: the posts, the pages, or both. */
+  from: 'posts' | 'pages' | 'both';
   downloaded: number;
   failed: number;
 }

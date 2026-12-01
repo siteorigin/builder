@@ -378,7 +378,7 @@ describe('planning an import', () => {
     expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
-    expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
+    expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
     expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 3, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
     expect(preview.posts[0]).toMatchObject({ title: 'Winter workshop & tasting', route: '/blog/winter-workshop/', redirectFrom: '/2019/03/winter-workshop/', pictures: 2, categories: ['News', 'Workshops'], tags: ['Bread'] });
     expect(preview.posts[2].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
@@ -935,6 +935,43 @@ const item = (id: number, fields: Record<string, string>, body = '') =>
 const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
 const published = { title: 'Nitrate', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' };
 const sectionLinks = (state: ProjectState) => validateState(state).filter((d) => d.code === 'LINK_SECTION_MISSING');
+
+describe('missing pictures on a local staging site (#2783)', () => {
+  const entry = (id: number, type: string, title: string, img: string) =>
+    `<item><title>${title}</title><link>http://127.0.0.1:49512/${title.toLowerCase()}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="${img}" alt="${title}">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><wp:post_type>${type}</wp:post_type></item>`;
+  async function planOf(items: string[]) {
+    const dir = mkdtempSync(join(scratch, 'wxr-'));
+    writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>http://127.0.0.1:49512</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+    const state = site();
+    const source = await readWordPress(join(dir, 'export.xml'), pages(state), undefined, undefined, true);
+    return selectPlan(planPostImport(state, source, '2026-11-24'), 'skip');
+  }
+  const local = (host: string) => `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: put the site’s uploads folder beside the export, or add it in Assets`;
+
+  it('leaves a loopback picture out with why instead of offering it, and says when the pictures offered are a page’s', async () => {
+    const plan = await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]);
+    expect(plan.missing.map(({ post, ref, problem, download }) => ({ post, ref, problem, download }))).toEqual([
+      { post: 'Visit', ref: 'https://cdn.example/shop.jpg', problem: 'it is on the web (cdn.example), and only pictures in the chosen folder are imported', download: 'https://cdn.example/shop.jpg' },
+      { post: 'Kiln', ref: 'http://127.0.0.1:49512/media/kiln-band.png', problem: local('127.0.0.1:49512'), download: undefined },
+      { post: 'Shed', ref: 'http://localhost/wp-content/uploads/shed.jpg', problem: local('localhost'), download: undefined }
+    ]);
+    const preview = postImportPreview('r1', plan);
+    // Only the page’s picture, on the web, is offered; the review says it is a page’s.
+    expect(preview.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'pages', downloaded: 0, failed: 0 });
+    expect(preview.missing.map((m) => [m.post, m.problem])).toEqual([
+      ['Visit', 'it is on the web (cdn.example), and only pictures in the chosen folder are imported'],
+      ['Kiln', local('127.0.0.1:49512')],
+      ['Shed', local('localhost')]
+    ]);
+    expect(preview.posts.find((p) => p.title === 'Kiln')!.notes).toContain(`A picture it shows (http://127.0.0.1:49512/media/kiln-band.png) was left out: ${local('127.0.0.1:49512')}.`);
+  });
+
+  it('offers nothing when every missing picture is local, and says a picture a post and a page share is both’s', async () => {
+    expect(postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(3, 'page', 'Visit', 'http://192.168.1.20/shop.jpg')])).downloads).toBeUndefined();
+    const shared = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/shop.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    expect(shared.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
+  });
+});
 
 describe('reading footnotes (#1505)', () => {
   it('brings a block-editor post’s footnotes in from its meta as a numbered list, and its numbers stop linking to anchors it lost', async () => {
