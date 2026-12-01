@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { TokenDef } from '@shared/types';
 import { parseColor, rgbToOklab } from '@shared/color';
 import { contrastBetween, evaluatePairs, type ContrastPair } from '@shared/contrast';
-import { PALETTE_MOODS, PALETTE_ROLES, darkPins, darkSection, harmonizePalette, oklchHex, paletteChanges, paletteSeed, type PaletteMood } from '@shared/palette';
+import { PALETTE_MOODS, PALETTE_ROLES, darkPins, darkSection, harmonizePalette, huesDiffer, oklchHex, paletteChanges, paletteSeed, type PaletteMood } from '@shared/palette';
 import { compositeOver } from '@shared/contrast';
 import { getTheme } from '@catalogue/index';
 
@@ -383,5 +383,29 @@ describe('colors the palette is made from and into', () => {
     const navy = darkSection('#1e3a5f', '#ffffff');
     expect(lch(navy).L).toBeCloseTo(0.2, 2);
     expect(Math.abs(lch(navy).h - lch('#1e3a5f').h)).toBeLessThan(10);
+  });
+});
+
+describe('a hover colour left in another hue (#2753)', () => {
+  const differ = (a: string, b: string) => huesDiffer(parseColor(a)!, parseColor(b)!);
+
+  it.each([
+    ['a rebrand over the old brand’s hover', '#164b46', '#0d2238', true],
+    ['a hue past the limit', oklchHex(0.5, 0.1, 100), oklchHex(0.4, 0.1, 134), true],
+    ['a colour and a grey', '#164b46', '#222222', true],
+    ['a brand and its own darker shade', '#16324f', '#0d2238', false],
+    ['a close shade', '#1d4470', '#0d2238', false],
+    ['a matching teal', '#164b46', '#0e332f', false],
+    ['Foundation’s pair', '#1f5a4c', '#16443a', false],
+    ['the other fixture theme’s pair', '#3442b8', '#27329a', false],
+    ['a hue within the limit', oklchHex(0.5, 0.1, 100), oklchHex(0.4, 0.1, 126), false],
+    ['hues either side of 0 degrees', oklchHex(0.5, 0.1, 350), oklchHex(0.4, 0.1, 10), false],
+    ['two greys', '#777777', '#05080b', false],
+    ['one step across the grey line', '#26232d', '#26232e', false],
+    ['a translucent hover colour', '#164b46', '#0d223880', false],
+    ['a translucent brand', '#164b4680', '#0d2238', false]
+  ])('%s', (_, brand, strong, expected) => {
+    expect(differ(brand, strong)).toBe(expected);
+    expect(differ(strong, brand)).toBe(expected);
   });
 });

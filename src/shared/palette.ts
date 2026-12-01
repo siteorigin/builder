@@ -24,7 +24,7 @@
 import type { TokenDef } from './types';
 import { READABLE_TEXT_COLORS, TEXT_CONTRAST, compositeOver, contrastBetween, evaluatePairs, isFailing, pairsOf, type ColorReader, type ContrastPair, type PairResult } from './contrast';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
-import { oklabToLinearRgb, oklabToRgb, parseColor, rgbToOklab, toHex6 } from './color';
+import { oklabToLinearRgb, oklabToRgb, parseColor, rgbToOklab, toHex6, type Rgba } from './color';
 import { darkValue, resolvedCss, withDarkPalette } from './color-scheme';
 import { tokenVar } from './styles';
 import type { DarkColorValue, TokensDoc } from './types';
@@ -76,12 +76,33 @@ interface Lch {
 
 /** A colour's OKLCH. */
 function lchOf(hex: string): Lch {
-  const [L, a, b] = rgbToOklab(rgbOf(hex));
+  return lchOfRgb(rgbOf(hex));
+}
+
+function lchOfRgb(rgb: Rgba): Lch {
+  const [L, a, b] = rgbToOklab(rgb);
   return { L, C: Math.hypot(a, b), h: (((Math.atan2(b, a) * 180) / Math.PI) % 360 + 360) % 360 };
 }
 
 /** Below this chroma a colour reads as grey, and its hue is noise. */
 const GREY = 0.02;
+
+/** Further apart than this, in degrees of OKLCH hue, two colours read as different hues. */
+const HUE_APART = 30;
+
+/**
+ * Whether two colours are of visibly different hues, as a brand and a hover shade from another palette are; lightness
+ * alone never counts. Two greys match; a grey and a colour differ when their chroma is at least `GREY` apart, so one
+ * step across that line is not a change. A translucent colour's hue depends on what is under it: never said to differ.
+ */
+export function huesDiffer(first: Rgba, second: Rgba): boolean {
+  if (first.a < 1 || second.a < 1) return false;
+  const x = lchOfRgb(first);
+  const y = lchOfRgb(second);
+  if (x.C < GREY || y.C < GREY) return (x.C < GREY) !== (y.C < GREY) && Math.abs(x.C - y.C) >= GREY;
+  const turn = Math.abs(x.h - y.h);
+  return Math.min(turn, 360 - turn) > HUE_APART;
+}
 
 const fits = (L: number, C: number, h: number) => {
   const rad = (h * Math.PI) / 180;

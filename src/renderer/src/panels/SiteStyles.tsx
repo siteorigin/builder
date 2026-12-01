@@ -5,6 +5,8 @@ import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens, languageSelectorSets, notFoundLanguageSections } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { huesDiffer } from '@shared/palette';
+import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
 import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogue/index';
@@ -1950,6 +1952,15 @@ export function SiteStyles() {
   // Headings first: the display font is the one that sets a site's character.
   const fontsOrdered = [...group('font')].sort((a, b) => Number(b.id === 'font.display') - Number(a.id === 'font.display'));
   const brand = byId('color.brand') ?? colors[0];
+  // A new brand colour over a hover colour of another hue, the theme's or the owner's earlier one: buttons would hover to
+  // a colour from another palette. A hover colour that follows another colour is left to it.
+  const strong = byId('color.brand-strong');
+  const strayHover = (() => {
+    if (palette !== 'light' || brand?.id !== 'color.brand' || !changed(brand.id) || !strong || refOf(strong.value)) return false;
+    const rest = resolveCssColor(hex(brand.id));
+    const hover = resolveCssColor(hex(strong.id));
+    return !!rest && !!hover && huesDiffer(rest, hover);
+  })();
 
   // Font pairings: both fonts the theme ships, set together in one step.
   const pairings = byId('font.display')?.group === 'font' && byId('font.body')?.group === 'font' ? availablePairings(installedFonts(st)) : [];
@@ -2172,15 +2183,15 @@ export function SiteStyles() {
         <div className="ss-group">
           {brand && colorRow(brand, true)}
           {brand?.id === 'color.brand' && <BrandContrast model={contrast} onUse={chooseReadable} onJump={jumpTo} />}
-          {/* A new brand colour with the theme's hover colour left as it was: buttons would hover to a colour from another palette. */}
-          {palette === 'light' && brand?.id === 'color.brand' && changed('color.brand') && byId('color.brand-strong') && !changed('color.brand-strong') && !refOf(byId('color.brand-strong')?.value) && (
+          {strayHover && (
             <p className="ss-hover-note">
               <span className="ss-chip" style={{ background: hex('color.brand-strong') }} aria-hidden="true" />
               <span>
-                Buttons still hover to the theme’s{' '}
+                Buttons still hover to {changed('color.brand-strong') ? '' : 'the theme’s '}
                 <button type="button" className="link-btn ss-jump" onClick={() => jumpTo('color.brand-strong')}>
                   Brand (strong)
                 </button>
+                {changed('color.brand-strong') && ', a different hue'}
               </span>
             </p>
           )}
