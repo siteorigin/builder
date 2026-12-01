@@ -431,9 +431,10 @@ export interface State {
   hostingRun: HostingRunView | null;
   /**
    * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
-   * after it was put away), or closed.
+   * after it was put away), open on the site as it stands without publishing (`inspect`, from the state beside the
+   * button or Published, #2898), or closed.
    */
-  publishOpen: false | 'focus' | 'quiet';
+  publishOpen: false | 'focus' | 'quiet' | 'inspect';
   /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.

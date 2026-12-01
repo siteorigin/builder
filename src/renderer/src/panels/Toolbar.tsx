@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -14,7 +14,6 @@ import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
-import { PUBLISH_STATE_LABELS, publishedWhen, publishStateDetail } from '../lib/publish-state';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -28,7 +27,7 @@ import { NotesControl } from './NotesPopover';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
 import { shownLive } from '../lib/live-host';
-import { PublishButton } from './PublishChanges';
+import { PublishControls } from './PublishChanges';
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows
@@ -658,28 +657,9 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
             <ShareControl compact={tier !== 'full'} />
-            {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
-            {publish && (
-              <button
-                className="publish-state"
-                data-testid="publish-state"
-                data-state={publish.state}
-                data-compact={!roomForState || undefined}
-                title={publishStateDetail(publish)}
-                aria-label={publishStateDetail(publish)}
-                onClick={() => setState({ modal: { kind: 'export' } })}
-              >
-                {publish.state === 'live' ? <CircleCheck aria-hidden /> : publish.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-                {roomForState && (
-                  <span className="publish-state-words">
-                    <strong>{PUBLISH_STATE_LABELS[publish.state]}</strong>
-                    <small>{publish.publishedAt ? `${publishedWhen(publish.publishedAt)} · ${publish.host}` : publish.host}</small>
-                  </span>
-                )}
-              </button>
-            )}
-            {/* Publish, or once the project publishes to a host, Publish changes in one click (#2650). */}
-            <PublishButton keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} />
+            {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
+                click (#2650), which share a popover (#2898). */}
+            <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
           </>
         )}
       </div>
