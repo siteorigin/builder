@@ -42,6 +42,14 @@ function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: bool
     setValue('');
     setError(null);
   }, [opening]);
+  // Nor once the field has gone: another project may be open by the time hashing ends.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const short = value.length > 0 && value.length < PASSWORD_MIN;
   const save = async () => {
     if (busy || readOnly || value.length < PASSWORD_MIN || value.length > PASSWORD_MAX) return;
@@ -50,10 +58,10 @@ function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: bool
     setError(null);
     try {
       const record = await hashSitePassword(value);
-      if (openNow.current !== started) return;
+      if (gone.current || openNow.current !== started) return;
       // Emptied only once the project has it; a refused change keeps what was typed, saying so.
       const done = await onChange({ password: record }, isSet ? 'Change the site password' : 'Set the site password');
-      if (openNow.current !== started) return;
+      if (gone.current || openNow.current !== started) return;
       if (done === null) setError('The password couldn’t be set. Try again.');
       else setValue('');
     } catch {

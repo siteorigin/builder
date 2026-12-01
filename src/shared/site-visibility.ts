@@ -146,12 +146,21 @@ export const PASSWORD_ITERATIONS = 100_000;
 export const PASSWORD_SALT_BYTES = 16;
 export const PASSWORD_HASH_BYTES = 32;
 /** The shortest and longest password the section takes. */
-export const PASSWORD_MIN = 4;
+export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 200;
 
-const B64URL = /^[A-Za-z0-9_-]+$/;
+const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** The length of `bytes` bytes written as unpadded base64url. */
 const b64Length = (bytes: number) => Math.ceil((bytes * 4) / 3);
+/**
+ * Whether `v` is `bytes` bytes written as unpadded base64url, exactly as an encoder writes them: the bits past the last
+ * byte are zero, so it decodes and encodes back to itself (as the server reads it, main/password-gate.ts).
+ */
+const canonicalB64 = (v: unknown, bytes: number): boolean => {
+  if (typeof v !== 'string' || v.length !== b64Length(bytes) || [...v].some((c) => !B64URL_ALPHABET.includes(c))) return false;
+  const spare = (v.length * 6) % 8;
+  return spare === 0 || (B64URL_ALPHABET.indexOf(v[v.length - 1]) & ((1 << spare) - 1)) === 0;
+};
 
 /** Whether `value` is a password record a server can check (its salt and hash the sizes a new one has). */
 export function isSitePassword(value: unknown): value is SitePassword {
@@ -162,12 +171,8 @@ export function isSitePassword(value: unknown): value is SitePassword {
     Number.isInteger(v.iterations) &&
     (v.iterations as number) >= 10_000 &&
     (v.iterations as number) <= PASSWORD_ITERATIONS &&
-    typeof v.salt === 'string' &&
-    v.salt.length === b64Length(PASSWORD_SALT_BYTES) &&
-    B64URL.test(v.salt) &&
-    typeof v.hash === 'string' &&
-    v.hash.length === b64Length(PASSWORD_HASH_BYTES) &&
-    B64URL.test(v.hash)
+    canonicalB64(v.salt, PASSWORD_SALT_BYTES) &&
+    canonicalB64(v.hash, PASSWORD_HASH_BYTES)
   );
 }
 

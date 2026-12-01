@@ -10429,7 +10429,7 @@ export class Controller {
     // Only regular files can be told apart from the author's own once delivered: a build with links in it goes to a new folder.
     // A folder that held a static website may still be sent as it is by a web server: a Password protected Node.js
     // server's pages and files would be sent from it with no password asked. It goes to a folder of its own.
-    if (locked && opts.update && !existsSync(join(dest, 'handler.js'))) return { ok: false, message: 'Password protected is on, and this folder holds a static website, which a web server may send as it is, password or not. Choose a new folder for the Node.js server.', warnings: warnings() };
+    if (locked && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client'].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a static website, which a web server may send as it is, password or not. Choose a new folder for the Node.js server.', warnings: warnings() };
     if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
     const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();

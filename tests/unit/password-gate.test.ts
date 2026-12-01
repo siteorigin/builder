@@ -65,6 +65,9 @@ const NOT_FOUND = `<!doctype html>
 <script>const tpl = '<link rel="stylesheet" href="/shop/files/brochure.pdf">';</script>
 <template><link rel="icon" href="/shop/files/brochure.pdf"></template>
 <link rel="stylesheet alternate" href="theme.css">
+<meta name="note" content='<link rel="icon" href="/shop/files/brochure.pdf">'>
+<link rel="stylesheet" href="https://fonts.example/css2?family=Inter">
+<link rel="stylesheet" href="http://insecure.example/x.css">
 <title>Page not found · Shop</title>
 <link href="/shop/_app/immutable/assets/0.abc.css" rel="stylesheet">
 </head>
@@ -132,6 +135,9 @@ describe('the lock page', () => {
     // One relation each, from the root; nothing written inside a script or a template is taken for a tag.
     expect(html).toContain('<link rel="stylesheet" href="/shop/theme.css">');
     expect(html).not.toContain('brochure.pdf');
+    // Another site's stylesheet is loaded from there, over HTTPS only.
+    expect(html).toContain('<link rel="stylesheet" href="https://fonts.example/css2?family=Inter">');
+    expect(html).not.toContain('insecure.example');
     // No script, no style of a page's own, and nothing of the page: no header, no link to another page.
     expect(html).not.toMatch(/<script|modulepreload|display: none !important|canonical|manifest|so-header|About us/);
     expect(html).toContain('<meta name="robots" content="noindex">');
@@ -207,7 +213,7 @@ describe('a Node.js server that is Password protected', () => {
       const echoed = await fetch(`${at}/shop/api/echo`, { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: 'hello' });
       expect(await echoed.json()).toEqual({ method: 'POST', body: 'hello' });
       expect(echoed.headers.get('cache-control')).toBe('private, no-store');
-      expect([echoed.headers.get('cdn-cache-control'), echoed.headers.get('surrogate-control')]).toEqual([null, null]);
+      expect([echoed.headers.get('cdn-cache-control'), echoed.headers.get('surrogate-control'), echoed.headers.get('edge-control')]).toEqual([null, null, null]);
       expect((await fetch(`${at}/shop/nowhere/`, { headers: { cookie } })).status).toBe(404);
 
       // The password is only ever taken at its own address, never passed on, whether or not a session is sent with it.
@@ -315,6 +321,9 @@ describe('the password as the project keeps it', () => {
     expect(isSitePassword({ ...r, iterations: 1 })).toBe(false);
     expect(isSitePassword({ ...r, hash: 'short' })).toBe(false);
     expect(isSitePassword({ ...r, extra: 1 })).toBe(false);
+    // Written only as an encoder writes it: a last character with spare bits set is not the same record to a server.
+    expect(isSitePassword({ ...r, hash: `${r.hash.slice(0, -1)}B` })).toBe(false);
+    expect(isSitePassword({ ...r, hash: `${'A'.repeat(42)}B` })).toBe(false);
     expect(sitePassword({ password: { ...r, salt: 'x' } })).toBeNull();
   });
 

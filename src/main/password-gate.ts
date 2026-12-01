@@ -72,7 +72,9 @@ const decodeEntities = (v: string) => v.replace(/&(amp|quot|#39|#x27|lt|gt);/g, 
 function keptLinks(head: string, base: string): string[] {
   const out: string[] = [];
   const live = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|template|noscript|style)(?=[\s>])[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
-  for (const [tag] of live.matchAll(/<link(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+  // Every tag in turn, each read whole with its quoted values, so a link written inside another's value is no tag.
+  for (const [tag, name] of live.matchAll(/<([a-z][a-z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+    if (name.toLowerCase() !== 'link') continue;
     const a = attributesOf(tag);
     const rels = (a.get('rel') ?? '').toLowerCase().split(/\s+/);
     const href = decodeEntities(a.get('href') ?? '').trim();
@@ -83,12 +85,14 @@ function keptLinks(head: string, base: string): string[] {
     } catch {
       continue;
     }
-    if (url.origin !== HOST) continue;
+    // Another site's stylesheet or font (a font service, say) is loaded from there as it is; nothing else of another site.
+    const elsewhere = url.origin !== HOST;
+    if (elsewhere && url.protocol !== 'https:') continue;
     const rel = rels.includes('stylesheet') ? 'stylesheet' : rels.includes('preload') && a.get('as')?.toLowerCase() === 'font' ? 'preload' : rels.includes('icon') ? 'icon' : rels.includes('apple-touch-icon') ? 'apple-touch-icon' : null;
     if (!rel) continue;
     const kept = rel === 'stylesheet' ? ['media'] : rel === 'preload' ? ['as', 'type', 'crossorigin'] : ['type', 'sizes'];
     const attr = (n: string) => (a.has(n) ? (a.get(n) === '' && n === 'crossorigin' ? ` ${n}` : ` ${n}="${escapeHtml(decodeEntities(a.get(n)!))}"`) : '');
-    out.push(`<link rel="${rel}" href="${escapeHtml(url.pathname + url.search)}"${kept.map(attr).join('')}>`);
+    out.push(`<link rel="${rel}" href="${escapeHtml(elsewhere ? url.href : url.pathname + url.search)}"${kept.map(attr).join('')}>`);
   }
   return out;
 }
@@ -520,7 +524,7 @@ const privately = (response) => {
 	const headers = new Headers(response.headers);
 	headers.set('cache-control', PRIVATE_PAGE);
 	// Nor may a CDN keep it by a header of its own.
-	for (const name of ['cdn-cache-control', 'cloudflare-cdn-cache-control', 'vercel-cdn-cache-control', 'netlify-cdn-cache-control', 'surrogate-control', 'expires']) headers.delete(name);
+	for (const name of ['cdn-cache-control', 'cloudflare-cdn-cache-control', 'vercel-cdn-cache-control', 'netlify-cdn-cache-control', 'surrogate-control', 'edge-control', 'x-accel-expires', 'expires']) headers.delete(name);
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 

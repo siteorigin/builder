@@ -394,7 +394,7 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     };
     expect(await projectPublication(await staged(), state)).toMatchObject({ ok: true });
     // Public, the password's hash kept for the next time the site is protected (#2618) never goes into the repository.
-    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA' };
     const keeping = await staged();
     const siteFile = join(keeping, 'siteorigin/site.json');
     writeFileSync(siteFile, JSON.stringify({ ...JSON.parse(readFileSync(siteFile, 'utf8')), password }, null, 2));
@@ -420,7 +420,7 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(await projectPublication(copy, held)).toEqual({ ok: false, message: 'Maintenance is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.', warnings: [] });
     expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'coming-soon' as const } })).toMatchObject({ ok: false, message: expect.stringMatching(/^Coming soon is on, and a publication carries the whole website/) });
     // Password protected (#2618): a host building the source would put the whole site live with no password.
-    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA' };
     expect(await projectPublication(copy, { ...state, site: { ...state.site, visibility: 'password' as const, password } })).toMatchObject({ ok: false, message: expect.stringContaining('a host that builds the site from its repository can’t check a password') });
   });
 

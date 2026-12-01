@@ -90,7 +90,7 @@ describe('Site visibility’s holding modes', () => {
 
   it('delivers the whole site while Password protected, hidden from search engines by default, its password kept as a hash alone (#2618)', () => {
     const s = site();
-    const record = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' };
+    const record = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA' };
     const locked = run(s, { type: 'site.update', visibility: 'password', password: record });
     expect(locked.site.visibility).toBe('password');
     expect(locked.site.password).toEqual(record);
