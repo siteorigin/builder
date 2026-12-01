@@ -175,6 +175,8 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
       // The Page list's three pills (All and its two categories), and the short contact method.
       expect(measured.find((m) => m.section === 'content.pages')!.links.map((l) => l.text)).toEqual(expect.arrayContaining(['All', 'Studio', 'Kitchens']));
       expect(measured.find((m) => m.section === 'contact.details')!.links.map((l) => l.text)).toContain('GP');
+      // Every member's name is a link, the two-letter one among them.
+      expect(measured.find((m) => m.section === 'team.grid')!.links).toHaveLength(3);
       expect(measured.find((m) => m.section === 'team.grid')!.links.map((l) => l.text)).toContain('Jo');
       const small = measured.flatMap((m) => m.links.filter((l) => l.width < TAP || l.height < TAP).map((l) => `${m.section} “${l.text}” ${Math.round(l.width)}×${Math.round(l.height)}`));
       expect(small).toEqual([]);
@@ -190,7 +192,7 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
         const s = getComputedStyle(a);
         return { display: s.display, minWidth: s.minWidth, minHeight: s.minHeight };
       })`)) as Array<Record<string, string>>;
-      expect(names.length).toBeGreaterThan(0);
+      expect(names).toHaveLength(3);
       for (const name of names) expect(name).toEqual({ display: 'inline', minWidth: '0px', minHeight: '0px' });
     } finally {
       await close();
