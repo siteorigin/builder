@@ -705,6 +705,8 @@ export function SettingsModal() {
     setTesting(null);
     return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
   };
+  // What turning off keeps, or why it has to wait, for the button's tooltip and its accessible description alike.
+  const offNote = keyBusy ? 'Available once the key has finished saving.' : `Chat stops using ${chosen ? nameOf(chosen) : 'AI'}. Keys and server addresses stay saved.`;
   // A button that disappears with the change leaves focus on the line that says what changed.
   const focusActiveLine = () =>
     requestAnimationFrame(() => {
@@ -726,7 +728,7 @@ export function SettingsModal() {
         </button>
       )}
       {chosen && (
-        <button type="button" className="btn btn-sm" title={`Chat stops using ${nameOf(chosen)}. Keys and server addresses stay saved.`} aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
+        <button type="button" className="btn btn-sm" title={offNote} aria-description={offNote} aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
           Turn off AI
         </button>
       )}

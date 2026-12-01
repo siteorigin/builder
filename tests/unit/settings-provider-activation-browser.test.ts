@@ -270,6 +270,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.setKey'))).toBe(true);
     const turnOff = page.getByRole('button', { name: 'Turn off AI', exact: true });
     await expect.poll(() => turnOff.getAttribute('aria-disabled')).toBe('true');
+    expect(await turnOff.getAttribute('aria-description')).toBe('Available once the key has finished saving.');
     // Pressed anyway (aria-disabled leaves it focusable and clickable), it does nothing.
     await turnOff.click({ force: true });
     await page.waitForTimeout(100);
