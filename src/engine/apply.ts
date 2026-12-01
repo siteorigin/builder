@@ -57,7 +57,7 @@ import { patchPageStructuredData } from '@shared/page-structured-data';
 import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { checkCanonicalUrl } from '@shared/seo';
-import { holdingMode } from '@shared/site-visibility';
+import { isSitePassword, shownPageMode } from '@shared/site-visibility';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
@@ -4198,6 +4198,12 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.visibility === 'public') delete s.visibility;
     else s.visibility = op.visibility;
   }
+  // The password a Password protected site asks for (#2618), as its salted hash alone; kept while the site is Public.
+  if (op.password !== undefined) {
+    if (op.password === null) delete s.password;
+    else if (!isSitePassword(op.password)) fail('The password record is not one a server can check.');
+    else s.password = { iterations: op.password.iterations, salt: op.password.salt, hash: op.password.hash };
+  }
   if (op.holdingTitle !== undefined || op.holdingMessage !== undefined) {
     const page = { ...s.holdingPage };
     if (op.holdingTitle !== undefined) {
@@ -4213,9 +4219,10 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     s.holdingPage = page;
   }
   // The site-wide Hide from search engines (shared/seo.ts siteNoindex) is stored only while on; pages keep their own.
-  // In a holding mode it is the holding modes' own setting, on unless turned off, so Public's is kept for the return.
+  // In a holding mode or Password protected it is those modes' own setting, on unless turned off, so Public's is kept
+  // for the return.
   if (op.noindex !== undefined) {
-    if (holdingMode(s)) {
+    if (shownPageMode(s)) {
       const page = { ...s.holdingPage };
       if (op.noindex) delete page.noindex;
       else page.noindex = false;

@@ -45,6 +45,16 @@ export interface PageCheckOptions {
   status?: number;
 }
 
+/**
+ * A cookie the page is opened with: a Password protected site's session (#2618), which the export makes for its own
+ * checks so they open the website as a visitor who gave the password.
+ */
+export interface PageCheckCookie {
+  name: string;
+  value: string;
+  path: string;
+}
+
 const CHECK_MS = 8000;
 /**
  * How long a page that has started is watched, with no script on its way, before it is taken as working: a script it

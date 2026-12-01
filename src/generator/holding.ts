@@ -123,7 +123,8 @@ function holdingBody(state: ProjectState, logo: ReturnType<typeof holdingLogo>):
 </section>`;
 }
 
-const HOLDING_CSS = `<style>
+/** The holding page's own rules, which the lock page of a Password protected site (main/password-gate.ts) shares. */
+export const HOLDING_RULES = `
 	.so-holding {
 		display: grid;
 		align-items: center;
@@ -162,7 +163,9 @@ const HOLDING_CSS = `<style>
 		letter-spacing: var(--so-text-lead-tracking, normal);
 		text-transform: var(--so-text-lead-transform, none);
 	}
-</style>
+`;
+
+const HOLDING_CSS = `<style>${HOLDING_RULES}</style>
 `;
 
 /** The class the holding page's section carries: what the export and the host's smoke check know it by. */

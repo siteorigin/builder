@@ -898,9 +898,15 @@ export const OPERATION_SCHEMAS = {
     visibility: z
       .enum(SITE_VISIBILITY_MODES as [SiteVisibilityMode, ...SiteVisibilityMode[]])
       .optional()
-      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back.'),
-    holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance. "" restores the mode\'s default.'),
-    holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
+      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back. "password": the whole website, behind a password its Node.js server checks; visitors without it see a lock page (holdingTitle, holdingMessage). Only the author sets the password, in Site visibility.'),
+    holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance, and the lock page\'s while Password protected. "" restores the mode\'s default.'),
+    holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s (or lock page\'s) message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
+    password: z
+      .object({ iterations: z.number().int(), salt: z.string().max(64), hash: z.string().max(64) })
+      .strict()
+      .nullable()
+      .optional()
+      .describe('The password a Password protected site asks for, as its salted PBKDF2-SHA256 hash. Set from Site visibility only; null forgets it.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),

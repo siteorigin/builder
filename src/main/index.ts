@@ -149,7 +149,7 @@ controller.reviewShoot = (url, width, signal) =>
   win && !win.isDestroyed() ? reviewShooter.shoot(url, width, signal) : Promise.resolve({ ok: false as const, reason: 'failed' as const, detail: 'The editor is closed.' });
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
-controller.pageCheck = (url, signal, measureUntil, status) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+controller.pageCheck = (url, signal, measureUntil, status, cookie) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status, cookie) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
 controller.keepPages({

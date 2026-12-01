@@ -28,6 +28,7 @@ import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
+import { PASSWORD_CONFIG_FILE } from './password-gate';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
@@ -3442,7 +3443,7 @@ const NODE_ENGINES = { node: '>=22.17.0' };
  * What a website built as a Node.js server says about itself, beside its server (writeNodeServerFiles): how to start
  * it, where it listens, and what it reads from its environment. `dependencies`: it lists packages to install first.
  */
-export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false): string {
+export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false, locked = false): string {
   return `# ${name}
 
 This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
@@ -3463,8 +3464,21 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 - The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
 
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
-`;
+${locked ? PASSWORD_README : ''}`;
 }
+
+/** What the README of a Password protected site's server says about its password (#2618). */
+const PASSWORD_README = `
+## Password
+
+The site is password protected: every page, file and API endpoint asks for the password first, and a visitor without it gets a page asking for it (HTTP 401). The right password keeps them signed in on that browser for a week.
+
+The password is the one set in SiteOrigin Builder, under Site styles › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets in.
+
+To change the password, set a new one in SiteOrigin Builder and export the site again, then replace this folder (or just \`${PASSWORD_CONFIG_FILE}\`) with the new export's and restart the server. Every export signs sessions with a new key, so visitors give the password again after it.
+
+Set \`ORIGIN\` to the address the site is reached at, with \`http://\` if it is served without HTTPS: otherwise the server takes it to be HTTPS, and browsers won't keep the session over a plain connection.
+`;
 
 const packageRecord = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
@@ -3522,7 +3536,7 @@ async function copyNodeTarballs(out: string, project: string, dependencies: Reco
  * of its bundle) gives them with its lockfile, the manifest listing what the lockfile does, so `npm ci --omit=dev`
  * installs exactly the versions the build used. `project` is the staged project it was built from.
  */
-export async function writeNodeServerFiles(out: string, live: ProjectState, project: string): Promise<string | null> {
+export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false): Promise<string | null> {
   let own: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
@@ -3551,7 +3565,7 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
   };
   await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
-  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false));
+  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked));
   return null;
 }
 
@@ -3568,9 +3582,13 @@ export function nodeUncleanedMessage(files: string[], host?: string): string {
   return `${host ? `The website’s build for ${host}` : 'The Node.js server’s build'} has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
-/** How a website built as a Node.js server is started where it is published, for the export's success screen. */
-export function nodeServerHostNote(): string {
-  return `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.`;
+/**
+ * How a website built as a Node.js server is started where it is published, for the export's success screen; `locked`:
+ * it is Password protected (#2618), and says where its password is kept.
+ */
+export function nodeServerHostNote(locked = false): string {
+  const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.`;
+  return locked ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.` : start;
 }
 
 /**

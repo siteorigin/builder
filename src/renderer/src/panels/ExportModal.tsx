@@ -1566,8 +1566,8 @@ export function ExportModal() {
             website export's success lists what is left to fix itself, in its own place. */}
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
-          {/* Who can see the site, while it is anything but Public (#2616): one line, leading back to Site visibility. */}
-          {held && (
+          {/* Who can see the site, while it is anything but Public (#2616, #2618): one line, leading back to Site visibility. */}
+          {holdingStatus(state?.site) && (
             <p className="export-health" data-testid="export-site-visibility">
               <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
               <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
