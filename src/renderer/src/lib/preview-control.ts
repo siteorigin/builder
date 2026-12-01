@@ -1,8 +1,9 @@
 /**
  * The assistant's set_preview (#1405): the canvas's width, preview colors and Edit or Preview, changed as the toolbar
  * changes them and held to what the toolbar allows now, and while Component Studio is open, its sample content, variant
- * options and UI states, as its preview bar changes them (#1980). The answer says what the controls show afterwards, so
- * the assistant reports what happened rather than what it asked for.
+ * options and UI states, as its preview bar changes them (#1980), and the page the canvas shows, opened as Pages opens it
+ * (#2747). The answer says what the controls show afterwards, so the assistant reports what happened rather than what it
+ * asked for.
  */
 import { hasDarkPalette } from '@shared/color-scheme';
 import type { PreviewControlRefusal, PreviewControlRequest, PreviewControlResult, PreviewPreset, PreviewStudioSettings } from '@shared/preview-control';
@@ -10,7 +11,7 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { api, getState, setState, setViewport, type State } from '../store';
-import { setMode, setStudioView } from './actions';
+import { selectPage, setMode, setStudioView } from './actions';
 import { VIEWPORT_LIMITS } from './layout';
 import { studioContent, studioStates, studioVariants, type StudioView } from './studio';
 import { STUDIO_SAMPLES, sampleChanges } from './studio-samples';
@@ -103,18 +104,32 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   const s = getState();
   if (s.screen !== 'editor' || !s.snapshot) return { error: 'No project is open in the editor.' };
   if (s.leaving) return { error: 'The project is closing.' };
-  const workspace = activeWorkspace(s);
+  const refused: PreviewControlRefusal[] = [];
+  const changed: PreviewControlRefusal['setting'][] = [];
+  // The page first, as Pages opens it: it puts away the post writer or the SEO view covering the canvas, so the width,
+  // colors and mode asked with it apply to that page.
+  if (req.pageId !== undefined) {
+    const page = Object.hasOwn(s.snapshot.state.pages, req.pageId) ? s.snapshot.state.pages[req.pageId] : undefined;
+    // Gone since the request found it: nothing asked with it applies to the page left on screen instead.
+    if (!page) return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
+    if (req.pageId !== s.pageId || s.definitionMode || s.templateMode || canvasCovered(activeWorkspace(s)) || s.postView === 'preview') {
+      selectPage(req.pageId);
+      changed.push('page');
+    } else {
+      // Already on screen: Pages still unfolds the branch it is in, so its row can be seen.
+      setState({ pageReveal: { opening: s.snapshot.workspaceKey, pageId: req.pageId } });
+    }
+  }
+  const workspace = activeWorkspace(getState());
   const covered = canvasCovered(workspace);
   const seo = workspace === 'seo';
   const dark = hasDarkPalette(s.snapshot.state.tokens);
-  const refused: PreviewControlRefusal[] = [];
-  const changed: PreviewControlRefusal['setting'][] = [];
   const width = req.width ?? (req.viewport ? VIEWPORT_PRESETS[req.viewport] : undefined);
   const widthSetting = req.width !== undefined ? 'width' : 'viewport';
   if (width !== undefined) {
     if (!Number.isInteger(width) || width < VIEWPORT_LIMITS.min || width > VIEWPORT_LIMITS.max) refused.push({ setting: widthSetting, reason: `The preview width is a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.` });
     else if (covered) refused.push({ setting: widthSetting, reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to see the page at another width.' : 'The post writer covers the canvas. Preview in site shows the post at another width.' });
-    else if (width !== s.viewport) {
+    else if (width !== getState().viewport) {
       setViewport(width);
       changed.push(widthSetting);
     }
@@ -130,7 +145,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   }
   // Component Studio's bar: checked whole before anything changes.
   if (req.studio !== undefined) {
-    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(s, req.studio);
+    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(getState(), req.studio);
     if ('reason' in r) refused.push({ setting: 'studio', reason: r.reason });
     else {
       const before = JSON.stringify(studioNow(getState()));
@@ -157,7 +172,9 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   const now = getState();
   // The palette the canvas shows: a single-palette site shows its one palette, whatever was chosen while it had two.
   const studio = studioNow(now);
-  return { now: { width: now.viewport, preset: presetOf(now.viewport), scheme: dark ? now.previewScheme : 'system', mode: now.mode, darkPalette: dark, ...(studio ? { studio } : {}) }, changed, refused };
+  const shown = req.pageId !== undefined && now.pageId && Object.hasOwn(s.snapshot.state.pages, now.pageId) ? s.snapshot.state.pages[now.pageId] : undefined;
+  const page = shown ? { page: { id: shown.id, title: shown.title, route: shown.route } } : {};
+  return { now: { width: now.viewport, preset: presetOf(now.viewport), scheme: dark ? now.previewScheme : 'system', mode: now.mode, darkPalette: dark, ...page, ...(studio ? { studio } : {}) }, changed, refused };
 }
 
 /** Answer the main process's request (see App's preview-control:request), whatever happens. */

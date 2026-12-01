@@ -12,7 +12,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { asksAboutStopping, asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
+import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -58,7 +58,8 @@ function fakeEditor() {
   const asked: PreviewControlSettings[] = [];
   const controlPreview = async (s: PreviewControlSettings): Promise<PreviewControlResult> => {
     asked.push(s);
-    return { now: { width: s.viewport === 'phone' ? 390 : 1280, preset: s.viewport ?? 'desktop', scheme: s.scheme ?? 'system', mode: s.mode ?? 'edit', darkPalette: true }, changed: Object.keys(s) as Array<'viewport'>, refused: [] };
+    const changed = Object.keys(s).map((k) => (k === 'pageId' ? 'page' : k)) as Array<'viewport'>;
+    return { now: { width: s.viewport === 'phone' ? 390 : 1280, preset: s.viewport ?? 'desktop', scheme: s.scheme ?? 'system', mode: s.mode ?? 'edit', darkPalette: true, ...(s.pageId ? { page: { id: s.pageId, title: 'Page', route: '/' } } : {}) }, changed, refused: [] };
   };
   return { asked, controlPreview };
 }
@@ -752,6 +753,70 @@ describe('Chat switches the preview controls (#1405)', () => {
     const { adapter, run } = runner(session, [() => [call('c1', 'set_preview', { scheme: 'dark' })], () => finish('This site has no dark colors.')], { controlPreview });
     await run('Dark mode please', { mode: 'ask' });
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'This site has a single color palette.' } });
+  });
+
+  it('opens a page nested under others in a question, by its title, without a revision or a History step (#2747)', async () => {
+    const session = await sessionFor();
+    await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
+    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'Sofia Rossi' })], () => finish('Sofia Rossi is open.')]);
+    const result = await run('Open Sofia’s profile; do not edit.', { mode: 'ask' });
+    expect(adapter.requests[0].tools.map((t) => t.name)).toContain('set_preview');
+    expect(adapter.requests[0].system).toContain('go to a page');
+    expect(editor.asked).toEqual([{ pageId: sofia.id }]);
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, changed: ['page'], now: { page: { id: sofia.id } } });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries.length).toBe(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('is offered to a small model asked to open a page by part of its title, in a question or an edit request', async () => {
+    const session = await sessionFor();
+    await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
+    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
+    for (const mode of ['ask', 'edit'] as const) {
+      const revision = session.revision;
+      const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
+      (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+      await run('Open Sofia’s profile; do not edit.', { mode });
+      expect(adapter.requests[0].tools.map((t) => t.name), mode).toContain('set_preview');
+      expect(editor.asked).toEqual([{ pageId: sofia.id }]);
+      expect(session.revision).toBe(revision);
+    }
+    // A small model asked for something else keeps its window for the rest.
+    const other = runner(session, [() => finish('Done.')]);
+    (other.adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+    await other.run('Change the heading on the Sofia Rossi page', { mode: 'ask' });
+    expect(other.adapter.requests[0].tools.map((t) => t.name)).not.toContain('set_preview');
+  });
+
+  it('hears a page asked for by one word of its title or address, and nothing else', () => {
+    const state = structuredClone(createStarterState('business', 'Studio', false));
+    const home = state.pages[state.site.homePageId];
+    state.pages.pg_sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/atelier/' };
+    // A word of the title, the last part of the address alone, or the page's ID.
+    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to the atelier', 'show me Rossi', 'Open pg_sofia']) expect(asksToShowPage(t, state), t).toBe(true);
+    for (const t of ['Change the heading on the Sofia Rossi page', 'Open our contacts list', 'Make the Sofia link open in a new tab', 'Open the menu']) expect(asksToShowPage(t, state), t).toBe(false);
+  });
+
+  it('refuses a page the site does not have, or one beside studio, before the editor is asked anything', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { page: 'pg_nothere', viewport: 'phone' })],
+      () => [call('c2', 'set_preview', { page: 'Home', studio: { sample: 'long' } })],
+      () => [call('c3', 'set_preview', { page: 'Home', studio: { variants: [{ axis: 'tone', option: 'muted' }] } })],
+      () => finish('There is no such page.')
+    ]);
+    await run('Open the Nowhere page at phone width', { mode: 'ask' });
+    // Not even the width asked beside it reaches the editor.
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(resultOf(adapter, 'c1').error.message).toContain('No page has the ID, route or title "pg_nothere"');
+    for (const id of ['c2', 'c3']) expect(resultOf(adapter, id), id).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
+    expect(editor.asked).toEqual([]);
   });
 
   it('is offered only when the app can run it, after whatever task chose the rest', () => {

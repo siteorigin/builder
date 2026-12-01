@@ -2437,6 +2437,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'the composer asks a read-only question' },
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'the answer quotes the hours and names the Inspector path, with nothing changed' },
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'Open in inspector opens Contact, selects Contact details, opens Content and Hours, and focuses Value' },
+      { test: 'tests/e2e/ai-open-page.mjs', kind: 'e2e', step: 'the canvas shows Sofia, and Pages unfolds Team and Staff with her row selected' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'thread A: a read-only question about the page' }
     ]
   },

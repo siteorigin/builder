@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -1180,7 +1180,7 @@ function editorGuidance(run: RunTools): string {
     ...(!run.focused || run.stopAsked ? [STOP_GUIDANCE] : []),
     ...(preview
       ? [
-          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, or to switch between Edit and Preview, call set_preview with just those settings, then say what the preview now shows (and anything it refused). While Component Studio is open, its studio settings show the component with sample content (Starting content, Long copy, Empty fields), another variant option, or a UI state (a tab, an open drawer). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
+          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, to switch between Edit and Preview, or to open, show or go to a page (page: its ID, route or title, even one folded away in Pages), call set_preview with just those settings, in one call (a page with the width or colors asked for it, in place of open_page, so they apply to that page), then say what the preview now shows (and anything it refused). While Component Studio is open, its studio settings show the component with sample content (Starting content, Long copy, Empty fields), another variant option, or a UI state (a tab, an open drawer). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
         ]
       : []),
     ...(history
@@ -2716,7 +2716,7 @@ export class Orchestrator {
     const editor: EditorTools = delegation
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
-        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText), asked: { preview: asksForPreview(gateText), history: asksForHistory(gateText) } };
+        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText), asked: { preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state), history: asksForHistory(gateText) } };
     /** What Undo and Redo would step now, read as each step's tools are chosen. */
     const historyNext = () => {
       const h = session.historyInfo();
