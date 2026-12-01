@@ -1202,6 +1202,34 @@ describe('in an AI turn', () => {
     expect(env.session.state.pages).toEqual(before.pages);
   });
 
+  it('asks to widen a Posts layout chat for new posts, never saying it cannot, and writes them once allowed (#2607)', async () => {
+    const blog = applyOperations(studio(), [
+      { type: 'collection.create', collectionId: 'posts', name: 'Posts', singularName: 'Post', kind: 'structured', pages: { detail: true, archive: true }, route: '/blog/', fields: {} }
+    ] as EditOperation[]).state;
+    const env = await setup(blog, [
+      (req) => {
+        // Limited to the layout: no entry tool, but the guidance says widening brings it, and posts are entries.
+        expect(req.tools.map((t) => t.name)).not.toContain('upsert_collection_entry');
+        expect(req.system).toMatch(/widening does help[^\n]*never answer that you cannot/);
+        expect(req.system).toMatch(/Posts, blog posts and news items are entries of the "posts" collection[^\n]*widen[^\n]*upsert_collection_entry/);
+        expect(JSON.stringify(req.tools.find((t) => t.name === 'request_clarification')!.parameters)).toMatch(/entries and posts too/);
+        return [call('w1', 'request_clarification', { question: 'Writing posts changes the Posts collection, beyond this layout. Allow it?', widenScope: true })];
+      },
+      (req) => {
+        expect(req.tools.map((t) => t.name)).toContain('upsert_collection_entry');
+        return [call('c1', 'upsert_collection_entry', { collectionId: 'posts', title: 'Hello world', draft: true })];
+      },
+      (req) => (ok(req), finish('Added a draft post.'))
+    ]);
+    const r = await env.orch.send('Add some example posts so we can check the editing posts screen.', { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, template: { collectionId: 'posts', name: 'Posts' } });
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
+    expect(q.widen).toBe(true);
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[0])).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(Object.values(env.session.state.collections.posts.entries).map((e) => e.title)).toEqual(['Hello world']);
+  });
+
   it('keeps to the open layout when the author says no, and says so to the run (#1961)', async () => {
     const env = await setup(team(), [
       () => [call('w1', 'request_clarification', { question: 'Adding a Client field changes the Team collection. Allow it?', widenScope: true })],

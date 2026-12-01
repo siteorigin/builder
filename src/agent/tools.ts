@@ -213,7 +213,7 @@ export const TOOL_ARGS = {
       .max(4)
       .optional()
       .describe('Library images to offer as choices, by the assetId search_assets returns. The user sees each picture and its name; the answer names the chosen assetId.'),
-    widenScope: z.boolean().optional().describe('Set true to ask permission to change more than the selected element. The app shows yes/no choices; on yes, the run may change anything.')
+    widenScope: z.boolean().optional().describe('Set true to ask permission to change more than the selected element. The app shows yes/no choices; on yes, the run may change anything, with the whole site\'s tools (entries and posts too).')
   }),
   locate_field: z.object({
     target: z
