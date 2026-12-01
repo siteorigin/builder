@@ -47,7 +47,7 @@ describe('Md line breaks (#2849)', () => {
 
   it('renders nested breaks inside links, emphasis, single paragraphs, headings, lists and quotes', () => {
     const single = html('**[Line 1<br>Line 2](https://example.com)**');
-    expect(single).toContain('<span class="md"><strong><a class="md-link" href="https://example.com/" title="https://example.com/" draggable="false">Line 1<br/>Line 2</a></strong></span>');
+    expect(single).toContain('<span class="md"><strong><a class="md-link" href="https://example.com/" draggable="false">Line 1<br/>Line 2</a></strong></span>');
     const blocks = html('## Lead<br>Title\n\n- Item<br>one\n\n> Quoted<br>line');
     expect(blocks).toContain('<p class="md-lead">Lead<br/>Title</p>');
     expect(blocks).toContain('<li>Item<br/>one</li>');

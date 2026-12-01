@@ -39,7 +39,8 @@ describe('documents in the composer (#1924)', () => {
   it('offers the attach button whatever Assets holds, since text files come from this computer (#1925)', () => {
     expect(render({ [guide.id]: guide })).toContain('aria-label="Attach files"');
     expect(render({})).toContain('aria-label="Attach files"');
-    expect(render({})).toContain('title="Attach text files, or images and documents from Assets"');
+    expect(render({})).toContain('aria-description="Text files, or images and documents from Assets"');
+    expect(render({})).not.toContain('title="Attach');
   });
 
   it('shows an attached document by name and format, with no picture, and lets it be removed', () => {

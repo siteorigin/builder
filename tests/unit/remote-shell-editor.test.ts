@@ -1073,12 +1073,12 @@ describe('the host’s AI (#769)', () => {
       store.setState({ remoteAi: ai('join-0') });
       expect(render()).not.toContain('Optimize with AI');
       store.setState({ remoteAi: ai('join-1') });
-      expect(render()).toMatch(/<button type="button" class="btn btn-sm" title="Open the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
+      expect(render()).toMatch(/<button type="button" class="btn btn-sm" aria-description="Opens the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
       // Its own request still running on the host, or none left, it waits, saying why.
       store.setState({ remoteAi: running() });
-      expect(render()).toMatch(/disabled=""[^>]*title="Your request to the host’s AI is still running/);
+      expect(render()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="Your request to the host’s AI is still running/);
       store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
-      expect(render()).toMatch(/disabled=""[^>]*title="You have used all the AI requests/);
+      expect(render()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="You have used all the AI requests/);
     });
 
     it('opens the SEO view for a guest who writes search text, never a viewer (#2187)', async () => {
