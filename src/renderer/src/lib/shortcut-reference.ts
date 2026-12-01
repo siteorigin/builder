@@ -16,7 +16,7 @@ export interface ShortcutGroup {
 }
 
 /** The rows a control's tooltip names its shortcut by (components/Tooltip), so the two can never disagree. */
-export type ShortcutId = 'commandMenu' | 'keyboardShortcuts' | 'appSettings' | 'askAi' | 'findReplace' | 'toggleSidebar' | 'toggleRightPanel' | 'appMenu' | 'save' | 'undo' | 'redo' | 'publish' | 'publishChanges' | 'newProject' | 'openProject' | 'closeProject';
+export type ShortcutId = 'commandMenu' | 'keyboardShortcuts' | 'appSettings' | 'askAi' | 'findReplace' | 'toggleSidebar' | 'toggleRightPanel' | 'appMenu' | 'save' | 'undo' | 'redo' | 'publish' | 'publishChanges' | 'newProject' | 'openProject' | 'closeProject' | 'stepOut';
 
 /** A row as it is written, once, the Mac way: `hints` are read in each platform's words by `shortcutLabel`. */
 interface RowSource {
@@ -82,7 +82,7 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         row('Ungroup', ['⇧⌘G']),
         row('Move up or down', ['⇧⌘↑', '⇧⌘↓']),
         row('Delete', ['⌫']),
-        row('Step out of the selection', ['Esc'])
+        named('stepOut', 'Step out of the selection', ['Esc'])
       ]
     },
     {

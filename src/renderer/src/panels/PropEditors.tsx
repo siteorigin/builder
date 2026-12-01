@@ -13,6 +13,8 @@ import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
 import { readNumberDraft } from '../lib/number-draft';
 import type { ListPlace, TypedText } from '../lib/reveal';
+import { CutTip } from '../components/CutTip';
+import { Tooltip } from '../components/Tooltip';
 import { DisclosureMark, DraftInput, Field, FieldHome, InfoTip, missingNote, openMenus, RequiredMark, Switch, SwitchRow, useFieldHome, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isSettling, refusedWithin, registerUnsent, savesInFlight } from '../lib/pending';
@@ -190,34 +192,37 @@ function SectionPicker({ state, pageId, value, onPick, label, top, shared, id, i
     );
   return (
     <span className="insp-link-pair">
-      <select
-        ref={picker}
-        id={id}
-        className="select sm grow"
-        value={value ? `#${value}` : ''}
-        title={value ? options.find((o) => o.value === `#${value}`)?.text : undefined}
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => {
-          const v = e.target.value;
-          // A pick from the list holds only for the project it was shown from: an undo in flight could remove the ID.
-          if (!v.startsWith(SECTION_NODE)) return onPick(v.replace(/^#/, ''), v ? { operations: [], expectedRevision: revision } : undefined);
-          const plan = page ? planSectionPick(state, page.id, v.slice(SECTION_NODE.length)) : null;
-          if (plan) onPick(plan.anchor, { operations: plan.operations, expectedRevision: revision });
-        }}
-      >
-        {top ? <option value="">Top of page</option> : !value && <option value="" disabled>Choose a section…</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.text}
-          </option>
-        ))}
-      </select>
+      <CutTip text={options.find((o) => o.value === `#${value}`)?.text ?? ''}>
+        <select
+          ref={picker}
+          id={id}
+          className="select sm grow"
+          value={value ? `#${value}` : ''}
+          aria-label={label}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => {
+            const v = e.target.value;
+            // A pick from the list holds only for the project it was shown from: an undo in flight could remove the ID.
+            if (!v.startsWith(SECTION_NODE)) return onPick(v.replace(/^#/, ''), v ? { operations: [], expectedRevision: revision } : undefined);
+            const plan = page ? planSectionPick(state, page.id, v.slice(SECTION_NODE.length)) : null;
+            if (plan) onPick(plan.anchor, { operations: plan.operations, expectedRevision: revision });
+          }}
+        >
+          {top ? <option value="">Top of page</option> : !value && <option value="" disabled>Choose a section…</option>}
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.text}
+            </option>
+          ))}
+        </select>
+      </CutTip>
       {/* A rare way in, so it takes a glyph's width and leaves the section's name the room to be read. */}
-      <button type="button" className="btn btn-sm insp-link-id" aria-label={`Type an ID for ${label.toLowerCase()}`} title="Type a section ID" onClick={() => setTyping(true)}>
-        <Hash aria-hidden="true" />
-      </button>
+      <Tooltip label="Type a section ID">
+        <button type="button" className="btn btn-sm insp-link-id" aria-label={`Type an ID for ${label.toLowerCase()}`} onClick={() => setTyping(true)}>
+          <Hash aria-hidden="true" />
+        </button>
+      </Tooltip>
     </span>
   );
 }
@@ -262,32 +267,33 @@ function DocumentPicker({ state, value, label, importFor, onPick, details, inval
   };
   return (
     <>
-      <select
-        id={id}
-        className="select sm"
-        value={chosen ? value : ''}
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        title={chosen ? labels.get(chosen.id) : undefined}
-        onChange={(e) => {
-          if (!e.target.value) return;
-          // A document chosen here wins over an import still on its way.
-          turn.current++;
-          onPick(e.target.value);
-        }}
-      >
-        {!chosen && (
-          <option value="" disabled>
-            {value ? 'Missing document' : docs.length ? 'Choose a document…' : 'No documents yet'}
-          </option>
-        )}
-        {docs.map((d) => (
-          <option key={d.id} value={d.id}>
-            {labels.get(d.id)}
-          </option>
-        ))}
-      </select>
+      <CutTip text={chosen ? (labels.get(chosen.id) ?? '') : ''}>
+        <select
+          id={id}
+          className="select sm"
+          value={chosen ? value : ''}
+          aria-label={label}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => {
+            if (!e.target.value) return;
+            // A document chosen here wins over an import still on its way.
+            turn.current++;
+            onPick(e.target.value);
+          }}
+        >
+          {!chosen && (
+            <option value="" disabled>
+              {value ? 'Missing document' : docs.length ? 'Choose a document…' : 'No documents yet'}
+            </option>
+          )}
+          {docs.map((d) => (
+            <option key={d.id} value={d.id}>
+              {labels.get(d.id)}
+            </option>
+          ))}
+        </select>
+      </CutTip>
       {details}
       {!docs.length && !value && <p className="insp-link-file">Import a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file for visitors to download.</p>}
       {/* Importing links the new document here as well as adding it to Assets, and the button says so. */}
@@ -365,45 +371,46 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
   };
   return (
     <div className="col" style={{ gap: 6 }}>
-      <select
-        id={id}
-        className="select"
-        value={typingAddress ? VIDEO_ADDRESS : assetId === undefined ? VIDEO_NONE : chosen ? assetId : VIDEO_MISSING}
-        aria-label={id ? undefined : label}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        title={chosen ? labels.get(chosen.id) : undefined}
-        onChange={(e) => {
-          // A choice made here wins over an import still on its way.
-          turn.current++;
-          const v = e.target.value;
-          if (v === VIDEO_ADDRESS) setAddressing(true);
-          else if (v === VIDEO_NONE) {
-            setAddressing(false);
-            commit({ url: '' });
-          } else if (v !== VIDEO_MISSING) {
-            setAddressing(false);
-            commit({ assetId: v });
-          }
-        }}
-      >
-        {!required && <option value={VIDEO_NONE}>No video</option>}
-        <option value={VIDEO_ADDRESS}>An address on the web</option>
-        {assetId !== undefined && !chosen && !addressing && (
-          <option value={VIDEO_MISSING} disabled>
-            Missing video
-          </option>
-        )}
-        {videos.length > 0 && (
-          <optgroup label="Videos in Assets">
-            {videos.map((v) => (
-              <option key={v.id} value={v.id}>
-                {labels.get(v.id)}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </select>
+      <CutTip text={chosen ? (labels.get(chosen.id) ?? '') : ''}>
+        <select
+          id={id}
+          className="select"
+          value={typingAddress ? VIDEO_ADDRESS : assetId === undefined ? VIDEO_NONE : chosen ? assetId : VIDEO_MISSING}
+          aria-label={id ? undefined : label}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => {
+            // A choice made here wins over an import still on its way.
+            turn.current++;
+            const v = e.target.value;
+            if (v === VIDEO_ADDRESS) setAddressing(true);
+            else if (v === VIDEO_NONE) {
+              setAddressing(false);
+              commit({ url: '' });
+            } else if (v !== VIDEO_MISSING) {
+              setAddressing(false);
+              commit({ assetId: v });
+            }
+          }}
+        >
+          {!required && <option value={VIDEO_NONE}>No video</option>}
+          <option value={VIDEO_ADDRESS}>An address on the web</option>
+          {assetId !== undefined && !chosen && !addressing && (
+            <option value={VIDEO_MISSING} disabled>
+              Missing video
+            </option>
+          )}
+          {videos.length > 0 && (
+            <optgroup label="Videos in Assets">
+              {videos.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {labels.get(v.id)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </CutTip>
       {typingAddress && (
         <DraftInput
           value={address}
@@ -1345,7 +1352,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
           {shownAsset && devUrl && !fileGone ? <AssetImage key={missingKey(snapshot, shownAsset.id)} asset={shownAsset} devUrl={devUrl} cover={!fitFor(shownAsset).contain} className={fitFor(shownAsset).contain ? 'contain' : undefined} alt="" /> : gone || fileGone ? <ImageOff /> : <ImageIcon />}
         </div>
         <div className="insp-image-body">
-          <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`} title={shownAsset?.name}>
+          <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
             {name}
           </span>
           {/* Whose image this is, when it is not the field's own. */}
@@ -1382,19 +1389,20 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
               </button>
             )}
             {(asset || gone) && !copyOnly && (
-              <button
-                type="button"
-                className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
-                aria-label={picture ? picture.back : `Remove ${thing}`}
-                title={picture ? undefined : `Take the ${thing} out of this field. It stays in Assets.`}
-                onClick={() => {
-                  if (!picture) setCarried(false);
-                  removedAt.current = Date.now();
-                  onChange({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
-                }}
-              >
-                {picture ? picture.back : 'Remove'}
-              </button>
+              <Tooltip state="It stays in Assets" silent={!!picture}>
+                <button
+                  type="button"
+                  className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
+                  aria-label={picture ? picture.back : `Remove ${thing}`}
+                  onClick={() => {
+                    if (!picture) setCarried(false);
+                    removedAt.current = Date.now();
+                    onChange({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
+                  }}
+                >
+                  {picture ? picture.back : 'Remove'}
+                </button>
+              </Tooltip>
             )}
           </span>
         </div>
@@ -1742,47 +1750,50 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
             // A picture whose file is gone can't be chosen here; the one already chosen keeps its place and says so.
             const blocked = !!hurt?.original && !current;
             const twin = twins.get(a.id);
-            const shownName = twin ? `${names.get(a.id)?.name ?? a.name} (${twin})` : (names.get(a.id)?.name ?? a.name);
+            const ownName = names.get(a.id)?.name ?? a.name;
+            const shownName = twin ? `${ownName} (${twin})` : ownName;
+            // The tile shortens a long name, and its twin's file: the tooltip has the whole of it.
+            const nameCut = shortName(ownName, 22) !== ownName || (!!twin && shortName(twin, 30) !== twin);
             const why = hurt ? (hurt.original ? 'its file is missing, so fix it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
             return (
-              <button
-                key={a.id}
-                type="button"
-                role="option"
-                aria-selected={current}
-                aria-disabled={blocked || undefined}
-                aria-label={why ? `${shownName}: ${why}` : shownName}
-                aria-posinset={i + 1}
-                aria-setsize={shown.length}
-                tabIndex={a.id === tabStop ? 0 : -1}
-                className={`insp-pick-tile${current ? ' current' : ''}`}
-                title={why ? `${shownName}: ${why}` : shownName}
-                onFocus={() => setRover(a.id)}
-                onClick={() => !blocked && onPick(a)}
-              >
-                {hurt?.original || !devUrl ? (
-                  <span className="insp-pick-frame" aria-hidden="true">
-                    <ImageOff />
+              <Tooltip key={a.id} label={shownName} state={why || undefined} silent={!why && !nameCut}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={current}
+                  aria-disabled={blocked || undefined}
+                  aria-label={shownName}
+                  aria-posinset={i + 1}
+                  aria-setsize={shown.length}
+                  tabIndex={a.id === tabStop ? 0 : -1}
+                  className={`insp-pick-tile${current ? ' current' : ''}`}
+                  onFocus={() => setRover(a.id)}
+                  onClick={() => !blocked && onPick(a)}
+                >
+                  {hurt?.original || !devUrl ? (
+                    <span className="insp-pick-frame" aria-hidden="true">
+                      <ImageOff />
+                    </span>
+                  ) : (
+                    <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
+                  )}
+                  <span className="insp-pick-name" aria-hidden="true">
+                    {shortName(ownName, 22)}
                   </span>
-                ) : (
-                  <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
-                )}
-                <span className="insp-pick-name" aria-hidden="true">
-                  {shortName(names.get(a.id)?.name ?? a.name, 22)}
-                </span>
-                {/* Another image has this name: the file it came from, or when it was added, on a line of its own. */}
-                {twin && (
-                  // Shortened in the middle, so a file name keeps the ending that tells it from its twin.
-                  <span className="insp-pick-id insp-image-twin" aria-hidden="true">
-                    {shortName(twin, 30)}
-                  </span>
-                )}
-                {hurt && (
-                  <span className="insp-pick-gone" aria-hidden="true">
-                    <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
-                  </span>
-                )}
-              </button>
+                  {/* Another image has this name: the file it came from, or when it was added, on a line of its own. */}
+                  {twin && (
+                    // Shortened in the middle, so a file name keeps the ending that tells it from its twin.
+                    <span className="insp-pick-id insp-image-twin" aria-hidden="true">
+                      {shortName(twin, 30)}
+                    </span>
+                  )}
+                  {hurt && (
+                    <span className="insp-pick-gone" aria-hidden="true">
+                      <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
             );
           }}
         />
@@ -2334,7 +2345,7 @@ const choiceRows = (value: unknown) => (Array.isArray(value) ? value : []).filte
 /** How a choice change ended: saved, refused, or refused because the choice was renamed meanwhile (to `changedTo`). */
 type ChoiceDone = boolean | { changedTo: string };
 
-function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: { choice: ChoiceOption; index: number; describedBy?: string; onRename: (label: string, from: string[]) => Promise<ChoiceDone>; clash?: (label: string) => boolean; onClash?: (label: string | null) => void }) {
+function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onKept }: { choice: ChoiceOption; index: number; describedBy?: string; onRename: (label: string, from: string[]) => Promise<ChoiceDone>; clash?: (label: string) => boolean; onClash?: (label: string | null) => void; onKept?: (on: boolean) => void }) {
   const [draft, setDraft] = useState(choice.label);
   const saved = useRef(choice.label);
   saved.current = choice.label;
@@ -2384,6 +2395,7 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
   const keep = (on: boolean) => {
     kept.current = on;
     markDraft(draftKey, on);
+    onKept?.(on);
   };
   const commit = (explicit: boolean) => {
     const over = from.current;
@@ -2432,7 +2444,6 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
       value={draft}
       aria-label={`Choice ${index + 1}`}
       aria-describedby={describedBy}
-      title={kept.current ? 'Not saved. Press Enter to save it, or Escape to keep the label the project has.' : undefined}
       data-choice-focus={`input-${choice.id}`}
       onChange={(e) => {
         onClash?.(null);
@@ -2481,6 +2492,8 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
   useEffect(() => registerUnsent(() => (adding.current.trim() ? { key: addId, label: `Add a choice${label ? ` to ${label}` : ''}`, text: adding.current } : null)), [addId, label]);
   // A rename refused because another choice has that label: which row, and the label it was refused.
   const [clashAt, setClashAt] = useState<{ id: string; label: string } | null>(null);
+  // The choice whose label was refused and kept as an unsaved draft: its note says how to use it or give it up.
+  const [keptAt, setKeptAt] = useState<string | null>(null);
   // A duplicate the author was told about stops being one once the other choice is renamed or removed.
   const labelsKey = choices.map((c) => c.label).join('\u0000');
   useEffect(() => {
@@ -2611,9 +2624,10 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                   <ChoiceLabel
                     choice={c}
                     index={i}
-                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
+                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt === c.id ? `${hintId}-kept` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
                     clash={(text) => choices.some((o) => o.id !== c.id && sameChoice(o.label, text))}
                     onClash={(text) => setClashAt(text ? { id: c.id, label: text } : null)}
+                    onKept={(on) => setKeptAt((now) => (on ? c.id : now === c.id ? null : now))}
                     onRename={(text, from) => act({ kind: 'rename', id: c.id, label: text, from })}
                   />
                   <button type="button" className="icon-btn sm" aria-label={`Move ${name} up`} data-choice-focus={`up-${c.id}`} disabled={i === 0} onClick={() => move(c, -1)}>
@@ -2629,6 +2643,11 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
                 {clashAt?.id === c.id && (
                   <div className="field-error" id={`${hintId}-clash`} role="alert">
                     “{clashAt.label}” is already a choice, so this one keeps its name.
+                  </div>
+                )}
+                {keptAt === c.id && (
+                  <div className="field-hint" id={`${hintId}-kept`}>
+                    Not saved. Press Enter to save it, or Escape to keep the label the project has.
                   </div>
                 )}
                 {/* Renaming keeps what the choice is sent as, so answers to it stay together. */}
@@ -3870,7 +3889,6 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
               aria-disabled={(pickFull && !picking) || savingPicks ? true : undefined}
               aria-busy={savingPicks || undefined}
               aria-describedby={pickFull && !picking && addNote ? addNoteId : undefined}
-              title={pickFull && !picking ? (addNote ?? undefined) : undefined}
               onClick={() => {
                 if (picking) return addingPicks.current ? undefined : closePicker(true);
                 if (pickFull) return;
@@ -3999,7 +4017,8 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
               )}
               {/* A full top level still takes a link under each link there: at the end of its submenu. */}
               {addUnder && underId[i] === null && (
-                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} title={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} aria-disabled={addPending || undefined} onClick={() => {
+                <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under this one`}>
+                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} aria-disabled={addPending || undefined} onClick={() => {
                     // Its place is counted on the rows shown now: a second press waits until the first one's row shows.
                     if (addPending) return;
                     setAsked(ids);
@@ -4010,14 +4029,17 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                   }}>
                   <Plus />
                 </button>
+                </Tooltip>
               )}
-              <button className="icon-btn sm list-editor-remove" aria-label={`Remove ${nameOf(it, i)}`} aria-disabled={removeNote ? true : undefined} aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined} title={removeNote ?? undefined} onClick={() => {
+              <Tooltip label="Remove">
+              <button className="icon-btn sm list-editor-remove" aria-label={`Remove ${nameOf(it, i)}`} aria-disabled={removeNote ? true : undefined} aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined} onClick={() => {
                   if (removeNote) return;
                   after.current = { kind: 'removed', focus: (items[i + 1] ?? items[i - 1])?.id ?? null };
                   L({ kind: 'remove', itemId: it.id, title: nameOf(it, i) });
                 }}>
                 <Trash2 />
               </button>
+              </Tooltip>
             </div>
             {/* The controlled region always exists, so aria-controls resolves while the item is closed. */}
             <div className="list-editor-body" id={`list-item-${it.id}`} hidden={openId !== it.id} {...(openId === it.id ? reveal.handlers : {})}>
@@ -4073,7 +4095,6 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                 aria-label={addable.length === 1 ? `Add ${state.pages[addable[0]].title}, ${state.pages[addable[0]].route}` : undefined}
                 aria-disabled={addNote || addPending || searching === null ? true : undefined}
                 aria-describedby={addNote ? addNoteId : undefined}
-                title={addNote ?? undefined}
                 onMouseDown={searching !== undefined ? (e) => e.preventDefault() : undefined}
                 onClick={() => {
                   const page = searching === undefined ? adding : searching;
@@ -4090,7 +4111,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
             <p className="insp-note muted">{items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}</p>
           )
         ) : pickOnly ? null : (
-          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : undefined} title={addNote ?? undefined} onClick={() => {
+          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : undefined} onClick={() => {
               if (addNote) return;
               after.current = { kind: 'added', before: items.map((x) => x.id) };
               L({ kind: 'insert' });

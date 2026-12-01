@@ -6,6 +6,8 @@ import { tokenVar } from '@shared/styles';
 import type { TokenDef } from '@shared/types';
 import { useStore } from '../store';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
+import { CutTip } from '../components/CutTip';
+import { Tooltip } from '../components/Tooltip';
 import { DraftInput, Field } from '../components/ui';
 import './PropSchemaEditor.css';
 import {
@@ -363,11 +365,13 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
             ))}
           </select>
         </span>
-        <button type="button" className="schema-row-toggle" aria-expanded={expanded} aria-controls={`${uid}-settings`} aria-label={`${named('settings')}: ${summaryText(summary)}`} title={summaryText(summary)} onClick={onToggle}>
-          {summaryAlert && <CircleAlert className="schema-toggle-alert" aria-hidden="true" />}
-          <Summary parts={summary} />
-          <ChevronDown className="schema-chevron" aria-hidden="true" />
-        </button>
+        <CutTip text={summaryText(summary)} within=".schema-summary">
+          <button type="button" className="schema-row-toggle" aria-expanded={expanded} aria-controls={`${uid}-settings`} aria-label={`${named('settings')}: ${summaryText(summary)}`} onClick={onToggle}>
+            {summaryAlert && <CircleAlert className="schema-toggle-alert" aria-hidden="true" />}
+            <Summary parts={summary} />
+            <ChevronDown className="schema-chevron" aria-hidden="true" />
+          </button>
+        </CutTip>
       </div>
       {/* Messages about the code name sit under the code name column. */}
       {problem ? (
@@ -743,9 +747,11 @@ export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows:
             <strong>Label</strong> is what the inspector shows. <strong>Code name</strong> is the prop your source reads: <code className="schema-code">{'let { name } = $props()'}</code>
           </p>
           {problemCount > 0 && (
-            <button type="button" className="btn btn-sm schema-problems" onClick={showFirstProblem} title="Saving waits until these are fixed. Go to the first one.">
-              <CircleAlert /> {plural(problemCount, 'problem')} to fix
-            </button>
+            <Tooltip label="Go to the first one" state="Saving waits until these are fixed">
+              <button type="button" className="btn btn-sm schema-problems" onClick={showFirstProblem}>
+                <CircleAlert /> {plural(problemCount, 'problem')} to fix
+              </button>
+            </Tooltip>
           )}
           {addButton}
         </div>

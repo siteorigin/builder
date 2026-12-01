@@ -112,6 +112,7 @@ export function Tooltip({
   state,
   side = 'bottom',
   offset = 6,
+  silent,
   children
 }: {
   label?: string;
@@ -120,18 +121,20 @@ export function Tooltip({
   side?: Side;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
+  /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
+  silent?: boolean;
   children: ReactElement<ControlProps>;
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} state={state} side={side} offset={offset}>
+      <Shown label={label} shortcut={shortcut} state={state} side={side} offset={offset} silent={silent}>
         {children}
       </Shown>
     </TooltipProvider>
   );
 }
 
-function Shown({ label, shortcut, state, side, offset, children }: { label?: string; shortcut?: ShortcutId; state?: string; side: Side; offset: number; children: ReactElement<ControlProps> }) {
+function Shown({ label, shortcut, state, side, offset, silent, children }: { label?: string; shortcut?: ShortcutId; state?: string; side: Side; offset: number; silent?: boolean; children: ReactElement<ControlProps> }) {
   const [shownNow, setShown] = useState(false);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
@@ -181,6 +184,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
     focusing.current = false;
     const el = trigger.current;
     if (next) {
+      if (silent) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
