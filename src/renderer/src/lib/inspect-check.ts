@@ -84,10 +84,10 @@ export function failedImages(report: unknown): number {
 /**
  * The image nodes a page renders for certain: those under its sections' plain elements, and those placed in a
  * slot that a component built in the editor really shows. (A code component, or a slot with no place in its
- * component, may not show what is put in it; a repeat may have no rows, as a list of other entries on an entry's
- * page that has none.)
+ * component, may not show what is put in it. On an entry's page, a repeat may have no rows: a list of the
+ * collection's other entries, on its only published one.)
  */
-function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree']) {
+function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree'], entry: boolean) {
   const out: Array<{ assetId: string }> = [];
   const seen = new Set<string>();
   const visit = (id: string): void => {
@@ -96,7 +96,7 @@ function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree']) {
     seen.add(id);
     if (node.kind === 'image') {
       if (!isBinding(node.image) && node.image.assetId) out.push({ assetId: node.image.assetId });
-    } else if (node.kind === 'element') node.children.forEach(visit);
+    } else if (node.kind === 'element' || (node.kind === 'repeat' && !entry)) node.children.forEach(visit);
     else if (node.kind === 'instance') {
       const def = state.components[node.definitionId];
       if (def?.kind !== 'managed' || !def.tree) return;
@@ -118,7 +118,7 @@ export function missingImages(state: ProjectState | undefined, pageId: string, r
   const shown = measuredTree(state, pageId);
   if (!sources || !state || !shown) return [];
   const out: string[] = [];
-  for (const { assetId } of renderedImageNodes(state, shown.tree)) {
+  for (const { assetId } of renderedImageNodes(state, shown.tree, shown.ctx.startsWith('template:'))) {
     const path = fileOf(state, assetId);
     if (path && !sources.includes(path) && !out.includes(path)) out.push(path);
   }

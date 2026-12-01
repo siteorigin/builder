@@ -71,18 +71,18 @@ describe('measured preview loads', () => {
     expect(staleImages(state, home, shown('/assets/c-33333333.jpg'))).toEqual(['/assets/c-33333333.jpg']);
   });
 
-  it('does not expect an image inside a repeat, which may have no rows (#2738)', () => {
+  it("still expects a page's image inside a repeat, so a stale load of a populated list is caught", () => {
     const { state, home } = page();
     const shown = { images: { failed: 0, sources: [] as string[] } };
     expect(missingImages(state, home, shown)).toEqual(['/assets/b-22222222.jpg']);
-    // The same image inside a repeat (a list of other entries, say, that has none on this page).
+    // The same image inside a repeat on a page (an entry's page, whose lists may have no rows, is in inspect-entry-route).
     const looped = structuredClone(state);
     const pg = looped.pages[home];
     const i = pg.rootIds.findIndex((id) => pg.nodes[id].kind === 'image');
     const image = pg.rootIds[i];
     pg.nodes.r_list = { id: 'r_list', kind: 'repeat', children: [image] } as never;
     pg.rootIds[i] = 'r_list';
-    expect(missingImages(looped, home, shown)).toEqual([]);
+    expect(missingImages(looped, home, shown)).toEqual(['/assets/b-22222222.jpg']);
   });
 
   it('expects only images the page renders for certain, so an up-to-date load is never called stale', () => {

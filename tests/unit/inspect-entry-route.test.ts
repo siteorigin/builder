@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { publishedEntryAt } from '@shared/inspect-target';
-import { elsewhere, measuredTree, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
+import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
 
 const asset = (id: string, file: string): EditOperation => ({ type: 'asset.add', asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00Z' } }) as EditOperation;
 
@@ -105,6 +105,18 @@ describe("a published collection entry's page", () => {
     expect(elsewhere(s, ROUTE, { ...rendered, path: '/About/Team/hannah-wells' })).toBe(false);
     expect(elsewhere(s, ROUTE, { ...rendered, path: ROUTE })).toBe(false);
     expect(elsewhere(s, s.site.homePageId, { ...rendered, path: '/somewhere/' })).toBe(false);
+    // A fixed picture in the entry layout is expected; inside a repeat (a list of the other entries, which the only
+    // published one shows no rows of) it is not.
+    const withImage = structuredClone(s);
+    const t = withImage.collections.team.settings.template;
+    t.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: 'as_old' } } as never;
+    t.rootIds.push('n_pic');
+    const none = { images: { failed: 0, sources: [] } };
+    // Hannah's portrait, which the layout binds to her featured image, is expected too.
+    expect(missingImages(withImage, ROUTE, none)).toEqual(['/assets/hannah-11111111.jpg', '/assets/old-22222222.jpg']);
+    t.nodes.n_others = { id: 'n_others', kind: 'repeat', children: ['n_pic'] } as never;
+    t.rootIds[t.rootIds.length - 1] = 'n_others';
+    expect(missingImages(withImage, ROUTE, none)).toEqual(['/assets/hannah-11111111.jpg']);
     // A draft's or an unknown address has nothing to measure.
     expect(measuredTree(s, '/about/team/omar-reyes/')).toBeNull();
     expect(missingSections(s, '/about/team/omar-reyes/', rendered)).toEqual([]);
