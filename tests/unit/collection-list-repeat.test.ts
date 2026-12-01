@@ -238,7 +238,7 @@ describe('a repeat over an entry’s list field', () => {
     const nodes = after.collections.services.settings.template.nodes;
     const repeat = Object.values(nodes).find((n) => n.kind === 'repeat' && !Object.hasOwn(s.collections.services.settings.template.nodes, n.id)) as RepeatNode;
     expect(repeat.list).toEqual({ $entry: 'field.faqs' });
-    expect((nodes[repeat.children[0]] as unknown as { text: unknown }).text).toEqual({ $item: 'question' });
+    expect(nodes[repeat.children[0]]).toMatchObject({ text: { $item: 'question' }, when: { $item: 'question' } });
     expect(errors(after)).toEqual([]);
     // It goes where it was asked, in a Stack that hides on an entry with no rows.
     const stack = Object.values(nodes).find((n) => (n as { children?: string[] }).children?.includes(repeat.id))!;
@@ -250,8 +250,10 @@ describe('a repeat over an entry’s list field', () => {
     // A list of pictures alone starts with its picture.
     const pics = run(s, { type: 'collection.update', collectionId: 'services', fields: { faqs: FAQ, note: { type: 'string', label: 'Note' }, shots: { type: 'list', label: 'Shots', fields: { shot: { type: 'image', label: 'Shot' } } } } } as unknown as EditOperation);
     const withPics = run(pics, ...insertOps({ owner: SERVICES, parentId: pics.collections.services.settings.template.rootIds[0] }, { primitive: 'stack', rows: { field: 'field.shots', image: 'shot' } }, 'element'));
-    const shot = Object.values(withPics.collections.services.settings.template.nodes).find((n) => n.kind === 'image' && JSON.stringify((n as { image?: unknown }).image) === JSON.stringify({ $item: 'shot' }));
-    expect(shot).toBeDefined();
+    const picNodes = withPics.collections.services.settings.template.nodes;
+    const picRepeat = Object.values(picNodes).find((n) => n.kind === 'repeat' && !Object.hasOwn(pics.collections.services.settings.template.nodes, n.id)) as RepeatNode;
+    expect(picRepeat.list).toEqual({ $entry: 'field.shots' });
+    expect(picNodes[picRepeat.children[0]]).toMatchObject({ kind: 'image', image: { $item: 'shot' }, when: { $item: 'shot' } });
     expect(errors(withPics)).toEqual([]);
   });
 

@@ -63,11 +63,7 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
   }
   const { collection, entry, route } = found;
   const id = collection.settings.id;
-  // A repeat at the top of the layout (an entry's list rows, a query's entries) renders its rows with no element of
-  // its own to mark it, as an index's does.
-  const layout = materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id));
-  const tree = { ...layout, rootIds: layout.rootIds.filter((r) => layout.nodes[r]?.kind !== 'repeat') };
-  return { route, ctx: `template:${id}`, tree, parts: [...SHELL_PARTS] };
+  return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
 }
 
 /**
@@ -99,7 +95,13 @@ export function missingSections(state: ProjectState | undefined, pageId: string,
   const shown = measuredTree(state, pageId);
   if (!r || r.error || !Array.isArray(r.sections) || !shown) return [];
   const rendered = new Set(r.sections);
-  return shown.tree.rootIds.filter((id) => !rendered.has(`${shown.ctx}|${id}`));
+  // A repeat at the top of an entry's layout (its list's rows, a query's entries) has no element of its own to mark
+  // it: what it repeats does, in each row it shows. (One with no rows is not in the entry's page at all.)
+  const roots = shown.tree.rootIds.flatMap((id) => {
+    const n = shown.tree.nodes[id];
+    return n?.kind === 'repeat' && Array.isArray(n.children) ? n.children : [id];
+  });
+  return roots.filter((id) => !rendered.has(`${shown.ctx}|${id}`));
 }
 
 /** How many images the measured load could not load (see the bridge's image check). */
