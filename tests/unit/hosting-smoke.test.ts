@@ -119,6 +119,10 @@ describe('checking a full site at the host', () => {
     expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: text.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without a page');
     const attr = site(() => new Response('<p data-class="so-holding">', { status: 503, headers: { 'retry-after': 'Wed, 02 Dec 2026 07:28:00 GMT', 'content-type': 'text/html' } }));
     expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: attr.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without the holding page');
+    const lookalike = site(() => new Response('<p class="x-so-holding-other">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/plain; note="text/html"' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: lookalike.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without a page');
+    const near = site(() => new Response('<p class="x-so-holding-other">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/html; charset=utf-8' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: near.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without the holding page');
     const loose = site(() => new Response('<section class="so-holding">', { status: 503, headers: { 'retry-after': '2026-12-02', 'content-type': 'text/html' } }));
     expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: loose.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without Retry-After');
   });

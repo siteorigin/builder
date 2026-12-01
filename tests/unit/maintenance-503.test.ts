@@ -48,7 +48,8 @@ const HOLDING = `<!doctype html><html><head>
 <link rel="stylesheet" href="/shop/site.css?v=2">
 <link rel="icon" href="/shop/favicon.png">
 <link rel="manifest" href="/shop/site.webmanifest">
-<script type="module">import("/shop/_app/immutable/entry/start.abc.js")</script>
+<script>{ __sveltekit_abc = { base: "/shop" }; import("/shop/_app/immutable/entry/start.abc.js"); }</script>
+<script>const label = "import('./not-a-file.js')";</script>
 </head><body><section class="so-holding svelte-1"><img src="/shop/assets/logo.png" srcset="/shop/assets/logo.png 1x, /shop/assets/logo%402x.png 2x" alt="Shop">
 <a href="/shop/assets/brochure.pdf">Brochure</a></section></body></html>`;
 
@@ -170,14 +171,25 @@ describe('a Node.js server in Maintenance', () => {
 describe('a holding page built by a project’s own server hook', () => {
   it('is answered with its addresses made from the root, so it shows the same at any address', async () => {
     const out = nodeBuild();
-    // Built as a page at the site's root, its addresses relative to it.
-    put(join(out, 'prerendered/shop/404.html'), HOLDING.replaceAll('"/shop/', '"./').replace('import("/shop/_app/', 'import("./_app/'));
+    // Built as a page at the site's root, its addresses relative to it, beside a script and a style of the site's own
+    // whose text only looks like addresses, a value holding `>`, and a picture given inline.
+    const own = HOLDING.replaceAll('"/shop/', '"./')
+      .replace('base: "/shop"', 'base: new URL(".", location).pathname.slice(0, -1)')
+      .replace('<link rel="icon"', '<link rel="preload" as="image" title="A > B" href="./assets/hero.jpg"><link rel="icon"')
+      .replace('</head>', '<script>const where = "new URL(\'.\', location).pathname.slice(0, -1)"; const tag = \'<img src="./x.png">\';</script><style>.x::after{content:\'<img src="./y.png">\'}</style><img src="./assets/logo.png" srcset="data:image/svg+xml,%3Csvg%3E 1x, ./assets/logo%402x.png 2x"></head>');
+    put(join(out, 'prerendered/shop/404.html'), own);
     await answerMaintenanceOnNode(out, '/shop');
     const at = await serve(out, 'handler.js');
     const page = await (await fetch(`${at}/shop/old/deep/`)).text();
     expect(page).toContain('href="/shop/_app/immutable/assets/0.abc.css"');
     expect(page).toContain('src="/shop/assets/logo.png" srcset="/shop/assets/logo.png 1x, /shop/assets/logo%402x.png 2x"');
-    expect(page).toContain('import("/shop/_app/immutable/entry/start.abc.js")');
+    expect(page).toContain('{ __sveltekit_abc = { base: "/shop" }; import("/shop/_app/immutable/entry/start.abc.js"); }');
+    expect(page).toContain('<link rel="preload" as="image" title="A > B" href="/shop/assets/hero.jpg">');
+    expect(page).toContain('srcset="data:image/svg+xml,%3Csvg%3E 1x, /shop/assets/logo%402x.png 2x"');
+    // The text of the site's own script and style is left as it is.
+    expect(page).toContain(`const where = "new URL('.', location).pathname.slice(0, -1)"; const tag = '<img src="./x.png">';`);
+    expect(page).toContain(`content:'<img src="./y.png">'`);
+    expect(page).toContain(`const label = "import('./not-a-file.js')";`);
     expect(page).toContain('href="https://shop.example/shop/"');
     for (const file of LOADED) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
   });
