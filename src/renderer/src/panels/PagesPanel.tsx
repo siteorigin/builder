@@ -1,7 +1,7 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -16,14 +16,15 @@ import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft,
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, SwitchRow, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
-import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
+import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
+import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
 import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -616,7 +617,7 @@ export function PagesPanel() {
   // The shared header's menu: its instance, when it has a navigation list a page link can join.
   const menuOf = findHeaderMenu(st, newLanguage);
   const headerMenu = menuOf ? { id: menuOf.node.id } : null;
-  // Pages > Menu edits the menu of the header the page on screen shows, any language's.
+  // Pages options > Edit header menu… edits the menu of the header the page on screen shows, any language's.
   const anyHeaderMenu = shellMenus(st, 'header').length > 0;
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
@@ -635,26 +636,6 @@ export function PagesPanel() {
   const toHeader = !!room && !menuFull;
   const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
-  /** Select the shared header and land on its navigation list, ready to edit. */
-  // `chosen`: the menu a new page's link was to join; else the menu of the header the page on screen shows, in its
-  // language (shared/shell-languages.ts).
-  const editMenu = (chosen?: typeof menuOf) => {
-    const viewed = getState().pageId;
-    const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
-    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
-    if (!menu) return;
-    // Its menu is edited on a page that shows the header.
-    if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
-    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
-    setTimeout(() => {
-      openSection('content');
-      setTimeout(() => {
-        const list = document.querySelector<HTMLElement>('#dock-panel-inspect [data-list="links"]');
-        list?.scrollIntoView({ block: 'nearest' });
-        (list?.querySelector<HTMLElement>('.list-editor-head .title') ?? list?.querySelector<HTMLElement>('.insp-add'))?.focus();
-      }, 250);
-    }, 50);
-  };
   const add = async () => {
     const t = title.trim();
     if (!t || creating || titleOver || !canEdit) return;
@@ -674,7 +655,7 @@ export function PagesPanel() {
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
     const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
-    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editMenu(menuOf) } : undefined);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editHeaderMenu(menuOf) } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
@@ -943,6 +924,8 @@ export function PagesPanel() {
         { label: 'Collapse all', icon: <ChevronsDownUp />, onSelect: collapseAll }
       ]
     : [];
+  const headerMenuItems: MenuItem[] =
+    canEdit && anyHeaderMenu ? [{ id: 'edit-header-menu', label: 'Edit header menu…', icon: <PanelTop />, description: 'The links in the shared header’s menu', onSelect: () => editHeaderMenu() }] : [];
   const importItems: MenuItem[] = canImport
     ? [
         {
@@ -955,7 +938,8 @@ export function PagesPanel() {
         }
       ]
     : [];
-  const pageOptions: MenuItem[] = [...folding, ...(folding.length && importItems.length ? [{ separator: true }] : []), ...importItems];
+  const siteItems = [...headerMenuItems, ...importItems];
+  const pageOptions: MenuItem[] = [...folding, ...(folding.length && siteItems.length ? [{ separator: true }] : []), ...siteItems];
   // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
   optionsShown.current = pageOptions;
   const openOptions = (el: HTMLElement) => {
@@ -966,12 +950,6 @@ export function PagesPanel() {
     <div className="pages-panel" onKeyDown={onPanelKey}>
       <div className="panel-head">
         <h3>Pages</h3>
-        {anyHeaderMenu && (
-          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={() => editMenu()} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
-            <Menu aria-hidden="true" />
-            <span className="pages-head-label">Menu</span>
-          </button>
-        )}
         {canEdit && <button
           className="btn btn-sm btn-ghost pages-head-add"
           aria-expanded={adding}
@@ -1134,7 +1112,7 @@ export function PagesPanel() {
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
                     {fullNote}{' '}
-                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editMenu(menuOf)}>
+                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editHeaderMenu(menuOf)}>
                       Edit menu
                     </button>{' '}
                     to make room.
@@ -1449,7 +1427,7 @@ export function PagesPanel() {
                   Always follow page order
                 </button>
               )}
-              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editMenu()}>
+              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editHeaderMenu()}>
                 Edit menu
               </button>
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => lastMove && endNote(lastMove.pageId)}>

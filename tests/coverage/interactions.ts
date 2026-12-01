@@ -531,7 +531,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Change the order of pages, and edit the header and footer menus',
     start: 'Business site with child pages, an external menu link and a page outside the menu',
-    routes: ['item:Pages:Move up', 'item:Pages:Move down', 'panel:Pages › Match the header menu', 'panel:Pages › Edit menu', 'inspector:Footer › Copy from header menu'],
+    routes: ['item:Pages:Move up', 'item:Pages:Move down', 'item:Pages:Edit header menu…', 'command:header-menu', 'panel:Pages › Match the header menu', 'panel:Pages › Edit menu', 'inspector:Footer › Copy from header menu'],
     outcome: 'Moving a page says the header menu kept its order; matching it makes page links follow Pages while the external link stays; Edit menu shows the grouping and ungrouping a link leaves the page where it is; Copy from header menu fills the footer’s links; each has its own Undo; the exported submenu works by keyboard and touch',
     scenario: 'Business starter · none',
     proof: [
@@ -542,6 +542,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'Copy from header menu fills the footer’s links' },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'desktop: Enter, Tab and Escape; Space; focus and pointer leaving close it' },
       { test: 'tests/e2e/pages-header.mjs', kind: 'e2e', step: 'the header fits at the default width and down to the minimum' },
+      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit', step: 'offers Edit header menu… first, which selects the header’s menu and lands on its links' },
+      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit', step: 'offers Edit header menu… in the Command menu, with the same result' },
       { test: 'tests/unit/header-menu.test.ts', kind: 'unit' }
     ]
   },

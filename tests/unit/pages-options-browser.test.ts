@@ -1,6 +1,7 @@
 /**
- * Pages' options menu (#2609), in a real browser: where importing a WordPress export lives, reached by pointer and by
- * keyboard, busy while the export is being read, gone where importing isn't allowed, in a header that still fits.
+ * Pages' options menu (#2609, #2719), in a real browser: where editing the header menu and importing a WordPress export
+ * live, reached by pointer and by keyboard, the import busy while the export is being read, each gone where it isn't
+ * allowed, in a header that still fits. The Command menu's Edit header menu… does what the options' own does.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,6 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { shellMenus } from '@engine/tree';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://pages-options.test';
@@ -32,6 +34,9 @@ const ENTRY = [
   // Stands in for the import review: the app's own dialog, shown while the store holds the review.
   `import { Modal } from ${renderer('components/ui')};`,
   'const Review = () => useStore((s) => s.modal?.kind) === "post-import" ? h(Modal, { title: "Import review", onClose: () => useStore.setState({ modal: null }) }, "Posts") : null;',
+  `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  'const Commands = () => useStore((s) => s.modal?.kind) === "cmdk" ? h(CommandMenu) : null;',
+  "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Commands)));",
   "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Review)));",
   'window.store = useStore;',
   'window.selectPage = selectPage;'
@@ -74,9 +79,21 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const state = createStarterState('business', 'Harbour Lane Studio', false);
+const headerMenuId = shellMenus(state, 'header')[0].node.id;
+const noHeaderMenu = { ...state, site: { ...state.site, shell: { ...state.site.shell, header: { ...state.site.shell.header, rootIds: [] } } } };
+/** Stands in for the Inspector's links list, which Edit header menu… focuses. */
+const LINKS = '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
 
 const IMPORT = /^Import from WordPress…/;
 const options = (p: Page) => p.getByRole('button', { name: 'Pages options' });
+const headerItem = (p: Page) => p.getByRole('menuitem', { name: /^Edit header menu…/ });
+const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.closest('[data-list="links"]')`);
+const editing = (p: Page) => p.evaluate('(({ selection, rightTab, dockOpen, modal }) => ({ selection, rightTab, dockOpen, modal }))(window.store.getState())');
+const EDITING = { selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenuId }, rightTab: 'inspect', dockOpen: true, modal: null };
+const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'chat', dockOpen: false, selection: null })");
+const openCommands = (p: Page) => p.evaluate("window.store.setState({ modal: { kind: 'cmdk' } })");
+const search = (p: Page) => p.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+const headerCommand = (p: Page) => p.getByRole('option', { name: /Edit header menu/ });
 const item = (p: Page) => p.getByRole('menuitem', { name: /WordPress|Reading the export/ });
 const reads = (p: Page) => p.evaluate<unknown[][]>('window.reads');
 /** The focused menu item's words (the menu itself holds the same words while no item has focus yet). */
@@ -91,7 +108,6 @@ interface Head {
   client: number;
   right: number;
   parts: Array<{ left: number; right: number; width: number; clipped: boolean }>;
-  menuNamed: boolean;
 }
 /** Sets the sidebar `w` wide, marked narrow under 250px as the editor does, and measures the Pages header. */
 const MEASURE = `(w) => {
@@ -103,11 +119,10 @@ const MEASURE = `(w) => {
     const r = c.getBoundingClientRect();
     return { left: r.left, right: r.right, width: r.width, clipped: c.scrollWidth > c.clientWidth };
   });
-  const label = head.querySelector('.pages-head-label');
-  return { scroll: head.scrollWidth, client: head.clientWidth, right: head.getBoundingClientRect().right, parts, menuNamed: label.offsetWidth > 0 };
+  return { scroll: head.scrollWidth, client: head.clientWidth, right: head.getBoundingClientRect().right, parts };
 }`;
 
-describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 60_000 }, () => {
+describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   const packs = json(listThemes());
@@ -119,7 +134,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
     await browser?.close();
   }, 60_000);
 
-  async function withPanel(run: (page: Page) => Promise<void>) {
+  async function withPanel(run: (page: Page) => Promise<void>, project = state) {
     const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -130,7 +145,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
       if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${packs}; window.__dir = '/sites/one';</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div>${LINKS}<script>${BRIDGE}window.__project = ${json(project)}; window.__packs = ${packs}; window.__dir = '/sites/one';</script><script src="/app.js"></script>`
       });
     });
     try {
@@ -177,11 +192,15 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
     withPanel(async (page) => {
       await options(page).focus();
       await page.keyboard.press('Enter');
+      await expect.poll(() => focusedItem(page)).toMatch(/^Edit header menu…/);
+      await page.keyboard.press('ArrowDown');
       await expect.poll(() => focusedItem(page)).toMatch(IMPORT);
       await page.keyboard.press('Escape');
       await expect.poll(() => onButton(page)).toBe(true);
       expect(await page.getByRole('menu').count()).toBe(0);
       await page.keyboard.press('Space');
+      await expect.poll(() => focusedItem(page)).toMatch(/^Edit header menu…/);
+      await page.keyboard.press('ArrowDown');
       await expect.poll(() => focusedItem(page)).toMatch(IMPORT);
       await page.keyboard.press('Enter');
       await expect.poll(async () => (await reads(page)).length).toBe(1);
@@ -208,18 +227,78 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
       await expect.poll(() => onButton(page)).toBe(true);
     }));
 
-  it('is not there when the project cannot be imported into', () =>
+  it('offers Edit header menu… first, which selects the header’s menu and lands on its links', () =>
+    withPanel(async (page) => {
+      await elsewhere(page);
+      await options(page).click();
+      expect(await page.getByRole('menuitem').first().textContent()).toContain('Edit header menu…');
+      expect(await headerItem(page).locator('svg.lucide-panel-top').count()).toBe(1);
+      await headerItem(page).click();
+      await expect.poll(() => onLinks(page)).toBe(true);
+      expect(await editing(page)).toEqual(EDITING);
+      // The menu's own return of focus does not take it back.
+      await page.waitForTimeout(100);
+      expect(await onLinks(page)).toBe(true);
+    }));
+
+  it('edits the header menu by keyboard', () =>
+    withPanel(async (page) => {
+      await elsewhere(page);
+      await options(page).focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => focusedItem(page)).toMatch(/^Edit header menu…/);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => onLinks(page)).toBe(true);
+      expect(await editing(page)).toEqual(EDITING);
+    }));
+
+  it('offers Edit header menu… in the Command menu, with the same result', () =>
+    withPanel(async (page) => {
+      await elsewhere(page);
+      await options(page).focus();
+      await openCommands(page);
+      await search(page).fill('edit header menu');
+      await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Edit header menu…');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => onLinks(page)).toBe(true);
+      expect(await editing(page)).toEqual(EDITING);
+      await page.waitForTimeout(100);
+      expect(await onLinks(page)).toBe(true);
+    }));
+
+  it('offers it in neither place when no shared header has a menu', () =>
+    withPanel(async (page) => {
+      await options(page).click();
+      await item(page).waitFor();
+      expect(await headerItem(page).count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await openCommands(page);
+      await search(page).fill('edit header menu');
+      await expect.poll(() => headerCommand(page).count()).toBe(0);
+    }, noHeaderMenu));
+
+  it('has only the title, Add page and its options in the header', () =>
+    withPanel(async (page) => {
+      expect(await page.locator('.pages-panel .panel-head > *').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Pages', 'Add page', 'Pages options']);
+    }));
+
+  it('offers no import where the project cannot be imported into, and nothing over a read-only one', () =>
     withPanel(async (page) => {
       await options(page).click();
       await setReadOnly(page, { reason: 'Open elsewhere', canUnlock: false });
       await expect.poll(() => page.getByRole('menu').count()).toBe(0);
       expect(await options(page).count()).toBe(0);
       expect(await anyImport(page)).toBe(0);
+      await openCommands(page);
+      await search(page).fill('edit header menu');
+      await expect.poll(() => headerCommand(page).count()).toBe(0);
+      await page.evaluate('window.store.setState({ modal: null })');
       await setReadOnly(page, null);
       expect(await options(page).count()).toBe(1);
-      // A guest in a live session.
+      // A collaborator in a live session edits the header menu, but cannot import.
       await page.evaluate(`window.store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator', previewRevision: null }, snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' } }))`);
-      await expect.poll(() => options(page).count()).toBe(0);
+      await options(page).click();
+      await headerItem(page).waitFor();
       expect(await anyImport(page)).toBe(0);
     }));
 
@@ -228,7 +307,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
       for (const width of [420, 280, 260, 259, 258, 250, 249, 233, 226, 225, 220, 200]) {
         const m = await page.evaluate<Head>(`(${MEASURE})(${width})`);
         const at = `at ${width}px: ${JSON.stringify(m)}`;
-        expect(m.parts.length, at).toBe(4);
+        expect(m.parts.length, at).toBe(3);
         expect(m.scroll, at).toBeLessThanOrEqual(m.client);
         expect(m.parts.at(-1)!.right, at).toBeLessThanOrEqual(m.right - 10 + 0.5);
         m.parts.forEach((part, i) => {
@@ -236,8 +315,6 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609)', { timeout: 
           expect(part.clipped, at).toBe(false);
           if (i) expect(m.parts[i - 1].right, at).toBeLessThanOrEqual(part.left + 0.5);
         });
-        // At the default width Menu keeps its name.
-        if (width >= 260) expect(m.menuNamed, at).toBe(true);
       }
     }));
 });

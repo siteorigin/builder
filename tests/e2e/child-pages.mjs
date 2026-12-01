@@ -92,7 +92,8 @@ try {
   const kitchensItem = rows.find((r) => r.target === kitchens.id);
 
   step('Edit menu shows the grouping, and ungrouping the link leaves the page where it is');
-  await win.locator('.pages-head-menu').click();
+  await win.locator('.pages-head-options').click();
+  await win.getByRole('menuitem', { name: /^Edit header menu…/ }).click();
   const list = inspector().locator('[data-list="links"]');
   const nested = list.locator('.list-editor-item.nested');
   await eventually(async () => assert.equal(await nested.count(), 1, 'one link is under another'));

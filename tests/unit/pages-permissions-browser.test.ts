@@ -104,6 +104,17 @@ const addButton = (p: Page) => p.locator('.pages-head-add');
 const renameField = (p: Page) => p.locator('.pages-rename');
 const form = (p: Page) => p.locator('#pages-add-form');
 const edits = (p: Page) => p.evaluate<unknown[][]>('window.edits');
+/** Whether the Pages options offer Edit header menu…; with nothing to offer there is no options button. */
+const headerMenuOffered = async (p: Page) => {
+  const button = p.getByRole('button', { name: 'Pages options' });
+  if (!(await button.count())) return false;
+  await button.click();
+  await p.getByRole('menu').waitFor();
+  const found = await p.getByRole('menuitem', { name: /^Edit header menu…/ }).count();
+  await p.keyboard.press('Escape');
+  await p.getByRole('menu').waitFor({ state: 'detached' });
+  return !!found;
+};
 const addEvent = (p: Page) => p.evaluate("window.dispatchEvent(new Event('builder-add-page'))");
 const setReadOnly = (p: Page, readOnly: Who['readOnly']) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${json(readOnly)} } }))`);
 const openMenu = async (p: Page, id: string) => {
@@ -174,6 +185,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
   it('offers the owner every edit', () =>
     withPanel(OWNER, async (page) => {
       expect(await addButton(page).count()).toBe(1);
+      expect(await headerMenuOffered(page)).toBe(true);
       expect(offered(await menuItems(page, second))).toEqual(EDITS.filter((e) => e !== 'Publish page'));
       expect(await row(page, second).getAttribute('draggable')).toBe('true');
       expect(await menuItems(page, draftPage)).toEqual(expect.arrayContaining([expect.stringMatching(/^Publish page/)]));
@@ -190,6 +202,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
   it('offers a collaborator what the host takes from them, never publishing or drafts', () =>
     withPanel(COLLABORATOR, async (page) => {
       expect(await addButton(page).count()).toBe(1);
+      expect(await headerMenuOffered(page)).toBe(true);
       // Edit with AI waits for the host to allow it.
       const labels = await menuItems(page, second);
       expect(offered(labels)).toEqual(['Rename', 'Add page inside', 'Duplicate', 'Make home page', 'Move up', 'Move down', 'Delete page']);

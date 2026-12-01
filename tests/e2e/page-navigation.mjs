@@ -220,7 +220,9 @@ assert.equal(await following(), true, 'the setting is saved with the site');
 await note.waitFor({ state: 'detached' });
 
 step('the header menu’s Inspector shows the choice, and its links offer no move of their own');
-await win.locator('.pages-head-menu').click();
+await win.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+await win.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('edit header menu');
+await win.getByRole('option', { name: /Edit header menu/ }).click();
 const headerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const order = headerList.getByRole('combobox', { name: 'Order' });
 await order.waitFor({ timeout: 10000 });

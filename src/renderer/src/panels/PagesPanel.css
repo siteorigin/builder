@@ -11,13 +11,12 @@
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
   .pages-panel { --pages-pad: 8px; --pages-indent: 14px; display: flex; flex-direction: column; flex: 1; min-height: 0; container: pages / inline-size; }
-  .pages-head-add, .pages-head-menu, .pages-head-options { flex: none; color: var(--text-2); }
+  .pages-head-add, .pages-head-options { flex: none; color: var(--text-2); }
   /* Add page keeps its name at every width (the rail's own + is right beside it); the shared narrow head would drop it.
-     Menu shows its name while the head has room for both (the 258px step at the end of the rows). The head's gaps and
-     its buttons' padding are tight, so the title, Menu, Add page and the options button fit at the default width. */
+     The head's gaps and its buttons' padding are tight, so it fits down to the sidebar's minimum. */
   .pages-panel .panel-head { gap: 2px; }
   .pages-panel .panel-head > .btn, .side-panel.narrow .pages-panel .panel-head > .btn { font-size: 12px; gap: 6px; padding: 0 6px; }
-  .pages-head-add:hover:not(:disabled), .pages-head-menu:hover { color: var(--text); }
+  .pages-head-add:hover:not(:disabled) { color: var(--text); }
   .pages-head-add[aria-expanded='true'] { color: var(--accent-text); }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
   .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible { outline-offset: -2px; }
@@ -168,18 +167,8 @@
   .pages-order-note p { margin: 0; overflow-wrap: anywhere; }
   .pages-order-note strong { color: var(--text); font-weight: 600; }
   .pages-order-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-  /* The header (title, Menu, Add page, options) needs about 252px with both names, so at 258px and under Menu is its
-     icon alone (its name stays in the label and tooltip) and Add page keeps its name; at 224px and under Add page gives
-     up its + to keep it. Below 232px the titles get more room too: a
-     tighter indent and a stacked add form. The … keeps its reserved slot, so a title never changes length as the
-     pointer reaches it. */
-  @container pages (max-width: 258px) {
-    .pages-head-label { display: none; }
-    .side-panel .pages-panel .panel-head > .pages-head-menu.btn { width: 26px; padding: 0; justify-content: center; }
-  }
-  @container pages (max-width: 224px) {
-    .pages-head-add svg { display: none; }
-  }
+  /* Below 232px the titles get more room: a tighter indent and a stacked add form. The … keeps its reserved slot, so
+     a title never changes length as the pointer reaches it. */
   @container pages (max-width: 232px) {
     .pages-panel .pages-list { --pages-pad: 6px; --pages-indent: 12px; padding-inline: 4px; }
     .pages-add-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
