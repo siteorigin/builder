@@ -799,7 +799,7 @@ export function PagesPanel() {
         ? [(() => {
             const inMenu = pageHeaderMenu(st, st.pages[id]);
             return inMenu.linked
-              ? { label: 'Remove from header menu', icon: <Menu />, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: false }], `Remove page ${st.pages[id].title} from the header menu`) }
+              ? { label: 'Remove from header menu', icon: <Menu />, hint: inMenu.removeBlocked ?? undefined, disabled: !!inMenu.removeBlocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: false }], `Remove page ${st.pages[id].title} from the header menu`) }
               : { label: 'Add to header menu', icon: <Menu />, hint: inMenu.blocked ?? undefined, disabled: !!inMenu.blocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: true }], `Add page ${st.pages[id].title} to the header menu`) };
           })()]
         : []),

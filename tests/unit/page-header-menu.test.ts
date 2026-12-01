@@ -14,7 +14,7 @@ const set = (s: ProjectState, pageId: string, inMenu: boolean) => applyOperation
 describe('page.setHeaderMenu', () => {
   it('adds a page that is not in the menu at the end, and removes it again, leaving the footer alone', () => {
     const s = applyOperations(fresh(), [{ type: 'page.create', pageId: 'pg_team', title: 'Team' }]).state;
-    expect(pageHeaderMenu(s, s.pages.pg_team)).toEqual({ linked: false, blocked: null });
+    expect(pageHeaderMenu(s, s.pages.pg_team)).toMatchObject({ linked: false, blocked: null });
     const added = set(s, 'pg_team', true);
     expect(rows(added).at(-1)).toBe('Team');
     expect(pageHeaderMenu(added, added.pages.pg_team).linked).toBe(true);
@@ -51,6 +51,7 @@ describe('page.setHeaderMenu', () => {
     s = applyOperations(s, [{ type: 'site.update', headerMenuOrder: 'follow' }]).state;
     s = set(s, 'pg_a', true);
     const r = rows(s);
+    expect(r.indexOf('Alpha')).toBeGreaterThanOrEqual(0);
     expect(r.indexOf('Alpha')).toBeLessThan(r.indexOf('Beta'));
     expect(r.indexOf('Beta')).toBeLessThan(r.indexOf('Gamma'));
   });
@@ -64,6 +65,22 @@ describe('page.setHeaderMenu', () => {
     expect(pageHeaderMenu(s, s.pages.pg_e).blocked).toMatch(/full/);
     expect(() => set(s, 'pg_e', true)).toThrow(/full/);
     expect(rows(s)).toHaveLength(10);
+  });
+
+  it('does not read or edit a menu whose links come from somewhere else, and keeps a locked or minimum menu', () => {
+    let s = applyOperations(fresh(), [{ type: 'page.create', pageId: 'pg_team', title: 'Team', addToNavigation: true }]).state;
+    const n = headerMenu(s)!;
+    const links = n.node.props.links;
+    n.node.props.links = { $prop: 'links' } as never;
+    expect(pageHeaderMenu(s, s.pages.pg_team)).toMatchObject({ linked: false });
+    expect(() => set(s, 'pg_team', false)).toThrow();
+    n.node.props.links = links;
+    const min = n.schema.min;
+    n.schema.min = (links as ListItem[]).length;
+    expect(pageHeaderMenu(s, s.pages.pg_team).removeBlocked).toMatch(/at least/);
+    expect(() => set(s, 'pg_team', false)).toThrow(/at least/);
+    n.schema.min = min;
+    expect(pageHeaderMenu(s, s.pages.pg_team).removeBlocked).toBeNull();
   });
 
   it('changes only the menu of the page\'s language', () => {
@@ -85,7 +102,7 @@ describe('page.setHeaderMenu', () => {
     expect(rows(s)).toContain('Team');
   });
 
-  it('is a single operation, so one undo step', () => {
+  it('answers as one operation (so one history step) with where it landed', () => {
     const s = applyOperations(fresh(), [{ type: 'page.create', pageId: 'pg_team', title: 'Team' }]).state;
     const r = applyOperations(s, [{ type: 'page.setHeaderMenu', pageId: 'pg_team', inMenu: true }]);
     expect(r.results).toHaveLength(1);

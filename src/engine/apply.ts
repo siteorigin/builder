@@ -302,7 +302,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (now.linked) fail(`"${page.title}" is already in the header menu.`);
         if (now.blocked) fail(now.blocked);
         if (!addToHeaderNavigation(state, page)) fail(`The header menu cannot take a link to "${page.title}".`);
-      } else if (!dropPageHeaderLinks(state, page).length) fail(now.linked ? 'The header menu needs the links it has.' : `"${page.title}" is not in the header menu.`);
+      } else {
+        if (!now.linked) fail(`"${page.title}" is not in the header menu.`);
+        if (now.removeBlocked) fail(now.removeBlocked);
+        if (!dropPageHeaderLinks(state, page).length) fail(`The header menu cannot lose its link to "${page.title}".`);
+      }
       return { pageId: page.id, inHeaderMenu: op.inMenu };
     }
     case 'page.setHome':
