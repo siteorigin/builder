@@ -325,7 +325,7 @@ describe('Cloudflare Pages projects', () => {
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: false } } });
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');

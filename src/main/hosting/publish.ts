@@ -388,7 +388,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
       if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
-      return { ok: false, code: e.code, message: redact(e.message) };
+      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
