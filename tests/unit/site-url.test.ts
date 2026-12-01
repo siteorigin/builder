@@ -154,7 +154,7 @@ describe('the export warning about the public URL', () => {
     expect(publicUrlWarning(s)).toMatch(/^No public site URL is set/);
     s.site.baseUrl = 'https://example.com:65536';
     expect(publicUrlWarning(s)).toBe(
-      'The public site URL “https://example.com:65536” can’t be used, so canonical links, social image URLs and the sitemap were omitted. The port 65536 is not valid. Use a port from 1 to 65535. Correct the Public URL in Site styles › Site details.'
+      'The public site URL “https://example.com:65536” can’t be used, so canonical links, social image URLs and the sitemap were omitted. The port 65536 is not valid. Use a port from 1 to 65535. Correct the Public URL in Site settings › Site details.'
     );
     // A value of another kind, written by hand, is one that can't be used rather than none.
     (s.site as unknown as Record<string, unknown>).baseUrl = 65536;
@@ -173,7 +173,7 @@ describe('the export warning about the public URL', () => {
     const fr = (res.results[0] as { pageId: string }).pageId;
     const linked = apply(res.state, { type: 'page.update', pageId: fr, route: '/fr/a-propos/', language: 'fr', linkTranslationTo: en });
     expect(publicUrlWarning(linked)).toBe(
-      'No public site URL is set, so canonical links, social image URLs, search-engine links between translations and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.'
+      'No public site URL is set, so canonical links, social image URLs, search-engine links between translations and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.'
     );
     // A draft version is not on the website, so there are no translations to link.
     expect(publicUrlWarning(apply(linked, { type: 'page.update', pageId: fr, draft: true }))).toMatch(/social image URLs and the sitemap were omitted\./);

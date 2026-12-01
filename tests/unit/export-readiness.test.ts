@@ -164,7 +164,7 @@ describe('the public URL note', () => {
     s.site.baseUrl = '';
     expect(publicUrlNote(s)).toEqual({ message: publicUrlWarning(s), destination: { kind: 'site', field: 'baseUrl' } });
     expect(publicUrlWarning(s)).toBe(
-      'No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.'
+      'No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.'
     );
     s.site.baseUrl = 'https://example.com';
     expect(publicUrlNote(s)).toBeNull();
