@@ -30,19 +30,19 @@ const pack = (id: string) => {
 const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'tabs.showcase': {
     // The tab list's accessible name is the heading's words, or "Tabs" without one, which a copy editor never makes.
-    heading: ['“heading” at line 53 is used in a ConditionalExpression inside a ExpressionTag.'],
+    heading: ['“heading” at line 55 is used in a ConditionalExpression inside a ExpressionTag.'],
     // `label()` gives the label, or "Tab n" without one: the words of the tab, and its panel's name for reviews.
     'tabs.label': [
-      ...Array<string>(4).fill('“tabs.label” at line 37 is read by label().'),
-      '“tabs.label” at line 67 is inside <SoLink>, which has role.',
-      '“tabs.label” at line 80 is the data-tab-label attribute of <div>.'
+      ...Array<string>(4).fill('“tabs.label” at line 39 is read by label().'),
+      '“tabs.label” at line 69 is inside <SoLink>, which has role.',
+      '“tabs.label” at line 82 is the data-tab-label attribute of <div>.'
     ],
     // A tab's panel has an ID its tab names it by (`aria-controls`), and its content does not name anything.
-    'tabs.heading': ['“tabs.heading” at line 83 is inside <div>, which has an ID.'],
-    'tabs.copy': ['“tabs.copy” at line 84 is inside <div>, which has an ID.'],
-    'tabs.actionLabel': ['“tabs.actionLabel” at line 86 is inside <div>, which has an ID.'],
+    'tabs.heading': ['“tabs.heading” at line 85 is inside <div>, which has an ID.'],
+    'tabs.copy': ['“tabs.copy” at line 86 is inside <div>, which has an ID.'],
+    'tabs.actionLabel': ['“tabs.actionLabel” at line 88 is inside <div>, which has an ID.'],
     // Whether the panel has a picture also chooses its class, which rewording never changes.
-    'tabs.image': ['“tabs.image” at line 75 is tested for being set where more than the test may run again.', '“tabs.image” at line 91 is inside <div>, which has an ID.']
+    'tabs.image': ['“tabs.image” at line 77 is tested for being set where more than the test may run again.', '“tabs.image” at line 93 is inside <div>, which has an ID.']
   },
   'contact.form': {
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
@@ -199,6 +199,20 @@ describe('reading how a section uses a property', () => {
     expect(problems("{#if true}{@const tag = 'a'}<svelte:element this={tag}>{heading}</svelte:element>{/if}")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     // The choosing property itself bound again where the heading is.
     expect(problems("{#if true}{@const headingLevel = 'a'}<svelte:element this={headingLevel}>{heading}</svelte:element>{/if}")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+  });
+
+  it('reads an item’s heading one level below the section’s only exactly as the release derives it (#2884)', () => {
+    const derived = 'const itemHeading = $derived(`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`);';
+    const shown = '<svelte:element this={itemHeading}>{heading}</svelte:element>';
+    expect(check(shown, 'heading', derived)).toEqual({ uses: ['text'], problems: [] });
+    // Any other level worked out from the property, which could be a tag that is not a heading.
+    expect(problems(shown, 'heading', derived.replace('?? 2', "?? 'a'"))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', 'const itemHeading = $derived(`${headingLevel}`);')).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    // Not a $derived, assigned again, or derived from a property that chooses more than headings.
+    expect(problems(shown, 'heading', derived.replace('$derived(', 'String('))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', derived.replace('const', 'let') + " itemHeading = 'a';")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    const level = { ...properties, headingLevel: { ...(properties.headingLevel as Extract<PropSchema, { type: 'enum' }>), options: [{ value: 'h2', label: 'H2' }, { value: 'a', label: 'Link' }] } };
+    expect(copyUses(sample(shown, derived), 'heading', level).problems).toEqual([expect.stringMatching(/words of SvelteElement/)]);
   });
 
   it('refuses a picture or rich text given anything that changes how the runtime shows it', () => {
