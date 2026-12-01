@@ -336,6 +336,16 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await page!.locator('#dock-tab-project').getAttribute('aria-selected')).toBe('true');
   });
 
+  it('puts focus in Site settings when the command menu, opened from the right panel, opens it there (#2899)', async () => {
+    await open(1440);
+    await page!.locator('#dock-tab-project').focus();
+    await page!.keyboard.press('Meta+k');
+    await page!.locator('.cmdk').waitFor();
+    await page!.locator('.cmdk [role="option"]', { hasText: 'Site settings' }).first().click();
+    await expect.poll(() => state('[s.workspace, s.dockOpen]')).toEqual(['site', false]);
+    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.site-settings-holder')`)).toBe(true);
+  });
+
   it('keeps the right panel owed when a one-panel window leaves a workspace for a list, and brings it back with the room (#2899)', async () => {
     await open(1440);
     await page!.locator('#dock-tab-project').click();

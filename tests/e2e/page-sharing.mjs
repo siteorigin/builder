@@ -173,11 +173,9 @@ assert.equal(await siteHint.textContent(), 'Wide, about 1200 × 630 pixels', 'no
 await apply([{ type: 'site.update', socialImage: tallId }], 'A tall site image');
 await eventually(async () => assert.equal(await siteHint.textContent(), `Wide, about 1200 × 630 pixels. ${CROPPED}`));
 // A page that shows the site's picture says it under its own field too.
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 await openPage('About');
 await eventually(async () => assert.equal(await section().locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), 1, 'About inherits the tall site image'));
 await apply([{ type: 'site.update', socialImage: null }], 'No site image again');
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 
 step('two pages with different photos, chosen from the visual picker');
 await openPage('About');
@@ -213,7 +211,6 @@ const url = win.locator('.site-settings-view .field', { has: win.locator('label'
 await url.fill('https://studio.example/work/');
 await url.press('Tab');
 await eventually(() => assert.equal(siteFile().baseUrl, 'https://studio.example/work'));
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 
 await openPage('Home');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Home shows the site’s image'));
@@ -252,7 +249,6 @@ assert.equal(await back().innerText(), 'Use the site’s image', 'and can return
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await setSiteImage('Dining room');
 await eventually(() => assert.equal(siteFile().socialImage, 'a_dining'));
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 await openPage('Home');
 assert.equal(await imageName().innerText(), 'Studio table', 'Home keeps what it chose');
 await loaded(cardImage(), /studio/);
@@ -268,7 +264,6 @@ await eventually(async () => assert.equal(await imageName().innerText(), 'Dining
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await setSiteImage('Studio table');
 await eventually(() => assert.equal(siteFile().socialImage, 'a_studio'));
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
 await openPage('Home');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table'));
 

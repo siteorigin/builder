@@ -874,10 +874,11 @@ export function Editor() {
         const label = LEFT_TABS.find((t) => t.id === prev.leftTab)?.label;
         if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail [aria-label="${label}"]`)?.focus());
         if (prev.dockOpen && !s.dockOpen && !s.dockYielded && !s.dockSteppedAside && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar [aria-label="Right panel"]')?.focus());
-        // The dock stepped aside around the focused control for the SEO view or the writer (#2899), as one of its own
-        // links opened them: focus goes to the workspace, never the toolbar, unless the workspace puts it somewhere itself.
-        // Two frames: the workspace is drawn by then.
-        if (prev.dockOpen && !s.dockOpen && s.dockSteppedAside && a?.closest('.dock')) {
+        // The dock stepped aside for a workspace (#2899) around the focused control, as one of its own links opened it, or
+        // while a dialog that opened it has focus (the command menu), whose opener it may hide: focus goes to the
+        // workspace, never the toolbar or nowhere, unless the workspace or the dialog puts it somewhere itself. Two
+        // frames: the workspace is drawn, and a closing dialog has given focus back, by then.
+        if (prev.dockOpen && !s.dockOpen && s.dockSteppedAside && a?.closest('.dock, [role="dialog"]')) {
           const opening = s.snapshot?.workspaceKey;
           requestAnimationFrame(() =>
             requestAnimationFrame(() => {
