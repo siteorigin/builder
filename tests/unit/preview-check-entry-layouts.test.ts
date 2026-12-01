@@ -44,13 +44,17 @@ describe('an entry layout the preview check cannot reach', () => {
     const team = unchecked(s, [restyle(s, 'team')]);
     expect(team).toEqual(["Didn't check the Team entry pages that show the changed entry layout in the preview."]);
     expect(team.join(' ')).not.toMatch(/post/);
+    // Only the blog's entries are posts: another editorial collection is named for its own entry pages.
+    const news = run(s, { type: 'collection.create', collectionId: 'news', name: 'News' });
+    expect(news.collections.news.settings.kind ?? 'editorial').toBe('editorial');
+    expect(unchecked(news, [restyle(news, 'news')])).toEqual(["Didn't check the News entry pages that show the changed entry layout in the preview."]);
   });
 
   it('says each collection once, by name as the Pages panel lists them', () => {
-    const s = site();
-    // Posts is named "Blog", before Team, though the run changed Team first.
-    expect(s.collections.posts.settings.name.localeCompare('Team')).toBeLessThan(0);
-    expect(unchecked(s, [restyle(s, 'team')], [restyle(s, 'posts'), restyle(s, 'team')])).toEqual([
+    // Advisers sorts first by name and last by ID: the order is the names'.
+    const s = run(site(), { type: 'collection.create', collectionId: 'zz-board', name: 'Advisers', kind: 'structured', hasBody: false, pages: { detail: true, archive: false }, route: '/advisers/' });
+    expect(unchecked(s, [restyle(s, 'team')], [restyle(s, 'posts'), restyle(s, 'zz-board'), restyle(s, 'team')])).toEqual([
+      "Didn't check the Advisers entry pages that show the changed entry layout in the preview.",
       "Didn't check the posts that show the changed post layout in the preview.",
       "Didn't check the Team entry pages that show the changed entry layout in the preview."
     ]);
