@@ -786,7 +786,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     edited = blockEditValue(blockEdit, current, state, issues);
   }
   // One picture's words alone (#2786): the engine changes that block and keeps every other exactly as stored.
-  let bodyPicture: { block: number; alt?: string; caption?: string; decorative?: boolean } | null = null;
+  type PictureChange = { block: number; alt?: string; caption?: string; decorative?: boolean };
+  let bodyPicture: PictureChange | null = null;
   if (pictureEdit) {
     if (!entry) return fieldError([{ field: 'pictureEdit', message: 'a picture edit changes a picture of an entry that exists: send its entryId' }], 'Nothing was applied.');
     const { block, hash, revision: readAt, alt, caption, decorative } = pictureEdit;
@@ -805,7 +806,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     // alone changes nothing about how it is described, as the engine has it.
     const decorativeAfter = decorative ?? at.decorative === true;
     if ((alt !== undefined || decorative === false) && !decorativeAfter && !(alt ?? at.alt).trim()) issues.push({ field: alt !== undefined ? 'pictureEdit.alt' : 'pictureEdit.decorative', message: 'a picture that is not decorative needs alt text: send alt, or decorative: true when it says nothing a visitor needs' });
-    bodyPicture = given({ block, alt, caption, decorative }) as typeof bodyPicture;
+    bodyPicture = given({ block, alt, caption, decorative }) as PictureChange;
   }
   const fields: Record<string, unknown> = given(rest);
   if (title !== undefined) fields.title = title.trim();
