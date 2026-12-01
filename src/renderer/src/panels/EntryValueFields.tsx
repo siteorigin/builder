@@ -8,6 +8,7 @@
 import './PostTerms.css';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
+import type { EditOperation } from '@shared/ops';
 import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, GalleryFieldSchema, ListFieldSchema, ListItem, ProjectState, ReferenceFieldSchema, ScalarPropSchema } from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
@@ -104,7 +105,7 @@ function EntryValueField({
   if (schema.type === 'date') return <DateValue schema={schema} value={value} onSet={(v) => set(name, v, label)} refuse={refuse} />;
   if (schema.type === 'reference') return <ReferenceValue key={schema.collection} state={state} schema={schema} value={value} self={self} disabled={readOnly} onSet={(v) => set(name, v, label)} />;
   if (schema.type === 'gallery') return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
-  if (schema.type === 'list') return <ListValue key={self} state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
+  if (schema.type === 'list') return <ListValue key={self} state={state} name={name} schema={schema} value={value} locked={!!readOnly} read={() => readValue(name)} set={set} />;
   // A link to a section can come with the change that gives the section its anchor (`edit`): sent together.
   // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
   // which can be behind a save still on its way.
@@ -169,7 +170,7 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
  * be moved, removed, or filled in cell by cell (words, numbers, choices, pictures, links, rich text, recordings). Each
  * of those is the list's whole new value, one undo step named for what was done. Rows are found by their own IDs.
  */
-function ListValue({ state, name, schema, value, read, set }: { state: ProjectState; name: string; schema: ListFieldSchema; value: unknown; /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown; set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown }) {
+function ListValue({ state, name, schema, value, locked, read, set }: { state: ProjectState; name: string; schema: ListFieldSchema; value: unknown; /** The field is not the viewer's to change (read-only, or a copy editor's): no row is added, moved or removed. */ locked: boolean; /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown; set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown }) {
   // The most it holds: the list's own, never past what a field can hold (so Add is not offered at the hard cap).
   const list = { ...listFieldProp(schema), max: Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) };
   const saved = listFieldRows(schema, value);
@@ -186,7 +187,10 @@ function ListValue({ state, name, schema, value, read, set }: { state: ProjectSt
   // As GalleryValue: each change builds on the list as the project has it now, and while the last change sent from here
   // has not landed yet, on the list it sent, so two rows removed in quick succession both go.
   const sent = useRef<GallerySending<ListItem> | null>(null);
+  // What the rows waiting need done to the project when they are saved (a link to a section that gets its anchor).
+  const waitingEdits = useRef<EditOperation[]>([]);
   const onList = (op: ListOp) => {
+    if (locked) return undefined;
     const edit: ListEdit | null =
       op.kind === 'insert' ? { kind: 'insert', item: op.item } : op.kind === 'remove' ? { kind: 'remove', itemId: op.itemId } : op.kind === 'move' ? { kind: 'move', itemId: op.itemId, index: op.index } : op.kind === 'field' ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value } : null;
     if (!edit) return undefined;
@@ -196,19 +200,35 @@ function ListValue({ state, name, schema, value, read, set }: { state: ProjectSt
     const change = changeList(base, waiting.current, edit, schema);
     if (!change) return undefined;
     hold(change.staged);
-    if (!change.save) return undefined;
+    const own = op.kind === 'field' ? op.edit : undefined;
+    // A row still waiting keeps what its change needs, and brings it when it is saved with the list.
+    if (!change.save) {
+      waitingEdits.current = change.staged.length ? [...waitingEdits.current, ...(own?.operations ?? [])] : [];
+      return undefined;
+    }
+    const promoted = change.kind === 'insert';
+    const carried = promoted && waitingEdits.current.length > 0;
+    const operations = promoted ? [...waitingEdits.current, ...(own?.operations ?? [])] : (own?.operations ?? []);
+    if (promoted) waitingEdits.current = [];
+    const edits: PendingEdit | undefined = operations.length ? { ...own, operations, ...(carried ? { expectedRevision: undefined } : {}) } : undefined;
     const label = change.kind === 'insert' ? `Add a ${item} to ${field}` : change.kind === 'remove' ? `Remove a ${item} from ${field}` : change.kind === 'move' ? `Move a ${item} in ${field}` : `Change a ${item} in ${field}`;
+    // The rows this save brings out of waiting, to wait again if it is refused.
+    const brought = change.save.filter((r) => !base.some((b) => b.id === r.id));
     const mine = send(change.save);
     sent.current = mine;
     // Once it lands, the list the project now holds is one of the run's own (the engine settles what was sent: rich text
-    // into blocks, a link's switch left off), and once the run's last lands or is refused, the project's is the one to build on.
-    const done = () => {
-      const landed = read();
-      if (sent.current && landed !== undefined) sent.current.known.add(JSON.stringify(listFieldRows(schema, landed)));
+    // into blocks, a link's switch left off); once the run's last lands or is refused, the project's is the one to build on.
+    const done = (ok: unknown) => {
+      if (ok && sent.current) {
+        const landed = read();
+        if (landed !== undefined) sent.current.known.add(JSON.stringify(listFieldRows(schema, landed)));
+      }
       if (sent.current === mine) sent.current = null;
+      // A refused row is not lost: it waits again, as it was filled in.
+      if (!ok && promoted) hold([...brought.filter((r) => !waiting.current.some((w) => w.id === r.id)), ...waiting.current]);
     };
-    const result = set(name, change.save, label, op.kind === 'field' ? op.edit : undefined);
-    Promise.resolve(result).then(done, done);
+    const result = set(name, change.save, label, edits);
+    Promise.resolve(result).then(done, () => done(false));
     return result;
   };
   return (
@@ -216,7 +236,7 @@ function ListValue({ state, name, schema, value, read, set }: { state: ProjectSt
       {/* A cell saves as it is left, not as the author pauses: each change is the whole list, sent in turn (see nextBase),
           and one sent part way would make another row's edit look like a change made elsewhere. */}
       <AutosaveFields value={null}>
-        <PropField name={name} schema={list} value={[...saved, ...staged]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} />
+        <PropField name={name} schema={list} value={[...saved, ...staged]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} order={locked ? { control: null, locked: 'This list is not yours to change.' } : undefined} />
       </AutosaveFields>
     </div>
   );
