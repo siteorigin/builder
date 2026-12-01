@@ -86,6 +86,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
+import { confirmAssetRemovals, noteAssetReplacements, type AssetRemovalChoice } from './asset-removal';
 import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
 import { DEFAULT_FILE_PAGE, MAX_FILE_PAGE } from './attached-files';
@@ -371,7 +372,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Deleting a file in use (asset.remove) asks the author first: never remove its uses to delete it. Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   search_site_content: SEARCH_CONTENT_DESCRIPTION,
   replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
@@ -463,7 +464,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
+  search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). Deleting one in use (asset.remove) asks the author first: never remove its uses to delete it. You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
   replace_site_text: REPLACE_TEXT_BRIEF,
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
@@ -1835,6 +1836,12 @@ export interface ToolHost {
    * shown whole beneath it. Their held edits are not saved while it waits. Without it an endpoint tool asks with `ask`.
    */
   confirm?(question: string, choices: string[], detail?: string): Promise<string>;
+  /** The project as this run started (#2838): where a library file it deletes was used before the run changed anything. */
+  runStart?(): ProjectState;
+  /** The author's answer about deleting each library file in use, asked in this run (#2838), kept for the rest of it. */
+  assetRemovals?: Map<string, AssetRemovalChoice>;
+  /** End the run once this call is answered, putting back everything it changed (#2838): `summary` says why. */
+  revertRun?(summary: string): void;
   /**
    * What the author saved of their own while the question just answered waited (#1281), in their words, each once:
    * taken by the answer that tells the model.
@@ -2580,6 +2587,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const unread = siteCodeUnread(state, ops);
       if (unread) return toolError('INVALID_ARGUMENT', unread);
       // A font of the font library the batch chooses is added first (#2284), as the font picker adds it.
+      // A library file in use is deleted only once the author has seen where and chosen to (#2838): asked before anything lands.
+      const deleting = await confirmAssetRemovals(ops, state, host, a.expectedRevision);
+      if (deleting) return deleting;
       const fonts = await addLibraryFontsFor(ops, a.expectedRevision, host);
       if (!fonts.ok) return fonts.outcome;
       const before = host.diagnostics();
@@ -2595,6 +2605,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A component this batch made or changed that every placement would show the same way is said now, while the
       // model still has its node IDs to hand.
       const reuse = componentWarnings(introducedReusability(before, host.diagnostics(), () => changedComponents(state, host.state())));
+      noteAssetReplacements(ops, host);
       const added = fonts.families.length ? { fontsAdded: fonts.families } : {};
       return { ok: true, mutated: true, ops: [...fonts.ops, ...ops], results: [...fonts.ops.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, results: res.results, ...added, ...reuse } };
     }

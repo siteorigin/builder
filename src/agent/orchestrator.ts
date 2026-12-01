@@ -1324,6 +1324,7 @@ Things that are easy to get wrong:
 - Fonts: use a family that "What the project has now", at the end of these instructions, lists (installed, or added from the font library). System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
 - Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
+- Deleting a library file the site uses: send asset.remove first, on its own. The app shows the author every place it is used and asks; never remove those uses (a gallery photo, a featured image) to get it deleted before they choose so.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
 
 ${themeGuidance(theme)}${preferred}`;
@@ -3315,6 +3316,8 @@ export class Orchestrator {
       ...(offersLibrary && libraryWanted.save ? { saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)) } : {}),
       ...(offersLibrary && libraryWanted.use ? { insertSaved } : {})
     };
+    /** Set when the author kept a library file whose uses this run had already removed (#2838): the run ends, rolled back. */
+    let keptAsset: string | null = null;
     const host: ToolHost = {
       macros,
       // The author's personal library (#1970), listed for any request of theirs, without what Developer mode would refuse
@@ -3623,6 +3626,11 @@ export class Orchestrator {
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
       // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
       // question was worded, and the author allows exactly what it shows.
+      runStart: () => startState,
+      assetRemovals: new Map(),
+      revertRun: (summary) => {
+        keptAsset = summary;
+      },
       confirm: (question, choices, detail) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { ...(detail ? { detail } : {}) }),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
@@ -4630,6 +4638,12 @@ export class Orchestrator {
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
+          // The author kept a file whose uses this request had already removed (#2838): everything it changed goes back.
+          if (keptAsset && !signal.aborted) {
+            activity.status = 'done';
+            await revertAndFinish('no-changes', keptAsset);
+            return;
+          }
           if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
