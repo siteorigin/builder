@@ -1274,11 +1274,13 @@ export interface SiteDoc {
    */
   redirectHost?: RedirectHost;
   /**
-   * How the website is built and deployed (src/shared/deploy-target.ts): absent, a static website of prerendered pages
-   * any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the project's own
-   * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
+   * How the website is built and deployed (src/shared/deploy-target.ts): `static` or absent, a static website of
+   * prerendered pages any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the
+   * project's own API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay
+   * prerendered. Absent, Publish to web picks it from the site's own server code (#2798); `static` is a developer's
+   * own choice of a static site, which it keeps in Developer mode.
    */
-  deployTarget?: 'node';
+  deployTarget?: 'static' | 'node';
   /**
    * Whether the not-found page has a search box that sends what visitors type to the site's search page (its first
    * published page with a search reading `?q=`, preferring one search engines may list, as the site's SearchAction

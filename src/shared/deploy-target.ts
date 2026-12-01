@@ -24,17 +24,58 @@ export function deployTarget(site: Pick<SiteDoc, 'deployTarget'>): DeployTarget 
 export const runsOnNode = (site: Pick<SiteDoc, 'deployTarget'>): boolean => deployTarget(site) === 'node';
 
 /**
- * Each target as Site settings › Deployment and the Publish dialog's Publish to web tab name it (#2525): the same
- * setting in both places, a full site being a website set to run as a server (shared/hosting.ts, HostingPublishMode).
+ * Each target as Site settings › Deployment and the Publish dialog's Publish to web tab name it (#2525, #2798): the
+ * same setting in both places, a site with a server being a website set to run as one (shared/hosting.ts,
+ * HostingPublishMode `full`).
  */
 export const DEPLOY_TARGET_LABELS: Record<DeployTarget, string> = {
   static: 'Static site',
-  node: 'Full site'
+  node: 'Site with server'
 };
+
+/** What each target is, under its name wherever the choice shows (#2798). */
+export const DEPLOY_TARGET_DETAILS: Record<DeployTarget, string> = {
+  static: 'Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.',
+  node: 'Also runs your site’s own code on each visit, for the API endpoints and server hooks it has.'
+};
+
+/**
+ * The site's own server code, as the main process finds it (main/controller.ts, staticExportEndpoints): the routes of
+ * its API endpoints that are not prerendered, and its own server hook (src/hooks.server.ts, say), never the generated
+ * one every site has.
+ */
+export interface ServerCode {
+  routes: readonly string[];
+  hook?: string;
+}
+
+/** The way SiteOrigin Builder picks for a site from what it contains (#2798): with a server while it has server code. */
+export const pickedDeployTarget = (code: ServerCode): DeployTarget => (code.routes.length || code.hook ? 'node' : 'static');
+
+/**
+ * How Publish to web publishes the site (#2798): always with a server while an API endpoint needs one; else, in
+ * Developer mode, as the developer set it under Deployment; and otherwise as SiteOrigin Builder picks from what the site
+ * contains (pickedDeployTarget).
+ */
+export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: ServerCode, developer: boolean): DeployTarget {
+  if (code.routes.length) return 'node';
+  if (developer && site.deployTarget) return site.deployTarget;
+  return pickedDeployTarget(code);
+}
+
+/**
+ * The way Publish to web publishes the site as far as a scan of its server code settles it (#2798): a scan that could
+ * look everywhere settles it either way; one that couldn't only when what it did find already needs a server, since
+ * anything more it missed could only add server code. Null while it isn't settled.
+ */
+export function settledDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: ServerCode & { complete: boolean }, developer: boolean): DeployTarget | null {
+  const target = publishDeployTarget(site, code, developer);
+  return code.complete || target === 'node' ? target : null;
+}
 
 /** What each target delivers, as Site settings explains it. */
 export const DEPLOY_TARGET_HINTS: Record<DeployTarget, string> = {
-  static: 'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Full site to publish them.',
+  static: 'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Site with server to publish them.',
   node: 'Your site’s own server code (API endpoints, server hooks) goes with its pages, which are still prerendered. Publish it to Vercel, Netlify or Cloudflare under Publish › Publish to web, or export it as a Node.js server (SvelteKit adapter-node) under Export files and start it with node index.js on any host that runs Node.js 22 or later.'
 };
 

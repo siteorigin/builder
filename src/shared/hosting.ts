@@ -34,25 +34,36 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
 export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
 
 /**
- * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
+ * What someone choosing a host is told of it, in one line: what it does, then its free plan, with the host's own page of its plans (the terms
  * change, so the line is never the last word) and where a free account is made.
  */
 export const HOSTING_FREE_PLANS: Record<CloudHostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
   cloudflare: {
-    line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
+    line: 'Puts your website online for free. Business sites are allowed, with unlimited visitors.',
     plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
     signUpUrl: 'https://dash.cloudflare.com/sign-up'
   },
   netlify: {
-    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
+    line: 'Puts your website online, free up to a monthly allowance. Each publish uses part of it, and if it runs out every site on the account pauses until the next billing month.',
     plansUrl: 'https://www.netlify.com/pricing/',
     signUpUrl: 'https://app.netlify.com/signup'
   },
   vercel: {
-    line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.',
+    line: 'Puts your website online. The free plan is for personal, non-commercial sites: business sites need a paid plan.',
     plansUrl: 'https://vercel.com/pricing',
     signUpUrl: 'https://vercel.com/signup'
   }
+};
+
+/**
+ * Each destination in a few words, for someone who has never heard of it: what choosing it means and, for a hosting
+ * service, what it costs (the free plan's full line, HOSTING_FREE_PLANS, is said once it is chosen).
+ */
+export const HOSTING_SUMMARIES: Record<HostingProviderId, string> = {
+  cloudflare: 'Free, business sites included, with unlimited visitors.',
+  netlify: 'Free plan with a monthly allowance.',
+  vercel: 'Free for personal sites. Business sites need a paid plan.',
+  'web-server': 'Hosting you already have, such as cPanel.'
 };
 
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */

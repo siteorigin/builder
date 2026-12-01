@@ -4140,7 +4140,13 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
         <Header title={shown.title} kind={collection ? `No ${noun} open` : 'No collections yet'} icon={!collection ? <Library /> : isArticleCollection(collection) ? <Newspaper /> : <FileText />} />
         <div className="insp-empty">
           {!collection ? <Library aria-hidden="true" /> : isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>{collection && Object.keys(collection.entries).length && !isReadOnlyCollection(collection) ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.` : nothingOpenNote(collection)}</p>
+          <p>
+            {!collection
+              ? 'Nothing to inspect.'
+              : Object.keys(collection.entries).length && !isReadOnlyCollection(collection)
+                ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.`
+                : nothingOpenNote(collection)}
+          </p>
         </div>
       </div>
     );

@@ -28,7 +28,7 @@ const view = win.getByRole('region', { name: 'SEO view' });
 const inspectPage = async (title) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), new RegExp(title), `${title} is open`));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
   await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
   await inspectorSection().waitFor();
 };

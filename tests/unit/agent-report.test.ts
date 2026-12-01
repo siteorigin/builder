@@ -143,6 +143,193 @@ describe('change descriptions', () => {
     for (const l of labels) expect(l).not.toMatch(RAW);
   });
 
+  it('reports only page settings that actually changed on page.update (#2901)', () => {
+    const { state, pageId } = project();
+    // Unchanged defaults on an existing page produce no change entry at all.
+    const noop = run(state, [
+      () => [
+        {
+          type: 'page.update',
+          pageId,
+          navLabel: '',
+          seoTitle: '',
+          description: '',
+          noindex: false,
+          searchHidden: false,
+          draft: false,
+          showHeader: true,
+          showFooter: true,
+          preferStaticHtml: false,
+          socialImage: null,
+          canonical: '',
+          language: '',
+          linkTranslationTo: null,
+          structuredData: { type: 'WebPage' }
+        }
+      ]
+    ]);
+    expect(noop.changes).toEqual([]);
+
+    // Mixed unchanged and changed fields report only the field that changed.
+    const mixed = run(state, [
+      () => [
+        {
+          type: 'page.update',
+          pageId,
+          navLabel: '',
+          seoTitle: '',
+          description: 'How to reach our studio.',
+          noindex: false,
+          showHeader: true,
+          showFooter: true
+        }
+      ]
+    ]);
+    expect(mixed.changes.map((c) => c.label)).toEqual(['Changed the description of page お問い合わせ']);
+
+    // Newly created page followed by page.update: unchanged defaults are skipped, real settings are reported.
+    const createdNoop = run(state, [
+      () => [
+        { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
+        { type: 'page.update', pageId: 'pg_services', navLabel: '', description: '', showHeader: true, showFooter: true, draft: false, structuredData: { type: 'WebPage' } }
+      ]
+    ]);
+    expect(createdNoop.changes.map((c) => c.label)).toEqual(['Added page “Services” (/services/)']);
+
+    const createdChanged = run(state, [
+      () => [
+        { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
+        { type: 'page.update', pageId: 'pg_services', navLabel: '', description: 'What we build.', showHeader: false, showFooter: true, language: 'fr', linkTranslationTo: pageId }
+      ]
+    ]);
+    expect(createdChanged.changes.map((c) => c.label)).toEqual([
+      'Added page “Services” (/services/)',
+      'Changed the description, shared header, language and translations of page Services'
+    ]);
+
+    // Duplicated page inherits source settings, including changes made earlier in the same run.
+    const dupSameRunNoop = run(state, [
+      () => [{ type: 'page.update', pageId, showHeader: false, description: 'Same run' }],
+      () => [{ type: 'page.duplicate', pageId }],
+      (_s, results) => {
+        const copyId = (results[1] as { pageId: string }).pageId;
+        return [{ type: 'page.update', pageId: copyId, showHeader: false, description: 'Same run' }];
+      }
+    ]);
+    expect(dupSameRunNoop.changes.map((c) => c.label)).toEqual([
+      'Changed the description and shared header of page お問い合わせ',
+      'Duplicated page お問い合わせ'
+    ]);
+
+    const dupSameRunChanged = run(state, [
+      () => [{ type: 'page.update', pageId, showHeader: false, description: 'Same run' }],
+      () => [{ type: 'page.duplicate', pageId }],
+      (_s, results) => {
+        const copyId = (results[1] as { pageId: string }).pageId;
+        return [{ type: 'page.update', pageId: copyId, showHeader: true, description: 'Same run' }];
+      }
+    ]);
+    expect(dupSameRunChanged.changes.map((c) => c.label)).toEqual([
+      'Changed the description and shared header of page お問い合わせ',
+      'Duplicated page お問い合わせ',
+      'Changed the shared header of page お問い合わせ copy'
+    ]);
+
+    // Article starter created without an explicit date still reports redating and removing article status.
+    const articleRedate = run(state, [
+      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', starter: 'article' }],
+      () => [{ type: 'page.update', pageId: 'pg_news', articleDate: '2025-01-15' }]
+    ]);
+    expect(articleRedate.changes.map((c) => c.label)).toEqual([
+      'Added page “Update” (/update/)',
+      'Changed the publication date of page Update'
+    ]);
+
+    const articleClear = run(state, [
+      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', starter: 'article' }],
+      () => [{ type: 'page.update', pageId: 'pg_news', article: false }]
+    ]);
+    expect(articleClear.changes.map((c) => c.label)).toEqual([
+      'Added page “Update” (/update/)',
+      'Changed the article status of page Update'
+    ]);
+
+    const articleDetails = run(state, [
+      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01', byline: 'Studio', excerpt: 'Brief', newsHidden: true }],
+      () => [{ type: 'page.update', pageId: 'pg_news', byline: 'Studio', excerpt: 'Longer brief', newsHidden: true }]
+    ]);
+    expect(articleDetails.changes.map((c) => c.label)).toEqual([
+      'Added page “Update” (/update/)',
+      'Changed the excerpt of page Update'
+    ]);
+
+    // Descendant moves omit reverted addresses and removed children, and do not add route to a child's description edit.
+    const treeBase = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_parent', title: 'Work', route: '/work/' },
+      { type: 'page.create', pageId: 'pg_child1', title: 'Houses', route: '/work/houses/' },
+      { type: 'page.create', pageId: 'pg_child2', title: 'Studios', route: '/work/studios/' }
+    ]).state;
+    const revertedMove = run(treeBase, [
+      () => [{ type: 'page.update', pageId: 'pg_parent', route: '/projects/' }],
+      () => [{ type: 'page.update', pageId: 'pg_parent', route: '/work/' }]
+    ]);
+    expect(revertedMove.changes).toEqual([]);
+
+    const moveAndRemove = run(treeBase, [
+      () => [{ type: 'page.update', pageId: 'pg_parent', route: '/projects/' }],
+      () => [{ type: 'page.remove', pageId: 'pg_child2' }],
+      () => [{ type: 'page.update', pageId: 'pg_child1', description: 'Residential projects.' }]
+    ]);
+    expect(moveAndRemove.changes.map((c) => c.label)).toEqual([
+      'Changed the address of page Work',
+      'Moved Houses (now /projects/houses/) with it',
+      'Removed page “Studios”',
+      'Changed the description of page Houses'
+    ]);
+
+    // Replacement blank Home created by page.remove({ newHome: true }) starts with showHeader: true.
+    const homeId = state.site.homePageId;
+    const replacedHome = run(state, [
+      () => [{ type: 'page.remove', pageId: homeId, newHome: true }],
+      (_s, results) => {
+        const blankId = (results[0] as { newHomePageId: string }).newHomePageId;
+        return [{ type: 'page.update', pageId: blankId, showHeader: true, showFooter: true }];
+      }
+    ]);
+    expect(replacedHome.changes.map((c) => c.label)).toEqual(['Removed page “Home”, leaving a new blank Home page at /']);
+
+    // Repeated edits deduplicate the field, a reverted edit reports nothing, and a later removal drops the settings row.
+    const repeated = run(state, [
+      () => [{ type: 'page.update', pageId, title: 'First' }],
+      () => [{ type: 'page.update', pageId, title: 'Second' }]
+    ]);
+    expect(repeated.changes.map((c) => c.label)).toEqual(['Changed the title of page Second']);
+
+    const reverted = run(state, [
+      () => [{ type: 'page.update', pageId, seoTitle: 'Temporary' }],
+      () => [{ type: 'page.update', pageId, seoTitle: '' }]
+    ]);
+    expect(reverted.changes).toEqual([]);
+
+    const removed = run(state, [
+      () => [{ type: 'page.update', pageId, description: 'Before removal' }],
+      () => [{ type: 'page.remove', pageId }]
+    ]);
+    expect(removed.changes.map((c) => c.label)).toEqual(['Removed page “お問い合わせ”']);
+
+    // Internal-only page.update fields (translationUpToDate, importedFrom) apply silently with no generic settings row.
+    const withReview = structuredClone(state);
+    withReview.pages[pageId].translationReview = { [homeId]: 'pending' };
+    const importId = `pg_wp${'a'.repeat(24)}`;
+    const internalOnly = run(withReview, [
+      () => [{ type: 'page.update', pageId, translationUpToDate: true }],
+      () => [{ type: 'page.update', pageId, importedFrom: importId }]
+    ]);
+    expect(internalOnly.changes).toEqual([]);
+    expect(internalOnly.after.pages[pageId].translationReview).toBeUndefined();
+    expect(internalOnly.after.pages[pageId].importedFrom).toBe(importId);
+  });
+
   it('says “site” once when the search service changes, alone or with other settings (#2044)', () => {
     const { state } = project();
     const labels = (op: EditOperation) => run(state, [() => [op]]).changes.map((c) => c.label);

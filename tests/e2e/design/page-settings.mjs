@@ -11,6 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('page settings capture: set DESIGN_CAPTURE=1 to run');
@@ -150,7 +151,7 @@ if (!news) throw new Error('no page to make an article');
 await mustApply([{ type: 'page.update', pageId: news.id, articleDate: '2026-03-14', byline: 'By Ana Ruiz', excerpt: 'The studio’s spring open day: tours of the workshop, new kitchen samples and a talk on reclaimed timber.' }], 'Article');
 
 // Developer mode, through Settings as an author turns it on, so Advanced shows.
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 const devSwitch = win.getByRole('switch', { name: 'Developer mode' });
 if ((await devSwitch.getAttribute('aria-checked')) !== 'true') await devSwitch.click();
 await pause(300);

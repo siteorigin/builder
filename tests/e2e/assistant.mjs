@@ -217,7 +217,7 @@ try {
   const decline = await send('Match the site name to the call to action');
   const widen1 = await wait(decline.runId);
   assert.equal(widen1.reason, 'input', 'the wait ends where the author must answer');
-  assert.deepEqual([widen1.run.question.widen, widen1.run.question.choices], [true, ['Yes, allow changes across the whole site', 'No, only change the selection']]);
+  assert.deepEqual([widen1.run.question.widen, widen1.run.question.choices], [true, ['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']]);
   assert.equal(widen1.question.questionId, widen1.run.question.questionId, 'the card shows that question');
   assert.match(widen1.question.scopeNote, /change the whole site/);
   let at = await mark();

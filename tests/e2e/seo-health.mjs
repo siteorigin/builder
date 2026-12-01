@@ -33,7 +33,7 @@ const closeDialog = async () => {
 const openRail = async (name) => {
   if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
 };
-const pageShown = () => win.locator('.toolbar .project-title').innerText();
+const pageShown = () => win.locator('.toolbar .toolbar-page').innerText();
 const openPage = async (title) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();

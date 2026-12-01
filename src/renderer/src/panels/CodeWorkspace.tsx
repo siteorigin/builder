@@ -164,7 +164,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     } catch {
       r = { ok: false, message: 'The file could not be handed to your code editor.' };
     }
-    if (r && r.ok === false) toast(r.message, 'error', r.chooseAgain ? { label: 'Settings', run: () => setState({ modal: { kind: 'settings' } }) } : undefined);
+    if (r && r.ok === false) toast(r.message, 'error', r.chooseAgain ? { label: 'App settings', run: () => setState({ modal: { kind: 'settings' } }) } : undefined);
   };
   const editorName = useStore((s) => (s.settings?.externalEditor?.kind === 'app' ? s.settings.externalEditor.name : null));
   const openTarget: EditorTarget | null = !open ? null : open.kind === 'file' ? { kind: 'file', path: open.path } : components?.[open.definitionId]?.kind === 'code' && components[open.definitionId].owner === 'project' ? { kind: 'component', definitionId: open.definitionId } : null;
@@ -225,7 +225,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
       footer: (
         <>
           <span className="code-foot-note grow">
-            <span>{dev ? 'Choose a code component or one of your project’s files to edit it.' : 'The code workspace needs Developer mode. Turn it on in Settings.'}</span>
+            <span>{dev ? 'Choose a code component or one of your project’s files to edit it.' : 'The code workspace needs Developer mode. Turn it on in App settings.'}</span>
           </span>
           <button className="btn" onClick={() => setState({ modal: null })}>
             Close

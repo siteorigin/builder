@@ -109,7 +109,7 @@ const text = async (locator, expected) => assert.match(await locator.innerText()
 const shows = (locator) => async () => assert.ok(await locator.first().isVisible(), 'not visible');
 
 async function openPage(name) {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await win.locator('[role^="menuitem"]', { hasText: name }).first().click();
   await pause(900);
 }
@@ -205,7 +205,7 @@ await issue.waitFor({ state: 'detached', timeout: 60000 });
 await pause(600);
 
 // ---- The forms panel ----
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.locator('[role^="menuitem"]', { hasText: 'Contact' }).first().click();
 await panel.waitFor({ timeout: 30000 });
 await pause(800);

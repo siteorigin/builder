@@ -549,10 +549,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.blocked()');
     const turn = page.locator('[data-message-id="m_live"]');
     const offer = turn.locator('.developer-mode-offer');
-    await expect.poll(() => offer.innerText()).toContain('Turn it on in Settings › General, then ask again for what needs code.');
+    await expect.poll(() => offer.innerText()).toContain('Turn it on in App settings › General, then ask again for what needs code.');
     // Earlier turns offer nothing.
     expect(await page.locator('.developer-mode-offer').count()).toBe(1);
-    await offer.getByRole('button', { name: 'Open Settings' }).click();
+    await offer.getByRole('button', { name: 'Open App settings' }).click();
     // Settings opens over the chat at the switch; turning it on stays the user's to do there.
     expect(await page.evaluate('so.modal()')).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });
     expect(await page.evaluate("so.calls('app.setSettings')")).toEqual([]);
@@ -598,7 +598,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate(([q]) => (globalThis as unknown as { so: { ask(t: string, g?: string): void } }).so.ask(q), [question]);
     const offer = page.locator('.question-card .developer-mode-offer');
     await expect.poll(() => offer.innerText()).toContain('then ask again for what needs code once this request finishes');
-    await offer.getByRole('button', { name: 'Open Settings' }).click();
+    await offer.getByRole('button', { name: 'Open App settings' }).click();
     expect(await page.evaluate('so.modal()')).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });
     // Once it is on, a request that started without it has nothing more to say.
     await page.evaluate('so.developerMode()');

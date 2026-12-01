@@ -2,15 +2,16 @@
 // checks above both tabs. Netlify's controls (#2500) connect a token, make a site, choose it and disconnect. A publish to
 // the project's site goes through the real controller, build and checks to a fake Netlify the test stands in for the
 // provider (src/main/hosting/test-hook.ts), so its stages, Cancel publish (and Escape) and the live address's receipt
-// are the app's own. Export files still saves the website as before. Publish to web chooses Static site or Full site
-// (#2525), the same setting as Site settings › Deployment: Full site only at a host that takes one, Static site not while
+// are the app's own. Export files still saves the website as before. Publish to web chooses Static site or Site with server
+// in Developer mode (#2525, #2798), the same setting as Site settings › Deployment, and outside it picks Static site for a
+// site with no server code: Site with server only at a host that takes one, Static site not while
 // an endpoint needs a server, and a full site built with Netlify's own adapter goes to a target chosen for one, checked
 // at the host (answered by the test) to a receipt. Before it goes, the variables its endpoints read say whether the host
 // has each (#2526); one is set typed and one sent from .env, and publishing with one missing warns first.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { MOD, answerChoosers, setDeveloperMode, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish');
 const { app, win, errors } = await launch(WORK);
@@ -217,7 +218,7 @@ try {
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 
-  step('Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why');
+  step('Publish to web picks Static site for a site with no server code, with no choice outside Developer mode (#2798)');
   // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
   await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
@@ -230,22 +231,31 @@ try {
   const radio = (name) => mode.getByRole('radio', { name });
   const siteSettings = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.deployTarget ?? 'static';
   assert.equal(await tab('Publish to web').getAttribute('aria-selected'), 'true');
+  await eventually(async () => assert.equal(await dialog.getByTestId('publish-mode-picked').innerText(), 'Your site has no code of its own that runs on each visit, so it publishes as a static site.'));
+  assert.equal(await mode.getByRole('radio').count(), 0, 'no choice outside Developer mode');
+
+  step('Publish to web chooses Static site or Site with server in Developer mode; a host that takes static sites only offers no Site with server, and says why');
+  await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await setDeveloperMode(win, true);
+  await win.keyboard.press(`${MOD}+e`);
+  await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'a static site'));
   const hosts = dialog.getByTestId('publish-hosts');
   await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
-  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), 'true', 'Cloudflare offers no Full site'));
-  assert.match(await dialog.getByTestId('publish-full-unavailable').innerText(), /Full site isn’t available at Cloudflare: it takes a static site only/);
-  await radio('Full site').click({ force: true });
-  assert.equal(await siteSettings(), 'static', 'an unavailable Full site changes nothing');
+  await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-disabled'), 'true', 'Cloudflare offers no Site with server'));
+  assert.match(await dialog.getByTestId('publish-full-unavailable').innerText(), /Site with server isn’t available at Cloudflare: it takes a static site only/);
+  await radio('Site with server').click({ force: true });
+  assert.equal(await siteSettings(), 'static', 'an unavailable Site with server changes nothing');
   await hosts.getByRole('radio', { name: 'Netlify' }).click();
-  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), null, 'Netlify takes one'));
+  await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-disabled'), null, 'Netlify takes one'));
 
-  step('choosing Full site is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target');
-  await radio('Full site').click();
+  step('choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target');
+  await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
-  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
+  await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-checked'), 'true'));
   // The static site's target is kept, and named as its own: the full site has none yet, so there is nothing to publish.
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site for the full site below to publish it\./));
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site below to publish it with a server\./));
   assert.equal(await target.count(), 0, 'the static site’s target takes no full site');
   const goButton = target.getByRole('button', { name: 'Publish' });
   assert.equal((await fake()).deploys, 1, 'nothing more went to the host');
@@ -253,7 +263,7 @@ try {
   assert.equal(undone.ok, true, `the choice is undone: ${undone.error?.message}`);
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'the dialog follows the undo'));
   assert.equal(await siteSettings(), 'static');
-  await radio('Full site').click();
+  await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
 
   step('an endpoint that needs a server makes Static site unavailable, naming it');
@@ -271,7 +281,7 @@ try {
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 
-  step('a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt');
+  step('a site with a server goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt');
   const FULL_LIVE = 'https://studio-archive.netlify.app/';
   // The host's address is the fake's: the check there is answered by the test, as the host would answer it.
   await app.evaluate(() =>
@@ -291,7 +301,7 @@ try {
   // With a site chosen the toolbar's main action is Publish changes (#2650): ⌘E opens the dialog.
   await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
-  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
+  await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-checked'), 'true'));
   // Chosen with Netlify's own controls, for the full site (#2526): a Netlify site takes either way.
   await eventually(async () => assert.match(await picker.innerText(), /studio-archive/));
   await picker.selectOption('site-1');

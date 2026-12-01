@@ -21,7 +21,7 @@ assert.ok((await apply([{ type: 'page.update', pageId: second, title: 'Portfolio
 assert.ok((await apply([{ type: 'page.create', title: 'Team', route: '/lookbook/team/', starter: 'intro' }], 'Add')).ok);
 
 const openToolbar = async () => {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-page').click();
   await win.locator('[role="menu"]').waitFor();
 };
 const menuNames = async () => (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -54,7 +54,7 @@ assert.deepEqual(opts.map((o) => o.name), ['Go to Portfolio /lookbook/'], 'the a
 step('keyboard choice opens the page shown');
 await win.keyboard.press('Enter');
 await win.locator('.cmdk').waitFor({ state: 'detached' });
-await eventually(async () => assert.match(await win.locator('.project-title').innerText(), /Portfolio/));
+await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), /Portfolio/));
 const current = async () => {
   await openToolbar();
   const checked = await win.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"]').innerText();

@@ -162,13 +162,13 @@ await openRail('Assets');
 await shot('shell-assets', '.rail [aria-label="Assets"][aria-pressed="true"]', { themes: ['light'] });
 await openRail('Pages');
 
-// The dock's other views: AI, then Site styles from the rail shortcut.
+// The dock's other views: AI, then Site styles.
 await dockTab('AI').click();
 await pause(500);
 await shot('shell-ai', '.dock [role="tab"][aria-selected="true"]', { themes: ['light'] });
-await railButton('Site styles').click();
+await dockTab('Site styles').click();
 await pause(700);
-await shot('shell-styles', '.rail [aria-label="Site styles"][aria-pressed="true"]');
+await shot('shell-styles', '#dock-tab-styles[aria-selected="true"]');
 await dockTab('Inspector').click();
 await pause(300);
 

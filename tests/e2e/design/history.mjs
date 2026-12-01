@@ -69,7 +69,7 @@ async function show(change) {
 /** Back to the project as it really is. */
 const real = () => show((s) => s);
 const projectMenu = async (item) => {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-project').click();
   await win.locator('[role="menu"]').waitFor();
   await win.locator('[role="menu"] [role^="menuitem"]', { hasText: item }).click();
   await history.waitFor();
@@ -138,7 +138,7 @@ function longHistory(s, n, undone) {
 }
 
 // ---- Changes ----
-await projectMenu('History…');
+await projectMenu('Version history…');
 await shot('changes-real', '.history-step');
 await show((s) => ({ ...s, history: longHistory(s, 36, 3) }));
 await shot('changes-populated', '.history-step');
@@ -240,7 +240,7 @@ await shot('versions-opened', 'input[aria-label="Version name"]:focus', { themes
 await close();
 
 // ---- Switching between the two: the dialog stays, its height with it ----
-await projectMenu('History…');
+await projectMenu('Version history…');
 await show((s) => ({ ...s, history: longHistory(s, 6, 0) }));
 const before = await win.locator('.modal').last().boundingBox();
 await toTab('Saved versions');

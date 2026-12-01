@@ -1313,6 +1313,12 @@ export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'tem
  * page already shown selects the page itself too (not the page under a component or layout being edited, which was not
  * shown). In Preview nothing is selected.
  */
+/** Add page… from the command menu or the toolbar's Page menu: the Pages panel opens, and its form once it is there. */
+export function openAddPage() {
+  setState({ leftTab: 'pages' });
+  setTimeout(() => window.dispatchEvent(new Event('builder-add-page')), 0);
+}
+
 export function selectPage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
@@ -2007,8 +2013,8 @@ function chatUnavailable(o: EditorOpening): string | null {
   const guest = s.remote.phase !== 'idle';
   const developer = !!s.settings?.developerMode;
   if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
-  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
-  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in App settings > General.';
+  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
   // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
   if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
   return null;

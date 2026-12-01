@@ -125,7 +125,7 @@ export const TEST_ENDPOINT_ARGS = z
   })
   .strict();
 
-const NODE_NOTE = 'An endpoint answers when the site is set to Full site (Site settings, Deployment), published to Vercel, Netlify or Cloudflare or exported as a Node.js server; a Static site prerenders it once, or the publish or export stops.';
+const NODE_NOTE = 'An endpoint answers on a site with a server: Publish to web publishes a site whose endpoints need one to Vercel, Netlify or Cloudflare with a server by itself, and exporting it as a Node.js server needs Site with server (Site settings, Deployment); a Static site prerenders it once, or the export stops.';
 
 export const LIST_ENDPOINTS_DESCRIPTION = `List the site's own API endpoints (its +server.ts and +server.js files under src/routes/api/, by route, with the request methods each appears to handle), how the site is deployed, and its environment variables: each name, and whether it has a local value on this computer (never the value). ${NODE_NOTE}`;
 export const LIST_ENDPOINTS_BRIEF = 'The API endpoints under /api/, the deployment, and the variables (names, and whether each has a local value).';
@@ -244,7 +244,7 @@ export async function runListEndpoints(host: ToolHost): Promise<ToolOutcome> {
     content: {
       endpoints: r.endpoints.map((e) => ({ file: e.file, route: e.route, language: e.language, methods: e.methods })),
       deployTarget: node ? 'node' : 'static',
-      ...(node ? {} : { deployNote: 'The site is set to Static site: an endpoint that answers each request differently needs Full site (site.update deployTarget "node"), which can be published to a host or exported as a Node.js server, or the publish or export stops.' }),
+      ...(node ? {} : { deployNote: 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (site.update deployTarget "node"), or the export stops.' }),
       variables: r.environment.variables.map((v) => ({ name: v.name, declared: v.declared, hasLocalValue: v.local })),
       ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Endpoints. You never see values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js: a name declared here must also be declared there.' } : {})

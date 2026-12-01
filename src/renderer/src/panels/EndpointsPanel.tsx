@@ -171,11 +171,11 @@ export function EndpointsPanel() {
       </p>
       {!node && shown.length > 0 && (
         <p className="ep-note" role="note">
-          This site is set to Static site, which can’t run endpoints.{' '}
+          This site is set to Static site, which can’t run endpoints. Publish to web publishes it with a server for them by itself; to export it as a Node.js server,{' '}
           <button type="button" className="link-btn" onClick={() => openSection('site-deployment')}>
-            Choose Full site
+            choose Site with server
           </button>{' '}
-          under Deployment in Site settings to publish them to a host or export them as a Node.js server, or add <code>export const prerender = true</code> to one that answers the same every time.
+          under Deployment in Site settings. Or add <code>export const prerender = true</code> to one that answers the same every time.
         </p>
       )}
       {listError ? (
@@ -422,7 +422,7 @@ function EndpointVariables({ opening, readOnly }: { opening: string; readOnly: b
       </div>
       <p className="ep-intro">
         Read in an endpoint with <code>import {'{ NAME }'} from '$app/env/private'</code>. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never exported or
-        saved in versions. A full site reads them where it runs: set them on its host in{' '}
+        saved in versions. A site with a server reads them where it runs: set them on its host in{' '}
         <button type="button" className="link-btn" data-testid="ep-env-publish" onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
           Publish to web
         </button>

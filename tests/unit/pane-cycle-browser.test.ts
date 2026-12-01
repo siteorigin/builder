@@ -25,7 +25,7 @@ const ENTRY = [
 const PAGE = `<!doctype html><meta charset="utf-8"><body>
 <div class="editor">
   <header class="toolbar">
-    <div class="toolbar-start"><button class="toolbar-mark" id="mark">All projects</button><button id="sidebar-toggle">Sidebar</button><button class="project-title" id="page">Site · Home</button></div>
+    <div class="toolbar-start"><button id="sidebar-toggle">Sidebar</button><button class="toolbar-mark" id="mark">App</button><button class="toolbar-project" id="project">Site</button><button class="toolbar-page" id="page">Home</button></div>
     <div class="toolbar-center"><button id="width">Desktop</button></div>
   </header>
   <div class="mode-band" role="region"><button id="done">Done editing</button></div>
@@ -99,7 +99,7 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
 
   it('goes forward through the four panes and round again, starting from outside them', async () => {
     await page.locator('#status').focus();
-    // The toolbar's project and page title (never the mark first), the rail's one Tab stop, the canvas and the dock tab.
+    // The toolbar's Page menu, the rail's one Tab stop, the canvas and the dock tab.
     expect(await walk('F6', 5)).toEqual(['page', 'rail-layers', 'canvas', 'tab-inspect', 'page']);
   });
 
@@ -147,8 +147,13 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('Shift+F6', 1)).toEqual(['writer']);
   });
 
-  it('falls back past the mark to the first toolbar control when there is no title', async () => {
-    await page.evaluate(`document.getElementById('page').remove()`);
+  it('falls back to the Project menu with no Page menu, then to the first toolbar control (#2888)', async () => {
+    // The SEO view or Content names itself where the Page menu was, as text.
+    await page.evaluate(`document.getElementById('page').outerHTML = '<span class="toolbar-page">SEO</span>'`);
+    await page.locator('#status').focus();
+    expect(await walk('F6', 1)).toEqual(['project']);
+    // A guest's project is named, not a menu.
+    await page.evaluate(`document.getElementById('project').outerHTML = '<span class="toolbar-project">Site</span>'`);
     await page.locator('#status').focus();
     expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
   });

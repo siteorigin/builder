@@ -1115,11 +1115,15 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
 export const WIDEN_YES = 'Yes, allow changes across the whole site';
 export const WIDEN_NO = 'No, only change the selection';
 
-/** A page the scope question offers alone (#2611): by ID, with the choice that allows it and how a run's limit names it. */
+/**
+ * A page the scope question offers alone (#2611): by ID, with the choice that allows it and how a run's limit names it.
+ * `current`: the page the selection the run is limited to is on (#2904), rather than another page the request names.
+ */
 export interface SinglePageChoice {
   pageId: string;
   label: string;
   choice: string;
+  current?: boolean;
 }
 
 const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1156,15 +1160,18 @@ function beyondOnePage(text: string): boolean {
 }
 
 /**
- * The one page, other than the page a run is limited to, that its request names (#2611): by an `@` mention, by its
- * title as whole words, or by its whole address. The scope question then also offers that page alone. Null unless the
- * run is limited to a page and the request names exactly one live page and it is another: a request naming several
- * pages (the open one among them), two pages that share a title, or a page no longer in the site, gets no such choice.
- * Nor does one that reaches beyond any one existing page (#2905): an address no page has, a page to make, the
- * navigation, the shared header or footer, or several pages, since that page alone could not do what it asks.
+ * The one page the scope question offers alone, beside the whole site. A run limited to a selection on a page may be
+ * allowed that whole page (#2904), while it is still in the site. A run limited to a page may be allowed the one other
+ * page its request names (#2611): by an `@` mention, by its title as whole words, or by its whole address. Null
+ * otherwise: a request naming several pages (the open one among them), two pages that share a title, or a page no
+ * longer in the site, gets no such choice. Nor does one that reaches beyond any one existing page (#2905): an address
+ * no page has, a page to make, the navigation, the shared header or footer, or several pages, since that page alone
+ * could not do what it asks; nor a selection's request that names a page other than its own.
  */
 export function singlePageChoice(state: ProjectState, authority: Authority, request: string, mentions?: ChatMention[] | null): SinglePageChoice | null {
-  if (authority.kind !== 'page') return null;
+  // The page a selection is on, while it is in the site.
+  const own = authority.kind === 'selection' && authority.owner.kind === 'page' && Object.hasOwn(state.pages, authority.owner.id) ? authority.owner.id : null;
+  if (authority.kind !== 'page' && !own) return null;
   const ids = new Set<string>();
   for (const m of mentions ?? []) {
     // A mention of a page that has gone names nothing the run could be limited to; it still names a page, so it counts.
@@ -1199,7 +1206,14 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
     // A title beside a slash is still named: “Home/navigation” names Home, “About/Home” both.
     if (title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(text)) ids.add(id);
   }
-  if (ids.size !== 1) return null;
+  if (own) {
+    // Only its own page, named or not: a request naming another needs more than this page.
+    if ([...ids].some((id) => id !== own)) return null;
+    const page = state.pages[own];
+    const title = (typeof page.title === 'string' && page.title.trim()) || page.route;
+    return { pageId: own, label: pageLabel(title), choice: `Just ${title}`, current: true };
+  }
+  if (ids.size !== 1 || authority.kind !== 'page') return null;
   const [pageId] = ids;
   if (pageId === authority.pageId || !Object.hasOwn(state.pages, pageId)) return null;
   const title = (typeof state.pages[pageId].title === 'string' && state.pages[pageId].title.trim()) || state.pages[pageId].route;

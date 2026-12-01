@@ -11,7 +11,7 @@ import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
-import { activeWorkspace, canvasCovered, stylesShortcutCloses, workspaceFor } from './lib/workspace';
+import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -35,7 +35,8 @@ import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
 import { CommandMenu } from './panels/CommandMenu';
-import { LEFT_TABS } from './panels/LeftTabs';
+import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
+import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import { SourceModal, PageSourceModal, NewCodeComponentModal } from './panels/SourceModal';
 import { CodeWorkspace } from './panels/CodeWorkspace';
@@ -80,7 +81,7 @@ function leaveDefinitionMode() {
   // Done in Component Studio's Preview goes back to editing, on the page.
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar .project-title')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus());
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -500,14 +501,13 @@ export function Editor() {
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  const leftTabs = remoteShell ? LEFT_TABS.filter((t) => remoteLeft.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert' && t.id !== 'site') : LEFT_TABS;
-  const stylesRail = (!remoteShell || remoteTabs.has('styles')) && !contentOn;
+  const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);
   const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
     if (!remoteShell) return;
     const s = getState();
-    if (guestViewRefused(s, admittedRemote(s)?.role)) setState({ leftTab: 'pages' });
+    if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
@@ -832,35 +832,15 @@ export function Editor() {
     []
   );
 
-  // The Site styles shortcut gives back what it borrowed of the dock: the dock it opened is put away again, or the
-  // view it covered comes back. Any other change to the dock (its toggle, another tab) makes the dock the user's
-  // again. A workspace it took off the canvas (#1108) stays off: the page is where the change is seen.
-  const stylesBorrowed = useRef<{ opened: boolean; tab: RightTab } | null>(null);
   // The sidebar view a seam brings back after Enter hid the sidebar.
   const lastLeftTab = useRef<LeftTab>(leftTab ?? 'pages');
   useEffect(
     () =>
-      useStore.subscribe((s, prev) => {
-        if (s.dockOpen !== prev.dockOpen || (s.rightTab !== prev.rightTab && prev.rightTab === 'styles')) stylesBorrowed.current = null;
+      useStore.subscribe((s) => {
         if (s.leftTab) lastLeftTab.current = s.leftTab;
       }),
     []
   );
-
-  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the open view.
-  const [railStop, setRailStop] = useState<string | null>(null);
-  const railIds = [...leftTabs.map((t) => t.id as string), ...(stylesRail ? ['styles'] : [])];
-  // A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the Tab order.
-  const railTab = (railStop && railIds.includes(railStop) ? railStop : null) ?? leftTab ?? 'pages';
-  const onRailKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const i = railIds.indexOf(railTab);
-    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? railIds.length - 1 : null;
-    if (n === null) return;
-    e.preventDefault();
-    const id = railIds[(n + railIds.length) % railIds.length];
-    setRailStop(id);
-    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
-  };
 
   // The band names the component edited on the canvas, so it goes while the SEO view or Site settings covers the canvas:
   // its buttons would act on what is out of sight. The mode itself is kept for when the canvas shows again.
@@ -995,48 +975,7 @@ export function Editor() {
       </span>
       {!remoteShell && <GetStartedStatus />}
       <div className="workspace">
-        <div className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onRailKey}>
-          {leftTabs.map((t) => (
-            <button
-              key={t.id}
-              data-rail={t.id}
-              className="icon-btn"
-              tabIndex={railTab === t.id ? 0 : -1}
-              aria-pressed={leftTab === t.id}
-              aria-controls={leftTab === t.id ? 'editor-sidebar' : undefined}
-              title={t.label}
-              aria-label={t.label}
-              onFocus={() => setRailStop(t.id)}
-              // The open view's button hides the sidebar; on a workspace's own list, it leaves the workspace too.
-              onClick={() => setState(leftTab === t.id ? { leftTab: null, ...(workspaceFor(t.id) ? { workspace: null } : {}) } : { leftTab: t.id })}
-            >
-              {t.icon}
-            </button>
-          ))}
-          {stylesRail && <div className="rail-sep" role="separator" aria-orientation="horizontal" />}
-          {stylesRail && (
-            <button
-              data-rail="styles"
-              className="icon-btn shortcut"
-              tabIndex={railTab === 'styles' ? 0 : -1}
-              aria-pressed={dockOpen && rightTab === 'styles'}
-              aria-controls={dockOpen && rightTab === 'styles' ? 'editor-dock' : undefined}
-              title="Site styles"
-              aria-label="Site styles"
-              onFocus={() => setRailStop('styles')}
-              onClick={() => {
-                const lent = stylesBorrowed.current;
-                if (stylesShortcutCloses(getState())) return setState(lent?.opened ? { dockOpen: false, rightTab: lent.tab } : { rightTab: lent?.tab ?? 'inspect' });
-                // Already showing, beside a workspace: nothing more is borrowed.
-                const before = dockOpen && rightTab === 'styles' ? lent : { opened: !dockOpen, tab: rightTab };
-                openSiteStyles();
-                stylesBorrowed.current = before;
-              }}
-            >
-              <Palette />
-            </button>
-          )}
-        </div>
+        <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
             expanded layers or scroll position survive switching; it is held while hidden, so it does no work for what
             it cannot show (lib/hideable). */}
