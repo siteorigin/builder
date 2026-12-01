@@ -199,12 +199,12 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
   it('marks its name with the language it is given, and takes the mark off when given none (issue #2841)', async () => {
     const { page, close } = await open('toggle', { lang: true });
     try {
-      const mark = () => page.evaluate(() => document.querySelector('.so-theme-toggle')?.getAttribute('lang') ?? null);
+      const mark = () => page.evaluate<string | null>(`document.querySelector('.so-theme-toggle')?.getAttribute('lang') ?? null`);
       expect(await mark()).toBeNull();
-      await page.evaluate(() => ((window as unknown as { __lang?: string }).__lang = 'ar'));
+      await page.evaluate(`window.__lang = 'ar'`);
       await page.locator('.so-theme-toggle').click();
       expect(await mark()).toBe('ar');
-      await page.evaluate(() => delete (window as unknown as { __lang?: string }).__lang);
+      await page.evaluate(`delete window.__lang`);
       await page.locator('.so-theme-toggle').click();
       expect(await mark()).toBeNull();
     } finally {
