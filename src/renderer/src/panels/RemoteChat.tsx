@@ -300,8 +300,8 @@ export function RemoteChat() {
   const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
   const st = snapshot?.state;
   const selLabel = shared && st ? (together && others.length ? groupName(st, together) : refLabel(st, shared)) : null;
-  // An edit is limited by the placed component that holds the element (agent/scope.ts), so it is named by it; a
-  // question is about the element itself.
+  // An edit is limited by the placed component that holds the element, or the part of it selected (agent/scope.ts),
+  // so it is named by it; a question is about the element itself.
   const boundary = shared && st ? boundaryOf(st, shared) : null;
   const selName = ask ? selLabel : (boundary ?? selLabel);
   const shell = shared?.owner.kind === 'shell' ? (shared.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;

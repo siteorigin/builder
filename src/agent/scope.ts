@@ -19,6 +19,7 @@ import { bindingSites } from '@engine/schema';
 import { sourceHash, walkOperations } from '@engine/apply';
 import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
+import { selectsWholePlacement } from '@shared/part-selection';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
@@ -327,12 +328,10 @@ function selectedPart(state: ProjectState, authority: Extract<Authority, { kind:
   }
   const def = inst?.kind === 'instance' ? state.components[inst.definitionId] : undefined;
   if (!def || inst?.kind !== 'instance') return null;
-  // A code component's root part is the placement itself.
-  if (!part.nested && !def.tree && part.partId === 'root') return null;
+  // A code component's root part is the placement itself, and so is only the first top-level node of a managed one.
+  if (selectsWholePlacement(def, part)) return null;
   if (part.nested) return { def, inst, reach: NOTHING, part };
   if (!def.tree) return { def, inst, reach: codePartReach(def, part, part.texts, inst), part };
-  // Only the first top-level node is the placement itself; another is a part like any other.
-  if (def.tree.rootIds[0] === part.regionNodeId) return null;
   return { def, inst, reach: partReach(def, part.regionNodeId), part };
 }
 
