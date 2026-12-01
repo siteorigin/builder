@@ -28,6 +28,8 @@ export const missingTitle = (names: readonly string[], host: string): string => 
 
 /** What the dialog says of the variables set on the host from it, which a publish that fails or is canceled leaves set. */
 export const changedText = (names: readonly string[], host: string): string => `${listNames(names)} ${names.length === 1 ? 'was' : 'were'} set on ${host} from this dialog, and ${names.length === 1 ? 'stays' : 'stay'} as set.`;
+/** The same, after a publish that didn't go live: the variables aren't put back, and a host may already serve them. */
+export const keptText = (names: readonly string[], host: string): string => `The variables set from this dialog aren’t undone: ${listNames(names)} ${names.length === 1 ? 'stays' : 'stay'} as set on ${host}, and the live site may already use ${names.length === 1 ? 'it' : 'them'}.`;
 
 export interface HostingEnvState {
   /** The target is a full site's, at a connected host that can read and set its variables: the review applies. */
@@ -70,6 +72,9 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const binding = hosting.binding;
   const active = reviewable(hosting, binding, mode);
   const key = active && opening && binding ? `${opening}\n${binding.id}` : '';
+  // What the variables set from this dialog are kept for: the project and its target, whether or not they can be read
+  // now (a token refused since, say), so a publish's outcome can still name them.
+  const scope = opening && binding ? `${opening}\n${binding.id}` : '';
   const host = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const [variables, setVariables] = useState<HostingEnvVariable[] | null>(null);
   const [problem, setProblem] = useState('');
@@ -78,6 +83,16 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const [failures, setFailures] = useState<Record<string, string>>({});
   const live = useRef(key);
   live.current = key;
+  const scoped = useRef(scope);
+  scoped.current = scope;
+  // False once the dialog goes: a read or a question still on its way then asks nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const stopping = useRef(hosting.stopping);
+  stopping.current = hosting.stopping;
   // Each read's number: one asked before a later read, or before a variable was set since, is dropped.
   const reads = useRef(0);
   const savingNow = useRef<string | null>(null);
@@ -97,7 +112,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
 
   const refresh = useCallback(() => {
     const at = live.current;
-    if (!at) return;
+    // Not while a publish checks them itself: its read is the one its warning goes by.
+    if (!at || busy.current) return;
     const bindingId = at.slice(at.indexOf('\n') + 1);
     const n = ++reads.current;
     void api.project
@@ -128,6 +144,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const set = useCallback(
     async (request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<boolean> => {
       const at = live.current;
+      const within = scoped.current;
       if (!at || savingNow.current || busy.current) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const { name } = request;
@@ -139,14 +156,15 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       try {
         const asked: HostingSetEnvRequest = request.source === 'entered' ? { bindingId, name, source: 'entered', value: request.value } : { bindingId, name, source: 'local' };
         const r = await api.project.hostingSetEnv(asked).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be set on the host.` }));
-        if (live.current !== at) return false;
-        if (r.ok) {
-          setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
+        // Set on the target, whatever the dialog shows now: it is said for as long as that target is the project's.
+        if (r.ok && mounted.current)
           setChanged((c) => {
-            const names = c.key === at ? c.names : [];
-            return { key: at, names: names.includes(name) ? names : [...names, name] };
+            const names = c.key === within ? c.names : [];
+            return { key: within, names: names.includes(name) ? names : [...names, name] };
           });
-        } else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
+        if (live.current !== at) return false;
+        if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
+        else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
         // What the host has now, whatever came of it: one that may or may not have taken the value says so itself.
         refresh();
         return r.ok;
@@ -163,12 +181,19 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const confirmMissing = useCallback(
     async (bindingId: string): Promise<boolean> => {
       const at = live.current;
-      // Nothing to review: a host that can't read them here, or another target than the one asked to publish to.
-      if (!at || at.slice(at.indexOf('\n') + 1) !== bindingId) return true;
-      const n = ++reads.current;
-      const r = await api.project.hostingEnv(bindingId).catch(() => null);
-      apply(at, n, r);
-      if (live.current !== at) return false;
+      // Nothing to review: a host that can't read them here, or a full site's target that isn't this one (main refuses it).
+      if (!at) return true;
+      if (at.slice(at.indexOf('\n') + 1) !== bindingId) return false;
+      // Only this read's answer decides; one overtaken by another read is asked again, once.
+      let r: Awaited<ReturnType<typeof api.project.hostingEnv>> | null = null;
+      for (let tries = 0; tries < 2; tries++) {
+        const n = ++reads.current;
+        r = await api.project.hostingEnv(bindingId).catch(() => null);
+        if (apply(at, n, r)) break;
+        r = null;
+      }
+      // Called off, closed, or another target meanwhile: nothing is asked, and nothing goes out.
+      if (!mounted.current || stopping.current || live.current !== at) return false;
       const ask = `publish-env-${++warnings}`;
       asking.current = ask;
       if (!r || !r.ok) {
@@ -211,7 +236,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     [key]
   );
 
-  return { active, host, variables: active ? variables : null, problem: active ? problem : '', saving, changed: changed.key === key ? changed.names : [], failures, refresh, set, confirmMissing };
+  return { active, host, variables: active ? variables : null, problem: active ? problem : '', saving, changed: scope && changed.key === scope ? changed.names : [], failures: active ? failures : {}, refresh, set, confirmMissing };
 }
 
 /** One variable: where it is set, and setting it on the host. */
@@ -224,17 +249,29 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
   const saving = env.saving === variable.name;
   const off = disabled || !!env.saving;
   const failure = env.failures[variable.name];
-  // Nothing typed is kept once the row closes, or the dialog is locked meanwhile.
+  const opener = useRef<HTMLButtonElement>(null);
+  const reopen = useRef(false);
+  // Nothing typed is kept once the row closes, and it closes as a publish starts: the field is never left holding it.
   useEffect(() => {
-    if (!editing) setValue('');
-    else field.current?.focus();
+    if (!editing) {
+      setValue('');
+      if (reopen.current) opener.current?.focus();
+      reopen.current = false;
+    } else field.current?.focus();
   }, [editing]);
+  useEffect(() => {
+    if (disabled && !saving) setEditing(false);
+  }, [disabled, saving]);
+  const close = () => {
+    reopen.current = true;
+    setEditing(false);
+  };
   const save = async () => {
     if (off || !value) return;
     const typed = value;
     // Off the screen before it is sent: a value is never shown once entered.
     setValue('');
-    if (await env.set({ name: variable.name, source: 'entered', value: typed })) setEditing(false);
+    if (await env.set({ name: variable.name, source: 'entered', value: typed })) close();
   };
   return (
     <li className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place}>
@@ -247,12 +284,12 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
         </span>
         <span className="publish-env-actions">
           {variable.local && !editing && (
-            <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && void env.set({ name: variable.name, source: 'local' })}>
+            <button type="button" className="btn btn-sm" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => !off && void env.set({ name: variable.name, source: 'local' })}>
               {saving ? 'Sending…' : variable.host ? 'Replace with this computer’s' : 'Send from this computer'}
             </button>
           )}
           {!editing && (
-            <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
+            <button ref={opener} type="button" className="btn btn-sm" aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`} aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
               {variable.host ? 'Replace value' : 'Set value'}
             </button>
           )}
@@ -269,11 +306,11 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
           <label className="sr-only" htmlFor={`${ids}-value`}>
             {`Value for ${variable.name} on ${env.host}`}
           </label>
-          <input ref={field} id={`${ids}-value`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder={`Value for ${variable.name}`} readOnly={off} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.stopPropagation(), setEditing(false))} />
+          <input ref={field} id={`${ids}-value`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder={`Value for ${variable.name}`} readOnly={off} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.stopPropagation(), close())} />
           <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || !value || undefined}>
             {saving ? 'Saving…' : `Save on ${env.host}`}
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={saving || undefined} onClick={() => !saving && setEditing(false)}>
+          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={saving || undefined} onClick={() => !saving && close()}>
             Cancel
           </button>
         </form>
@@ -299,7 +336,7 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
       {env.problem ? (
         <p className="publish-env-problem" role="alert">
           <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}
-          <button type="button" className="link-btn" onClick={env.refresh}>
+          <button type="button" className="link-btn" aria-disabled={disabled || undefined} onClick={() => !disabled && env.refresh()}>
             Try again
           </button>
         </p>

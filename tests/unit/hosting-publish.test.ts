@@ -1324,8 +1324,13 @@ describe('a full site’s variables on its host (#2522)', () => {
       };
       expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toEqual({ ok: false, code: 'failed', message: 'The host did not set SEARCH_KEY. Try again.' });
     }
+    // Only a refused write's remedy: one that leaves it open whether the host took the value keeps the app's words.
     host.duringEnv = async (call) => {
-      if (!call.name) throw new HostingError('failed', `Listing refused for ${TOKEN}`, { remedy: true });
+      if (call.name) throw new HostingError('outcome-unknown', remedy, { remedy: true });
+    };
+    expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value })).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may or may not have the new value') });
+    host.duringEnv = async (call) => {
+      if (!call.name) throw new HostingError('failed', 'Deploy the Worker, then try again.', { remedy: true });
     };
     expect(await c.hostingEnv(binding.id)).toEqual({ ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' });
   });

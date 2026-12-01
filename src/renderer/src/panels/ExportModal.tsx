@@ -1582,8 +1582,8 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
-                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )
             },

@@ -24,13 +24,15 @@ import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { ExportNoteLine } from './ExportNoteLine';
 import { noteSiteOnline } from './FirstSteps';
-import { PublishEnvSection, changedText, type HostingEnvState } from './PublishEnv';
+import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
   connection: HostingConnection;
   /** The project's target, when it is a site at this host. */
   binding: HostingBinding | null;
+  /** The way the website goes out (#2525): a site chosen here is chosen for it, and a target chosen the other way isn't in use. */
+  mode: HostingPublishMode;
   /** Nothing may change while a publish or an export runs. */
   disabled: boolean;
   /** Read the connections and the target again, after connecting or disconnecting: done once they are shown. */
@@ -549,8 +551,9 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
   const staticBlocked = choice.staticRoutes.length > 0;
   const fullOff = fullSiteUnavailable(shown, shownConnection, connections ? '' : problem);
   // A target of the right kind is chosen with the host's own controls; a host without them yet here can't be (#2499–#2501).
-  // Those controls choose a static site's target so far (NetlifyPanel, CloudflarePanel), so a full site's isn't chosen there yet.
-  const pickable = !!binding && !!HOST_PANELS[binding.provider] && mode === 'static';
+  // A Netlify site or Vercel project takes either way, so its controls choose one for the way it goes out (#2526);
+  // Cloudflare's controls choose a Pages project, a static site's, so a full site's Worker isn't chosen there yet (#2530).
+  const pickable = !!binding && !!HOST_PANELS[binding.provider] && (mode === 'static' || HOSTING_PROVIDER_KINDS[binding.provider].includes('site'));
   const modeWord = (m: HostingPublishMode) => (m === 'full' ? 'full' : 'static');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
   const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
@@ -633,7 +636,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
             {/* A publish that didn't go live leaves the variables set from this dialog as they were set (#2526). */}
             {outcome.kind !== 'live' && env.changed.length > 0 && (
               <span className="export-note-line" data-testid="publish-env-kept">
-                {changedText(env.changed, env.host)}
+                {keptText(env.changed, env.host)}
               </span>
             )}
             {outcome.kind === 'failed' &&
@@ -683,6 +686,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
           {Panel && shownConnection ? (
             <Panel
               connection={shownConnection}
+              mode={mode}
               binding={binding?.provider === shown ? binding : null}
               disabled={locked || hosting.held}
               refresh={() => {

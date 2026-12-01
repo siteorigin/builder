@@ -8781,8 +8781,9 @@ export class Controller {
    * whether the host took the value.
    */
   private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = []): HostingFailure {
-    // An adapter's own remedy, which names no value: said as it is (#2526), less anything it was sent all the same.
-    if (e instanceof HostingError && e.remedy && e.code !== 'outcome-unknown' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
+    // An adapter's own remedy for a write the host refused, which names no value: said as it is (#2526), unless it holds
+    // what it was sent all the same. Every other failure keeps the app's own words below.
+    if (name && e instanceof HostingError && e.remedy && e.code === 'failed' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
     switch (code) {
       case 'auth-rejected':

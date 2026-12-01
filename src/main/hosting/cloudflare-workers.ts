@@ -742,7 +742,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the value landed.
     if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it set ${name}, so the Worker may or may not have the new value.`);
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
-      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`, { remedy: true });
+      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`, { remedy: setting });
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
     if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? 'set the Worker’s secrets' : 'read the Worker’s secrets'));
     if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
