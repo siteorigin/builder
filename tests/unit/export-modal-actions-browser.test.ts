@@ -70,13 +70,23 @@ const ENTRY = [
 
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/**
+ * Git, the destination beside the hosts on Publish to web, reads its connection and its author as the dialog opens: as
+ * the main process answers a project with neither, for a bridge's project calls to end with.
+ */
+const NO_GIT = `: key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })
+    : key === 'gitPublicationAuthor' ? async () => ({ ok: true, saved: null, suggested: {} })`;
+
+/** The preload bridge: every call answers nothing, but Git's, which answer no repository. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  const project = new Proxy({}, { get: (_, key) => typeof key === 'symbol' ? undefined
+    ${NO_GIT}
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
 /**
@@ -100,6 +110,7 @@ const REVIEW_BRIDGE = `
     : key === 'exportReviewSheet' ? (...a) => held('save', a)
     : key === 'stopReviewCapture' ? async (...a) => void window.__calls.push(['stop', ...a])
     : key === 'deleteReviewEdition' ? (...a) => held('delete', a).then((r) => { if (r.ok) window.__editions = window.__editions.filter((e) => e.editionId !== a[0]); return r; })
+    ${NO_GIT}
     : any('project.' + String(key)) });
   const listeners = new Map();
   const on = (channel, cb) => {
@@ -121,6 +132,7 @@ const EXPORT_BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportStatic' ? async () => (window.__exports++, { ok: false, message: 'The production build failed.', warnings: ['Error: boom'], details: 'Error: boom' })
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -146,6 +158,7 @@ const ENDPOINTS_BRIDGE = `
     key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
     : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is set to Static site, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) =>
     key === 'setSettings' ? async (patch) => (window.__settings.push(patch), { developerMode: !!patch.developerMode, ai: { models: {}, local: {} } })
@@ -168,6 +181,7 @@ const CANCEL_BRIDGE = `
     key === 'exportStatic' ? (...a) => new Promise((resolve) => { window.__calls.push(['export', ...a]); window.__settle = resolve; })
     : key === 'stopExport' ? async (...a) => void window.__calls.push(['stop', ...a])
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   const listeners = new Map();
   const on = (channel, cb) => {
@@ -196,6 +210,7 @@ const LATER_BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportStatic' ? async (...a) => (window.__calls.push(a), window.__answers.shift())
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -211,6 +226,7 @@ const NOTES_BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportSource' ? async (...a) => (window.__calls.push(a), window.__answers.shift() ?? { ok: false, message: '', warnings: [] })
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -239,6 +255,7 @@ const PARTLY_CHECKED_BRIDGE = `
         return { ok: true, check: done, passed: 271 };
       }
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -253,6 +270,7 @@ const SOURCE_BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportSource' ? async (...a) => (window.__sourceCalls.push(JSON.stringify(a)), { ok: false, message: '', warnings: [] })
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
@@ -449,6 +467,7 @@ const HOSTING_BRIDGE = `
         return d ? { ok: true, domain: structuredClone(d) } : { ok: false, code: 'not-found', message: 'Not there.' };
       }
     : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
     : any('project.' + String(key)) });
   window.__domains = [];
   window.__makeDomain = (name) => name.split('.').length === 2
