@@ -19,7 +19,7 @@ import { noteSiteOnline } from '../panels/FirstSteps';
  * asked whether to replace it (#2656); `checked`: what Check what's live found after an upload whose outcome was unknown.
  */
 export type PublishOutcome =
-  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string }
+  | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string }
   | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode }
   | { kind: 'cancelled'; message: string; mode?: HostingPublishMode }
   | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode }
@@ -114,6 +114,8 @@ export interface RunOptions {
   checked?(): number | undefined;
   /** The deployment live at the site that the author confirmed replacing (HostingPublishRequest.replaceLive, #2656). */
   replaceLive?: string;
+  /** Publish anyway (HostingPublishRequest.force, #2651): sent even when the host already serves the website as it builds. */
+  force?: boolean;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -172,7 +174,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (go !== true) return go;
         j.asked = true;
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}) });
       }
     );
     if (!started.ok) {
@@ -186,7 +188,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live is online, whether or not anything is still there to say so.
     if (r.ok || r.code === 'smoke-failed') noteSiteOnline(j.opening);
     const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id });
-    if (r.ok) say(receiptOutcome(r));
+    if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message });
     else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });

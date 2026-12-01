@@ -237,6 +237,21 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().getByRole('button', { name: 'Open details' }).count()).toBe(1);
   });
 
+  it('says the live site is already up to date when nothing was sent, with Open details leading to Publish anyway (#2651)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.evaluate('"force" in window.__publishes[0]')).toBe(false);
+    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
+    expect(await popover().getByRole('heading').innerText()).toBe('Already up to date');
+    expect(await popover().innerText()).toContain('The live site on Netlify is already up to date.');
+    expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Netlify serves.');
+    await popover().getByRole('button', { name: 'Open details' }).click();
+    expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+  });
+
   it('opens the dialog at what is in the way instead of publishing', async () => {
     await load();
     await page.evaluate("window.set({ runStatus: 'thinking' })");

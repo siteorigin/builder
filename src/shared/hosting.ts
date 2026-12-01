@@ -276,6 +276,12 @@ export interface HostingReceipt {
   publishedAt: string;
   /** The provider's own name for the deployment. */
   deployId: string;
+  /**
+   * The SHA-256 (hex) of everything the publish handed the host, every file's path and bytes (main/hosting/publish.ts,
+   * deployDigest): a later build with the same digest, while the host still serves this deployment, is not sent (#2651).
+   * Absent from one Check what's live recorded (#2656), which did not see what was handed over: never compared with.
+   */
+  digest?: string;
   /** The kind of target it went to, and how: always the binding's own. */
   kind: HostingTargetKind;
   mode: HostingPublishMode;
@@ -476,6 +482,11 @@ export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | 
 export type HostingPublishResult =
   | {
       ok: true;
+      /**
+       * Nothing was sent (#2651): the website built the same as the last publish to the target, which the host still
+       * serves. `receipt` is that publish's, as it was recorded.
+       */
+      upToDate?: true;
       receipt: HostingReceipt;
       /** False when the provider confirmed the deployment but the project could not record it. */
       receiptSaved: boolean;
@@ -524,6 +535,11 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /**
+   * Publish anyway (#2651): send the website even when it built the same as what the host serves, as after a change
+   * made at the host (Netlify's form detection turned on, a variable set there).
+   */
+  force?: boolean;
   /**
    * The project's revision its checks ran on (Publish changes, #2650): one changed since, before the build copies it,
    * is not published, so nothing goes out that those checks didn't see.

@@ -100,6 +100,35 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
   return files;
 }
 
+/**
+ * One digest of everything a publish hands the host (#2651): each file's path, bytes (its SHA-256) and whether it is a
+ * link or may be run, and for a full site the part each is in, the part's folder, the server's entry modules and the
+ * host it was built for; and `packaging`, what else shapes the upload (the app's version, whose adapters package it).
+ * Two builds with the same digest upload the same thing; any file added, removed, moved or changed, in pages or in
+ * code, gives another.
+ */
+export function deployDigest(build: { files: readonly DeployFile[] } | { artifact: ServerBuildArtifact }, packaging: string): string {
+  const h = createHash('sha256');
+  const line = (...parts: unknown[]) => h.update(`${JSON.stringify(parts)}\n`);
+  const list = (part: string, dir: string, files: readonly DeployFile[]) => {
+    line(part, dir, files.length);
+    for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) line(f.path, f.sha256, !!f.link, !!f.executable);
+  };
+  line('packaging', packaging);
+  if ('artifact' in build) {
+    const { artifact } = build;
+    line('full', artifact.provider, artifact.server.entries);
+    list('assets', artifact.assets.dir, artifact.assets.files);
+    list('server', artifact.server.dir, artifact.server.files);
+    list('links', artifact.server.dir, artifact.server.links ?? []);
+    list('config', artifact.config.dir, artifact.config.files);
+  } else list('static', '', build.files);
+  return h.digest('hex');
+}
+
+/** The longest a host is asked which deployment it serves before a publish sends the website rather than wait (#2651). */
+export const LIVE_LOOKUP_MS = 15_000;
+
 /** A path below a folder as a build names it: forward slashes, no empty, `.` or `..` part, nothing absolute. */
 const relOk = (v: unknown, allowEmpty = false): v is string =>
   typeof v === 'string' && v.length <= 1024 && (v === '' ? allowEmpty : !v.includes('\\') && !v.includes('\0') && v.split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
@@ -331,8 +360,21 @@ export interface DeployBuiltOptions {
   secrets: readonly string[];
   signal: AbortSignal;
   stage(stage: HostingStage, done?: number, total?: number): void;
-  /** Asked just before the upload starts: why it must not start after all (the project closed, its target changed). */
+  /**
+   * Asked just before the upload starts, or before a website the host already serves is said to be (`unchanged`): why
+   * it must not go on after all (the project closed, its target changed).
+   */
   beforeUpload?(): Promise<HostingFailure | null>;
+  /** What else shapes the upload than the website's files (the app's version): folded into its digest (deployDigest). */
+  packaging?: string;
+  /**
+   * Nothing is sent when the website built the same as the last publish to the target (`last`, asked once the website
+   * is listed: its digest and the deployment it made, or null when there is none to compare with) and the host still
+   * serves that deployment (#2651), unless `force`. `kind`: the target's.
+   */
+  unchanged?: { kind: HostingTargetKind; last(): Promise<{ digest: string; deployId: string } | null> };
+  /** Publish anyway (#2651): sent whatever the host serves, as a new deployment (DeployRequest.force). */
+  force?: boolean;
   /**
    * Asked once the files are listed and searched, before beforeUpload, for the token to upload with in place of
    * `token`: a sign-in that would expire during the upload, the polling and the cleanup is renewed first (#2629). A
@@ -343,12 +385,15 @@ export interface DeployBuiltOptions {
   beforeLive?(): Promise<void>;
 }
 
+/** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
+export type DeployBuiltResult = { ok: true; outcome: DeployOutcome; files: number; digest: string } | { ok: true; upToDate: true; files: number; digest: string } | (HostingFailure & { deployId?: string; mayBeLive?: true });
+
 /**
  * List, search and upload the website built in `opts.root`, and wait until the provider confirms the deployment.
  * Never throws: whatever stops it is a failure the author is told, with no secret in it. The `finalize` stage is the
  * caller's to say, as it records what the provider confirmed.
  */
-export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true; outcome: DeployOutcome; files: number } | (HostingFailure & { deployId?: string; mayBeLive?: true })> {
+export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuiltResult> {
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
@@ -385,10 +430,17 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
     for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
   }
-  // Asked after any renewal, so the project, its target and its owner are checked last, just before anything is sent.
+  const digest = deployDigest(artifact ? { artifact } : { files }, opts.packaging ?? '');
+  // Asked before anything is sent, with the token the upload would go with: on Netlify, before the deployment is made,
+  // which counts even with no file to upload.
+  const upToDate = opts.unchanged && !opts.force ? await stillLive(opts, opts.unchanged, digest, token) : false;
+  if (opts.signal.aborted) return cancelled;
+  // Asked after any renewal, and after every wait whether it is sent or not, so the project, its target and its owner
+  // are checked last, just before anything is sent: what is said of a target changed meanwhile is never said of it.
   const stop = await opts.beforeUpload?.();
   if (stop) return stop;
   if (opts.signal.aborted) return cancelled;
+  if (upToDate) return { ok: true, upToDate: true, files: files.length, digest };
   // A full site's count is the adapter's to say: what it uploads is not the build's files one for one (Netlify zips the
   // server code into functions).
   if (artifact) opts.stage('upload');
@@ -398,6 +450,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     accountId: opts.accountId,
     siteId: opts.siteId,
     signal: opts.signal,
+    ...(opts.force ? { force: true as const } : {}),
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
@@ -420,5 +473,30 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   const url = siteAddress(outcome?.url);
   if (!outcome || !url || !opaqueOk(outcome.deployId) || holdsSecretValue(`${url}\n${outcome.deployId}`, values))
     return { ok: false, code: 'failed', mayBeLive: true, message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
-  return { ok: true, outcome: { url, deployId: outcome.deployId }, files: files.length };
+  return { ok: true, outcome: { url, deployId: outcome.deployId }, files: files.length, digest };
+}
+
+/**
+ * Whether the last publish to the target built the website `digest` names and the host still serves the deployment it
+ * made, wholly (AdapterLiveDeployment.whole). Anything that leaves it unclear (no answer in time, a refusal) is no: the
+ * website is sent.
+ */
+async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<DeployBuiltOptions['unchanged']>, digest: string, token: string): Promise<boolean> {
+  const ask = opts.adapter.liveDeployment?.bind(opts.adapter);
+  if (!ask) return false;
+  const last = await unchanged.last().catch(() => null);
+  if (!last || last.digest !== digest || opts.signal.aborted) return false;
+  const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(LIVE_LOOKUP_MS)]);
+  // Settled by the signal whenever it ends, even during the adapter's own call: an answer that never comes is no answer.
+  let stop = () => undefined as void;
+  const stopped = new Promise<null>((resolve) => (stop = () => resolve(null)));
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const live = await Promise.race([Promise.resolve().then(() => ask(token, { accountId: opts.accountId, kind: unchanged.kind, siteId: opts.siteId }, signal)), stopped]);
+    return !signal.aborted && !!live && typeof live === 'object' && live.deployId === last.deployId && live.whole !== false;
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
 }

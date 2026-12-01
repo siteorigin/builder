@@ -1133,7 +1133,11 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
-  const publishNow = (replaceLive?: string) => {
+  /**
+   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), or with `force` Publish anyway,
+   * sent even when the host already serves the website as it builds (#2651).
+   */
+  const publishNow = (replaceLive?: string, force?: boolean) => {
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
@@ -1142,6 +1146,7 @@ export function ExportModal() {
     void hosting.publish({
       // The deployment live at the site that the author confirmed replacing (#2656).
       ...(replaceLive ? { replaceLive } : {}),
+      ...(force ? { force: true } : {}),
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
       // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.

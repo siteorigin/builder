@@ -210,10 +210,15 @@ describe('checking a full site at the host', () => {
   });
 
   it('is kept on a full site’s receipt only, as the app writes it', () => {
-    const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', forms: {} };
+    const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', digest: 'a'.repeat(64), kind: 'site', mode: 'full', forms: {} };
     const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 502' }] };
     expect(receiptOk({ ...receipt, smoke })).toBe(true);
     expect(receiptOk(receipt)).toBe(true);
+    // The digest of what it uploaded (#2651): a SHA-256 in lowercase hex, and nothing else; or none, as Check what's
+    // live records a publish (#2656).
+    for (const digest of ['', 'A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, 42, null]) expect(receiptOk({ ...receipt, digest })).toBe(false);
+    const { digest: _digest, ...undigested } = receipt;
+    expect(receiptOk(undigested)).toBe(true);
     expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
     expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);
@@ -228,7 +233,7 @@ describe('checking a full site at the host', () => {
     const at = site((path) => (path.startsWith('/venue/api/x') ? new Response('', { status: 500 }) : undefined));
     const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [{ ...HELLO, route: long }], signal: new AbortController().signal, fetch: at.fetch, ...fast });
     expect(smoke.checks.find((c) => c.kind === 'endpoint')).toEqual({ kind: 'endpoint', result: 'failed', answer: 'HTTP 500' });
-    expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', smoke, forms: {} })).toBe(true);
+    expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', digest: 'a'.repeat(64), kind: 'site', mode: 'full', smoke, forms: {} })).toBe(true);
     expect(smokeMessage(smoke)).toContain('the API endpoint answered HTTP 500');
   });
 });

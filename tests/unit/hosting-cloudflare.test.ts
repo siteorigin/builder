@@ -893,7 +893,8 @@ describe('a file changed after the website was checked', () => {
     expect(await deployBuilt({ root, adapter, token: TOKEN, accountId: ACCOUNT, siteId: 'bookshop', secrets: [], signal: new AbortController().signal, stage: () => undefined })).toEqual({
       ok: true,
       outcome: { deployId: '0b5c9e2a-1f3d-4e6a-8b7c-000000000001', url: 'https://bookshop-4xk.pages.dev/' },
-      files: 2
+      files: 2,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/)
     });
   });
 });

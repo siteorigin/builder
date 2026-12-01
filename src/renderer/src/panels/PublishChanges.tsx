@@ -118,7 +118,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
       data-testid="publish-popover"
-      data-outcome={outcome ? (outcome.kind === 'failed' ? outcome.code : live?.unverified ? 'smoke-failed' : outcome.kind) : undefined}
+      data-outcome={outcome ? (outcome.kind === 'failed' ? outcome.code : live?.unverified ? 'smoke-failed' : live?.upToDate ? 'up-to-date' : outcome.kind) : undefined}
       style={pos ?? { right: 8, top: 52, opacity: 0 }}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
@@ -134,7 +134,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' ? 'Not published yet' : 'Publish failed'}</h2>
+        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live?.upToDate ? 'Already up to date' : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' ? 'Not published yet' : 'Publish failed'}</h2>
         <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
           <X />
         </button>
@@ -159,7 +159,13 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
         )}
         {live && (
           <div role="status" className="publish-popover-outcome">
-            <LiveReceipt receipt={live.receipt} title={`Your website is live on ${live.host}.`} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
+            <LiveReceipt receipt={live.receipt} title={live.upToDate ? `The live site on ${live.host} is already up to date.` : `Your website is live on ${live.host}.`} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
+            {/* Nothing sent (#2651): Publish anyway is in the dialog, behind Open details. */}
+            {live.upToDate && (
+              <span className="export-note-line" data-testid="publish-up-to-date">
+                Nothing was sent: the website builds the same as what {live.host} serves.
+              </span>
+            )}
             {live.unverified && (
               <span className="export-note-line warn" data-testid="publish-unverified">
                 <TriangleAlert aria-hidden />
@@ -178,7 +184,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
                 Send a {live.form === 'signup' ? 'test signup' : 'test inquiry'} from {listedPages(live.formTests)} on the live site, and check that it reaches you.
               </span>
             )}
-            {(live.unverified || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0) && (
+            {(live.unverified || live.upToDate || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0) && (
               <button type="button" className="link-btn publish-popover-details" onClick={details}>
                 {live.notes.length > 0 ? `Open details (${live.notes.length} ${live.notes.length === 1 ? 'note' : 'notes'})` : 'Open details'}
               </button>

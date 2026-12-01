@@ -12,7 +12,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, type HostingLiveDeployment } from '@shared/hosting';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -48,11 +48,16 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     if (signal?.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
     const out = join(dir, 'build');
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
+    // Each page from its own source, and the site's code from the rest of src/: an edit changes the files it reaches.
+    const digest = (paths: string[]) => paths.reduce((h, f) => h.update(`${f}\0`).update(readFileSync(join(dir, 'src', f))), createHash('sha256')).digest('hex').slice(0, 16);
+    const sources = filesIn(join(dir, 'src'));
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
-      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p></main></body></html>`);
+      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p><!-- ${digest([`routes/${f}`])} --></main></body></html>`);
     }
+    mkdirSync(join(out, '_app'), { recursive: true });
+    writeFileSync(join(out, '_app/app.js'), `// ${digest(sources.filter((f) => !f.endsWith('+page.svelte')))}\n`);
     return { ok: true, logs: [], exited: true };
   }
 }));
@@ -66,7 +71,7 @@ const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
-const { deployBuilt, secretInFile } = await import('../../src/main/hosting/publish');
+const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
 const { fakeCloudflare } = await import('./fake-cloudflare');
@@ -142,10 +147,10 @@ async function open(dir: string, host = fakeHost(), builder = fixtureServerBuild
 }
 
 /** Publish to the target the project has now, as the editor confirms it (a made-up binding when it has none), the way it was chosen for. */
-async function publish(c: InstanceType<typeof Controller>, id: string, mode?: HostingPublishMode) {
+async function publish(c: InstanceType<typeof Controller>, id: string, mode?: HostingPublishMode, force?: boolean) {
   const now = await c.hostingBinding();
   const binding = now.ok ? now.binding : null;
-  return c.hostingPublish({ bindingId: binding?.id || `hb_${'0'.repeat(24)}`, mode: mode ?? binding?.mode ?? 'static', id });
+  return c.hostingPublish({ bindingId: binding?.id || `hb_${'0'.repeat(24)}`, mode: mode ?? binding?.mode ?? 'static', id, ...(force === undefined ? {} : { force }) });
 }
 
 /** A Netlify site at the fake host, chosen for a static site unless `mode` says a full one. */
@@ -693,7 +698,8 @@ describe('publishing straight to a host', () => {
       host.duringCheck = async () => {
         throw new TypeError('not what a host says');
       };
-      expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+      // (The same website again, so published anyway: else the host already serves it, #2651.)
+      expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
       expect(env.builds).toBe(2);
     });
 
@@ -867,14 +873,15 @@ describe('publishing straight to a host', () => {
       throw new HostingError('failed', 'The host did not answer.');
     };
     expect(await c.hostingProductionUrl()).toEqual({ ok: false, code: 'failed', message: 'The host did not answer.' });
-    const again = await publish(c, 'p2');
+    // (The same website each time, so published anyway: else the host already serves it, #2651.)
+    const again = await publish(c, 'p2', undefined, true);
     expect(again).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: expect.stringContaining('netlify.app') } });
 
     // One that cannot check a custom domain gives its own address, in place of the deployment's.
     answer = async () => {
       throw new UnconfirmedAddressError(new HostingError('failed', 'The domain could not be checked.'), 'https://bookshop-own.netlify.app/');
     };
-    expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { url: 'https://bookshop-own.netlify.app/' } });
+    expect(await publish(c, 'p3', undefined, true)).toMatchObject({ ok: true, receipt: { url: 'https://bookshop-own.netlify.app/' } });
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { url: 'https://bookshop-own.netlify.app/' } } });
 
     answer = async () => null;
@@ -906,6 +913,162 @@ describe('publishing straight to a host', () => {
     c.pageCheck = async (url) => (url.includes('/about/') ? { status: 'unchecked', detail: 'It did not start in time.' } : { status: 'working' });
     const r = await publish(c, 'p');
     expect(r).toMatchObject({ ok: true, browserCheck: { unchecked: [expect.objectContaining({ route: '/about/', detail: 'it did not start in time' })] } });
+  });
+});
+
+describe('publishing a website the host already serves (#2651)', () => {
+  /** The paths whose bytes differ between two deployments the host was handed, or are in one alone. */
+  const changedBetween = (a: { files: { path: string; sha256: string }[] }, b: { files: { path: string; sha256: string }[] }) => {
+    const was = new Map(a.files.map((f) => [f.path, f.sha256]));
+    const now = new Map(b.files.map((f) => [f.path, f.sha256]));
+    return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p)).sort();
+  };
+  const stagesOf = (progress: HostingProgress[], id: string) => progress.filter((p) => p.id === id).map((p) => p.stage).filter((st, i, all) => st !== all[i - 1]);
+  /** Runs `f` on the `n`th time from now the host is asked what a target serves, and nothing on the others. */
+  const onRead = (n: number, f: () => Promise<void>) => {
+    let read = 0;
+    return () => (++read === n ? f() : Promise.resolve());
+  };
+
+  it('sends nothing when the website builds the same as what the host serves, and says the live site is up to date', async () => {
+    const { c, host, progress } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.receipt.digest).toMatch(/^[0-9a-f]{64}$/);
+    const reads = host.liveReads.length;
+    const again = await publish(c, 'p2');
+    // The last publish's receipt, as it was recorded: nothing new went live.
+    expect(again).toEqual({ ok: true, upToDate: true, receipt: first.receipt, receiptSaved: true, firstPublish: false, form: first.form, formTests: [], warnings: first.warnings, notes: first.notes });
+    expect(host.deploys).toHaveLength(1);
+    // Asked before the build (#2656), whether it still serves the last publish, and just before anything would be sent.
+    expect(host.liveReads.length - reads).toBe(3);
+    // Built and checked as ever, then nothing uploaded, and nothing recorded.
+    expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify']);
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: first.receipt } });
+  });
+
+  it('sends a website with one file changed, and records the new deployment', async () => {
+    const { c, dir, host } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    const second = await publish(c, 'p2');
+    if (!second.ok) throw new Error(second.message);
+    expect(second.upToDate).toBeUndefined();
+    expect(host.deploys).toHaveLength(2);
+    expect(changedBetween(host.deploys[0], host.deploys[1])).toEqual(['opening-hours.txt']);
+    expect(second.receipt).toMatchObject({ deployId: 'dpl_2', digest: expect.not.stringMatching(first.receipt.digest!) });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: second.receipt } });
+  });
+
+  it('sends a change made only in the site’s code, which the project’s revision does not see', async () => {
+    const { c, dir, host } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    const revision = c.snapshot()!.revision;
+    mkdirSync(join(dir, 'src/lib/shop'), { recursive: true });
+    writeFileSync(join(dir, 'src/lib/shop/prices.js'), 'export const SALE = 0.2;\n');
+    expect(c.snapshot()!.revision).toBe(revision);
+    const second = await publish(c, 'p2');
+    if (!second.ok) throw new Error(second.message);
+    expect(second.upToDate).toBeUndefined();
+    expect(host.deploys).toHaveLength(2);
+    expect(changedBetween(host.deploys[0], host.deploys[1])).toEqual(['_app/app.js']);
+  });
+
+  it('publishes anyway when asked, as a new deployment, without asking the host what it serves', async () => {
+    const { c, host } = await bound();
+    // A first publish has nothing to compare with: the host is asked only what the live-site guard asks (#2656).
+    const before = host.liveReads.length;
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    const guarded = host.liveReads.length - before;
+    const reads = host.liveReads.length;
+    const anyway = await publish(c, 'p2', undefined, true);
+    if (!anyway.ok) throw new Error(anyway.message);
+    expect(anyway.upToDate).toBeUndefined();
+    expect(anyway.receipt.deployId).toBe('dpl_2');
+    expect(host.deploys.map((d) => !!d.force)).toEqual([false, true]);
+    expect(host.liveReads.length - reads).toBe(guarded);
+    // A force that is not a yes or no is refused, before anything is built.
+    const builds = env.builds;
+    for (const force of ['yes', 1, null]) expect(await c.hostingPublish({ bindingId: (await c.hostingBinding() as { binding: { id: string } }).binding.id, mode: 'static', force })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(env.builds).toBe(builds);
+    // Not forced: the host already serves it.
+    expect(await publish(c, 'p3', undefined, false)).toMatchObject({ ok: true, upToDate: true, receipt: { deployId: 'dpl_2' } });
+    expect(host.deploys).toHaveLength(2);
+  });
+
+  it('sends the website when the host serves another deployment, none, not wholly, or cannot say which', async () => {
+    const { c, host, binding } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    const key = host.targetKey(binding);
+    // Rolled back at the host, or published there from elsewhere: the deployment the receipt names is not live. The
+    // author is asked first (#2656), and once they agree to replace it, it is sent.
+    const elsewhere = host.deployElsewhere(binding.siteId);
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'live-changed' });
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'p2b', replaceLive: elsewhere })).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    expect(host.deploys).toHaveLength(2);
+    host.live.delete(key);
+    expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_3' } });
+    // Served, but not wholly as a publish leaves it (a Worker's traffic split, a paused project).
+    host.live.set(key, { ...host.live.get(key)!, whole: false } as HostingLiveDeployment);
+    expect(await publish(c, 'p4')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_4' } });
+    // The host could not say when asked whether it still serves the last publish: the guard's reads around it answer.
+    host.duringLive = onRead(2, async () => {
+      throw new HostingError('failed', 'The host is down.');
+    });
+    expect(await publish(c, 'p5')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_5' } });
+    expect(host.deploys).toHaveLength(5);
+  });
+
+  it('sends the website while a publish since was never heard to finish, and lists no version for a delivery it has no record of', async () => {
+    const { c, dir, host } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    // A publish whose outcome is unknown: the host may yet take it, whatever it serves now.
+    host.duringUpload = async () => {
+      c.hostingCancel('p2');
+      throw new Error('socket hang up');
+    };
+    expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.duringUpload = null;
+    // Looked at first (#2656): the host still serves the last publish, and the one that never finished may yet go live.
+    expect(await c.hostingCheckLive((await c.hostingBinding() as { binding: { id: string } }).binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
+    expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    expect(host.deploys).toHaveLength(2);
+    const versions = () => (c.snapshot()!.versions?.list ?? []).filter((v) => v.name.startsWith('Published to ')).length;
+    expect(versions()).toBe(2);
+
+    // The record of what was published lost: the same website is still not sent, and is no new delivery in Versions.
+    rmSync(join(dir, '.siteorigin', 'publish-history.json'));
+    expect(await publish(c, 'p4')).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(2);
+    expect(versions()).toBe(2);
+  });
+
+  it('is called off while the host is asked what it serves, sending nothing, and says nothing of a target changed meanwhile', async () => {
+    const { c, dir, host, binding } = await bound();
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    // Called off while the host is asked whether it still serves the last publish, and the host never answers: nothing
+    // sent, and the publish ends.
+    host.duringLive = onRead(2, () => {
+      c.hostingCancel('p2');
+      return new Promise<void>(() => undefined);
+    });
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(host.deploys).toHaveLength(1);
+
+    // The target changed by hand while the host is asked (the app refuses while a publish runs): the same site, but no
+    // longer the binding the publish was started for. Neither said to be up to date, nor sent.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    const replaced = { ...binding, id: `hb_${'1'.repeat(24)}`, receipt: first.receipt };
+    host.duringLive = onRead(2, () => writeDeployBinding(dir, owner, replaced));
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'p3' })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(host.deploys).toHaveLength(1);
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding: replaced });
   });
 });
 
@@ -1412,9 +1575,10 @@ describe('publishing a full site (#2522, #2524)', () => {
     });
 
     // The host answers the old address with the page, and the endpoint not at all: live, recorded, and not a success.
+    // (The same site again, so published anyway: else the host already serves it.)
     answers.set('/venue/old/', () => live.page());
     answers.set('/venue/api/hello', () => new Response('Not found', { status: 404 }));
-    const failed = await publish(c, 'p2');
+    const failed = await publish(c, 'p2', undefined, true);
     expect(failed).toMatchObject({
       ok: false,
       code: 'smoke-failed',
@@ -1457,6 +1621,22 @@ describe('publishing a full site (#2522, #2524)', () => {
     await closing;
     expect(asked[0]).toContain('https://visitors.example/');
     expect((await readDeployBinding(dir, owner, 'full'))?.receipt).toMatchObject({ url: 'https://visitors.example/', smoke: { status: 'interrupted' } });
+  });
+
+  it('sends nothing for a full site the host serves as built, once its check there passed, and sends it again after a check that failed', async () => {
+    const passing = await boundAt('netlify');
+    const first = await publish(passing.c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.receipt.smoke?.status).toBe('passed');
+    expect(await publish(passing.c, 'p2')).toEqual(expect.objectContaining({ ok: true, upToDate: true, receipt: first.receipt }));
+    // Built and checked again before it was compared, as every publish is.
+    expect(passing.host.servers).toHaveLength(1);
+
+    // A deployment never seen to answer as it should is no publish to stand on: the same site is sent again.
+    const failing = await boundAt('netlify', { live: fakeLiveSite(() => new Response('Down', { status: 503 })) });
+    expect(await publish(failing.c, 'p1')).toMatchObject({ ok: false, code: 'smoke-failed' });
+    expect(await publish(failing.c, 'p2')).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: 'dpl_2' } });
+    expect(failing.host.servers).toHaveLength(2);
   });
 
   it('settles with the check interrupted when the project closes while the live site is checked', async () => {
@@ -1573,7 +1753,7 @@ describe('publishing a full site (#2522, #2524)', () => {
   it('drops the other way’s receipt when both ways publish to the same site, which no longer serves it (#2530)', async () => {
     const node = await bound({ node: true, mode: 'static' });
     const owner = { projectId: node.c.snapshot()!.state.manifest.projectId, dir: node.dir };
-    const staticReceipt = { url: 'https://bookshop.netlify.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_static', kind: 'site' as const, mode: 'static' as const, forms: {} };
+    const staticReceipt = { url: 'https://bookshop.netlify.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_static', digest: 'a'.repeat(64), kind: 'site' as const, mode: 'static' as const, forms: {} };
     await writeDeployBinding(node.dir, owner, { ...node.binding, receipt: staticReceipt });
     const fullBound = await node.c.hostingSetBinding(netlifySite(node.binding.siteId, 'bookshop', 'full'));
     if (!fullBound.ok || !fullBound.binding) throw new Error('not bound');
@@ -2055,8 +2235,8 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(host.liveReads).toEqual(['team_books/site/site-1', 'team_books/site/site-1']);
     const r = await publish(c, 'p1');
     expect(r).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
-    // Publishing again goes over its own last publish without asking.
-    expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    // Publishing again goes over its own last publish without asking (published anyway: else it is up to date, #2651).
+    expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
   });
 
   it('asks before choosing a site that serves something this project did not put there, naming the site, its address and when', async () => {
@@ -2187,7 +2367,8 @@ describe('publishing over what a site serves (#2656)', () => {
     host.afterLive = async (deployId) => {
       throw Object.assign(new HostingError('outcome-unknown', 'The connection dropped.'), { deployId });
     };
-    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN });
+    // (The same website again, so published anyway: else the host already serves it, #2651.)
+    expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN });
     host.afterLive = null;
     expect(host.deploys).toHaveLength(2);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { deployId: 'dpl_1' } } });
@@ -2200,7 +2381,8 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { deployId: 'dpl_2', revision: expect.any(Number) } } });
     // Checked again: it is the last publish now.
     expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
-    // And the next publish goes over it without asking.
+    // And the next publish goes over it without asking: the same website, but recorded with no digest of what was
+    // sent, so it is sent again (#2651).
     expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_3' } });
     expect(host.deploys).toHaveLength(3);
   });
@@ -2212,7 +2394,7 @@ describe('publishing over what a site serves (#2656)', () => {
     host.duringUpload = async () => {
       throw new Error('socket hang up');
     };
-    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: false, code: 'outcome-unknown' });
     host.duringUpload = null;
     expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged', live: { deployId: 'dpl_1' }, message: expect.stringContaining('hasn’t gone live') });
     // The host named no deployment for it, and the site now serves one from somewhere else: said, never recorded.
@@ -2323,10 +2505,14 @@ describe('whether the live site is up to date (#2649)', () => {
     expect(await c.undo()).toMatchObject({ ok: true });
     expect(status(c)).toMatchObject({ state: 'live' });
 
-    // The same website again is a delivery of its own, and so is the next change.
-    expect((await publish(c, 'p2')).ok).toBe(true);
+    // The same website again is sent nowhere (#2651): the host already serves it, and it is still live. The next
+    // change is a delivery of its own, and so is the same website published anyway.
+    expect(await publish(c, 'p2')).toMatchObject({ ok: true, upToDate: true });
+    expect(status(c)).toMatchObject({ state: 'live', publishedAt: first.receipt.publishedAt });
+    expect(published(c)).toEqual([ROW]);
     await rename(c, 'Bookshop & Café');
     expect((await publish(c, 'p3')).ok).toBe(true);
+    expect((await publish(c, 'p3b', undefined, true)).ok).toBe(true);
     expect(published(c)).toEqual([ROW, ROW, ROW]);
 
     // Restoring what was live first and publishing it puts it back.
@@ -2365,17 +2551,17 @@ describe('whether the live site is up to date (#2649)', () => {
       c.hostingCancel('p3');
       throw new Error('socket hang up');
     };
-    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(await publish(c, 'p3', undefined, true)).toMatchObject({ ok: false, code: 'outcome-unknown' });
     expect(status(c)).toMatchObject({ state: 'changes' });
     expect(published(c)).toEqual([ROW]);
     // Refused by the host: nothing is listed, and what it holds is as it was. What is live is looked at first (#2656).
     host.duringUpload = async () => undefined;
     expect(await c.hostingCheckLive((await c.hostingBinding() as { binding: { id: string } }).binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
-    expect((await publish(c, 'p4')).ok).toBe(true);
+    expect((await publish(c, 'p4', undefined, true)).ok).toBe(true);
     host.duringUpload = async () => {
       throw new HostingError('failed', 'The host is full.');
     };
-    expect(await publish(c, 'p5')).toMatchObject({ ok: false, code: 'failed' });
+    expect(await publish(c, 'p5', undefined, true)).toMatchObject({ ok: false, code: 'failed' });
     expect(status(c)).toMatchObject({ state: 'live' });
     expect(published(c)).toEqual([ROW, ROW]);
   });
@@ -2391,7 +2577,7 @@ describe('whether the live site is up to date (#2649)', () => {
       sending();
       await new Promise((_resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('socket hang up')), { once: true }));
     };
-    const run = publish(c, 'p2');
+    const run = publish(c, 'p2', undefined, true);
     await reached;
     await c.close();
     await run;
@@ -2405,7 +2591,7 @@ describe('whether the live site is up to date (#2649)', () => {
     expect((await publish(c, 'p1')).ok).toBe(true);
     const adapter = host.adapter;
     c.hostingProviders = { netlify: { ...adapter, deployFiles: async (token, request) => ({ ...(await adapter.deployFiles(token, request)), url: '' }) } };
-    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'failed' });
+    expect(await publish(c, 'p2', undefined, true)).toMatchObject({ ok: false, code: 'failed' });
     expect(status(c)).toMatchObject({ state: 'changes' });
     expect(published(c)).toEqual([ROW]);
   });
@@ -2475,5 +2661,57 @@ describe('whether the live site is up to date (#2649)', () => {
     rmSync(join(dir, 'static', 'notes.txt'));
     c.windowFocused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+  });
+});
+
+describe('the digest of what a publish hands the host (#2651)', () => {
+  type File = import('../../src/main/hosting/provider').DeployFile;
+  const file = (path: string, text: string, extra: Partial<File> = {}): File => ({
+    path,
+    size: text.length,
+    sha1: createHash('sha1').update(text).digest('hex'),
+    sha256: createHash('sha256').update(text).digest('hex'),
+    read: async () => Buffer.from(text),
+    ...extra
+  });
+  const artifact = (over: { entries?: string[]; server?: File[]; links?: File[]; config?: File[]; assets?: File[]; provider?: 'netlify' | 'vercel' } = {}) => ({
+    provider: over.provider ?? ('netlify' as const),
+    assets: { dir: 'build', files: over.assets ?? [file('index.html', '<p>Home</p>')] },
+    server: { dir: '.netlify/v1', entries: over.entries ?? ['functions/render.mjs'], files: over.server ?? [file('functions/render.mjs', 'export {}'), file('server/index.js', 'run()')], links: over.links ?? [] },
+    config: { dir: '.netlify/v1', files: over.config ?? [file('config.json', '{}')] }
+  });
+
+  it('is the same for the same files in any order, and changes with any byte, path, flag, part, entry, host or packaging', () => {
+    const files = [file('index.html', '<p>Home</p>'), file('about/index.html', '<p>About</p>')];
+    const base = deployDigest({ files }, '1.0.0');
+    expect(base).toMatch(/^[0-9a-f]{64}$/);
+    expect(deployDigest({ files: [...files].reverse() }, '1.0.0')).toBe(base);
+    const statics = [
+      deployDigest({ files: [file('index.html', '<p>Home!</p>'), files[1]] }, '1.0.0'),
+      deployDigest({ files: [file('home.html', '<p>Home</p>'), files[1]] }, '1.0.0'),
+      deployDigest({ files: [files[0]] }, '1.0.0'),
+      deployDigest({ files: [file('index.html', '<p>Home</p>', { executable: true }), files[1]] }, '1.0.0'),
+      deployDigest({ files }, '1.0.1')
+    ];
+    const full = deployDigest({ artifact: artifact() }, '1.0.0');
+    const fulls = [
+      deployDigest({ artifact: artifact({ entries: ['server/index.js'] }) }, '1.0.0'),
+      deployDigest({ artifact: artifact({ provider: 'vercel' }) }, '1.0.0'),
+      // The same file in another part of the build.
+      deployDigest({ artifact: artifact({ config: [file('config.json', '{}'), file('index.html', '<p>Home</p>')], assets: [] }) }, '1.0.0'),
+      deployDigest({ artifact: artifact({ links: [file('functions/alias', 'render', { link: true })] }) }, '1.0.0'),
+      deployDigest({ artifact: artifact({ server: [file('functions/render.mjs', 'export {}'), file('server/index.js', 'run(1)')] }) }, '1.0.0')
+    ];
+    // Each changed alone, the lists the same lengths: the bytes at the same size, a flag, a part's folder, two parts' files swapped.
+    fulls.push(
+      deployDigest({ artifact: artifact({ server: [file('functions/render.mjs', 'export {}'), file('server/index.js', 'run[]')] }) }, '1.0.0'),
+      deployDigest({ artifact: artifact({ server: [file('functions/render.mjs', 'export {}', { link: true }), file('server/index.js', 'run()')] }) }, '1.0.0'),
+      deployDigest({ artifact: { ...artifact(), config: { dir: '.netlify/v2', files: [file('config.json', '{}')] } } }, '1.0.0'),
+      deployDigest({ artifact: artifact({ assets: [file('config.json', '{}')], config: [file('index.html', '<p>Home</p>')] }) }, '1.0.0')
+    );
+    statics.push(deployDigest({ files: [file('index.html', '<p>Hame</p>'), files[1]] }, '1.0.0'));
+    expect(new Set([base, ...statics, full, ...fulls]).size).toBe(2 + statics.length + fulls.length);
+    // A full site's lists in another order are the same build.
+    expect(deployDigest({ artifact: artifact({ server: [file('server/index.js', 'run()'), file('functions/render.mjs', 'export {}')] }) }, '1.0.0')).toBe(full);
   });
 });

@@ -69,7 +69,7 @@ const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: st
 export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns } = {}) {
   const provider = opts.provider ?? 'netlify';
   const sites: HostingSite[] = [];
-  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[] }> = [];
+  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true }> = [];
   const servers: FakeServerDeploy[] = [];
   /** Each target's variables, by `accountId/kind/siteId`: what the host keeps, values and all. */
   const variables = new Map<string, Map<string, string>>();
@@ -197,7 +197,7 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
         await request.beforeLive?.();
-        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files });
+        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}) });
         const deployId = `dpl_${deploys.length + servers.length}`;
         goLive(request, site, deployId);
         await hooks.afterLive?.(deployId);

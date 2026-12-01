@@ -551,7 +551,7 @@ interface PendingPostImport {
 type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; sent: PublishCapture; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
 
 /** What a publish to Netlify says when a page it sent has a form for Netlify Forms (#2500). */
-const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (publish again if it was off), and once the website is live, send a message from it to check that it arrives.';
+const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (if it was off, publish again, with Publish anyway when the live site is already up to date), and once the website is live, send a message from it to check that it arrives.';
 
 /** A website published straight to a host (#2492, #2522): the way it is published, and where the built website goes. */
 interface DeployRun {
@@ -9157,6 +9157,8 @@ export class Controller {
     const checked = r.checked as number | undefined;
     if (r.replaceLive !== undefined && !opaqueOk(r.replaceLive)) return fail('invalid', 'That is not a deployment at the host.');
     const published = r.published as string[] | undefined;
+    if (r.force !== undefined && typeof r.force !== 'boolean') return fail('invalid', 'That is not a way to publish.');
+    const force = r.force === true;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
     if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
@@ -9263,6 +9265,9 @@ export class Controller {
           return { ok: false, message: '', warnings: [] };
         }
         secretValues.push(...fresh.values.filter((v) => !secretValues.includes(v)));
+        // The last publish to the target, which the website is compared with (#2651): one whose full site was not seen
+        // to answer as it should at the host is no publish to stand on, nor one kept for another target meanwhile.
+        const compared: { receipt: HostingReceipt | null; recorded: boolean } = { receipt: null, recorded: false };
         const d = await deployBuilt({
           root: out,
           adapter: access.adapter,
@@ -9273,6 +9278,28 @@ export class Controller {
           secrets: secretValues,
           signal,
           stage: say,
+          // A Worker's settings are read against the day (UTC) it is deployed on (cloudflare-workers.ts, settingsOf): the
+          // same build on a later day may run with others, so it is compared only within the day.
+          packaging: bound.kind === 'worker' ? `${app.getVersion()}\0${new Date().toISOString().slice(0, 10)}` : app.getVersion(),
+          force,
+          unchanged: {
+            kind: bound.kind,
+            last: async () => {
+              const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
+              const receipt = now && sameTarget(now) ? now.receipt : null;
+              // Nor while a publish of its own whose outcome was unknown may yet go live there (#2656): the website is sent.
+              // One with no digest (recorded by Check what's live) says nothing of what it was built from.
+              const last = receipt?.digest && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
+              if (!last) return null;
+              compared.receipt = last.receipt;
+              // A publish since that was never heard to finish may still go live in its place: the website is sent.
+              await this.publishingWrites;
+              const record = (await readPublishRecords(s.local(PUBLISH_HISTORY_FILE)).catch(() => null))?.records.host;
+              if (record?.unconfirmed && record.bindingId === bound.id) return (compared.receipt = null);
+              compared.recorded = record?.bindingId === bound.id && record.delivery === last.receipt.deployId;
+              return { digest: last.digest, deployId: last.receipt.deployId };
+            }
+          },
           // Still this app's open project, still bound to the same site, just before anything is sent.
           beforeUpload: async () => {
             const gone = () => this.session !== s || this.closing;
@@ -9319,6 +9346,22 @@ export class Controller {
           }
           return { ok: false, message: '', warnings: [] };
         }
+        const shownCheck = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
+        // Built the same as what the host serves: nothing was sent, and the last publish's receipt still says what is live.
+        // (Only ever found against the receipt compared with, which is kept in `compared`.)
+        if ('upToDate' in d) {
+          const kept = compared.receipt!;
+          // Settled: nothing is left to call off.
+          run.finalizing = true;
+          // Nothing was sent, so the target holds what it did; and that is what this build is, as the record of that
+          // delivery now says. One with no record of it lists no version of its own: it delivered nothing.
+          await (notSent as (() => Promise<void>) | null)?.();
+          if (compared.recorded) await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: kept.url, delivery: kept.deployId, publishedAt: kept.publishedAt }, sent, warn);
+          await this.refreshPublishing(s);
+          const shown = clean(notes);
+          outcome.result = { ok: true, upToDate: true, receipt: kept, receiptSaved: true, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
+          return { ok: true, message: '', warnings: [] };
+        }
         this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
@@ -9327,7 +9370,7 @@ export class Controller {
         const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
         const forms = websiteForms(live).map((form) => ({ form: { ...form, key: digest(form.key) }, print: digest(formPrint(form)) }));
         const formTests = formTestPages(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
-        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode, forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, digest: d.digest, kind: bound.kind, mode: bound.mode, forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
@@ -9371,11 +9414,10 @@ export class Controller {
         if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
-        const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
         outcome.result =
           smoke && smoke.status !== 'passed'
             ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
-            : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
+            : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');

@@ -23,9 +23,9 @@
  * The token and the project's upload token go only in the Authorization header. What Cloudflare says of a failure is
  * shown to the author only with both taken out, and no request or reply is logged.
  */
-import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingLiveDeployment, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -521,7 +521,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
    * The deployment a Pages project serves (#2656): its canonical deployment, which a rollback in Cloudflare's dashboard
    * moves to the earlier one; a Worker's is its own (cloudflare-workers.ts).
    */
-  async function liveDeployment(token: string, target: { accountId: string; kind: HostingTargetKind; siteId: string }, signal?: AbortSignal): Promise<HostingLiveDeployment | null> {
+  async function liveDeployment(token: string, target: { accountId: string; kind: HostingTargetKind; siteId: string }, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
     if (target.kind === 'worker') return workers.liveDeployment(token, target.accountId, target.siteId, signal);
     if (target.kind !== 'pages') throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
     const notFound = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another.';

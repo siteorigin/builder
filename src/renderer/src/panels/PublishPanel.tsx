@@ -172,9 +172,10 @@ export interface HostingState {
   keep(): void;
   /**
    * `ready` is asked once the edits are saved, just before the main process is; false stops it there. `replaceLive`:
-   * the deployment live at the site that the author confirmed replacing (#2656).
+   * the deployment live at the site that the author confirmed replacing (#2656). `force`: Publish anyway, sent even when
+   * the host already serves the website as it builds (#2651).
    */
-  publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string }): Promise<void>;
+  publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string; force?: boolean }): Promise<void>;
   cancel(): void;
   refresh(): Promise<void>;
   setTarget(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
@@ -395,11 +396,11 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const publishable = !choosing && targetPublishable(binding, bound, mode, refused);
 
   const publish = useCallback(
-    async ({ published, ready, replaceLive }: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string }) => {
+    async ({ published, ready, replaceLive, force }: { published: () => string[] | undefined; ready: () => Promise<boolean>; replaceLive?: string; force?: boolean }) => {
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready, published, ...(replaceLive ? { replaceLive } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: HOSTING_PROVIDER_LABELS[binding.provider], target: async () => binding, ready, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), alive: () => mounted.current && live.current === at });
     },
     [binding, mode, publishable, busy]
   );
@@ -576,7 +577,7 @@ export interface PublishModeChoice {
  * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
  * naming those notes for the Publish button; `locked` while any job runs.
  */
-export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (replaceLive?: string) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (replaceLive?: string, force?: boolean) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
@@ -639,6 +640,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               : binding.receipt
                 ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.`
                 : 'Not published from this project yet.';
+  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked);
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
@@ -707,7 +709,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
           role={outcome.kind === 'failed' || outcome.kind === 'replace' || (outcome.kind === 'live' && outcome.unverified) || (outcome.kind === 'checked' && outcome.status === 'other') ? 'alert' : 'status'}
           data-report={outcome.report}
           data-testid="publish-outcome"
-          data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind === 'checked' ? `checked-${outcome.status}` : outcome.kind}
+          data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind === 'live' && outcome.upToDate ? 'up-to-date' : outcome.kind === 'checked' ? `checked-${outcome.status}` : outcome.kind}
         >
           {outcome.kind === 'live' ? (
             outcome.unverified ? (
@@ -727,7 +729,26 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
             <CircleAlert />
           )}
           <div className="export-note-body">
-            {outcome.kind === 'live' ? (
+            {outcome.kind === 'live' && outcome.upToDate ? (
+              <>
+                <LiveReceipt receipt={outcome.receipt} title={`The live site on ${outcome.host} is already up to date.`} line={`${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                <span className="export-note-line publish-up-to-date" data-testid="publish-up-to-date">
+                  <span>
+                    Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
+                  </span>
+                  {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
+                  <button type="button" className="btn btn-sm" aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish(undefined, true)} data-testid="publish-anyway">
+                    Publish anyway
+                  </button>
+                </span>
+                {outcome.laterEdits && (
+                  <span className="export-note-line warn" data-testid="publish-later-edits">
+                    <TriangleAlert aria-hidden />
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again to put them online.
+                  </span>
+                )}
+              </>
+            ) : outcome.kind === 'live' ? (
               <>
                 <LiveReceipt receipt={outcome.receipt} title={`Your website is live on ${outcome.host}.`} line={`${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
                 {outcome.unverified && (
@@ -817,7 +838,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               </strong>
               <span id={`${targetId}-state`}>{targetState}</span>
             </span>
-            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...describedBy].join(' ')} onClick={() => onPublish()}>
+            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={publishOff || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...describedBy].join(' ')} onClick={() => onPublish()}>
               {hosting.busy ? 'Publishing…' : 'Publish'}
             </button>
           </div>
