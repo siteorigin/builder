@@ -189,18 +189,13 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
  * (removed, or of another kind) stays shown until another is chosen.
  */
 function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRef; node: GraphNode; prop: string; to: PropSchema | undefined; rows: ListFieldSchema; binding: EntryBinding }) {
-  // A choice made while those before it are still being saved builds on the last of them, not on the map shown a
-  // moment ago. The maps sent are kept until the last arrives; an earlier one arriving keeps them, and a map none of
-  // them is (an undo, another window) drops them.
-  const pending = useRef<Record<string, string> | null>(null);
-  const sent = useRef<string[]>([]);
+  // A choice made while the one before is still being saved builds on that one, not on the map shown a moment ago:
+  // only the last map sent is kept, until the project holds it or refuses it.
+  const pending = useRef<{ seq: number; key: string; map: Record<string, string> } | null>(null);
+  const seq = useRef(0);
   const saved = JSON.stringify(binding.fields ?? null);
   useEffect(() => {
-    const at = sent.current.indexOf(saved);
-    if (at === sent.current.length - 1 || at < 0) {
-      pending.current = null;
-      sent.current = [];
-    } else sent.current = sent.current.slice(at + 1);
+    if (pending.current?.key === saved) pending.current = null;
   }, [saved]);
   if (!to || to.type !== 'list' || !to.fields || typeof to.fields !== 'object') return null;
   const list = to;
@@ -210,18 +205,15 @@ function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRe
   const problem = listBindingProblem(rows, to, storedListMap(rows, to, binding));
   const pick = (item: string, cell: string) => {
     // Pairs that no longer work go with the choice, so either of two broken ones can be mended first.
-    const next = nextListMap(rows, list, pending.current ?? map, item, cell);
-    pending.current = next;
-    const key = JSON.stringify(next);
-    sent.current = [...sent.current, key];
+    const next = nextListMap(rows, list, pending.current?.map ?? map, item, cell);
+    const sent = { seq: ++seq.current, key: JSON.stringify(next), map: next };
+    pending.current = sent;
     const label = (Object.hasOwn(items, item) ? items[item].label : item).toLowerCase();
     const words = cell ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}` : `Show the default ${label}`;
     void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words).then((r) => {
-      // Refused: what was sent after it built on it, so none of them stands.
-      if (!r && sent.current.includes(key)) {
-        pending.current = null;
-        sent.current = [];
-      }
+      // The last choice refused: the next builds on what the project holds. An earlier one refused changes nothing,
+      // as the choices after it were sent whole.
+      if (!r && pending.current?.seq === sent.seq) pending.current = null;
     });
   };
   return (
