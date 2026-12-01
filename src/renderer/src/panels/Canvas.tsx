@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
+import { VIEWPORT_PRESETS } from '@shared/styles';
 import { applyOps, commitOps } from '../store';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, reportRefused, setCanvasCommit } from '../lib/pending';
@@ -162,6 +163,8 @@ export function Canvas() {
   const frameScheme = useStore((s) => (s.previewScheme !== 'system' && hasDarkPalette(s.snapshot?.state.tokens) ? s.previewScheme : undefined));
   const zoomSetting = useStore((s) => s.zoom);
   const mode = useStore((s) => s.mode);
+  // An entry previewed in the site (#578): leaving the preview goes back to its writer, with the Posts panel.
+  const entryPreview = useStore((s) => activeWorkspace(s) === 'preview');
   const selection = useStore((s) => s.selection);
   const hover = useOverlay((s) => s.hover);
   const rects = useOverlay((s) => s.rects);
@@ -688,16 +691,16 @@ export function Canvas() {
     if (Math.abs(x - nudge.x) > 0.01 || Math.abs(y - nudge.y) > 0.01) setNudge({ x, y });
   });
 
-  /** The width label's three forms, measured off screen: the width; the width and zoom; and the width with its screen
-   *  size and zoom. */
+  /** The width label's forms, measured off screen: the width; the width with its screen size and zoom (while the frame
+   *  is resized); what the toolbar does not say (a custom width's screen size, Fit's scale); and Fit's scale alone. */
   const labelMeasure = useRef<HTMLSpanElement>(null);
-  const [labelW, setLabelW] = useState({ short: 60, mid: 100, full: 200 });
+  const [labelW, setLabelW] = useState({ short: 60, full: 200, note: 120, scale: 60 });
   /** What the strip shows on its left (a page opening, a section moving), and how wide it is. */
   const stripLeft = useRef<HTMLDivElement>(null);
   const [stripLeftW, setStripLeftW] = useState(0);
   useLayoutEffect(() => {
-    const [short, mid, full] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
-    if (short && mid && full && (short !== labelW.short || mid !== labelW.mid || full !== labelW.full)) setLabelW({ short, mid, full });
+    const [short, full, note, scale] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
+    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note || scale !== labelW.scale)) setLabelW({ short, full, note: note ?? 0, scale: scale ?? 0 });
     const left = stripLeft.current?.offsetWidth ?? 0;
     if (left !== stripLeftW) setStripLeftW(left);
   });
@@ -3654,15 +3657,37 @@ export function Canvas() {
   );
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
-  // The width label shares the strip with a parked chip: in full, then the width and zoom, then just the width,
-  // then not at all, whichever fits beside the chip. While the frame is being resized it always shows in full.
-  // The same goes for what the strip says on its left (a page opening, a section moving), which never takes more
-  // room than leaves the width itself.
+  // The toolbar already gives the width, the preset and the zoom (#2887): the label adds only what it does not, the
+  // screen size a width between the presets is laid out for and the scale Fit made, beside a parked chip if that fits,
+  // else Fit's scale alone. While the frame is being resized it always shows the live width in full. What the strip
+  // says on its left (a page opening, a section moving) never takes the room the label needs.
   const chipView = scrollView;
   const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
   const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
-  const labelMode = resizing || leftEnd + labelW.full <= frameW ? 'full' : scalePct !== 100 && leftEnd + labelW.mid <= frameW ? 'mid' : leftEnd + labelW.short <= frameW ? 'short' : 'gone';
-  const stripRoom = Math.max(80, frameW - labelW.short - 12);
+  const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
+  const fit = zoomSetting === 'fit';
+  const labelMode = resizing ? 'full' : (customWidth || fit) && leftEnd + labelW.note <= frameW ? 'note' : fit && leftEnd + labelW.scale <= frameW ? 'scale' : 'gone';
+  const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : fit ? labelW.scale : customWidth ? labelW.note : 0) - 12);
+  const scaleLabel = <>{scalePct}% to fit</>;
+  const fullLabel = (
+    <>
+      <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
+      {device}
+      {scalePct !== 100 && (
+        <>
+          <span className="sep">·</span>
+          {scalePct}% zoom
+        </>
+      )}
+    </>
+  );
+  const noteLabel = (
+    <>
+      {customWidth && device}
+      {customWidth && fit && <span className="sep">·</span>}
+      {fit && scaleLabel}
+    </>
+  );
   // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
   // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
   const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
@@ -3792,8 +3817,8 @@ export function Canvas() {
             </output>
               </>
             )}
-            <button ref={exitRef} onClick={() => setMode('edit')}>
-              <Pencil size={13} /> Back to editing
+            <button ref={exitRef} onClick={() => (entryPreview ? setState({ postView: 'write', leftTab: 'posts' }) : setMode('edit'))}>
+              <Pencil size={13} /> {entryPreview ? 'Back to writing' : 'Back to editing'}
             </button>
           </div>
         )}
@@ -3969,44 +3994,17 @@ export function Canvas() {
             )}
             {noEntries && state && templateMode && <TemplateNoEntries state={state} mode={templateMode} readOnly={!!snapshot?.readOnly} />}
             <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`} title={scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
-              <b>{viewport}</b>&nbsp;px
-              {labelMode === 'mid' && (
-                <>
-                  <span className="sep">·</span>
-                  {scalePct}%
-                </>
-              )}
-              {labelMode === 'full' && (
-                <>
-                  <span className="sep">·</span>
-                  {device}
-                  {scalePct !== 100 && (
-                    <>
-                      <span className="sep">·</span>
-                      {scalePct}% zoom
-                    </>
-                  )}
-                </>
-              )}
+              {labelMode === 'full' && fullLabel}
+              {labelMode === 'note' && noteLabel}
+              {labelMode === 'scale' && scaleLabel}
             </div>
             <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
               <span>
                 <b>{viewport}</b>&nbsp;px
               </span>
-              <span>
-                <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
-                {scalePct}%
-              </span>
-              <span>
-                <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
-                {device}
-                {scalePct !== 100 && (
-                  <>
-                    <span className="sep">·</span>
-                    {scalePct}% zoom
-                  </>
-                )}
-              </span>
+              <span>{fullLabel}</span>
+              <span>{noteLabel}</span>
+              <span>{scaleLabel}</span>
             </span>
             {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
             {stripStart && (
