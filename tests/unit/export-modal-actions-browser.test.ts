@@ -51,7 +51,7 @@ const ENTRY = [
   // Whether Get started has ticked its last step, for a test that gives the project a list.
   'window.__online = () => !!useStore.getState().firstSteps?.online;',
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView }), (window.__content = [s.leftTab, s.contentCollection])));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__site = [s.workspace, s.siteSettingsGroup]), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView }), (window.__content = [s.leftTab, s.contentCollection])));',
   // How each source's last syncs went (#2812), as the main process reports them after a sync.
   'window.__setSyncStatus = (sourceSyncStatus) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, sourceSyncStatus } })));',
   // What the main process reports later (the preview's state), for a test to send.
@@ -1374,7 +1374,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.locator(`#${described!.split(' ')[1]}`).textContent()).toContain('Netlify forms');
   });
 
-  it('leads a build stopped by Head code to Head code and Public URL, ahead of any page (#1867)', async () => {
+  it('leads a build stopped by Head code to Head code and Public URL, ahead of any page (#1867, #2896)', async () => {
     await open(1480, 920, { quiet: true, bridge: MOUNT_BRIDGE });
     await page.evaluate(`window.__setRuntime({ state: 'starting' })`);
     await page.locator('.export-card:not(.secondary)').click();
@@ -1390,7 +1390,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.locator('.build-details').innerText()).not.toMatch(/Open the .* page/);
     await fixes.first().click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
-    expect(await page.evaluate('window.__rightTab')).toBe('styles');
+    // Head code is in Site settings, with Integrations and code.
+    expect(await page.evaluate('window.__site')).toEqual(['site', 'code']);
   });
 
   it('warns before a static website export of endpoints that need a server, and leads to Deployment by turning Developer mode on (#2141)', async () => {
@@ -1412,7 +1413,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await failed.first().click();
     await expect.poll(() => page.evaluate('window.__settings')).toEqual([{ developerMode: true }]);
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
-    expect(await page.evaluate('window.__rightTab')).toBe('styles');
+    // Deployment is in Site settings, with API endpoints.
+    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
     expect(errors).toEqual([]);
   });
 
@@ -1439,7 +1441,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await note.getByRole('button', { name: 'Turn on Developer mode and open API endpoints' }).click();
     await expect.poll(() => page.evaluate('window.__settings')).toEqual([{ developerMode: true }]);
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
-    expect(await page.evaluate('window.__rightTab')).toBe('styles');
+    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
   });
 
   it('says in the receipt that edits saved during the build are missing, and exports the updated website from it (#1892)', async () => {
@@ -3190,6 +3192,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Export files still builds it as a Node.js server to run by hand.
     await tab('Export files').click();
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
+  });
+
+  it('names Site type as Deployment names it, and leads to Deployment in Site settings (#2896)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    expect(await page.getByTestId('publish-mode').innerText()).toContain('Site type');
+    const go = page.getByTestId('publish-open-deployment');
+    expect(await go.innerText()).toBe('Open Deployment settings');
+    await go.click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
+    // Outside Developer mode a static site has no Deployment section to lead to.
+    await page.context().close();
+    await open({ developer: false });
+    await page.getByTestId('publish-mode-shown').waitFor({ state: 'detached' }).catch(() => undefined);
+    expect(await page.getByTestId('publish-open-deployment').count()).toBe(0);
   });
 
   describe('a full site’s variables on its host (#2526)', () => {

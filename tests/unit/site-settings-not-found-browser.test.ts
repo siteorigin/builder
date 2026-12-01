@@ -1,5 +1,5 @@
 /**
- * Site styles' Not-found page in a real browser (#2174): where Add link starts a new link, and the "How the page reads"
+ * Site settings' Not-found page in a real browser (#2174, #2896): where Add link starts a new link, and the "How the page reads"
  * card showing the search box and recovery links the built /404.html shows.
  */
 import { existsSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 // The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
-import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
+import '../../src/renderer/src/panels/SiteSettingsSections.tsx?raw';
 import '../../src/renderer/src/panels/NotFoundRecovery.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -24,7 +24,7 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { SiteStyles } from ${src('renderer/src/panels/SiteStyles')};`,
+  `import { SiteSettingsSections } from ${src('renderer/src/panels/SiteSettingsSections')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
@@ -32,7 +32,7 @@ const ENTRY = [
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // A change to the site alone, the pages kept as they are, as the project's own updates arrive.
   "window.site = (patch) => { const { state } = useStore.getState().snapshot; window.show({ ...state, site: { ...state.site, ...patch } }); };",
-  "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
+  "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body ss', style: { height: '860px', overflow: 'auto' } }, h(SiteSettingsSections, { group: 'text', say: () => {} })))); };"
 ].join('\n');
 
 /** The preload bridge: edits are recorded and accepted, and every other call answers nothing. */
@@ -61,7 +61,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
-  if (!chunk || chunk.type !== 'chunk') throw new Error('Site styles did not bundle');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Site settings did not bundle');
   const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
   return { script: chunk.code, styles };
 }
@@ -80,7 +80,7 @@ function withTranslatedHome(language = 'ar'): ProjectState {
 
 const link = (target: string, label: string): NotFoundLink => ({ label, link: { type: 'page', target } });
 
-describe.skipIf(!browserInstalled)('Site styles’ Not-found page (#2174)', { timeout: 60_000 }, () => {
+describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   let context: BrowserContext;

@@ -3044,9 +3044,9 @@ export const INTERACTIONS: Interaction[] = [
     id: 'settings.redirects',
     area: 'settings',
     intent: 'Send visitors from old addresses to the pages that replaced them',
-    start: 'Business site, Site styles › Redirects',
-    routes: ['command:View:*', 'panel:Site styles › Redirects'],
-    outcome: 'Redirects opens Site styles with its Redirects section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
+    start: 'Business site, Site settings › Redirects',
+    routes: ['command:View:*', 'panel:Site settings › Redirects'],
+    outcome: 'Redirects opens Site settings at its Redirects group, the section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
@@ -3060,7 +3060,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Jump straight to one of the site settings from the Command Menu',
     start: 'Business site, Command Menu open',
     routes: ['key:k', 'command:View:*'],
-    outcome: 'Searching for a setting (languages, analytics, head HTML, search, llms.txt, robots.txt, visitor text, 404, redirects) offers its section, and picking it opens Site styles with that section expanded',
+    outcome: 'Searching for a setting (languages, analytics, head HTML, search, llms.txt, robots.txt, visitor text, 404, redirects) offers its section, and picking it opens Site settings at the group that holds it, with that section expanded and its control focused',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },

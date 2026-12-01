@@ -876,7 +876,7 @@ describe('exporting the not-found page', () => {
     expect(ownNotFoundFileStop(project)).toBeNull();
     mkdirSync(join(project, 'static'));
     writeFileSync(join(project, 'static/404.html'), '<p>Mine</p>');
-    expect(ownNotFoundFileStop(project)).toBe('static/404.html takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/404.html (the page\'s wording is set in Site styles, under Not-found page), then export again.');
+    expect(ownNotFoundFileStop(project)).toBe('static/404.html takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/404.html (the page\'s wording is set in Site settings, under Not-found page), then export again.');
   });
 
   /** An exported website folder whose 404.html is `notFound`, with the files it names. */

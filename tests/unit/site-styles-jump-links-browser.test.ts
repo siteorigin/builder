@@ -1,0 +1,112 @@
+/**
+ * Site styles' jump links in a real browser (#2896): with the site's own settings in Site settings, Site styles holds
+ * the theme and the design tokens alone, and its jump links (Basics, Colors, Text, Buttons, Layout, Yours) fit on one
+ * row in the right panel's default width.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { PANEL_DEFAULTS } from '../../src/renderer/src/lib/layout';
+// The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
+import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://site-styles-jumps.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  `import ${src('renderer/src/styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SiteStyles } from ${src('renderer/src/panels/SiteStyles')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
+  // The panel as the dock holds it, at the width the test names.
+  "window.mount = (state, width) => { flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } })); flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { className: 'dock', style: { width: width + 'px', height: '860px', display: 'flex', flexDirection: 'column' } }, h('div', { className: 'dock-panel', style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }, h(SiteStyles))))); };"
+].join('\n');
+
+/** The preload bridge: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
+      if (path === 'app.info') return Promise.resolve({ dev: false });
+      return Promise.resolve(undefined);
+    }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'site-styles-jumps', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Site styles did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
+}
+
+describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 600, height: 900 }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(10_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script></body>` });
+    });
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  it('are the design sections alone, on one row at the default panel width', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    const links = page.locator('.ss-head .insp-jump button');
+    await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
+    const names = await links.allTextContents();
+    expect(names).not.toContain('Site');
+    expect(names.every((n) => ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Yours'].includes(n))).toBe(true);
+    const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `the links sit on ${new Set(tops).size} rows: ${tops.join(', ')}`).toBe(1);
+    // Only the design sections are in the panel: none of the site's own settings.
+    const sections = await page.locator('.dock .section > .row .section-head').allTextContents();
+    for (const gone of ['Site visibility', 'Site search', 'AI agents', 'Crawlers', 'Search engine verification', 'Integrations', 'Custom code', 'Deployment', 'API endpoints', 'Redirects', 'Visitor text', 'Not-found page']) {
+      expect(sections.some((s) => s.startsWith(gone)), gone).toBe(false);
+    }
+  });
+});

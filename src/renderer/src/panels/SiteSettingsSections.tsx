@@ -21,6 +21,7 @@ import { RedirectsFields } from './RedirectsManager';
 import { VisitorTextFields, visitorTextScope } from './VisitorText';
 import { NotFoundFields, NotFoundRecoveryFields } from './NotFoundRecovery';
 import { notFoundScope } from './site-details';
+import './SiteStyles.css';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

@@ -1,7 +1,8 @@
 /**
- * Every way to a Site details field lands on that field in Site settings, focused (#2894): Project health's and
- * Publish's links (a `site` destination), an AI result card (a `siteSettings` view), Get started's step and the command
- * menu (openSiteSettings), and the sharing previews. The workspace is built the first time one of them asks for it.
+ * Every way to a Site details field or one of the twelve sections lands on it in Site settings, focused (#2894, #2896):
+ * Project health's and Publish's links (a `site` or `siteSection` destination), an AI result card (a `siteSettings`
+ * view), the command menu (openSiteSettings), and the sharing previews. The workspace is built the first time one of
+ * them asks for it, and each group is built the first time it shows.
  * So does every way to the Project group's fields (#2897): the command menu's Project brief, the AI's open_in_editor
  * project_brief, an AI result card for the brief or the handover note, and the AI column's Working notes.
  */
@@ -16,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 // The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/panels/SiteSettings.tsx?raw';
 import '../../src/renderer/src/panels/SiteDetails.tsx?raw';
+import '../../src/renderer/src/panels/SiteSettingsSections.tsx?raw';
 import '../../src/renderer/src/lib/site-settings.ts?raw';
 import '../../src/renderer/src/lib/open-destination.ts?raw';
 import '../../src/renderer/src/panels/ProjectSettings.tsx?raw';
@@ -29,29 +31,35 @@ const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { SiteSettingsView } from ${src('renderer/src/panels/SiteSettings')};`,
+  `import { SiteSettingsPanel, SiteSettingsView } from ${src('renderer/src/panels/SiteSettings')};`,
   `import { openSiteSharing } from ${src('renderer/src/panels/SharingPreview')};`,
   `import { openChangeView, openEditorDestination } from ${src('renderer/src/lib/open-destination')};`,
   `import { openProjectSettings, openSiteSettings } from ${src('renderer/src/lib/site-settings')};`,
   `import { openFromChat } from ${src('renderer/src/lib/actions')};`,
-  `import { getState, useStore } from ${src('renderer/src/store')};`,
+  `import { getState, setState, useStore } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   // The centre as the editor holds it: Site settings built the first time it shows, kept from then on.
-  "function Centre() { const on = useStore((s) => s.workspace === 'site'); const [built, setBuilt] = useState(false); if (on && !built) setBuilt(true); return h('div', { className: 'site-settings-holder', hidden: !on, style: { position: 'relative', height: '700px', display: on ? 'flex' : 'none' } }, built ? h(SiteSettingsView, { shown: on }) : null); }",
+  "function Centre() { const on = useStore((s) => s.workspace === 'site'); const [built, setBuilt] = useState(false); if (on && !built) setBuilt(true); return h('div', null, h('nav', { id: 'sidebar' }, h(SiteSettingsPanel)), h('div', { className: 'site-settings-holder', hidden: !on, style: { position: 'relative', height: '700px', display: on ? 'flex' : 'none' } }, built ? h(SiteSettingsView, { shown: on }) : null)); }",
   "window.mount = (state) => { flushSync(() => useStore.setState({ screen: 'editor', leftTab: 'pages', workspace: null, modal: { kind: 'health' }, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], missingAssets: [] } })); flushSync(() => createRoot(document.getElementById('root')).render(h(Centre))); };",
   'window.go = (dest) => openEditorDestination(dest);',
   "window.view = (v) => openChangeView(v, 'w1');",
   'window.open = (field) => openSiteSettings(field);',
+  "window.runToast = (label) => getState().toasts.find((t) => t.action?.label === label)?.action.run();",
+  "window.mode = () => getState().mode;",
+  'window.toasts = () => getState().toasts.map((t) => t.text);',
+  'window.dev = (on) => setState({ settings: { developerMode: on } });',
+  'window.groups = () => [...document.querySelectorAll(".ssg-row .ssg-label")].map((e) => e.textContent);',
   'window.sharing = (field) => openSiteSharing(field);',
   'window.project = (field) => openProjectSettings(field);',
   'window.__store = useStore;',
   // The AI's open_in_editor, asked with no dialog up (Chat says to close one first).
   "window.chat = (view) => { useStore.setState({ modal: null }); openFromChat({ kind: 'view', view }, () => true); };",
-  "window.groups = () => [...document.querySelectorAll('.site-settings-view .ssv-group')].map((g) => g.dataset.group);",
+  // The groups the list offers, by id.
+  "window.offered = () => [...document.querySelectorAll('.ssg-row')].map((r) => r.dataset.group);",
   "window.content = (on) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: on ? 'content' : 'full' } } } }));",
   "window.guest = (role) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' }, remote: { phase: 'admitted', joinId: 'j1', role } }));",
-  "window.now = () => { const s = getState(); const a = document.activeElement; return { workspace: s.workspace, leftTab: s.leftTab, rightTab: s.rightTab, modal: s.modal, focused: a && a !== document.body ? (a.id || a.closest('[id]')?.id || a.tagName) : null, checked: a?.getAttribute('aria-checked') ?? null }; };"
+  "window.now = () => { const s = getState(); const a = document.activeElement; return { workspace: s.workspace, leftTab: s.leftTab, rightTab: s.rightTab, modal: s.modal, group: s.siteSettingsGroup, section: a?.closest('[data-section]')?.dataset.section ?? null, focused: a && a !== document.body ? (a.id || a.closest('[id]')?.id || a.tagName) : null, checked: a?.getAttribute('aria-checked') ?? null }; };"
 ].join('\n');
 
 /** The preload bridge: edits are recorded and accepted, and every other call answers nothing. */
@@ -63,6 +71,9 @@ const BRIDGE = `
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
       if (path === 'project.apply') { window.calls.push(args[0]); return Promise.resolve({ ok: true, results: [] }); }
+      // The API endpoints section's lists, empty.
+      if (path === 'project.listEndpoints') return Promise.resolve({ ok: true, endpoints: [] });
+      if (path === 'project.endpointEnvironment') return Promise.resolve({ ok: true, environment: { variables: [] } });
       return Promise.resolve(undefined);
     }
   });
@@ -92,6 +103,8 @@ interface Now {
   leftTab: string | null;
   rightTab: string;
   modal: unknown;
+  group: string;
+  section: string | null;
   focused: string | null;
   checked: string | null;
 }
@@ -206,7 +219,8 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     it(`takes the way to the Project group’s ${field} to its field, built on the way (#2897)`, async () => {
       await page.evaluate(`window.project(${JSON.stringify(field)})`);
       await landed(focused);
-      expect(await page.evaluate('window.groups()')).toEqual(['details', 'project']);
+      expect(await now()).toMatchObject({ group: 'project' });
+      expect(await page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
     });
   }
 
@@ -246,14 +260,14 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate("window.open('name')");
     await landed('site-name');
     await page.evaluate('window.content(true)');
-    await expect.poll(() => page.evaluate('window.groups()')).toEqual(['project']);
+    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['project']);
     expect(await now()).toMatchObject({ workspace: 'site' });
     // A Site details field is refused, and the Project group still opens.
     await page.evaluate("window.open('baseUrl')");
     await page.evaluate("window.project('notes')");
     await landed('project-notes');
     await page.evaluate('window.content(false)');
-    await expect.poll(() => page.evaluate('window.groups()')).toEqual(['details', 'project']);
+    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
   });
 
   for (const role of ['viewer', 'collaborator']) {
@@ -261,14 +275,112 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate(`window.guest(${JSON.stringify(role)})`);
       await page.evaluate("window.open('name')");
       await landed('site-name');
-      expect(await page.evaluate('window.groups()')).toEqual(['details']);
+      expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'code', 'text']);
       expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode').count()).toBe(0);
       expect(await page.evaluate("window.project('notes')")).toBe(false);
     });
   }
 
-  it('keeps the settings still in Site styles there', async () => {
-    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'redirects' })})`);
-    await expect.poll(now).toMatchObject({ workspace: null, rightTab: 'styles' });
+  // The twelve sections (#2896): the destination, the group it shows, the section it opens and the control focus lands on.
+  const SECTIONS: Array<[dest: Record<string, unknown>, group: string, section: string, focused: string]> = [
+    [{ kind: 'site', field: 'noindex' }, 'visibility', 'site-visibility', 'site-noindex'],
+    [{ kind: 'site', field: 'visibility' }, 'visibility', 'site-visibility', 'site-visibility-mode'],
+    [{ kind: 'site', field: 'crawlerPolicy' }, 'visibility', 'site-crawlers', 'site-crawler-preset'],
+    [{ kind: 'site', field: 'llmsTxt' }, 'visibility', 'site-agents', 'site-llms-txt'],
+    [{ kind: 'site', field: 'webmcp' }, 'visibility', 'site-agents', 'site-webmcp'],
+    [{ kind: 'site', field: 'verification' }, 'visibility', 'site-verification', 'site-verification-google'],
+    // The address field shows with SearchSocket only (see below): Site search's own heading otherwise.
+    [{ kind: 'site', field: 'search' }, 'search', 'site-search', 'site-search'],
+    [{ kind: 'site', field: 'privacyConsent' }, 'code', 'site-integrations', 'site-privacy-consent'],
+    [{ kind: 'site', field: 'headCode' }, 'code', 'site-code', 'site-head-code'],
+    [{ kind: 'site', field: 'notFound' }, 'text', 'site-not-found', 'site-not-found-preview'],
+    [{ kind: 'site', field: 'redirects', from: '/old/' }, 'redirects', 'site-redirects', 'site-redirects-add'],
+    [{ kind: 'siteSection', section: 'site-deployment' }, 'deployment', 'site-deployment', 'site-deployment-type'],
+    [{ kind: 'siteSection', section: 'site-endpoints' }, 'deployment', 'site-endpoints', 'site-endpoints']
+  ];
+
+  for (const [dest, group, section, focused] of SECTIONS) {
+    it(`takes ${JSON.stringify(dest)} to ${section} in the ${group} group, built on the way`, async () => {
+      await page.evaluate('window.dev(true)');
+      await page.evaluate(`window.go(${JSON.stringify(dest)})`);
+      await expect.poll(now).toMatchObject({ workspace: 'site', leftTab: 'site', modal: null, group, section });
+      // Its control; API endpoints, which has none to name, lands on its own heading.
+      await expect.poll(now).toMatchObject(section === 'site-endpoints' || section === 'site-search' ? { section } : { focused });
+      expect(await page.locator(`.site-settings-view [data-section="${section}"] .section-head[aria-expanded="true"]`).count()).toBe(1);
+      // Only the shown group is on screen.
+      expect(await page.locator('.ssv-group:not([hidden])').count()).toBe(1);
+    });
+  }
+
+  it('lands Visibility on the chosen mode’s option, Crawlers on the preset and an unfixed redirect on Add redirect, focused', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'visibility' })})`);
+    await landed('site-visibility-mode');
+    expect((await now()).checked).toBe('true');
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'crawlerPolicy' })})`);
+    await landed('site-crawler-preset');
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'redirects', from: '/old/' })})`);
+    await landed('site-redirects-add');
+  });
+
+  it('lands the Search address finding on the address field of a site that asks SearchSocket', async () => {
+    const state = blank();
+    state.site.search = { provider: 'searchsocket' };
+    await page.evaluate(`window.mount(${JSON.stringify(state)})`);
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'search' })})`);
+    await landed('site-search-endpoint');
+  });
+
+  it('steps aside for the not-found page preview, and Back to Not-found page returns to its section', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'notFound' })})`);
+    await landed('site-not-found-preview');
+    await page.keyboard.press('Enter');
+    // The canvas shows the page: Site settings has stepped aside, with its group and what was typed in it kept.
+    await expect.poll(() => page.evaluate('window.now().workspace')).toBeNull();
+    expect(await page.evaluate('window.mode()')).toBe('preview');
+    await expect.poll(() => page.evaluate('window.toasts()')).toContain('Showing the not-found page. Its wording is in Site settings.');
+    await page.evaluate("window.runToast('Back to Not-found page')");
+    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'text', section: 'site-not-found', focused: 'site-not-found-preview' });
+    expect(await page.evaluate('window.mode()')).toBe('edit');
+  });
+
+  it('opens an AI result card at its section, in its group', async () => {
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'visibility', section: 'site-crawlers' })})`);
+    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'visibility', section: 'site-crawlers' });
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' })})`);
+    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'redirects', section: 'site-redirects' });
+    // A card naming the group alone lands on its heading.
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'text' })})`);
+    await landed('site-settings-text');
+  });
+
+  it('lists only the groups with something to show: Deployment and API endpoints come with Developer mode', async () => {
+    const listed = () => page.evaluate('window.groups()');
+    expect(await listed()).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Visitor text and not-found page']);
+    await page.evaluate('window.dev(true)');
+    await expect.poll(listed).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Deployment and API endpoints', 'Visitor text and not-found page']);
+    // A group chosen from the list shows at its heading; Developer mode turned off while it shows puts Site details back.
+    await page.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
+    await landed('site-settings-deployment');
+    await page.evaluate('window.dev(false)');
+    await expect.poll(() => page.locator('.ssv-group:not([hidden])').getAttribute('data-ssv-group')).toBe('details');
+  });
+
+  it('says why a gated section is not opened, and moves nothing', async () => {
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'deployment', section: 'site-deployment' })})`);
+    await expect.poll(() => page.evaluate('window.toasts()')).toContain('Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.');
+    expect(await now()).toMatchObject({ workspace: null });
+  });
+
+  it('keeps a refused code typed in one group when another group shows, and gives it back', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'verification' })})`);
+    await landed('site-verification-google');
+    await page.keyboard.type('<not a code>');
+    await page.keyboard.press('Tab');
+    await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' })})`);
+    await expect.poll(now).toMatchObject({ group: 'redirects' });
+    expect(await page.locator('.ssv-group[data-ssv-group="visibility"]').getAttribute('hidden')).not.toBeNull();
+    await page.getByRole('button', { name: /^Search visibility/ }).click();
+    await expect.poll(now).toMatchObject({ group: 'visibility' });
+    expect(await page.locator('#site-verification-google').inputValue()).toContain('<not a code>');
   });
 });
