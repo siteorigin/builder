@@ -22,6 +22,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 /** How long a sign-in may take in the browser before the listener gives up on it. */
 export const LOOPBACK_TIMEOUT_MS = 5 * 60_000;
 
+/** How long the browser has to read the page it is answered with before its connection is cut off. */
+const PAGE_GRACE_MS = 2000;
+
 /** What `code` and `state` may be: one line of URL-safe characters, as hosts issue them, and never enormous. */
 const PARAM_RE = /^[A-Za-z0-9._~+/=-]{1,2048}$/;
 
@@ -161,11 +164,11 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     if (error !== null || got === null || params.getAll('code').length !== 1 || !PARAM_RE.test(got)) {
       const hostError = error !== null && /^[a-z_]{1,64}$/.test(error) ? error : undefined;
       page(res, 400, `Not signed in to ${o.hostLabel}`, `${o.hostLabel} did not sign the app in${hostError === 'access_denied' ? ', as access was declined' : ''}. ${back}`);
-      finish(new LoopbackError('denied', hostError === 'access_denied' ? `Access to ${o.hostLabel} was declined in the browser.` : `${o.hostLabel} did not sign the app in. Try again.`, hostError));
+      finish(new LoopbackError('denied', hostError === 'access_denied' ? `Access to ${o.hostLabel} was declined in the browser.` : `${o.hostLabel} did not sign the app in. Try again.`, hostError), true);
       return;
     }
     page(res, 200, `Signed in to ${o.hostLabel}`, `You can close this tab. ${back}`);
-    finish(got);
+    finish(got, true);
   };
 
   let server: Server | null = null;
@@ -189,16 +192,19 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
   const onAbort = () => finish(cancelled());
   o.signal?.addEventListener('abort', onAbort, { once: true });
 
-  function finish(outcome: string | LoopbackError) {
+  /** End the sign-in with `outcome`, once; `answering` when a page is being sent to the browser with it. */
+  function finish(outcome: string | LoopbackError, answering = false) {
     if (done) return;
     done = true;
     clearTimeout(timer);
     o.signal?.removeEventListener('abort', onAbort);
-    // The answer page is sent before the connections are dropped: closing stops new ones, and the idle ones (a browser's
-    // keep-alive) are closed so nothing is left listening.
+    // No new connection is taken, and idle ones (a browser's keep-alive, a request it never finished) are dropped. The
+    // page being sent ends its own connection (Connection: close); should the browser never read it, it is cut off
+    // shortly after, so nothing is left open either way.
     listening.close();
     listening.closeIdleConnections();
-    setImmediate(() => listening.closeAllConnections());
+    if (answering) setTimeout(() => listening.closeAllConnections(), PAGE_GRACE_MS).unref();
+    else listening.closeAllConnections();
     if (typeof outcome === 'string') settle!.resolve(outcome);
     else settle!.reject(outcome);
   }
