@@ -22,6 +22,7 @@ import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar, tokenVarNames } from '@shared/styles';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
+import { itemHeadingNames } from '@shared/item-heading';
 
 export interface CodeProblem {
   severity: 'error' | 'warning';
@@ -1716,6 +1717,8 @@ const handled = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Nod
 
 /** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
 const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
+/** Elements a heading may also sit in where it is read: a list's items (a heading never closes one). */
+const HEADING_FLOW = new Set([...FLOW, 'ul', 'ol', 'li']);
 const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
 
 /**
@@ -1729,12 +1732,13 @@ const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'Svelt
  * attachment, a spread, `bind:this`), there or anywhere around them, or by an event handler of its own or of an
  * element between the two, does not. Nor does a tag chosen as it runs (`<svelte:element>`) anywhere around it, which
  * the browser may move what it holds out of; as the inner part's own element it counts only within plain containers
- * (FLOW). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
+ * (FLOW), or lists too where its tag is an item's heading (shared/item-heading.ts). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
  * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
  * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
  * placement also styles through `class`, is never inside another part.
  */
-function nestedParts(ast: Node): Map<string, string[]> {
+function nestedParts(ast: Node, source: string): Map<string, string[]> {
+  const headings = itemHeadingNames(ast, source);
   const none = new Map<string, string[]>();
   let open = false;
   /** Every name the code takes the hooks by, however many times `$props()` is destructured. */
@@ -1806,7 +1810,10 @@ function nestedParts(ast: Node): Map<string, string[]> {
         if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
         const from = around.findLastIndex((a) => hosts.has(a));
         if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) || handled(host) || around.some((a) => movable(a) || a.type === 'SvelteElement')) return false;
-        return host.type !== 'SvelteElement' || around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && FLOW.has(String(a.name))));
+        if (host.type !== 'SvelteElement') return true;
+        const tag = host.tag as Node | undefined;
+        const within = tag?.type === 'Identifier' && headings.has(String(tag.name)) ? HEADING_FLOW : FLOW;
+        return around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && within.has(String(a.name))));
       }))
       .map(([part]) => part)
       .sort();
@@ -1844,7 +1851,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   } catch {
     return null;
   }
-  const nesting = nestedParts(ast);
+  const nesting = nestedParts(ast, source);
   /** Each part's reading with the parts inside it, and a part holding others that shows no text of its own. */
   const withParts = (texts: Record<string, Omit<CodePartText, 'parts'>>): Record<string, CodePartText> => {
     const out: Record<string, CodePartText> = {};
