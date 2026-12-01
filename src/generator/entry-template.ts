@@ -5,10 +5,12 @@
  * not hold for the entry is left out. The result is an ordinary tree of literal values, with the template's node IDs,
  * that the generator writes as it writes a page.
  */
-import type { Collection, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, ProjectState, PropSchema } from '@shared/types';
+import type { Collection, EntryBinding, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, ListFieldSchema, ListItem, NodeTree, ProjectState, PropSchema } from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop } from '@shared/types';
 import { asType } from '@shared/collection-rows';
-import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
+import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, shownNumber, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
+import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
+import { collectionLanguage } from '@shared/languages';
 import { isDraftEntry, siteEntries } from './index';
 import { collectionHasBody } from '@shared/collections';
 import { derived } from './cache';
@@ -130,6 +132,22 @@ function boundValue(read: EntryReadContext, node: GraphNode, field: string, entr
 }
 
 /**
+ * A list property showing a list field's rows, as one entry's page has them: one item for each of the entry's rows,
+ * with its ID, each item field filled from the cell the binding's map names (shared/entry-list-binding.ts). None for an
+ * entry without rows, and none while the binding cannot show them (a cell since removed, a list that fills itself):
+ * the project's checks say why, and no row shows half its words meanwhile.
+ */
+function listRowsValue(read: EntryReadContext, field: ListFieldSchema, to: PropSchema | undefined, binding: EntryBinding): unknown {
+  if (!to || to.type !== 'list') return to?.default;
+  // A binding that reads something beside its map is damaged too.
+  if (to.feed || Object.keys(binding).some((k) => k !== '$entry' && k !== 'fields') || listBindingProblem(field, to, storedListMap(field, to, binding))) return [];
+  const rows = entryFieldValue(read, binding.$entry, 'shown');
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const language = collectionLanguage(read.state, read.collection.settings);
+  return listBindingItems(field, to, listBindingMap(field, to, binding), rows as ListItem[], (n) => shownNumber(n, language));
+}
+
+/**
  * A placed component's bound properties as one entry's page has them: what each reads of the entry, or the default of
  * one bound to anything else (undefined: the property's own default decides).
  */
@@ -138,6 +156,8 @@ function boundProps(state: ProjectState, read: EntryReadContext, node: InstanceN
   return Object.entries(node.props ?? {}).flatMap(([prop, v]): Array<[string, unknown]> => {
     if (!isBindingRef(v) || readsRow(v)) return [];
     const nested = own(def?.properties, prop);
+    const rows = isEntryBinding(v) ? entryListField(read.collection, v.$entry) : undefined;
+    if (rows) return [[prop, listRowsValue(read, rows, nested, v as EntryBinding)]];
     return [[prop, isEntryBinding(v) ? boundValue(read, node, 'prop', v.$entry, nested, withoutBody) : nested?.default]];
   });
 }

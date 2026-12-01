@@ -156,6 +156,7 @@
   .insp-workspace-note { padding: 12px 14px; }
   .insp-condition-test { display: flex; gap: 6px; margin-top: 6px; }
   .insp-condition-test > * { flex: 1 1 0; min-width: 0; }
+  .insp-list-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); }
   /* A page's translations: each row one thing, the page (its title, and its language and status under it) and Unlink. */
   .insp-translations { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; padding: 0; list-style: none; }
   .insp-translations li { display: flex; align-items: center; gap: 6px; min-width: 0; }

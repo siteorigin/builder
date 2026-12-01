@@ -7,6 +7,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { entryFieldSchema } from '@shared/entry-fields';
+import { entryListField, listBindingMap, mappedListProp } from '@shared/entry-list-binding';
 import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredMessage } from '@shared/required';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
@@ -49,11 +50,17 @@ export function requiredValueProblems(schema: PropSchema, v: unknown, label: str
   return out;
 }
 
-/** The schema of what a binding in a placement's property reads: an enclosing component's property or item field, or an entry's field. */
-export function bindingSource(state: ProjectState, owner: OwnerRef, node: GraphNode, v: unknown): PropSchema | undefined {
+/**
+ * The schema of what a binding in a placement's property reads: an enclosing component's property or item field, or an
+ * entry's field. A list field's rows read into a list `to` are the list it is handed, each item field named as `to`
+ * names it (see shared/entry-list-binding.ts).
+ */
+export function bindingSource(state: ProjectState, owner: OwnerRef, node: GraphNode, v: unknown, to?: PropSchema): PropSchema | undefined {
   if (!isBindingRef(v)) return undefined;
   if (isEntryBinding(v)) {
     const collection = owner.kind === 'template' && Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
+    const rows = collection ? entryListField(collection, v.$entry) : undefined;
+    if (rows && to) return mappedListProp(rows, to, listBindingMap(rows, to, v));
     return collection ? entryFieldSchema(collection, v.$entry) : undefined;
   }
   const parent = owner.kind === 'component' && Object.hasOwn(state.components, owner.id) ? state.components[owner.id] : undefined;
@@ -167,7 +174,7 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
     const key = `${owner.kind}|${owner.id}|${n.id}|${k}`;
     if (isBinding(v)) {
       if (!bindings) continue;
-      const from = bindingSource(state, owner, n, v);
+      const from = bindingSource(state, owner, n, v, s);
       const gap = from ? requiredGap(from, s) : null;
       if (gap) out.push({ key, message: `${label}: ${def.name} → ${s.label} takes “${from!.label}”: ${gap}.`, owner, nodeId: n.id, bound: true });
       continue;
