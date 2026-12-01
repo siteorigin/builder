@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrlResult } from '@shared/hosting';
-import { checkPublicUrl, hostPublicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
+import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
 import { contentMode } from '../lib/content-mode';
 
@@ -206,6 +206,8 @@ const focusSoon = (testId: string) => requestAnimationFrame(() => document.query
 
 /** The path a public URL is served under ("/handbook" set alone included), "" at the root of its host. */
 const folderOf = (url: string) => siteMount({ baseUrl: url });
+/** Whether a saved Public URL is a folder alone ("/handbook"), with no address. */
+const folderAlone = (url: string) => !!folderOf(url) && !publicUrl({ baseUrl: url });
 
 /** The address asked for, when it can't be read or set: typed and saved, or the publish goes without it. */
 function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { address: PublicAddress; ask: Ask; saved: string; editable: boolean; disabled: boolean; onPublish: (resume: PublishResume) => void }) {
@@ -314,7 +316,8 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
             <span className="export-blocker-text" id={`${ids}-mismatch`}>
               <strong>The Public URL isn’t the website’s live address.</strong>
               <span>
-                The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>. Canonical links, social previews, the sitemap and RSS use the Public URL.
+                The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>.{' '}
+                {folderAlone(saved) ? 'It names only a folder, so the website has no address for canonical links, social previews, the sitemap and RSS.' : 'Canonical links, social previews, the sitemap and RSS use the Public URL.'}
                 {folder && folder !== folderOf(live) && ` Switching also takes the website out of its ${folder} folder.`}
                 {fixed && ' This web server folder is published only with the Public URL it is reached at: use it, or change the folder’s address under Web server.'}
                 {contentOn && ' Content mode is on, so the Public URL can’t be changed here.'}

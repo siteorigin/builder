@@ -31,6 +31,7 @@ describe('Site details', () => {
     // A site served from a folder (#2916): the folder alone, or an intranet address with its folder.
     expect(siteDetailsScope({ baseUrl: '/handbook/' })).toBe('/handbook');
     expect(siteDetailsScope({ baseUrl: 'http://intranet.local/handbook' })).toBe('intranet.local/handbook');
+    expect(siteDetailsScope({ baseUrl: 'https://www.harbourlane.studio/docs/handbook/' })).toBe('harbourlane.studio/docs/handbook');
     expect(siteDetailsScope({ baseUrl: 'http://127.0.0.1:8778/handbook' })).toBe('127.0.0.1:8778/handbook');
     // An address the site can't use says nothing about where it lives.
     expect(siteDetailsScope({ baseUrl: 'harbourlane.studio' })).toBeUndefined();

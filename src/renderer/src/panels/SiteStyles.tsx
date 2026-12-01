@@ -49,7 +49,7 @@ import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScop
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
-import { checkSiteUrl, publicUrl } from '@shared/public-url';
+import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
@@ -2402,7 +2402,7 @@ export function SiteStyles() {
             key={`url-${snap?.workspaceKey}`}
             id="site-public-url"
             label="Public URL"
-            hint={urlSinceExport ? 'Export again to include it' : undefined}
+            hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
             info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
             value={site.baseUrl}
             placeholder="https://example.com"

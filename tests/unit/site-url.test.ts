@@ -189,7 +189,7 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(apply(fresh(), { type: 'site.update', baseUrl: '/' }).site.baseUrl).toBeUndefined();
     expect(apply(fresh(), { type: 'site.update', baseUrl: 'http://127.0.0.1:8778/handbook/' }).site.baseUrl).toBe('http://127.0.0.1:8778/handbook');
     expect(apply(fresh(), { type: 'site.update', baseUrl: 'HTTP://Intranet.Local:80/handbook' }).site.baseUrl).toBe('http://intranet.local/handbook');
-    for (const internal of ['http://localhost:5173', 'http://wiki/handbook', 'http://10.0.0.8', 'http://172.16.4.2', 'http://172.31.255.1', 'http://192.168.1.20/docs', 'http://169.254.1.1', 'http://100.64.0.1', 'http://docs.corp', 'http://hr.intranet', 'http://nas.home.arpa', 'http://kb.internal', 'http://box.lan', 'http://app.localhost', 'http://[::1]:8080', 'http://[fd12::1]', 'http://[fe80::1]'])
+    for (const internal of ['http://localhost:5173', 'http://wiki/handbook', 'http://10.0.0.8', 'http://172.16.4.2', 'http://172.31.255.1', 'http://192.168.1.20/docs', 'http://169.254.1.1', 'http://100.64.0.1', 'http://100.127.255.1', 'http://[::ffff:10.0.0.1]/handbook', 'http://[::ffff:192.168.0.9]', 'http://docs.corp', 'http://hr.intranet', 'http://nas.home.arpa', 'http://kb.internal', 'http://box.lan', 'http://app.localhost', 'http://[::1]:8080', 'http://[fd12::1]', 'http://[fc00::1]', 'http://[fe80::1]', 'http://[febf::1]'])
       expect(checkSiteUrl(internal), internal).toMatchObject({ ok: true });
   });
 
@@ -198,7 +198,7 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
       const c = checkSiteUrl(t);
       return c.ok ? null : c.message;
     };
-    for (const pub of ['http://studio.example', 'http://172.32.0.1', 'http://11.0.0.1', 'http://192.169.0.1', 'http://8.8.8.8', 'http://kloof.studio/handbook', 'http://[2001:db8::1]', 'http://local.example.com'])
+    for (const pub of ['http://studio.example', 'http://172.32.0.1', 'http://11.0.0.1', 'http://192.169.0.1', 'http://8.8.8.8', 'http://kloof.studio/handbook', 'http://[2001:db8::1]', 'http://local.example.com', 'http://100.63.0.1', 'http://100.128.0.1', 'http://172.15.0.1', 'http://169.255.0.1', 'http://[fc0::1]', 'http://[fec0::1]', 'http://[2001:db8::1]', 'http://[::ffff:8.8.8.8]', 'http://com./handbook', 'http://mylocal.com', 'http://evil-lan.com', 'http://intranet.local@evil.com'])
       expect(message(pub), pub).toMatch(/Change http:\/\/ to https:\/\/.*private network/);
     expect(checkSiteUrl('http://kloof.studio/handbook')).toMatchObject({ ok: false, suggestion: 'https://kloof.studio/handbook' });
     expect(message('//kloof.example/handbook')).toMatch(/full address/);
@@ -210,10 +210,19 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(message('/hand%20book')).toMatch(/“hand%20book” can’t be part/);
     expect(message('http://intranet.local:25/handbook')).toBe('Browsers refuse to open web pages on port 25. Use another port, or leave it out for the usual 80.');
     expect(message('ftp://intranet.local')).toMatch(/not ftp:/);
+    // A private host's address with a part it can't have is refused for that part, not sent to https.
+    expect(message('http://intranet.local:abc/handbook')).toMatch(/port “abc” is not a number/);
+    expect(message('http://127.0.0.1:65536/handbook')).toMatch(/port 65536 is not valid/);
+    expect(message('http://user:pw@intranet.local')).toMatch(/user name and password/);
+    // A folder whose name starts with "." is hidden by servers and the app's preview, in an address or alone.
+    expect(message('/.handbook')).toMatch(/“\.handbook” can’t be part .* hidden/);
+    expect(message('https://example.com/docs/.hidden')).toMatch(/“\.hidden” can’t be part .* hidden/);
+    expect(checkSiteUrl('/v1.2/handbook')).toEqual({ ok: true, url: '/v1.2/handbook' });
     expect(message('English')).toMatch(/or only the folder/);
   });
 
   it('is never taken where an address a host serves the site at is meant', () => {
+    expect(checkPublicUrl('http://intranet.local/handbook')).toMatchObject({ ok: false, message: 'Change http:// to https://, which browsers expect of a published site.' });
     for (const t of ['/handbook', 'http://intranet.local/handbook', 'http://127.0.0.1:8778/handbook']) {
       expect(checkPublicUrl(t).ok, t).toBe(false);
       expect(hostPublicUrl(t), t).toBeNull();
@@ -229,6 +238,7 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(about(s)).not.toMatch(/canonical|og:url|og:image"/);
     expect(files.has('static/sitemap.xml')).toBe(false);
     expect(generateRobots(s)).not.toContain('Sitemap');
+    expect(generateRobots(s)).toContain('/handbook/');
     expect(publicUrlWarning(s)).toBe(
       'The public site URL names only the folder /handbook, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it before the folder in Site styles › Site details.'
     );
@@ -240,11 +250,12 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(JSON.parse(files.get(`${GEN_ROOT}/paths.json`)!)).toEqual({ base: '/handbook' });
     expect(about(s)).toContain('<link rel="canonical" href={"http://intranet.local/handbook/about/"} />');
     expect(files.get('static/sitemap.xml')).toContain('<loc>http://intranet.local/handbook/about/</loc>');
+    expect(generateRobots(s)).toContain('Sitemap: http://intranet.local/handbook/sitemap.xml');
     expect(publicUrlWarning(s)).toBeNull();
   });
 
   it('counts a folder alone and an intranet address as set on purpose, never a stand-in to replace', () => {
-    for (const set of ['/handbook', 'http://intranet.local/handbook', 'http://127.0.0.1:8778/handbook', 'http://localhost:4000']) expect(publicUrlUnset(set), set).toBe(false);
+    for (const set of ['/handbook', '/example.com', 'http://intranet.local/handbook', 'http://127.0.0.1:8778/handbook', 'http://localhost:4000']) expect(publicUrlUnset(set), set).toBe(false);
     expect(publicUrlStanding('/handbook', 'https://kloof.netlify.app')).toBe('other');
     expect(publicUrlStanding('http://127.0.0.1:8778/handbook', 'https://kloof.netlify.app')).toBe('other');
   });

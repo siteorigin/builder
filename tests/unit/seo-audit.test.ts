@@ -484,7 +484,7 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
   it('says a folder set alone gives the site no address to link to (#2916)', () => {
     const { state } = auditSite();
     const found = only(run(state, { type: 'site.update', baseUrl: '/handbook/' }), 'SEO_BASE_URL_MISSING');
-    expect(found).toEqual([expect.objectContaining({ severity: 'warning', site: 'baseUrl', message: 'The public site URL names only the folder /handbook, with no address.', destination: { kind: 'site', field: 'baseUrl' } })]);
+    expect(found).toEqual([expect.objectContaining({ severity: 'warning', site: 'baseUrl', aiFixable: false, message: 'The public site URL names only the folder /handbook, with no address.', destination: { kind: 'site', field: 'baseUrl' } })]);
     expect(codes(run(state, { type: 'site.update', baseUrl: 'http://intranet.local/handbook' })).filter((c) => c.startsWith('SEO_BASE_URL'))).toEqual([]);
   });
 

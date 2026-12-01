@@ -60,7 +60,7 @@ function checkAddress(input: string, site: boolean): PublicUrlCheck {
   // "kloof.example", or "kloof.example:8443/studio", whose host reads like a scheme: a host typed without https://.
   if (!scheme || (!text.includes('://') && /^[^/?#@]+:\d+(?:[/?#]|$)/.test(text))) return withoutScheme(text, site);
   const http = scheme.toLowerCase() === 'http';
-  if (http && !(site && /^http:\/\//i.test(text) && privateHost(text))) {
+  if (http && !(site && privateHost(text))) {
     // A port named for plain http ("http://host:8080") is no port to offer https on.
     const meant = /^http:\/\/[^/?#]*:\d*(?:[/?#]|$)/i.test(text) ? null : checkAddress(text.replace(/^http:/i, 'https:'), site);
     const message = site ? 'Change http:// to https://, which browsers expect of a published site. Only an address on a private network, such as http://intranet.local, can use http://.' : 'Change http:// to https://, which browsers expect of a published site.';
@@ -110,6 +110,9 @@ function checkPath(rawPath: string): string | PublicUrlCheck {
   if (dots) return refuse(`The path of the public URL can’t have a “${dots}” part. Write the folder the site is published in.`);
   const bad = segments.find((s) => !SEGMENT.test(s));
   if (bad !== undefined) return refuse(`“${bad}” can’t be part of the public URL’s path. Use letters, numbers, “-”, “_” and “.”.`);
+  // Servers, and the app's own preview, hide a folder whose name starts with ".", so the site would never be found there.
+  const hidden = segments.find((s) => s.startsWith('.'));
+  if (hidden) return refuse(`“${hidden}” can’t be part of the public URL’s path, since a folder starting with “.” is hidden.`);
   return path;
 }
 
@@ -127,28 +130,41 @@ const PRIVATE_SUFFIXES = ['local', 'internal', 'lan', 'home.arpa', 'intranet', '
 /**
  * Whether an http:// address's host is reached only on a private network, where a site can be served without https:
  * this computer, a private or link-local IP address, a name with no dot ("wiki"), or a name under a private suffix
- * ("intranet.local"). Read from the text alone, with no lookup.
+ * ("intranet.local"). Read from the text alone, with no lookup. Only the host is read, so a port or a user name the
+ * address can't have is still refused for what it is.
  */
 function privateHost(text: string): boolean {
-  let url: URL;
+  const authority = /^http:\/\/([^/?#]*)/i.exec(text)?.[1];
+  if (!authority) return false;
+  const raw = /^(\[[^\]]*\]|[^:]*)/.exec(authority.slice(authority.lastIndexOf('@') + 1))![1];
+  let host: string;
   try {
-    url = new URL(text);
+    host = new URL(`http://${raw}`).hostname.toLowerCase();
   } catch {
     return false;
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (!host) return false;
   if (host.startsWith('[')) {
     const v6 = host.slice(1, -1);
-    return v6 === '::1' || /^f[cd][0-9a-f]{0,2}:/.test(v6) || /^fe[89ab][0-9a-f]:/.test(v6) || isLoopbackHost(host);
+    // An IPv4 address written as IPv6 ("[::ffff:10.0.0.1]", which the parser writes "[::ffff:a00:1]").
+    const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(v6);
+    if (mapped) {
+      const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+      return privateV4([hi >> 8, hi & 255, lo >> 8, lo & 255]);
+    }
+    // This computer, unique local addresses (fc00::/7) and link-local ones (fe80::/10).
+    return v6 === '::1' || /^f[cd][0-9a-f]{2}:/.test(v6) || /^fe[89ab][0-9a-f]:/.test(v6);
   }
-  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)?.slice(1).map(Number);
-  if (v4) {
-    const [a, b] = v4;
-    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-  }
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if (v4) return privateV4(v4.slice(1).map(Number));
+  // A name with no dot at all; one written with the root's dot ("com.") is a full name, which may be public.
   if (!host.includes('.')) return true;
-  return PRIVATE_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+  const name = host.replace(/\.$/, '');
+  return PRIVATE_SUFFIXES.some((s) => name === s || name.endsWith(`.${s}`));
+}
+
+/** This computer (127/8), private (10/8, 172.16/12, 192.168/16), link-local (169.254/16) and shared (100.64/10) IPv4 addresses. */
+function privateV4([a, b]: number[]): boolean {
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
 }
 
 /** Text with no https:// in front: an ordinary host name ("kloof.example") is offered with it added. */

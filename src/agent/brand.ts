@@ -125,7 +125,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
-      baseUrl: { type: 'string', maxLength: 200, description: 'Public https:// address; a path after it ("https://example.com/handbook") builds the site under that folder. "/handbook" alone sets only the folder, and http:// is taken for a private-network host. "" clears it.' },
+      baseUrl: { type: 'string', maxLength: 200, description: 'Public URL, or a "/folder" alone. "" clears it.' },
       language: { type: 'string', maxLength: 20, description: 'Language code, such as "en".' },
       socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' },
       ...(focused
