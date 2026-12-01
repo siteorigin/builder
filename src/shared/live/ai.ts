@@ -200,7 +200,9 @@ const NOT_UNDONE = /\bcould not all be undone\b/;
  * composer shows, for it to send: never sent at once, so the guest sees where it goes first.
  */
 const PRESS_CONTINUE = /Press Continue, or reply "continue",/g;
-const guestContinue = (text: string) => text.replace(PRESS_CONTINUE, 'Press Continue and send “continue”');
+// A guest has no Steps list, so a summary never sends them to one.
+const POINTS_TO_STEPS = /\s*The details are in the steps\./;
+const guestContinue = (text: string) => text.replace(POINTS_TO_STEPS, '').replace(PRESS_CONTINUE, 'Press Continue and send “continue”');
 
 /** What a request was about, as a guest is sent it: its words cut to size. */
 export function liveAiAbout(about: LiveAiAbout, cutTo: (text: string, max: number) => string = cut): LiveAiAbout {

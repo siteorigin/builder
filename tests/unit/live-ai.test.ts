@@ -355,6 +355,11 @@ describe('a collaborator’s turn as it is sent', () => {
     questions: [{ id: 'q1', text: 'Which one?', choices: ['A', 'B'] }]
   };
 
+  it('never sends a guest to a Steps list they do not have', () => {
+    const failed = liveAiTurn('x', { ...assistant, result: { status: 'failed', summary: 'Stopped because the same step failed twice. The details are in the steps.', changes: [], validation: [], canUndo: false, usage: { inputTokens: 1, outputTokens: 1 } } }, null, scrub);
+    expect(failed.result?.summary).toBe('Stopped because the same step failed twice.');
+  });
+
   it('carries the request, the reply and its steps in plain words, and nothing technical or of the host’s computer', () => {
     const turn = liveAiTurn('Make it bigger', assistant, 'awaiting-input', scrub);
     expect(turn).toEqual({ runId: 'run-1', request: 'Make it bigger', reply: 'Reading …/site', status: 'awaiting-input', activities: [{ label: 'Checked …/site/pages', status: 'done' }], question: { id: 'q1', text: 'Which one?', choices: ['A', 'B'] }, result: null });
