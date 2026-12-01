@@ -2647,14 +2647,15 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     );
     const { plan, after } = commit(s, source);
     const rows = plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null]);
+    // In the order Pages lists them once made (#2716): Team and Staff in About's section, ahead of the new top-level pages.
     expect(rows).toEqual([
+      ['Team', '/about/team/', null, null],
+      ['Staff', '/about/staff-2/', null, '/about/staff/'],
       ['Welcome', '/home/', null, null],
       ['About us', '/about-2/', null, '/about/'],
-      ['Team', '/about/team/', null, null],
       ['Visit', '/old-visit-2/', null, '/old-visit/'],
       ['Blog', '/blog-2/', null, '/blog/'],
-      ['Deep', '/deep/', '/a/b/c/d/deep/', null],
-      ['Staff', '/about/staff-2/', null, '/about/staff/']
+      ['Deep', '/deep/', '/a/b/c/d/deep/', null]
     ]);
     const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
     // WordPress's front page (#2279): its old address is still the website's own, at Home, so nothing is lost.
@@ -2756,6 +2757,18 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const after = commit(first, await read(later, first)).after;
     expect(titles(after)).toEqual(['Home', 'About', 'Team', 'Alice', 'History', 'Contact']);
     expect(pageRows(after.pages, after.site.pageOrder).map((r) => r.id)).toEqual(after.site.pageOrder);
+  });
+
+  it('plans and lists pages by menu order among the pages their addresses put them beside, a parent made first (#2716)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const under = (slug: string) => `https://old.example/${slug}/`;
+    const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
+    // Beta's WordPress parent is About and Alpha's is Team, yet both addresses are inside Team, made in the same import.
+    const later = wxr([ordered(60, 'Beta', 'beta', 50, 2, under('about/team/beta')), ordered(61, 'Team', 'team', 50, 3, under('about/team')), ordered(62, 'Alpha', 'alpha', 61, 1, under('about/team/alpha'))]);
+    const { plan, after } = commit(first, await read(later, first));
+    // Planned in the order Pages lists them once made.
+    expect(plan.pages.filter((p) => !p.existing).map((p) => p.title)).toEqual(['Team', 'Alpha', 'Beta']);
+    expect(titles(after)).toEqual(['Home', 'About', 'Team', 'Alpha', 'Beta', 'Contact']);
   });
 
   const front = (body = '<p>Welcome to the plumbers.</p>', extra: Record<string, string> = {}) =>

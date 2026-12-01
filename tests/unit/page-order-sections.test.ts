@@ -62,7 +62,7 @@ describe('the order every edit leaves (#2716)', () => {
     // At the top level, named to follow About: after About's whole section, not between About and Team.
     const top = apply(s, [{ type: 'page.create', pageId: 'pg_blog0001', title: 'Blog', route: '/blog/', afterPageId: idOf(s, 'About') }]);
     expect(titles(top)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Blog', 'Contact', 'Work', 'Case']);
-    // Inside Team, named to follow Team's parent About: inside Team, after Hannah.
+    // Inside Team, named to follow History in About's section: inside Team, after Hannah.
     const deep = apply(s, [{ type: 'page.create', pageId: 'pg_lee00001', title: 'Lee', route: '/about/team/lee/', afterPageId: 'pg_history1' }]);
     expect(titles(deep)).toEqual(['Home', 'About', 'Team', 'Hannah', 'Lee', 'History', 'Contact', 'Work', 'Case']);
   });
@@ -99,9 +99,10 @@ describe('the order every edit leaves (#2716)', () => {
   });
 
   it('brings pages a copy’s new address puts inside it to follow the copy', () => {
-    // A page in a folder of no page yet, listed last: the copy of Work takes that folder's address.
-    const s = apply(site(), [{ type: 'page.create', pageId: 'pg_brief001', title: 'Brief', route: '/work-copy/brief/' }]);
-    expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case', 'Brief']);
+    // A page in a folder of no page yet, listed after Home: the copy of Work takes that folder's address.
+    const base = site();
+    const s = apply(base, [{ type: 'page.create', pageId: 'pg_brief001', title: 'Brief', route: '/work-copy/brief/', afterPageId: base.site.homePageId }]);
+    expect(titles(s)).toEqual(['Home', 'Brief', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case']);
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_work0001' }]);
     expect(r.state.pages[(r.results[0] as { pageId: string }).pageId].route).toBe('/work-copy/');
     expect(titles(r.state)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case', 'Work copy', 'Brief']);
@@ -118,14 +119,17 @@ describe('the order every edit leaves (#2716)', () => {
     expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Marcus', 'Blog', 'Contact', 'Work', 'Case']);
   });
 
-  it('brings a section a hand edit split back together on the next page edit', () => {
+  it('brings a section a hand edit split back together on the next edit that moves a page, and only then', () => {
     const s = site();
     s.site.pageOrder = ['pg_hannah01', ...s.site.pageOrder.filter((id) => id !== 'pg_hannah01')];
-    const r = apply(s, [{ type: 'page.update', pageId: 'pg_work0001', title: 'Projects' }]);
-    expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Projects', 'Case']);
-    // An edit that is not to a page leaves the order alone.
-    const other = apply(s, [{ type: 'site.update', headerMenuOrder: 'follow' }]);
-    expect(other.site.pageOrder).toEqual(s.site.pageOrder);
+    const r = apply(s, [{ type: 'page.update', pageId: 'pg_work0001', route: '/projects/' }]);
+    expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Hannah', 'History', 'Contact', 'Work', 'Case']);
+    // A page's title or SEO, or an edit that is not to a page, leaves the order alone.
+    for (const op of [
+      { type: 'page.update', pageId: 'pg_work0001', title: 'Projects', seo: { title: 'Our projects' } },
+      { type: 'site.update', headerMenuOrder: 'follow' }
+    ] as EditOperation[])
+      expect(apply(s, [op]).site.pageOrder).toEqual(s.site.pageOrder);
   });
 
   it('keeps a header menu that follows the pages in the order saved', () => {

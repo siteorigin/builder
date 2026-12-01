@@ -186,5 +186,6 @@ export async function runManagePages(args: ManagePagesArgs, host: ToolHost, call
     const previous = state.site.homePageId;
     return { ...out, content: { ...content, homePageId: op.pageId, ...(after.pages[previous] ? { previousHome: { pageId: previous, route: after.pages[previous].route } } : {}) } };
   }
-  return { ...out, content: { ...content, pages: after.site.pageOrder.map((id) => after.pages[id]?.route ?? id), ...(moved ? { note: `${SUBPAGES_FOLLOW} pages lists the order saved.` } : {}) } };
+  // The note first, so a long list cut short never loses it.
+  return { ...out, content: { ...content, ...(moved ? { note: `${SUBPAGES_FOLLOW} pages lists the order saved.` } : {}), pages: after.site.pageOrder.map((id) => after.pages[id]?.route ?? id) } };
 }

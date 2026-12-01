@@ -253,8 +253,9 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   const locked = lockedViews(state, op);
   const result = applyOne(state, op, ctx);
   // Whatever a page edit did to the pages' order or addresses, each page's subpages follow it (#2716), before a header
-  // menu that follows the pages takes that order.
-  if (op.type.startsWith('page.')) keepSectionsTogether(state);
+  // menu that follows the pages takes that order. A page's other settings leave the order as it is: a title or SEO
+  // edit never moves a page, nor a header menu that follows them, even in a project saved with a section split.
+  if (op.type.startsWith('page.') && (op.type !== 'page.update' || op.route !== undefined)) keepSectionsTogether(state);
   keepHeaderOrder(state, before);
   if (locked) refuseLockedDrift(state, locked);
   // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it

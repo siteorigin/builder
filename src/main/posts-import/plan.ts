@@ -21,6 +21,7 @@ import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_R
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
+import { parentFirstOrder } from '@shared/page-tree';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
@@ -1489,7 +1490,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     newTermIds,
     addedTaxonomies,
     posts,
-    pages: inMenuOrder(sourcePages, pages),
+    pages: inMenuOrder(state, sourcePages, pages),
     pageText: textSection ?? {},
     pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),
@@ -1871,39 +1872,19 @@ function pageIntro(state: ProjectState, title: string): { intro?: Record<string,
 
 /**
  * The planned pages (`planned[i]` made from `source[i]`) in the order their new ones are made, which is the order the
- * Pages list shows them (#2155): each directly before the pages inside it, and pages beside one another by WordPress's
- * `menu_order`, then as the export lists them. Each is named to follow no page, so the engine lists it at the end of the
- * section of the page above its address (#2693) and keeps every page's subpages straight after it (#2716): a page
- * inside one already here goes at the end of that page's section, and the pages already here keep the places the
- * author gave them.
+ * Pages list shows them (#2155, #2716): the pages already here in the places the author gave them, then the new ones by
+ * WordPress's `menu_order` (then as the export lists them), each page followed by the pages its address puts inside it.
+ * Each is named to follow no page, so made in this order the engine lists it at the end of the section of the page
+ * above its address (#2693): a page inside one already here goes at the end of that page's section.
  */
-function inMenuOrder(source: SourcePage[], planned: PlannedPage[]): PlannedPage[] {
-  const fresh = new Map(source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [[p.key, { p, page: planned[i] }] as const])));
-  const byOrder = [...fresh.values()].sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
-  const children = new Map<string, typeof byOrder>();
-  const roots: typeof byOrder = [];
-  for (const x of byOrder) {
-    if (x.p.parent && fresh.has(x.p.parent)) {
-      const list = children.get(x.p.parent);
-      if (list) list.push(x);
-      else children.set(x.p.parent, [x]);
-    } else roots.push(x);
-  }
-  const out: PlannedPage[] = [];
-  const done = new Set<string>();
-  const walk = (top: (typeof byOrder)[number]) => {
-    const stack = [top];
-    while (stack.length) {
-      const x = stack.pop()!;
-      if (done.has(x.p.key)) continue;
-      done.add(x.p.key);
-      out.push(x.page);
-      for (const child of [...(children.get(x.p.key) ?? [])].reverse()) stack.push(child);
-    }
-  };
-  for (const x of roots) walk(x);
-  // Pages an export puts inside one another, with none at the top.
-  for (const x of byOrder) if (!done.has(x.p.key)) walk(x);
+function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[]): PlannedPage[] {
+  const made = planned.filter((p) => !p.existing && !p.intoHome);
+  const byOrder = source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [{ p, page: planned[i] }])).sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
+  const routes = new Map(byOrder.map((x) => [x.page.pageId, x.page.route]));
+  const ids = [...state.site.pageOrder, ...byOrder.map((x) => x.page.pageId)];
+  const order = parentFirstOrder(ids, (id) => routes.get(id) ?? (Object.hasOwn(state.pages, id) ? state.pages[id].route : undefined)) ?? ids;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const out = [...made].sort((a, b) => (rank.get(a.pageId) ?? 0) - (rank.get(b.pageId) ?? 0));
   // Those already here (skipped or updated, never made) and the Home page's keep their places in the export's order.
   let next = 0;
   return planned.map((p) => (p.existing || p.intoHome ? p : out[next++]));

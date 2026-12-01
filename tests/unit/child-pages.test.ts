@@ -288,7 +288,7 @@ describe('where a new page is listed (#2693)', () => {
     expect(titles(after)).toEqual(['Home', 'About', 'Hannah', 'Detached', 'Contact']);
   });
 
-  it('lists a top-level page, or one whose folder has no page, last, and keeps to the page named to follow', () => {
+  it('lists a top-level page, or one whose folder has no page, last, and keeps to the page named to follow in its own section', () => {
     const s = fresh();
     const about = byTitle(s, 'About').id;
     const after = create(s, [
