@@ -157,7 +157,7 @@ const gridRow = win.locator('.list-item', { hasText: 'Services grid' });
 await gridRow.locator('.tree-toggle').click();
 await win.locator('.list-item', { hasText: 'Card title' }).first().click();
 await pause(700);
-await shot('layers-part', '[role="tree"] .list-item.selected');
+await shot('layers-part', '[role="tree"][aria-label="Layers"] .list-item.selected');
 
 // One card's title picked on the page: "one of 3", and "This card only" on Content.
 await frame.getByText('Materials & color', { exact: true }).first().dispatchEvent('click');

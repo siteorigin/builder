@@ -95,7 +95,7 @@ async function leaveStudio() {
   await band.waitFor({ state: 'detached' });
   await pause(500);
 }
-const studioRow = (defId, nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const studioRow = (defId, nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 async function selectInStudio(defId, nodeId) {
   await eventually(
     async () => {
@@ -267,7 +267,7 @@ await leaveStudio();
 
 // ---- The Slots section of a placed component ----
 await openRail('Layers');
-await win.locator(`[role="tree"] [data-owner="page:${homeId}"][data-node="${offerSection}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${homeId}"][data-node="${offerSection}"]`).click();
 await inspector.locator('[data-instance-slot="content"]').getByRole('button', { name: 'Select Offer card' }).click();
 await eventually(async () => {
   if ((await inspector.locator('.insp-name h3').innerText()) !== 'Offer card') throw new Error('Offer card is not selected');

@@ -36,7 +36,7 @@ const openRail = async (name) => {
 const pageShown = () => win.locator('.toolbar .project-title').innerText();
 const openPage = async (title) => {
   await openRail('Pages');
-  await win.locator('.pages-list [role="option"]', { hasText: title }).first().click();
+  await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
   await eventually(async () => assert.match(await pageShown(), new RegExp(title), `${title} is open`));
 };
 /** Which of the open post's pictures the writer shows (flashes) from now on, by their place in the post. */

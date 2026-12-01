@@ -225,7 +225,7 @@ await win.keyboard.press('Enter');
 await eventually(async () => assert.match(await pages(), /Committed heading/, 'the heading edit is committed'));
 await eventually(async () => assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the heading edit'), 30000);
 await win.locator('.rail [aria-label="Layers"]').click();
-const row = win.locator('[role="tree"] [role="treeitem"]').first();
+const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
 await row.click();
 await row.focus();
 // Exactly one step: the Contact form added before the heading stays.
@@ -239,7 +239,7 @@ await eventually(async () => assert.equal(await focusedTag(), 'IFRAME', 'the can
 await projectHistory('canvas', [keyboard, keyPress, editMenu], headingUndone, headingDone);
 
 step('an inspector select, which has no text history, undoes the project');
-await win.locator('[role="tree"] .list-item', { hasText: 'Contact form' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Contact form' }).first().click();
 const tone = win.locator('#dock-panel-inspect .field', { hasText: /^Tone/ }).locator('select').first();
 await tone.focus();
 await eventually(async () => assert.equal(await focusedTag(), 'SELECT', 'the select has focus'));

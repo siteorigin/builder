@@ -34,7 +34,7 @@ const openRail = async (name) => {
 };
 const openPage = async (title, route) => {
   await openRail('Pages');
-  await win.locator('.pages-list [role="option"]', { hasText: title }).first().click();
+  await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
   await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), new RegExp(title), `${title} is open`));
   await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
   await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
@@ -198,7 +198,7 @@ await win.locator('.pages-add-actions .btn-ghost').click();
 step('an inline rename over the limit keeps the old title and hands the whole text to the page’s Title field');
 const aboutTitle = pageDoc(aboutId).title;
 const longTitle = sentence(92);
-await win.locator('.pages-list [role="option"]', { hasText: 'About' }).first().click();
+await win.locator('.pages-list [data-page]', { hasText: 'About' }).first().click();
 await win.keyboard.press('F2');
 const rename = win.locator('.pages-rename');
 await rename.waitFor();

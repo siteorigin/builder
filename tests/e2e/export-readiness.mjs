@@ -21,7 +21,7 @@ const openRail = async (name) => {
 };
 const openPage = async (title, route) => {
   await openRail('Pages');
-  await win.locator('.pages-list [role="option"]', { hasText: title }).first().click();
+  await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
   await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), new RegExp(title), `${title} is open`));
   await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
 };

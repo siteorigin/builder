@@ -19,7 +19,7 @@ const sectionsOn = (title) =>
     return p.rootIds.map((id) => s.state.components[p.nodes[id].definitionId]?.name ?? p.nodes[id].kind);
   }, title);
 const count = async (title, name) => (await sectionsOn(title)).filter((n) => n === name).length;
-const row = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+const row = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 const pageRow = (title) => win.locator('.side-panel-view:not([hidden]) [data-page]', { hasText: title }).first();
 const menuItems = async () => (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 const closeMenu = async () => {
@@ -173,7 +173,7 @@ const editableGrid = await win.evaluate(async () => {
   if (!placed.ok) throw new Error(placed.error?.message);
   return placed.results[0].nodeId;
 });
-await win.locator(`[role="tree"] .list-item[data-node="${editableGrid}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${editableGrid}"]`).click();
 const componentSection = win.locator('.section-head', { hasText: 'Component' });
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();
 await win.getByRole('button', { name: 'Edit everywhere…' }).click();
@@ -200,7 +200,7 @@ assert.equal(await count('Home', 'Gallery'), 1, 'the page it was copied from is 
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.equal((await design()).galleries, 0, 'one Undo takes it out of the component again'));
 // The Layers menu of the component's own root offers Paste, and the paste lands inside the component too.
-await win.locator('[role="tree"] .list-item', { hasText: 'Services grid' }).first().click({ button: 'right' });
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Services grid' }).first().click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
 assert.notEqual(await item('Paste').getAttribute('aria-disabled'), 'true', 'Paste is available on the component’s root');
 assert.equal(await win.locator('[role="menu"]').getByRole('menuitem', { name: COPY }).count(), 0, 'Copy is not offered inside a component');

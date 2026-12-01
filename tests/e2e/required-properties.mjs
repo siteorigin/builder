@@ -42,7 +42,7 @@ await apply([{ type: 'component.setPropSchema', definitionId: defId, prop: 'mont
 const [first] = await apply([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }], 'Place it');
 const [second] = await apply([{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: defId }], 'Place it again');
 await apply([{ type: 'instance.setProp', owner, nodeId: second.nodeId, prop: 'monthly', value: '' }], 'Clear the second label');
-const placementRow = (nodeId) => win.locator(`[role="tree"] [data-node="${nodeId}"]`).first();
+const placementRow = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-node="${nodeId}"]`).first();
 
 step('Edit everywhere: turn Required on for Monthly label');
 await win.locator('.rail [aria-label="Layers"]').click();

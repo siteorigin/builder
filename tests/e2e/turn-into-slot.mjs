@@ -88,7 +88,7 @@ await band.filter({ hasText: 'Split in Component Studio' }).waitFor();
 await inStudio(`[data-so-node="${made.tree.rootIds[0]}"]`).first().waitFor({ timeout: 60000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
 await openRail('Layers');
-const row = (nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 const selectRow = async (nodeId) => {
   if (await row(nodeId).isVisible()) await row(nodeId).click();
   else await inStudio(` [data-so-node="${nodeId}"]`).first().dispatchEvent('click');

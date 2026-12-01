@@ -307,7 +307,7 @@ await pause(1200);
   await pause(1000);
   const dialog = win.getByRole('dialog', { name: 'Paste style' });
   await openRail('Layers');
-  const row = (name) => win.locator('[role="tree"] .list-item', { hasText: name }).first();
+  const row = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
   await row('Split hero').click();
   await pause(400);
   await row('Split hero').click({ button: 'right' });
@@ -369,7 +369,7 @@ await pause(1200);
 }
 
 // ---- 5-7. Turn into slot and the removal review in the Split's design, Repeat as list in Feature cards' (Edit everywhere) ----
-const tree = (owner, nodeId) => win.locator(`[role="tree"] [data-owner="${owner}"][data-node="${nodeId}"]`);
+const tree = (owner, nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="${owner}"][data-node="${nodeId}"]`);
 async function selectPlacement(nodeId) {
   await openRail('Layers');
   await win.locator(`.layers-tree [data-node="${nodeId}"]`).first().click();

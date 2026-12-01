@@ -93,7 +93,7 @@ try {
     assert.equal(initial.inList, false, 'the fifth slide starts out of sight');
   });
   await win.locator('.rail [aria-label="Layers"]').click();
-  await win.locator(`[role="tree"] .list-item[data-node="${editable}"]`).click();
+  await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${editable}"]`).click();
   const list = win.locator('#dock-panel-inspect [data-list="slides"]');
   await list.waitFor();
   const rows = list.locator('.list-editor-head button.title');

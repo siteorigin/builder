@@ -80,7 +80,7 @@ if ((await componentSection.getAttribute('aria-expanded')) === 'false') await co
 await win.getByRole('button', { name: 'Edit everywhere…' }).click();
 await win.getByRole('dialog').getByRole('button', { name: /^Edit (everywhere|design)$/ }).click();
 await win.locator('.mode-band').waitFor();
-const row = (nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 // The canvas picks what a click lands on, so the click is sent to the card itself; Layers then shows its row.
 const cardOnPage = frame.locator(`[data-so-ctx$="|${first}"] [data-so-node="${card}"]`).first();
 // Sent again while the card isn't selected: a click that lands while the preview bridge settles is dropped.

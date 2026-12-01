@@ -110,7 +110,7 @@ await settled('Escape to the hero', (c) => assert.equal(c, hero));
 await win.keyboard.press('Escape');
 await settled('Escape to nothing', (c) => assert.equal(c, null));
 // A layer far down the page, picked in Layers: the preview scrolls to it, and the editor around it does not.
-const layers = win.locator('[role="tree"] [role="treeitem"]');
+const layers = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]');
 if (!(await layers.last().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
 await layers.last().click();
 await eventually(async () => assert.ok((await frame.locator('html').evaluate(() => scrollY)) > 0, 'the preview scrolled to the layer'), 10000);

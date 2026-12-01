@@ -172,7 +172,7 @@ await frame.locator('p', { hasText: 'Small-batch ceramics' }).first().waitFor({ 
 const openLayers = async () => {
   if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
 };
-const layer = (nodeId) => win.locator(`[role="tree"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
+const layer = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
 /** A point of an element in the page, in the window: the frame's box on screen plus the element's place, scaled. */
 const pointIn = async (locator, fx, fy) => {
   const f = await win.locator('.frame-box iframe').boundingBox();

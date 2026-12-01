@@ -72,7 +72,7 @@ const grid = () =>
 
 step('open the Services grid design');
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator(`[role="tree"] .list-item[data-node="${fixture.nodeId}"]`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${fixture.nodeId}"]`).click();
 await openInspector(win);
 const compSection = win.locator('.section-head', { hasText: 'Component' });
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
@@ -91,7 +91,7 @@ const shownFor = (nodeId) =>
     .locator(`[data-so-ctx$="|${placedId}"][class*="so-proj-"] [data-so-node="${nodeId}"][class*="so-proj-"]`)
     .evaluateAll((els) => els.map((e) => e.getAttribute('data-so-items')).sort());
 /** The Layers row of a node of the copied design. */
-const row = (nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 const selectRow = async (nodeId) => {
   await row(nodeId).click();
   await eventually(async () => assert.equal(await row(nodeId).getAttribute('aria-selected'), 'true', `the ${nodeId} row is selected`));
@@ -212,8 +212,8 @@ await eventually(async () => assert.deepEqual(await shownFor('card-icon-wrap'), 
 
 await win.locator('.mode-band-done').click();
 await win.locator('.mode-band').waitFor({ state: 'detached' });
-await win.locator('[role="tree"] [data-owner^="page:"]').first().waitFor();
-await eventually(async () => assert.equal(await win.locator('[role="tree"] .layer-cond').count(), 0, 'outside the design, Layers marks no rules'));
+await win.locator('[role="tree"][aria-label="Layers"] [data-owner^="page:"]').first().waitFor();
+await eventually(async () => assert.equal(await win.locator('[role="tree"][aria-label="Layers"] .layer-cond').count(), 0, 'outside the design, Layers marks no rules'));
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

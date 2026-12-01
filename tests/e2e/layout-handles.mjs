@@ -69,7 +69,7 @@ async function dragBy(testId, by, steps = 6) {
 const selectPart = async (section, part) => {
   const row = win.locator('.list-item', { hasText: section }).first();
   await row.click();
-  const partRow = win.locator('[role="tree"] .list-item.layer-part', { hasText: part }).first();
+  const partRow = win.locator('[role="tree"][aria-label="Layers"] .list-item.layer-part', { hasText: part }).first();
   if (!(await partRow.isVisible())) await row.locator('.tree-toggle').click();
   await partRow.click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), new RegExp(part)));
@@ -187,7 +187,7 @@ try {
   }, 30000);
   const grid = frame.locator(`[data-so-node="${gridId}"]`).first();
   await win.locator('.rail [aria-label="Layers"]').click();
-  await win.locator('[role="tree"] .list-item', { hasText: 'Columns' }).first().click();
+  await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Columns' }).first().click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Columns/));
   const divider = win.getByTestId('layout-split-0');
   await divider.waitFor();

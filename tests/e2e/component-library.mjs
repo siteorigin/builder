@@ -176,7 +176,7 @@ assert.equal(await removal.getByRole('button', { name: /^Go to placement/ }).cou
 assert.equal(await removal.getByRole('button', { name: 'Delete component' }).count(), 0, 'and offers no deletion while they stay');
 await removal.getByRole('button', { name: 'Go to placement: Floor plan' }).click();
 await removal.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-node="${onFloor}"]`).getAttribute('aria-selected'), 'true', 'going to a placement on another page opens it and selects the placement there'));
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${onFloor}"]`).getAttribute('aria-selected'), 'true', 'going to a placement on another page opens it and selects the placement there'));
 assert.ok((await snapshot()).components[card], 'the component stays');
 await eventually(async () => {
   const path = await frame.locator('body').evaluate(() => location.pathname);
@@ -192,7 +192,7 @@ await openInsert();
 await manage('Exhibitor card').click();
 await menu.getByRole('menuitem', { name: (await snapshot()).pages[pageId].title }).click();
 await openRail('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-node="${first}"]`).getAttribute('aria-selected'), 'true', 'and back to the first page'));
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${first}"]`).getAttribute('aria-selected'), 'true', 'and back to the first page'));
 
 step('Rename gives a variant a descriptive name and a description');
 await openInsert();
@@ -298,7 +298,7 @@ const filled = await apply(
 );
 const homeBefore = (await snapshot()).pages[pageId];
 await openRail('Layers');
-await win.locator(`[role="tree"] [data-node="${band}"]`).click({ button: 'right' });
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${band}"]`).click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /^Create component/ }).click();
 await dialog.getByLabel('Component name').fill('Hall hours band');
 await dialog.getByLabel('Component name').press('Enter');
@@ -335,8 +335,8 @@ const [{ nodeId: notice }] = await apply(
 const [{ nodeId: floorHeading }] = await apply([{ type: 'node.insert', owner, parentId: notice, slot: 'content', primitive: 'heading', text: 'Floor plan' }], 'Add heading');
 const pageBefore185 = (await snapshot()).pages[pageId];
 await openRail('Layers');
-await win.locator(`[role="tree"] [data-node="${notice}"] .tree-toggle`).click();
-await win.locator(`[role="tree"] [data-node="${floorHeading}"]`).click({ button: 'right' });
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${notice}"] .tree-toggle`).click();
+await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${floorHeading}"]`).click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /^Create component/ }).click();
 await dialog.getByLabel('Component name').fill('Floor plan title');
 await dialog.getByLabel('Component name').press('Enter');

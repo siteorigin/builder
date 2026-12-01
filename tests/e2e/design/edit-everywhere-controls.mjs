@@ -193,7 +193,7 @@ const openRail = async (name) => {
 };
 async function selectNode(id, nodeId) {
   await openRail('Layers');
-  const row = win.locator(`[role="tree"] [data-owner="component:${id}"][data-node="${nodeId}"]`).first();
+  const row = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${id}"][data-node="${nodeId}"]`).first();
   if (!(await row.isVisible().catch(() => false))) await frame.locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
   else await row.click();
   for (let i = 0; i < 40 && (await row.getAttribute('aria-selected').catch(() => null)) !== 'true'; i++) await pause(250);

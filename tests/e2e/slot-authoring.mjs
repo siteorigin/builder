@@ -78,7 +78,7 @@ const openStudio = async () => {
 };
 await openStudio();
 await openRail('Layers');
-const row = (nodeId) => win.locator(`[role="tree"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 const selectRow = async (nodeId) => {
   if (await row(nodeId).isVisible()) await row(nodeId).click();
   else await inStudio(` [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
@@ -179,7 +179,7 @@ step('a tighter contract is refused with the engine’s reason, and the content 
 // Home remembers its paragraph as the place to come back to, so Go to placement below has to select the card itself.
 await openRail('Layers');
 await frame.locator(`[data-so-node="${words}"]`).first().dispatchEvent('click');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-owner="page:${pageId}"][data-node="${words}"]`).getAttribute('aria-selected'), 'true', 'the paragraph is selected on Home'), 15000);
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${words}"]`).getAttribute('aria-selected'), 'true', 'the paragraph is selected on Home'), 15000);
 await openStudio();
 await openRail('Layers');
 await selectRow('root');
@@ -211,7 +211,7 @@ assert.equal((await snapshot()).revision, unchanged, 'opening the review changes
 await review.getByRole('button', { name: 'Go to placement: Home' }).click();
 await review.waitFor({ state: 'detached' });
 await band.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await win.locator(`[role="tree"] [data-owner="page:${pageId}"][data-node="${instance.id}"]`).getAttribute('aria-selected'), 'true', 'the card is selected on Home'), 15000);
+await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${instance.id}"]`).getAttribute('aria-selected'), 'true', 'the card is selected on Home'), 15000);
 assert.ok((await design()).slots?.buttons, 'the slot stays');
 assert.deepEqual(await held(), [words], 'with its content');
 assert.deepEqual((await snapshot()).state.pages[pageId].nodes[words], wordsNode, 'word for word');

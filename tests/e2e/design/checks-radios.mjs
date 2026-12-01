@@ -225,7 +225,7 @@ await pause(400);
 const pagesRail = win.locator('.rail [aria-label="Pages"]');
 if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
 await pause(500);
-const row = win.locator('.pages-list [role="treeitem"], .page-row').filter({ hasText: /About|Services|Contact/ }).first();
+const row = win.locator('.pages-list [data-page]').filter({ hasText: /About|Services|Contact/ }).first();
 await row.click({ button: 'right' });
 await pause(300);
 const del = win.getByRole('menuitem', { name: /Delete/ }).first();
