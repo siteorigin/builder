@@ -80,7 +80,7 @@ const site = (publishedAt: string, draft = false): ProjectState =>
   run(createStarterState('blank', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft });
 
 const BACKDATE = 'A date in the past backdates the post.';
-const DRAFT = 'This post stays a draft until you publish it: a future date doesn’t schedule publishing.';
+const DRAFT = 'This post stays a draft until it is published. A future date doesn’t schedule publishing.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {
   let browser: Browser;

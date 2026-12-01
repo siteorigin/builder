@@ -91,10 +91,10 @@ describe('a draft dated ahead (#2808)', () => {
   const note = (publishedAt: string, draft?: boolean) => futureDraftNote({ publishedAt, draft: draft as boolean }, 'event', today);
 
   it('says the date does not publish it and that it stays a draft until published, naming the collection’s noun', () => {
-    expect(note('2026-11-28', true)).toBe('This event stays a draft until you publish it: a future date doesn’t schedule publishing.');
+    expect(note('2026-11-28', true)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
     // An entry that says nothing about being a draft is one.
-    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until you publish it: a future date doesn’t schedule publishing.');
-    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until you publish it: a future date doesn’t schedule publishing.');
+    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
+    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until it is published. A future date doesn’t schedule publishing.');
   });
 
   it('says nothing for a date today or earlier, an invalid one, or an entry already published', () => {

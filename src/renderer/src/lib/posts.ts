@@ -434,7 +434,7 @@ export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>
  */
 export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, today: string): string | null {
   if (entry.draft === false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} stays a draft until you publish it: a future date doesn’t schedule publishing.`;
+  return `This ${noun} stays a draft until it is published. A future date doesn’t schedule publishing.`;
 }
 
 /**
