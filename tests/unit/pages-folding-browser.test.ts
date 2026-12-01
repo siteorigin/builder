@@ -186,7 +186,6 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
   it('finds folded pages, and leaves them folded when the find goes', () =>
     withPanel(async (page) => {
       await row(page, 'About').locator('.page-fold').click();
-      // Find is offered from eight pages; the panel takes what is typed into it all the same once it shows.
       await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`);
       const find = page.getByLabel('Find a page by title or address');
       await find.fill('diary');
@@ -197,6 +196,27 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(['Diary']);
       await find.fill('');
       expect(await titles(page)).toEqual([...ABOUT_FOLDED, 'Extra']);
+    }));
+
+  it('offers find at a small page count, focused by Ctrl+F from the list, and Escape clears it back to the list', () =>
+    withPanel(async (page) => {
+      const find = page.getByLabel('Find a page by title or address');
+      expect(await find.count()).toBe(1);
+      await row(page, 'About').focus();
+      // Shift+Ctrl+F is Find and replace, not this field.
+      await page.keyboard.press('Control+Shift+F');
+      expect(await page.evaluate(`document.activeElement?.getAttribute('aria-label') === 'Find a page by title or address'`)).toBe(false);
+      await page.keyboard.press('Control+f');
+      expect(await page.evaluate(`document.activeElement?.getAttribute('aria-label') === 'Find a page by title or address'`)).toBe(true);
+      await find.fill('diary');
+      expect(await titles(page)).toEqual(['Diary']);
+      await page.keyboard.press('Escape');
+      expect(await find.inputValue()).toBe('');
+      expect(await titles(page)).toEqual(listed);
+      expect(await page.evaluate(`document.activeElement?.closest('[data-page]') !== null`)).toBe(true);
+      // With a single page there is nothing to find among.
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: [s.snapshot.state.site.homePageId] } } } }))`);
+      expect(await find.count()).toBe(0);
     }));
 
   it('opens the folds over a page that is gone to, the page already open included', () =>
