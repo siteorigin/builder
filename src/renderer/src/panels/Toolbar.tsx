@@ -144,6 +144,11 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
+  // A host's widest end (the live Share pill) leaves the overflow toolbar no room for the AI toggle: it joins Zoom and
+  // Settings in More, and the save state still says when the AI works or waits (#2895).
+  const aiInMore = tier === 'overflow' && session === 'hosting';
+  const aiOffered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
   // A tier change swaps Zoom and Settings for More (or back), and the canvas covered takes its controls away. A menu
   // open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on Settings or
   // More: at once, or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
@@ -338,7 +343,11 @@ export function Toolbar() {
   // So are Zoom, Preview colors and More, whose choices follow the project and whether the canvas is covered.
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
-  moreRows.current = [...(covered ? [] : [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []), { separator: true }]), { label: 'Settings…', icon: <Settings />, onSelect: openSettings }];
+  moreRows.current = [
+    ...(covered ? [] : [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []), { separator: true }]),
+    ...(aiInMore && aiOffered ? [{ label: aiOpen ? 'Hide AI' : 'Show AI', icon: <Sparkles />, onSelect: () => setState({ aiOpen: !aiOpen }) }] : []),
+    { label: 'Settings…', icon: <Settings />, onSelect: openSettings }
+  ];
   // The project menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is.
   projectRows.current = [
     { heading: 'Pages' },
@@ -551,7 +560,7 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
-        <AiToggle />
+        {!aiInMore && <AiToggle />}
         {tier === 'overflow' ? (
           <button
             key="more"

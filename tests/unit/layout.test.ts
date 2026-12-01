@@ -242,21 +242,21 @@ describe("splitter limits", () => {
 
 describe("toolbar tiers", () => {
   const mac = MAC_TOOLBAR_CHROME;
-  it("compacts the toolbar at the 1100px minimum on macOS, and shows it all from 1392px", () => {
+  it("compacts the toolbar at the 1100px minimum on macOS, and shows it all from 1426px", () => {
     expect(toolbarTier(1100, mac)).toBe("compact");
-    expect(toolbarTier(1391, mac)).toBe("compact");
-    expect(toolbarTier(1392, mac)).toBe("full");
+    expect(toolbarTier(1425, mac)).toBe("compact");
+    expect(toolbarTier(1426, mac)).toBe("full");
     expect(toolbarTier(1440, mac)).toBe("full");
   });
 
   it("shows a live session’s wider toolbar in full only once it fits (#1342)", () => {
     // A host's live Share pill, with its time, people and waiting counts.
-    expect(toolbarTier(1511, mac, "hosting")).toBe("compact");
-    expect(toolbarTier(1512, mac, "hosting")).toBe("full");
+    expect(toolbarTier(1545, mac, "hosting")).toBe("compact");
+    expect(toolbarTier(1546, mac, "hosting")).toBe("full");
     // A guest's Notes, session pill and Leave session: a 1440px window gives Leave session its icon, not its words.
     expect(toolbarTier(1440, mac, "guest")).toBe("compact");
-    expect(toolbarTier(1527, mac, "guest")).toBe("compact");
-    expect(toolbarTier(1528, mac, "guest")).toBe("full");
+    expect(toolbarTier(1561, mac, "guest")).toBe("compact");
+    expect(toolbarTier(1562, mac, "guest")).toBe("full");
     // The compact toolbar has room for a guest's at the minimum window, so the More menu comes no sooner.
     expect(toolbarTier(1100, mac, "guest")).toBe("compact");
     expect(toolbarTier(1080, mac, "guest")).toBe("compact");
@@ -276,33 +276,33 @@ describe("toolbar tiers", () => {
 
   it("takes the menu button’s room on Linux, and the caption buttons’ too on Windows (#1355)", () => {
     const linux = { start: 36, end: 0, fullStart: 36 };
-    expect(toolbarTier(1398, linux)).toBe("full");
-    expect(toolbarTier(1397, linux)).toBe("compact");
-    expect(toolbarTier(1518, linux, "hosting")).toBe("full");
-    expect(toolbarTier(1517, linux, "hosting")).toBe("compact");
+    expect(toolbarTier(1432, linux)).toBe("full");
+    expect(toolbarTier(1431, linux)).toBe("compact");
+    expect(toolbarTier(1552, linux, "hosting")).toBe("full");
+    expect(toolbarTier(1551, linux, "hosting")).toBe("compact");
     expect(toolbarTier(1086, linux, "hosting")).toBe("compact");
     expect(toolbarTier(1085, linux, "hosting")).toBe("overflow");
-    expect(toolbarTier(1534, linux, "guest")).toBe("full");
-    expect(toolbarTier(1533, linux, "guest")).toBe("compact");
+    expect(toolbarTier(1568, linux, "guest")).toBe("full");
+    expect(toolbarTier(1567, linux, "guest")).toBe("compact");
     expect(toolbarTier(1100, linux)).toBe("compact");
     expect(toolbarTier(1046, linux)).toBe("compact");
     expect(toolbarTier(1045, linux)).toBe("overflow");
     // Windows's three 46px caption buttons: the minimum window has room only for the overflow toolbar.
     const windows = { start: 36, end: 138, fullStart: 36 };
-    expect(toolbarTier(1536, windows)).toBe("full");
-    expect(toolbarTier(1535, windows)).toBe("compact");
-    expect(toolbarTier(1672, windows, "guest")).toBe("full");
-    expect(toolbarTier(1671, windows, "guest")).toBe("compact");
+    expect(toolbarTier(1570, windows)).toBe("full");
+    expect(toolbarTier(1569, windows)).toBe("compact");
+    expect(toolbarTier(1706, windows, "guest")).toBe("full");
+    expect(toolbarTier(1705, windows, "guest")).toBe("compact");
     expect(toolbarTier(1184, windows)).toBe("compact");
     expect(toolbarTier(1183, windows)).toBe("overflow");
     expect(toolbarTier(1224, windows, "hosting")).toBe("compact");
     expect(toolbarTier(1223, windows, "hosting")).toBe("overflow");
     expect(toolbarTier(1100, windows)).toBe("overflow");
     // Full screen hides the caption buttons, and their room comes back.
-    expect(toolbarTier(1398, { ...windows, end: 0 })).toBe("full");
+    expect(toolbarTier(1432, { ...windows, end: 0 })).toBe("full");
     // Zoomed in to 125%, the caption buttons take 111 CSS pixels: what the window reports is what the tier takes.
-    expect(toolbarTier(1509, { ...windows, end: 111 })).toBe("full");
-    expect(toolbarTier(1508, { ...windows, end: 111 })).toBe("compact");
+    expect(toolbarTier(1543, { ...windows, end: 111 })).toBe("full");
+    expect(toolbarTier(1542, { ...windows, end: 111 })).toBe("compact");
   });
 });
 
