@@ -525,7 +525,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const git: RemoteGit = {
       push: async () => Promise.reject(new GitError('outcome-unknown', 'lost')),
       remoteTip: async (target, opts) => (looks.push({ target, opts }), tip()),
-      compareRemote: async () => Promise.reject(new Error('not asked'))
+      compareRemote: async () => Promise.reject(new Error('not asked')),
+      remoteHead: async () => Promise.reject(new Error('not asked'))
     };
     return { git, looks };
   };
@@ -553,7 +554,8 @@ describe('settling a push whose reply was lost (#1157)', () => {
         controller.abort();
         return PINNED;
       },
-      compareRemote: async () => Promise.reject(new Error('not asked'))
+      compareRemote: async () => Promise.reject(new Error('not asked')),
+      remoteHead: async () => Promise.reject(new Error('not asked'))
     };
     await expect(httpsGitTransport(git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(calls).toEqual([
@@ -569,14 +571,14 @@ describe('settling a push whose reply was lost (#1157)', () => {
     await expect(httpsGitTransport(stopped.git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
     expect(stopped.looks).toEqual([]);
     const looks: unknown[] = [];
-    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')) };
+    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')), remoteHead: async () => Promise.reject(new Error('not asked')) };
     await expect(httpsGitTransport(refused).push(root, request())).rejects.toMatchObject({ code: 'auth-rejected' });
     expect(looks).toEqual([]);
   });
 
   it('asks for the credential only for the approved address, and refuses any other branch or address first', async () => {
     const asked: string[] = [];
-    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }) };
+    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }), remoteHead: async () => Promise.reject(new Error('not asked')) };
     const t = httpsGitTransport(git);
     await t.push(root, request({ credentials: async (url) => (asked.push(url), null) }));
     expect(asked).toEqual(['https://git.example/site.git']);

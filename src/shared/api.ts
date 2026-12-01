@@ -9,7 +9,7 @@ import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
-import type { GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult } from './git-publish';
+import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -2458,6 +2458,10 @@ export interface BuilderApi {
     gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
     /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
     gitRemoteCancel(): Promise<void>;
+    /** Who the user's publications are by (#2662): the author saved for every project, or null, and what their Git settings suggest. */
+    gitPublicationAuthor(): Promise<GitPublicationAuthorResult>;
+    /** Keep who the user's publications are by: each one prepared from now on names them as its author, the app as its committer. */
+    gitSetPublicationAuthor(author: GitPublicationAuthor): Promise<GitSetPublicationAuthorResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
