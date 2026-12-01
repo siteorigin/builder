@@ -554,8 +554,14 @@ export function Editor() {
   // The dock and the AI column are the right side's one panel. Widening brings the other panel back if the author
   // still has the same view open.
   useLayoutEffect(() => {
-    const s = getState();
+    let s = getState();
     if (!onePanel) {
+      // A dock stepped aside for the SEO view or the writer, left for a list while the window held one panel, is owed
+      // (#2899): the room for both brings it back, put away for the AI where the AI holds the room it would take.
+      if (s.dockSteppedAside && !s.dockOpen && !canvasCovered(activeWorkspace(s))) {
+        layoutChange(s.aiOpen && !aiBesideDock(windowWidth) ? { dockYielded: true, dockSteppedAside: false } : { dockOpen: true });
+        s = getState();
+      }
       const from = beforeZoom.current;
       beforeZoom.current = null;
       if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;

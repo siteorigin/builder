@@ -136,6 +136,7 @@ await win.keyboard.type(home.title);
 await win.locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` }).first().click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer goes away'));
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home opens at the section still selected'));
+assert.equal(await dockShown(), true, 'the right panel steps back in with Home (#2899)');
 assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Home');
 await win.locator('.rail [aria-label="Content"]').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer is back'));

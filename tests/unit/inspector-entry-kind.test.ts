@@ -173,6 +173,15 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     expect((await show({ ...preview, post: { collectionId: 'gone', entryId: 'en_gone' }, postPreviewAt: '/blog/winter-hours/' })).note).toBe('A visitor’s link went on from the entry. Back to writing returns to it.');
   });
 
+  it('names an entry gone before its preview reports an address by its own collection, never another one listed', async () => {
+    const gone = async (post: { collectionId: string; entryId: string }) => {
+      await page.evaluate(([s, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, p), [state, { postView: 'preview', mode: 'preview', leftTab: null, contentCollection: 'posts', post }] as const);
+      return { title: await page.locator('.insp-name h3').innerText(), kind: await page.locator('.insp-kind-label').innerText(), back: await page.getByRole('button', { name: 'Back to writing' }).count() };
+    };
+    expect(await gone({ collectionId: 'projects', entryId: 'en_gone' })).toEqual({ title: state.collections.projects.settings.name, kind: 'Preview', back: 1 });
+    expect(await gone({ collectionId: 'gone', entryId: 'en_gone' })).toEqual({ title: 'Preview', kind: 'Preview', back: 1 });
+  });
+
   it('says in one line that the SEO view has nothing to inspect, whatever it has chosen', async () => {
     const nothing = { line: 'Nothing to inspect in the SEO view.', header: 0, note: 0, fields: 0 };
     for (const seoSubject of [{ kind: 'entry', ...REFS.project }, { kind: 'page', pageId: state.site.homePageId }, null]) expect(await covered({ leftTab: 'seo', seoSubject })).toEqual(nothing);

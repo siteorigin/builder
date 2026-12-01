@@ -998,7 +998,7 @@ type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | '
  * remembers it; leaving gives it back, on the tab it showed, as the AI column's room allows (aiDockRoom). The author
  * showing or hiding the dock inside them (its toggle, its shortcut) is a choice kept on leaving, and so is one made on
  * the way out. A move the window's room makes (`layout`) is no choice. In a one-panel window a list asked for on
- * leaving keeps its room. A project opening (`fresh`) starts from its own dock, whatever the last one held.
+ * leaving keeps its room, and the dock comes back once the window has room for both. A project opening (`fresh`) starts from its own dock, whatever the last one held.
  * Pure, for the tests: `room` is whether the AI column fits beside the dock, `compact` whether the window holds one side panel.
  */
 export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { fresh: boolean; layout: boolean; room: boolean; compact: boolean }): Partial<State> {
@@ -1011,15 +1011,21 @@ export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { f
   const asked = 'dockOpen' in p && !o.fresh && !o.layout;
   const aside = !o.fresh && before.dockSteppedAside;
   if (!was && now) {
-    if (asked || !(after.dockOpen || after.dockYielded)) return { ...p, dockSteppedAside: false };
+    if (asked) return { ...p, dockSteppedAside: false };
+    // Still owed from a workspace left in a one-panel window (below): it stays owed.
+    if (!(after.dockOpen || after.dockYielded)) return aside ? p : { ...p, dockSteppedAside: false };
     return { ...p, dockOpen: false, dockYielded: false, dockSteppedAside: true };
   }
-  // Shown inside the workspace, by the author or the window, it is there now: nothing is left to give back.
-  if (was && now) return aside && (asked || p.dockOpen === true) ? { ...p, dockSteppedAside: false } : p;
-  if (!aside) return o.fresh ? { ...p, dockSteppedAside: false } : p;
-  // A list asked for on the way out keeps the one panel's room in a one-panel window; a way out that asks for none (Preview
-  // in site, the open list's own rail button) gives the panel back, and the window's one slot with it.
-  if (asked || (o.compact && p.leftTab)) return { ...p, dockSteppedAside: false };
+  // Shown, by the author or the window, it is there now: nothing is left to give back. Hidden by the author, it is theirs.
+  const shown = aside && (asked || p.dockOpen === true) ? { ...p, dockSteppedAside: false } : p;
+  if (!was) return o.fresh ? { ...p, dockSteppedAside: false } : shown;
+  if (now) return shown;
+  if (!aside) return p;
+  if (asked) return { ...p, dockSteppedAside: false };
+  // A list asked for on the way out keeps the one panel's room in a one-panel window, and the panel stays owed: the window
+  // given room for both brings it back (Editor). A way out that asks for no list (Preview in site, the open list's own
+  // rail button) gives the panel back now, and the window's one slot with it.
+  if (o.compact && p.leftTab) return p;
   return { ...p, dockSteppedAside: false, ...(after.aiOpen && !o.room ? { dockYielded: true } : { dockOpen: true }) };
 }
 

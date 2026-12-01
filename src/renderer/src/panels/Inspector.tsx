@@ -4137,12 +4137,12 @@ function PostOverview({ state }: { state: ProjectState }) {
   );
   const key = `post:preview:${post?.collectionId ?? ''}:${post?.entryId ?? ''}`;
   if (shown.kind === 'post') {
-    // The entry previewed, or, gone since (deleted elsewhere), the collection it was in.
+    // The entry previewed, or, gone since (deleted elsewhere), the collection it was in: never another collection listed.
     const collection = shown.ref ? state.collections[shown.ref.collectionId] : undefined;
     if (!shown.ref || !collection)
       return (
         <div className="panel-body insp" key={key}>
-          <Header title={shown.title} kind="Preview" icon={<Eye />} actions={back} />
+          <Header title={openedCollection?.settings.name ?? 'Preview'} kind="Preview" icon={<Eye />} actions={back} />
           <p className="insp-note muted insp-workspace-note">Nothing to inspect.</p>
         </div>
       );

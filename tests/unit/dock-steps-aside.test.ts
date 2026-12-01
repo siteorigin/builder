@@ -187,7 +187,24 @@ describe('the right panel aside beside the AI column', () => {
     setState({ leftTab: 'seo' });
     expect(getState()).toMatchObject({ leftTab: 'seo', dockOpen: false });
     setState({ leftTab: 'pages' });
-    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, dockOpen: false, dockSteppedAside: false });
+    // Still owed: the window given room for both brings it back (Editor), as does the author's own toggle now.
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, dockOpen: false, dockSteppedAside: true });
+    // Entering a workspace again keeps it owed, and leaving with room for it gives it back.
+    setState({ leftTab: 'seo' });
+    expect(getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
+    win.innerWidth = 1600;
+    setState({ leftTab: 'layers' });
+    expect(getState()).toMatchObject({ leftTab: 'layers', dockOpen: true, dockSteppedAside: false });
+  });
+
+  it('lets the author’s own toggle settle a panel still owed from a one-panel window', () => {
+    win.innerWidth = 800;
+    setState({ leftTab: null, dockOpen: true });
+    setState({ leftTab: 'seo' });
+    setState({ leftTab: 'pages' });
+    expect(getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
+    dockKey();
+    expect(getState()).toMatchObject({ dockOpen: true, dockSteppedAside: false });
   });
 
   it('comes back for a post previewed from the writer in a one-panel window, taking the slot its list had', () => {
@@ -224,6 +241,16 @@ describe('dockStepsAside', () => {
     expect(dockStepsAside(seo, { workspace: null }, o)).toEqual({ workspace: null, dockOpen: true, dockSteppedAside: false });
     expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null }, { ...o, room: false })).toEqual({ workspace: null, dockYielded: true, dockSteppedAside: false });
     expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null, aiOpen: false }, { ...o, room: false })).toEqual({ workspace: null, aiOpen: false, dockOpen: true, dockSteppedAside: false });
+  });
+
+  it('keeps the panel owed when a one-panel window gives a list asked for on leaving its room', () => {
+    expect(dockStepsAside(seo, { workspace: null, leftTab: 'pages' }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: 'pages' });
+    expect(dockStepsAside(seo, { workspace: null, leftTab: null }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: null, dockOpen: true, dockSteppedAside: false });
+    const owed = { ...page, dockOpen: false, dockSteppedAside: true };
+    // Nothing else on the page gives it back: only the room for both (Editor), or the author.
+    expect(dockStepsAside(owed, { mode: 'preview' }, o)).toEqual({ mode: 'preview' });
+    expect(dockStepsAside(owed, { dockOpen: false }, { ...o, layout: true })).toEqual({ dockOpen: false });
+    expect(dockStepsAside(owed, { dockOpen: false }, o)).toEqual({ dockOpen: false, dockSteppedAside: false });
   });
 
   it('treats a project opening as a start, not a return', () => {

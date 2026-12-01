@@ -324,12 +324,31 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.keyboard.press('Meta+Shift+Backslash');
     await page!.locator('#dock-tab-project').click();
     expect(await state('[s.dockOpen, s.rightTab]')).toEqual([true, 'project']);
+    // From a dock control into the writer, focus goes to the writer too.
+    await page!.locator('#dock-tab-project').focus();
     await page!.evaluate(`window.__set({ leftTab: 'posts' })`);
+    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.post-writer-holder')`)).toBe(true);
     l = await layout();
     expect(l.dock).toBe(0);
     expect(await holder('.post-writer-holder')).toBe(1440 - l.ai);
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
     expect((await layout()).dock).toBeGreaterThan(0);
     expect(await page!.locator('#dock-tab-project').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the right panel owed when a one-panel window leaves a workspace for a list, and brings it back with the room (#2899)', async () => {
+    await open(1440);
+    await page!.locator('#dock-tab-project').click();
+    await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
+    expect((await layout()).dock).toBe(0);
+    await page!.setViewportSize({ width: 800, height: 860 });
+    // Layers asked for on the way out has the window's one slot.
+    await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
+    expect(await state('[s.leftTab, s.workspace, s.dockOpen]')).toEqual(['layers', null, false]);
+    expect((await layout()).dock).toBe(0);
+    // The room for both brings the panel back beside Layers, on its tab.
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
+    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside, s.rightTab]')).toEqual(['layers', true, false, 'project']);
   });
 });

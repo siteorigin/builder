@@ -838,6 +838,7 @@ await eventually(async () => assert.equal(await holder.isVisible(), false, 'the 
 assert.equal(await canvasInert(), false, 'the canvas takes input again');
 assert.equal(await frameKept(), true, 'the preview’s frame stayed loaded under the view');
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home’s section is still selected'));
+assert.equal(await dockShown(), true, 'the right panel shows with the canvas');
 assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Home');
 assert.equal(await win.getByRole('radio', { name: 'Edit', exact: true }).isDisabled(), false, 'the mode can change again');
 assert.equal(await crumbs.count(), 1, 'and the status bar leads to the section again');
