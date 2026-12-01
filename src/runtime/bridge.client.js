@@ -2035,6 +2035,12 @@ const postsTo = (form) => destinationOf(formAttr(form, 'action') || location.hre
  * JavaScript.
  */
 const postsHere = (form, to) => postsTo(form) === to || (isNetlify(form) && destinationOf(location.href) === to);
+/** Whether a destination is one of this site's own API endpoints (/api/…), which the preview's server runs. */
+function ownApi(to) {
+  if (!to) return false;
+  const u = new URL(to);
+  return u.origin === location.origin && u.pathname.startsWith('/api/');
+}
 /**
  * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
  * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)
@@ -2145,12 +2151,24 @@ function carriesAnswers(submit, url, body) {
  * just submitted first, as two forms can share a service's address). Any other request soon after a submission is
  * that form's only when it carries the visitor's answers: a GET to another site with them in its query counts, while
  * the site's own pages and data, and requests that carry nothing the visitor typed, go out as usual.
+ *
+ * A write to one of the site's own API endpoints (/api/…), which the preview's server runs, reaches that endpoint, so
+ * the page gets its real reply (#2828). Only a theme form that says it sends there (data-project-endpoint), just
+ * submitted, keeps its practice send and confirmed live test (#1879). A component previewed on its own in Component
+ * Studio is not the website's, and sends nothing real.
  */
-function sendingForm(url, method, body) {
+function sendingForm(url, method, body, beacon = false) {
   const write = method !== 'GET' && method !== 'HEAD';
   const to = destinationOf(url);
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
+  // A beacon has no reply for the page to read, and one from a form is still dropped.
+  if (write && !beacon && mode === 'preview' && !window.__siteoriginPreview && ownApi(to)) {
+    const declares = (form) => postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
+    if (recent) return declares(recent.form) ? recent.form : null;
+    // With no submission just made, a theme form that sends there still owns the send (its code may have waited).
+    return formsOnPage().find(declares) ?? null;
+  }
   if (write) {
     if (recent && postsForm(recent.form) && postsHere(recent.form, to)) return recent.form;
     // A Netlify form posts to its page, whatever its action names (the page Netlify shows after a send without JavaScript).
@@ -2296,7 +2314,7 @@ XMLHttpRequest.prototype.send = function send(body) {
 if (navigator.sendBeacon) {
   const beacon = navigator.sendBeacon;
   navigator.sendBeacon = function sendBeacon(url, data) {
-    return sendingForm(String(url), 'POST', data) ? true : beacon.call(navigator, url, data);
+    return sendingForm(String(url), 'POST', data, true) ? true : beacon.call(navigator, url, data);
   };
 }
 

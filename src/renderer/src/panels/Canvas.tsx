@@ -66,7 +66,7 @@ import { runPhase } from '../lib/savestate';
 import { focusInspector, pointerPickOnPage } from '../lib/inspector-focus';
 import { keyboardLeavesPage } from '../lib/clip-keys';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type PanelSide } from '../lib/layout';
-import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
+import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
 import { elementMenu } from '../lib/element-menu';
@@ -3862,12 +3862,13 @@ export function Canvas() {
         </p>
         {/* Said once when a page with forms opens, for an author whose focus stays in the page and never meets the panel. */}
         <p className="sr-only" role="status">
-          {formsShown ? `Form sends are practice in Preview. ${shownForms.some((f) => f.live) ? 'Only a real test is sent.' : 'Nothing is sent.'}` : ''}
+          {formsShown ? `Form sends are practice in Preview. ${practiceSentNote(shownForms, studioView ? null : origin)}` : ''}
         </p>
         {formsShown && (
           <FormPractice
             key={formsView}
             forms={shownForms}
+            sentNote={practiceSentNote(shownForms, studioView ? null : origin)}
             practice={practice}
             onPractice={setPractice}
             last={lastSend}
