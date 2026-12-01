@@ -94,6 +94,14 @@ describe('the notice between two loopback servers', () => {
   });
 });
 
+describe('the notice between loopback servers sharing a host and port', () => {
+  it('adds the scheme and path when the host and port alone would not tell them apart', () => {
+    const a: TurnModel = { ...A, localServer: 'http://127.0.0.1/v1' };
+    const next = { ...toLocal('studio-a'), localServer: 'https://127.0.0.1/v1' };
+    expect(switchNoticeText(switchNotice([...exchange(a)], next)!)).toBe('Your next message goes to Local model (https://127.0.0.1/v1) · studio-a with recent messages from your conversation with Local model (http://127.0.0.1/v1) · studio-a.');
+  });
+});
+
 describe('the notice before a message goes to another model', () => {
   it('appears when the conversation so far went to a local model and the next message goes to a hosted one', () => {
     const notice = switchNotice([...exchange(A)], nextRecipient(openai, models({})));

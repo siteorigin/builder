@@ -104,16 +104,22 @@ export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { local
  */
 export function turnModelTexts(list: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }>): string[] {
   const plain = list.map(turnModelText);
+  const clashes = (i: number): typeof list => list.filter((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (list[i].localServer ?? null));
   return list.map((t, i) => {
-    const clash = list.some((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (t.localServer ?? null));
-    const host = clash && t.provider === 'local' && t.localServer && !remoteServerHost(t.localServer) ? safeHost(t.localServer) : null;
-    return host ? `${PROVIDER_LABELS.local} (${host}) · ${t.label}` : plain[i];
+    const others = clashes(i);
+    const url = others.length && t.provider === 'local' && t.localServer && !remoteServerHost(t.localServer) ? safeUrl(t.localServer) : null;
+    if (!url) return plain[i];
+    // The host and port; the scheme and path too only when another clashing server shares that host and port.
+    const base = url.host;
+    const same = others.map((o) => (o.localServer ? safeUrl(o.localServer) : null)).filter((u) => u && u.host === base);
+    const where = same.length ? `${url.protocol}//${base}${url.pathname.replace(/\/$/, '')}` : base;
+    return `${PROVIDER_LABELS.local} (${where}) · ${t.label}`;
   });
 }
 
-function safeHost(url: string): string | null {
+function safeUrl(url: string): URL | null {
   try {
-    return new URL(url).host;
+    return new URL(url);
   } catch {
     return null;
   }
