@@ -152,7 +152,7 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
     } catch (e) {
       // Refused outright: the grant is gone (revoked, expired, or a refresh token already used), and the author signs in
       // again. A busy or failing Cloudflare (429, 5xx) is never that, whatever its answer says.
-      const definite = e instanceof OAuthRefused && e.status !== 429 && e.status < 500 && (e.status === 400 || e.status === 401 || e.invalidGrant);
+      const definite = e instanceof OAuthRefused && e.status >= 400 && e.status < 500 && e.status !== 429 && (e.status === 400 || e.status === 401 || e.invalidGrant);
       if (definite) throw new HostingRenewalRefused('Cloudflare refused to renew the sign-in.');
       // Busy, failing or unreachable: the sign-in is kept for next time.
       throw e;

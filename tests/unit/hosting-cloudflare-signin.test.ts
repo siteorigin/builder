@@ -263,6 +263,7 @@ describe('signing in to Cloudflare through the browser', () => {
     const { c, oauth } = await signInController(ports);
     oauth.browser = 'deny';
     expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/declined/) });
+    await vi.waitFor(() => expect(oauth.callbacks).toEqual([400]));
     expect(oauth.tokenRequests).toEqual([]);
     // Another refusal is not said to be the author's.
     oauth.denyError = 'server_error';
@@ -371,7 +372,8 @@ describe('signing in to Cloudflare through the browser', () => {
     expect(JSON.parse(fileText()).connections[0].auth).toMatchObject({ accessToken: 'cfat_issued_2_a1b2c3d4e5f6a7b8c9d0', refreshToken: 'cfrt_issued_2_f9e8d7c6b5a4f3e2d1c0' });
     // A refresh token Cloudflare refuses outright (revoked in the dashboard): the connection is removed, once. It was
     // asked with the rotated refresh token.
-    oauth.tokenHook = async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+    // A 401 with nothing more said is a refusal too.
+    oauth.tokenHook = async () => new Response('', { status: 401 });
     expect(await c.hostingCredentials.access(conn.id, { minValidMs: 2 * 3600_000 })).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Cloudflare again/) });
     expect(oauth.tokenRequests).toHaveLength(3);
     expect(oauth.tokenRequests[2].refresh_token).toBe('cfrt_issued_2_f9e8d7c6b5a4f3e2d1c0');
@@ -394,6 +396,10 @@ describe('signing in to Cloudflare through the browser', () => {
       () => new Response(JSON.stringify({ access_token: 'cfat_x_0123456789abcdef', expires_in: 3600, token_type: 'mac' }), { status: 200 }),
       () => new Response(JSON.stringify({ access_token: 'cfat_x_0123456789abcdef', token_type: 'bearer' }), { status: 200 }),
       () => new Response('<html>', { status: 200 }),
+      // A refusal cut off as it was read is not one.
+      () => new Response(new ReadableStream({ start: (ctl) => ctl.error(new Error('connection reset')) }), { status: 400 }),
+      // A redirect is never followed, nor taken for a refusal.
+      () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 302, headers: { Location: 'https://example.com/' } }),
       () => {
         throw new TypeError('fetch failed');
       }
@@ -459,6 +465,38 @@ describe('a sign-in through the browser among the app’s other changes', () => 
     release();
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
     expect(await c.hostingCredentials.list()).toEqual([]);
+  });
+
+  it('gives way to a pasted token only once the token is accepted, and never to a change asked for before it began', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    oauth.browser = 'ignore';
+    const waiting = c.hostingSignIn('cloudflare');
+    await vi.waitFor(() => expect(oauth.opened).toHaveLength(1));
+    // A token Cloudflare refuses: the sign-in goes on waiting.
+    expect(await c.hostingConnect('cloudflare', 'cfut_refused_0123456789abcdef')).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(await listening(ports[0])).toBe(true);
+    // One it accepts: the sign-in gives way to it.
+    oauth.api.token = 'cfut_accepted_0123456789abcdef';
+    expect(await c.hostingConnect('cloudflare', 'cfut_accepted_0123456789abcdef')).toMatchObject({ ok: true, connection: { method: 'token' } });
+    expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
+    expect(await listening(ports[0])).toBe(false);
+
+    // A sign-out asked for before a sign-in began, still waiting its turn, leaves that sign-in alone.
+    let releaseOther!: () => void;
+    c.hostingProviders.netlify = { ...c.hostingProviders.cloudflare!, id: 'netlify', signIn: undefined, verifyToken: () => new Promise((r) => (releaseOther = () => r({ accounts: [{ id: 'team', name: 'Team' }] }))) };
+    const other = c.hostingConnect('netlify', 'nfp_0123456789abcdefghij');
+    await vi.waitFor(() => expect(releaseOther).toBeTypeOf('function'));
+    const signOut = c.hostingDisconnect('cloudflare');
+    oauth.opened.length = 0;
+    const next = c.hostingSignIn('cloudflare');
+    await vi.waitFor(() => expect(oauth.opened).toHaveLength(1));
+    releaseOther();
+    await other;
+    expect(await signOut).toMatchObject({ ok: true, connection: { connected: false } });
+    expect(await listening(ports[0])).toBe(true);
+    expect(await c.hostingSignInCancel()).toBe('requested');
+    expect(await next).toMatchObject({ ok: false, code: 'cancelled' });
   });
 
   it('is called off at once while it waits its turn behind another connection, and keeps nothing once that one ends', async () => {
@@ -538,6 +576,10 @@ describe('a sign-in through the browser among the app’s other changes', () => 
     expect(String(e.message)).not.toContain(secret);
     const r = await oauth.renew!(secret, new AbortController().signal).catch((x) => x);
     expect(String(r.message)).not.toContain(secret);
+    const refusing = createCloudflareOAuth({ enabled: false, clientId: CLIENT_ID, ports: [], scopes: [] }, { fetch: (async () => new Response(JSON.stringify({ error: secret, error_description: secret }), { status: 400 })) as typeof fetch });
+    const refused = await refusing.renew!(secret, new AbortController().signal).catch((x) => x);
+    expect(refused.constructor.name).toBe('HostingRenewalRefused');
+    expect(String(refused.message)).not.toContain(secret);
   });
 });
 

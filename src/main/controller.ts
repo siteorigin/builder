@@ -8616,14 +8616,15 @@ export class Controller {
    * again keeps its connection). The only call a token is sent with, and none sends it back.
    */
   hostingConnect(provider: unknown, token: unknown): Promise<HostingConnectResult> {
+    // The sign-in through the browser under way as the token was given: only it gives way to the token, once accepted.
+    const pending = this.hostingSigningIn;
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
       if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
       const adapter = this.hostingProviders[provider];
       if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
-      this.hostingSignInSuperseded(provider);
-      return this.hostingKeep(provider, adapter, { kind: 'token', token: typed });
+      return this.hostingKeep(provider, adapter, { kind: 'token', token: typed }, { beforeKeep: () => (this.hostingSignInSuperseded(provider, pending), true) });
     });
   }
 
@@ -8726,18 +8727,23 @@ export class Controller {
       return this.hostingFailed(e, []);
     } finally {
       loopback?.close();
+      // Ended either way: anything the provider still has under way for it (its setup, a request) is called off too.
+      // Nothing is: a sign-in being kept has been kept by now, or was called off before it could be.
+      if (!attempt.saving) attempt.abort.abort();
       if (this.hostingSigningIn === attempt) this.hostingSigningIn = null;
     }
   }
 
   /**
    * Call off a sign-in through the browser to `provider` not yet being kept, as another change to its connections is
-   * made (a token pasted, a sign-out): the latest thing the author did wins, and a sign-in finishing later never brings
-   * back a connection they just removed. In the hosting queue, so one being kept is kept first.
+   * made (a token accepted, a sign-out), when it was the one under way as the change was asked for (`pending`): the
+   * latest thing the author did wins, and a sign-in finishing later never brings back a connection they just removed.
+   * In the hosting queue, so one being kept is kept first.
    */
-  private hostingSignInSuperseded(provider: HostingProviderId) {
+  private hostingSignInSuperseded(provider: HostingProviderId, pending: { provider: HostingProviderId; abort: AbortController; saving: boolean } | null) {
+    // Only the one under way when the change was asked for: one started since is newer than the change.
     const attempt = this.hostingSigningIn;
-    if (attempt && attempt.provider === provider && !attempt.saving) attempt.abort.abort();
+    if (attempt && attempt === pending && attempt.provider === provider && !attempt.saving) attempt.abort.abort();
   }
 
   /** Call off the sign-in through the browser under way, unless it is already being kept. */
@@ -8755,10 +8761,11 @@ export class Controller {
    * still forgotten, and the result's `warning` says so.
    */
   hostingDisconnect(provider: unknown): Promise<HostingConnectResult> {
+    const pending = this.hostingSigningIn;
     return this.hostingOne(async (): Promise<HostingConnectResult> => {
       if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then disconnect.' };
-      this.hostingSignInSuperseded(provider);
+      this.hostingSignInSuperseded(provider, pending);
       let forgotten: HostingAuth | null = null;
       try {
         const latest = latestConnection(provider, await this.hostingCredentials.list());

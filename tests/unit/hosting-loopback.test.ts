@@ -123,6 +123,7 @@ describe('the sign-in loopback listener', () => {
     expect((await get(a, `${PATH}/x?code=c&state=${STATE}`)).status).toBe(404);
     expect((await get(a, `${PATH}?code=c&state=${STATE}`, { method: 'POST' })).status).toBe(405);
     expect((await get(a, `${PATH}?code=c&state=${STATE}`, { method: 'HEAD' })).status).toBe(405);
+    expect((await get(a, `${PATH}?code=c&state=${STATE}`, { method: 'PUT' })).status).toBe(405);
     // Reached under another name (DNS rebinding): refused before anything is read.
     expect((await get(a, `${PATH}?code=c&state=${STATE}`, { host: `evil.example:${a}` })).status).toBe(400);
     expect((await get(a, `${PATH}?code=c&state=${STATE}`, { host: `localhost:${a}` })).status).toBe(400);
@@ -237,9 +238,11 @@ describe('a sign-in whose state is known only once the port is', () => {
     const lb = await startLoopback({ ports: [a], path: PATH, hostLabel: 'Netlify' });
     expect((await get(a, `${PATH}?code=early&state=${STATE}`)).status).toBe(400);
     expect(() => lb.expectState('two words')).toThrow();
+    expect(() => lb.expectState('what?')).toThrow();
     lb.expectState(STATE);
     expect(() => lb.expectState('another')).toThrow();
-    expect((await get(a, `${PATH}?code=later&state=${STATE}`)).status).toBe(200);
-    await expect(lb.code).resolves.toBe('later');
+    // A sign-in service's code may hold any printable character.
+    expect((await get(a, `${PATH}?code=${encodeURIComponent('later:1/2+3=')}&state=${STATE}`)).status).toBe(200);
+    await expect(lb.code).resolves.toBe('later:1/2+3=');
   });
 });
