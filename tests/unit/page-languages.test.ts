@@ -66,7 +66,8 @@ type Handle = (input: { event: unknown; resolve: (event: unknown, opts?: { trans
 function writeHook(files: Map<string, string>, building: boolean): string {
   const dir = tempDir();
   mkdirSync(join(dir, RUNTIME_DIR), { recursive: true });
-  writeFileSync(join(dir, 'env.mjs'), `export const building = ${building};\n`);
+  // Not building, the hook runs in the editor's preview, on the development server.
+  writeFileSync(join(dir, 'env.mjs'), `export const building = ${building};\nexport const dev = ${!building};\n`);
   writeFileSync(join(dir, RUNTIME_DIR, 'not-found.js'), NOT_FOUND_JS);
   writeFileSync(join(dir, HANDLE), files.get(HANDLE)!.replace("'$app/env'", JSON.stringify(join(dir, 'env.mjs'))));
   writeFileSync(join(dir, SERVER_HOOK_FILE), files.get(SERVER_HOOK_FILE)!);

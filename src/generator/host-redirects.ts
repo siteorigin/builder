@@ -58,6 +58,11 @@ export const HTACCESS_FILE = 'static/.htaccess';
 /** Where it keeps the caching rules Cloudflare Pages and Netlify read. */
 export const HOST_HEADERS_FILE = 'static/_headers';
 /**
+ * Where a site with a server keeps the headers rule of its served files (#2956): at the project's top, where
+ * adapter-cloudflare and adapter-netlify read `_headers` (both refuse one in `static/`) and put it beside the built files.
+ */
+export const SERVER_HEADERS_FILE = '_headers';
+/**
  * The empty file that turns off GitHub Pages' Jekyll build (#1905), which would otherwise leave out every file and
  * folder whose name starts with `_`: `_app/` (the site's scripts, styles and fonts), `_headers` and `_redirects`.
  */
@@ -79,7 +84,7 @@ export const BASELINE_SECURITY_HEADERS: ReadonlyArray<readonly [string, string]>
 export const NOINDEX_HEADER: readonly [string, string] = ['X-Robots-Tag', 'noindex'];
 
 /** The headers every route of the site gets: the baseline, and noindex while the whole site is hidden from search. */
-function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [string, string]> {
+export function routeHeaders(site: Parameters<typeof siteNoindex>[0]): ReadonlyArray<readonly [string, string]> {
   return siteNoindex(site) ? [...BASELINE_SECURITY_HEADERS, NOINDEX_HEADER] : BASELINE_SECURITY_HEADERS;
 }
 
@@ -287,12 +292,27 @@ export function generateHostHeaders(state: ProjectState): string {
 }
 
 /**
+ * The `_headers` of a site with a server (SERVER_HEADERS_FILE): the headers every route of the site gets, for the
+ * files the host serves as they are (its prerendered pages, scripts, styles and images). The pages and answers its
+ * server makes get the same from the site's server hook (generateSiteHandle), and each adapter adds its own caching
+ * rules for the built files named by their contents.
+ */
+export function generateServerHeaders(state: ProjectState): string {
+  return [
+    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every file the host serves, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every file the host serves.',
+    '# Written for Cloudflare Workers and Netlify by SiteOrigin Builder; the site\'s server hook sends the same with every page it makes.',
+    `${siteMount(state.site)}/*`,
+    ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
+  ].join('\n') + '\n';
+}
+
+/**
  * Whether a generated file only tunes caching (#1487) or the host's build, so that a file of the author's own at its
  * path takes its place without a word: `_headers`, `.nojekyll`, and a `vercel.json` with no redirect in it. Redirect rules are not given up that way,
  * since an old address would then answer as a page that is there.
  */
 export function yieldsToOwnFile(path: string, content: string | Uint8Array): boolean {
-  if (path === HOST_HEADERS_FILE || path === NOJEKYLL_FILE) return true;
+  if (path === HOST_HEADERS_FILE || path === SERVER_HEADERS_FILE || path === NOJEKYLL_FILE) return true;
   if (path !== VERCEL_CONFIG_FILE || typeof content !== 'string') return false;
   try {
     return !Object.hasOwn(JSON.parse(content) as object, 'redirects');

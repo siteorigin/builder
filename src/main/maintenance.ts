@@ -24,12 +24,14 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { MAINTENANCE_RETRY_AFTER } from '@shared/site-visibility';
 import { HOLDING_PAGE_CLASS } from '@generator/holding';
+import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 
-/** The headers every Maintenance answer carries. */
+/** The headers every Maintenance answer carries: the site's baseline security headers too, which no hook adds to it (#2956). */
 export const MAINTENANCE_HEADERS: Readonly<Record<string, string>> = {
   'content-type': 'text/html; charset=utf-8',
   'retry-after': String(MAINTENANCE_RETRY_AFTER),
-  'cache-control': 'no-store'
+  'cache-control': 'no-store',
+  ...Object.fromEntries(BASELINE_SECURITY_HEADERS)
 };
 
 /** What the adapter's own module is kept as, beside the one that takes its place. */
