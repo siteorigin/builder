@@ -1420,7 +1420,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 </button>
                 {!guest && (
                   <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
-                    <Send aria-hidden="true" /> Publish
+                    <Send aria-hidden="true" /> Publish {nounLower}
                   </button>
                 )}
               </>

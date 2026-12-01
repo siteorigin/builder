@@ -280,7 +280,13 @@ const date = win.getByLabel('Publication date');
 
 step('a future-dated post asks before it is published (#1115)');
 // The post's own Publish, in its bar: the toolbar's Publish opens the Publish dialog (#2497).
-const postPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Publish', exact: true });
+const postPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Publish post', exact: true });
+// With a draft open, the two publish buttons read apart, on screen and by accessible name (#2782).
+const sitePublish = win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true });
+assert.equal((await postPublish.innerText()).trim(), 'Publish post');
+assert.equal((await sitePublish.innerText()).trim(), 'Publish');
+assert.equal(await win.getByRole('button', { name: 'Publish', exact: true }).count(), 1, 'only the toolbar’s button is named just Publish');
+assert.equal(await win.getByRole('button', { name: 'Publish post', exact: true }).count(), 1, 'one button publishes the post');
 // Typed and not yet committed: Publish saves it first, and asks about the date as saved.
 await date.fill('2099-01-01');
 const futureAsk = win.getByRole('dialog', { name: /^Publish this post dated .*1.*2099\?$/ });
