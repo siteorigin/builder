@@ -19,7 +19,7 @@ const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF } from ${renderer('components/Tooltip')};`,
+  `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF, untruncated } from ${renderer('components/Tooltip')};`,
   `import { useMenu } from ${renderer('components/ui')};`,
   `import { setState } from ${renderer('store')};`,
   'window.clicks = [];',
@@ -30,6 +30,7 @@ const ENTRY = [
   '  const [expanded, setExpanded] = useState(false);',
   '  return h(Tooltip, { label: "Font" }, button("combo", "Font", { "aria-haspopup": "listbox", "aria-expanded": expanded, onKeyDown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); setExpanded(true); } } }));',
   '}',
+  'const cut = { display: "block", width: "80px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
@@ -43,6 +44,13 @@ const ENTRY = [
   '      h(Combo),',
   '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
   '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
+  '      h(Tooltip, { label: "W".repeat(200) }, button("wide", "Wide")),',
+  '      h(Tooltip, { label: "Bold", keys: "⌘B" }, button("bold", "Bold")),',
+  '      h(Tooltip, { label: "Outdent", keys: "⇧Tab" }, button("outdent", "Outdent")),',
+  '      h(Tooltip, { label: "", state: "" }, button("bare", "Bare")),',
+  '      h(Tooltip, { label: "A name much longer than its box, in a wrapper", skip: untruncated }, h("div", { id: "nested", style: { width: "80px" } }, h("span", { style: cut }, "A name much longer than its box, in a wrapper"))),',
+  '      h(Tooltip, { label: "A name much longer than its box", skip: untruncated }, h("span", { id: "cut", style: cut }, "A name much longer than its box")),',
+  '      h(Tooltip, { label: "Short", skip: untruncated }, h("span", { id: "whole", style: cut }, "Short")),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
@@ -531,6 +539,80 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await page.locator('.tip .tip-key').allInnerTexts()).toEqual(['⇧⌘L']);
     expect(await page.locator('#ai').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+L');
   });
+  it('names a key the lists do not have, as each platform writes it', async () => {
+    await hover('bold');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Bold\n⌘B');
+    expect(await page.locator('#bold').getAttribute('aria-keyshortcuts')).toBe('Meta+B');
+    await page.evaluate(() => {
+      const w = globalThis as never as Win;
+      w.platform = 'win32';
+      w.unmount();
+      w.mount();
+    });
+    await rest();
+    await hover('outdent');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Outdent\nShift+Tab');
+    expect(await page.locator('#outdent').getAttribute('aria-keyshortcuts')).toBe('Shift+Tab');
+    await rest();
+    // ⌘ is Ctrl away from a Mac.
+    await hover('bold');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Bold\nCtrl+B');
+    expect(await page.locator('#bold').getAttribute('aria-keyshortcuts')).toBe('Control+B');
+  });
+
+  it('wraps a name with no break in it inside the bubble', async () => {
+    await hover('wide');
+    await wait(times.delay + 50);
+    const box = await tip().evaluate((el) => {
+      const e = el as unknown as { getBoundingClientRect(): { width: number }; scrollWidth: number; clientWidth: number };
+      return { width: e.getBoundingClientRect().width, cut: e.scrollWidth > e.clientWidth };
+    });
+    expect(box.width).toBeLessThanOrEqual(280);
+    expect(box.cut).toBe(false);
+  });
+
+  it('opens nothing for a control with nothing to say', async () => {
+    await hover('bare');
+    await wait(times.delay + 50);
+    expect(await tip().count()).toBe(0);
+    await page.locator('#alpha').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.locator('#bare').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('leaves its delay alone when it shows nothing, so the next control waits its own', async () => {
+    await hover('whole');
+    await wait(times.delay + 50);
+    await rest();
+    await hover('alpha');
+    await wait(50);
+    expect(await tip().count()).toBe(0);
+    await wait(times.delay);
+    expect(await tipText()).toBe('Alpha');
+  });
+
+  it('shows a cut-short name in full, and nothing for one that shows whole', async () => {
+    await hover('whole');
+    await wait(times.delay + 50);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await hover('cut');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('A name much longer than its box');
+    // The cut-short part may be inside the control.
+    await rest();
+    await hover('nested');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('A name much longer than its box, in a wrapper');
+  });
+
   it('keeps a later keyboard-held tooltip after the control was pressed from the keyboard', async () => {
     await page.locator('#alpha').focus();
     await page.keyboard.press('Tab');

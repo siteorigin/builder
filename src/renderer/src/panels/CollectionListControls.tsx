@@ -19,6 +19,7 @@ import { collectionBrowse } from '@shared/collection-browse';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { getTree } from '@engine/tree';
 import { applyOps, toast, useStore } from '../store';
+import { Tooltip } from '../components/Tooltip';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import './CollectionListControls.css';
@@ -174,9 +175,11 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                     // Kept as typed until it is committed: a list's trailing comma, or a number half typed, is never read back over it.
                     <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (TODAY_OPERATORS.includes(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
                   )}
-                  <button className="icon-btn sm" aria-label={`Remove filter ${i + 1}`} title="Remove filter" onClick={() => set({ where: where.filter((_, j) => j !== i) })}>
-                    <Trash2 />
-                  </button>
+                  <Tooltip label="Remove filter">
+                    <button className="icon-btn sm" aria-label={`Remove filter ${i + 1}`} onClick={() => set({ where: where.filter((_, j) => j !== i) })}>
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                 </div>
                 {/* "is one of" a choice's options: each option, ticked, by the words the author gave it. */}
                 {options && c.op === 'in' && (
