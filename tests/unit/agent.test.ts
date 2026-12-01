@@ -8137,6 +8137,38 @@ describe('source patches bound to a revision and a scope (#740)', () => {
     expect(existsSync(join(session.dir, '.siteorigin', 'recovery', 'ai-runs', runId))).toBe(false);
   });
 
+  it('lets a selection make its shared placement unique and then edit inside that copy, in one turn (#2833)', async () => {
+    let session: ProjectSession;
+    let id = '';
+    let leaf = '';
+    const scope = () => ({ kind: 'selection', targetIds: [hero(session.state)] });
+    const env = await setup([
+      () => [call('u1', 'apply_operations', { expectedRevision: 2, scope: scope(), operations: [{ type: 'component.makeUnique', owner: owner(session.state), nodeId: hero(session.state), name: 'Home hero' }] })],
+      (req) => {
+        id = resultOf(req).results[0].definitionId;
+        const tree = session.state.components[id].tree!;
+        leaf = subtreeIds(tree, tree.rootIds[0]).at(-1)!;
+        return [call('e1', 'apply_operations', { expectedRevision: 3, scope: scope(), operations: [{ type: 'node.setStyle', owner: { kind: 'component', id }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } }] })];
+      },
+      () => finish('Done.')
+    ], { managed: ['hero.split'] });
+    session = env.session;
+    // A project component shared by the home page and another page.
+    const made = await session.apply({ operations: [{ type: 'component.makeUnique', owner: owner(session.state), nodeId: hero(session.state), name: 'Shared hero' }] }, { label: 'Make unique', source: 'user' });
+    const shared = (made as unknown as { results: Array<{ definitionId: string }> }).results[0].definitionId;
+    const otherId = Object.keys(session.state.pages).find((p) => p !== session.state.site.homePageId)!;
+    expect((await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: otherId }, parentId: null, definitionId: shared }] }, { label: 'Place', source: 'user' })).ok).toBe(true);
+    const sharedBefore = structuredClone(session.state.components[shared].tree);
+    const { result } = await env.run('Make this hero unique and recolour its text', selected(session.state));
+    expect(resultOf(env.adapter.requests[2]).error).toBeUndefined();
+    expect(session.state.components[id].tree!.nodes[leaf]).toMatchObject({ styles: { base: { paddingBlock: { token: 'space.lg' } } } });
+    expect((homeOf(session.state).nodes[hero(session.state)] as InstanceNode).definitionId).toBe(id);
+    // The other page keeps the shared component, whose design is as it was.
+    expect(Object.values(session.state.pages[otherId].nodes).some((n) => n.kind === 'instance' && n.definitionId === shared)).toBe(true);
+    expect(session.state.components[shared].tree).toEqual(sharedBefore);
+    expect(result?.status).toBe('completed');
+  });
+
   it('refuses a patch from a selection to a code component placed outside it', async () => {
     let session: ProjectSession;
     let id = '';

@@ -866,6 +866,16 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
   if (authority.owner.kind === 'component' && (op.type === 'component.makeUnique' || op.type === 'component.convertToCode')) return `${op.type} adds a new component to the site, which changes more than ${authority.label}.`;
   if (op.type === 'component.updateSource') return sourceWithin(state, op.definitionId, authority, allowed, sameOwner);
   if (op.type === 'component.fork') return forkWithin(op, authority, allowed, sameOwner);
+  // A change inside the design of a component placed only inside the selection (#2833): the copy component.makeUnique
+  // makes for the selected placement, say. It is checked as an edit of that design alone.
+  const target = designTarget(op);
+  if (target?.kind === 'component' && !sameOwner(target) && componentWithin(state, target.id, authority, allowed, sameOwner)) {
+    return checkComponentAuthority(state, [op], { kind: 'component', definitionId: target.id, label: state.components[target.id].name });
+  }
+  // The design of a component placed inside the selection and elsewhere too: the way to change it here alone.
+  if (target?.kind === 'component' && !sameOwner(target) && !part && authority.owner.kind !== 'component' && Object.hasOwn(state.components, target.id) && state.components[target.id].tree && instancesOf(state, target.id).some((p) => sameOwner(p.owner) && allowed.has(p.node.id))) {
+    return `${op.type} changes the design of "${state.components[target.id].name}", which is placed outside ${authority.label} too. Give the selected placement a component of its own first (component.makeUnique), then edit that copy.`;
+  }
   // Siblings wrapped or ungrouped where they are: every one inside the selection, never the selected element itself (a
   // new container around it, or what it held put beside it, would be outside it), and inside the selected part.
   if (op.type === 'node.wrap' || op.type === 'node.unwrap') {
@@ -931,16 +941,44 @@ function sourceWithin(state: ProjectState, definitionId: string, authority: Extr
   if (authority.owner.kind === 'component') return `component.updateSource changes code that shows wherever this design is placed: more than ${authority.label}.`;
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
   if (!def || def.kind !== 'code' || def.owner !== 'project') return `component.updateSource changes more than ${authority.label}.`;
+  if (shownOnlyWithin(state, def.id, allowed, sameOwner)) return null;
+  return `Changing the source of "${def.name}" changes every placement of it, and it is used outside ${authority.label}. Give the selected placement a component of its own first (component.convertToCode for a managed component, component.makeUnique for code, or component.fork with placements for several inside it), then patch that copy.`;
+}
+
+/**
+ * Whether a component shows only inside a selection: it is placed there and nowhere else, no code needs it, and no code
+ * that loads components by pattern or at run time (and so could render this one without naming its file) shows
+ * anywhere outside the selection.
+ */
+function shownOnlyWithin(state: ProjectState, definitionId: string, allowed: Set<string>, sameOwner: (o: OwnerRef) => boolean): boolean {
   const inside = (id: string) => {
     const placed = instancesOf(state, id);
     return placed.length > 0 && placed.every((p) => sameOwner(p.owner) && allowed.has(p.node.id)) && !dependentsOf(state, id).length;
   };
-  // Code that loads components by pattern or at run time can render this one without naming its file: when such code
-  // shows anywhere outside the selection, who shows this one cannot be told, so it is not the selection's alone.
-  const loaders = Object.values(state.components).filter((d) => d.id !== def.id && d.kind === 'code' && DYNAMIC_IMPORT.test(d.source ?? ''));
+  const loaders = Object.values(state.components).filter((d) => d.id !== definitionId && d.kind === 'code' && DYNAMIC_IMPORT.test(d.source ?? ''));
   const unknown = loaders.some((d) => (instancesOf(state, d.id).length || dependentsOf(state, d.id).length) && !inside(d.id));
-  if (inside(def.id) && !unknown) return null;
-  return `Changing the source of "${def.name}" changes every placement of it, and it is used outside ${authority.label}. Give the selected placement a component of its own first (component.convertToCode for a managed component, component.makeUnique for code, or component.fork with placements for several inside it), then patch that copy.`;
+  return inside(definitionId) && !unknown;
+}
+
+/**
+ * Whether a managed component's design is a selection's own to edit (#2833): a project component shown only inside the
+ * selected element, as the copy component.makeUnique makes for the selected placement is. A selected part reaches only
+ * what that part shows, and a selection inside a component's design reaches no other design.
+ */
+function componentWithin(state: ProjectState, definitionId: string, authority: Extract<Authority, { kind: 'selection' }>, allowed: Set<string>, sameOwner: (o: OwnerRef) => boolean): boolean {
+  if (authority.part || authority.owner.kind === 'component') return false;
+  const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  if (!def?.tree || def.kind === 'code' || def.owner !== 'project') return false;
+  return shownOnlyWithin(state, def.id, allowed, sameOwner);
+}
+
+/** The tree an operation that changes or adds nodes writes to: where a copy lands, or the tree the node is in. */
+function designTarget(op: EditOperation): OwnerRef | null {
+  if (op.type === 'node.wrap' || op.type === 'node.unwrap') return op.owner;
+  const reach = OP_REACH[op.type];
+  if (reach === 'copy') return (op as Extract<EditOperation, { type: 'node.copy' }>).toOwner;
+  if (reach === 'node' || reach === 'insert') return (op as { owner?: OwnerRef }).owner ?? null;
+  return null;
 }
 
 /**
