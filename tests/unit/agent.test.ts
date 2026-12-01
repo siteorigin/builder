@@ -5912,7 +5912,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
     const { result } = await env.run('show the whole image without cropping', partSelection(session.state, heroId, 'container', 'Container in Split hero'));
     expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true });
     const media = (session.state.pages[homeId(session.state)].nodes[heroId] as InstanceNode).overrides?.media;
-    expect(JSON.stringify(media)).toContain('contain');
+    expect(JSON.stringify(media)).toContain('"objectFit":"contain"');
     expect(result?.status).toBe('completed');
     const turn = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message;
     expect(turn?.questions ?? []).toEqual([]);

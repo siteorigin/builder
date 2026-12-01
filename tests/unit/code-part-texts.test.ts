@@ -7,7 +7,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, sourceHash } from '@engine/apply';
-import { authorityFor, checkAuthority, type Authority } from '@agent/scope';
+import { authorityFor, checkAuthority, codePartReach, type Authority } from '@agent/scope';
 import { selectionTools } from '@agent/selection';
 import { describeSelection } from '@agent/context';
 import { codeContractNames, codePartTexts } from '../../src/main/codecheck';
@@ -498,6 +498,9 @@ describe('a selected container part of a code component (#2739)', () => {
   it('reads nested parts from code without the text hook, and from Foundation’s Split hero', async () => {
     const plain = `<script>\n\tlet { so_o = undefined } = $props();\n</script>\n<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n`;
     expect(await codePartTexts(plain)).toEqual({ container: { paths: [], keep: [], perItem: [], parts: ['media'] } });
+    // The hooks taken under another name are read by it.
+    const renamed = `<script>\n\tlet { so_o: styles = undefined } = $props();\n</script>\n<div class={styles?.container}><img class={styles?.media} alt="" /></div>\n`;
+    expect(await codePartTexts(renamed)).toEqual({ container: { paths: [], keep: [], perItem: [], parts: ['media'] } });
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
     expect((await codePartTexts(hero))!.container.parts).toEqual(['actions', 'eyebrow', 'heading', 'lead', 'media']);
@@ -525,6 +528,10 @@ describe('a selected container part of a code component (#2739)', () => {
     // The Builder's own picture keeps its class in place, an item's hook inside the container is inside it, and so is
     // a part that shares the container's element.
     expect(await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<SoImage image={row} class={[so_o?.media, so_oi?.[row.id]?.media]} />{/each}<p class={[so_o?.container, so_o?.note]}>x</p></div>`)).toEqual(['media', 'note']);
+    expect(await at(`<div class={[so_o?.container, so_o?.badge]}>x</div>`)).toEqual(['badge']);
+    expect(await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}</div>`)).toEqual(['media']);
+    // The root, which the placement also styles through its class, is never inside another part.
+    expect(await at(`<div class={so_o?.container}><section class={so_o?.root}>x</section></div>`)).toEqual([]);
   });
 
   it('may style a part its code shows inside the selected one, and no part outside it', async () => {
@@ -533,6 +540,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(checkAuthority(state, [style('media', 'node.resetStyles')], part('container'))).toBeNull();
     expect(checkAuthority(state, [style('heading')], part('container'))).toBeNull();
     expect(checkAuthority(state, [style('note')], part('container'))).toMatch(/other than the selected one/);
+    expect(checkAuthority(state, [style('note', 'node.resetStyles')], part('container'))).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('root')], part('container'))).toMatch(/other than the selected one/);
     // The inner part never reaches the one around it.
     expect(checkAuthority(state, [style('container')], part('media'))).toMatch(/other than the selected one/);
@@ -548,6 +556,7 @@ describe('a selected container part of a code component (#2739)', () => {
     const wide = { ...read, part: { ...read.part!, texts: { ...read.part!.texts!, parts: ['root', 'gone', 'media'] } } };
     expect(checkAuthority(state, [style('root')], wide)).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('media')], wide)).toBeNull();
+    expect([...(codePartReach(state.components[(state.pages[read.owner.id].nodes[read.nodeId] as InstanceNode).definitionId], { partId: 'container' }, wide.part.texts).parts ?? [])]).toEqual(['media']);
   });
 
   it('offers the inner parts to style, and says so', async () => {
@@ -559,5 +568,9 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(style.properties.partId.enum.sort()).toEqual(['container', 'heading', 'media']);
     const described = describeSelection(state, { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' }, { texts: a.part!.texts });
     expect(described?.scope).toMatch(/and those of the parts inside it \(heading, media\)/);
+    // With no text of its own, the part is told it may style them too.
+    const styleOnly = describeSelection(state, { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' }, { texts: { ...a.part!.texts!, paths: [] } });
+    expect(described?.scope).not.toEqual(styleOnly?.scope);
+    expect(styleOnly?.scope).toMatch(/^Only this part's own styles and those of the parts inside it \(heading, media\): its code marks no text/);
   });
 });
