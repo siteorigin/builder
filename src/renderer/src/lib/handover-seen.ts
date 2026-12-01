@@ -4,7 +4,7 @@
  * recipient once, and never greets its author with their own note. A note is known by its text's key
  * (handoverNoteKey), so the same note in a copy of the project is not shown again, and a rewritten one is.
  */
-import { handoverNote, handoverNoteKey } from '@shared/handover-note';
+import { handoverNoteKey, handoverPublication, handoverSeenText } from '@shared/handover-note';
 import type { ProjectHandoverDoc } from '@shared/types';
 
 const STORE_KEY = 'handover-notes-seen';
@@ -27,6 +27,10 @@ function seenKeys(): string[] {
 export function markHandoverSeen(note: string): void {
   if (!note.trim()) return;
   const key = handoverNoteKey(note);
+  rememberKey(key);
+}
+
+function rememberKey(key: string): void {
   const keys = seenKeys().filter((k) => k !== key);
   keys.push(key);
   try {
@@ -36,10 +40,16 @@ export function markHandoverSeen(note: string): void {
   }
 }
 
-/** Whether `doc`'s note is one to greet the author with: it holds a note, and that note has not been seen here. */
+/** Remember `doc` as seen here: its note, and where it says the site is published (#2655). */
+export function markHandoverDocSeen(doc: ProjectHandoverDoc | undefined): void {
+  const text = handoverSeenText(doc);
+  if (text.trim()) rememberKey(handoverNoteKey(text));
+}
+
+/** Whether `doc` is one to greet the author with: it holds a note or a published site, not yet seen here. */
 export function handoverUnseen(doc: ProjectHandoverDoc | undefined): boolean {
-  const note = handoverNote(doc);
-  return !!note.trim() && !seenKeys().includes(handoverNoteKey(note));
+  const text = handoverSeenText(doc);
+  return !!(text.trim() || handoverPublication(doc)) && !seenKeys().includes(handoverNoteKey(text));
 }
 
 /**

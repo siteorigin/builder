@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
 import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, accountLabels, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, type HostingPublishMode, type HostingSite } from '@shared/hosting';
-import { api, getState } from '../store';
+import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
+import { api, getState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
@@ -262,10 +263,15 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     if (connected && (!was.connected || switched || unread)) void list();
   }, [connected, connectionId, list]);
 
-  // The account shown: the one chosen here, else the target's, else the only (or first) one the token reaches.
+  // Where the handover note says the project was published (#2655): shown first, or said to be missing.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'cloudflare' && published.kind === k.kind ? published : null;
+  const wasPublished = publishedHere && sites && accounts ? publishedSiteIn(publishedHere, 'cloudflare', sites, new Map(accounts.map((a) => [a.id, a.name]))) : null;
+  // The account shown: the one chosen here, else the target's, else the one that holds the published site, else the first.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
-  const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : (accounts?.[0]?.id ?? '');
-  const shownSites = (sites ?? []).filter((s) => s.accountId === account && s.kind === k.kind);
+  const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : wasPublished ? wasPublished.accountId : (accounts?.[0]?.id ?? '');
+  const shownSites = (sites ?? []).filter((s) => s.accountId === account && s.kind === k.kind).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished));
   // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
   const bound = (s: HostingSite) => !!binding && binding.kind === k.kind && binding.mode === mode && binding.accountId === s.accountId && binding.siteId === s.id && sameConnection(binding.connectionId, rowsWith.current.get(rowKey(s)));
   // The token may not use this kind in the account shown: what to add to it is said in place of its list.
@@ -410,7 +416,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setMade(null);
     try {
       // Chosen for the way the website goes out, which Cloudflare keeps in this kind: the other way's target stays.
-      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: k.kind, siteId: site.id, siteName: site.name, mode, ...withConnection(rowsWith.current.get(rowKey(site))) });
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: k.kind, siteId: site.id, siteName: site.name, mode, ...(accounts?.find((a) => a.id === site.accountId)?.name ? { accountName: accounts.find((a) => a.id === site.accountId)!.name } : {}), ...withConnection(rowsWith.current.get(rowKey(site))) });
       // A target serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
       if (n === acts.current && workspace() === at && !r.ok && r.code !== 'live-elsewhere') fail(r, `The ${k.one} could not be chosen.`);
     } catch {
@@ -545,6 +551,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               <RefreshCw size={13} aria-hidden /> Refresh
             </button>
           </div>
+          {publishedHere && sites && !wasPublished && (
+            <p className="host-panel-text faint" data-testid="cloudflare-published-missing">
+              This project was published to {publishedHere.siteName} on Cloudflare{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the projects this token reaches. You may need to be invited to the account that holds it.
+            </p>
+          )}
           {sites === null ? (
             busy === 'list' && <p className="host-panel-text faint">Reading the {k.many}…</p>
           ) : denied ? (
@@ -566,6 +577,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
                 <li key={s.id} className={bound(s) ? 'is-bound' : undefined}>
                   <span className="host-panel-site">
                     <strong>{s.name}</strong>
+                    {s === wasPublished && <span className="faint" data-testid="cloudflare-was-published">Where this project was published</span>}
                     {s.url && (
                       <span className="faint">
                         <bdi dir="ltr">{s.url}</bdi>

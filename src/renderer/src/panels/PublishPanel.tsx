@@ -11,6 +11,7 @@ import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } fro
 import { connectedAccount, namedAccount, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
+import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
@@ -675,9 +676,10 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
   const [subfolder, setSubfolder] = useState(0);
   const targetId = useId();
   const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
+  const handedOver = handoverPublication(useStore((s) => s.snapshot?.state.handover))?.provider;
   // A host connected with a token first: the author's own web server needs none, so it is always ready, and is shown
-  // first only once it is chosen (#2659).
-  const shown: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
+  // first only once it is chosen (#2659), or when the handover note names it (#2655).
+  const shown: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? handedOver ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
   const bound = binding ? connection(binding.provider) : null;
   // The account the target publishes with, while it is connected (#2653): “client-site on Client Co’s Cloudflare”.
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
