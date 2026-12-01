@@ -143,12 +143,14 @@ await host('Vercel').click();
 await pause(300);
 await shot('host-vercel', '.modal [data-host="vercel"]', LIGHT, { reveal: true });
 
-// Full site, the other way of publishing, chosen with Cloudflare shown: a host that takes one is shown instead.
+// Site with server, the other way of publishing, chosen in Developer mode with Cloudflare shown (#2798): a host that
+// takes one is shown instead.
+await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 await host('Cloudflare').click();
 await pause(300);
-const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Full site' });
+const fullRadio = dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Site with server' });
 await eventually(async () => {
-  if ((await fullRadio.getAttribute('aria-disabled')) === 'true') throw new Error('Netlify does not take a full site yet');
+  if ((await fullRadio.getAttribute('aria-disabled')) === 'true') throw new Error('Netlify does not take a site with a server yet');
 }, 30000);
 await fullRadio.click();
 await eventually(async () => {

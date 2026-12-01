@@ -2,7 +2,7 @@
 // account and a Pages project or making one, publishing through the shared banner to a live .pages.dev address, and
 // disconnecting. Then a full site (#2530): the card lists the account's Workers, says which permission a token without
 // Workers needs, picks one and makes another named as the Pages project is, publishes the full site, built with
-// Cloudflare's own adapter, to a live .workers.dev address, and switching between Static site and Full site keeps the
+// Cloudflare's own adapter, to a live .workers.dev address, and switching between Static site and Site with server keeps the
 // Pages project and the Worker bound apart. A fake Cloudflare stands in for the provider
 // (src/main/hosting/test-hook.ts), so the token kept, the build, its checks and the receipt are the app's own.
 import assert from 'node:assert/strict';
@@ -174,16 +174,17 @@ try {
   await outcome.getByRole('button', { name: 'Open live site' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark1)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE]));
 
-  step('Full site: the card turns to Workers, and an account whose token may not use them says which permission to add');
+  step('Site with server, chosen in Developer mode (#2798): the card turns to Workers, and an account whose token may not use them says which permission to add');
+  await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
   const mode = dialog.getByTestId('publish-mode');
   const radio = (name) => mode.getByRole('radio', { name });
   const siteSettings = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.deployTarget ?? 'static';
-  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), null, 'Cloudflare takes a full site'));
-  await radio('Full site').click();
+  await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-disabled'), null, 'Cloudflare takes a site with a server'));
+  await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
   // The static site's Pages project is kept, and named: never the full site's target.
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Cloudflare, kept for when you publish it that way\. Choose a worker for the full site below/));
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Cloudflare, kept for when you publish it that way\. Choose a worker for the site with a server below/));
   assert.equal(await target.count(), 0, 'the full site has no target yet');
   await panel.getByLabel('Account').selectOption({ label: 'Harbour Lane' });
   const permission = panel.getByTestId('cloudflare-permission');
@@ -247,7 +248,7 @@ try {
   assert.equal(await outcome.count(), 0, 'the full site’s result is not said for the static site');
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').locator('li', { hasText: 'harbour-lane-web.pages.dev' }).innerText(), /Chosen/));
   assert.equal((await hosting('hostingBinding', 'static')).binding.id, bound.id);
-  await radio('Full site').click();
+  await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
   await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
