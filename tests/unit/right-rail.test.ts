@@ -93,9 +93,21 @@ describe('pressing a right rail button', () => {
     expect(rail.rightRailPress(at({ role: 'collaborator', aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
   });
 
+  it('hides the right panel from the Inspector’s button where Site styles is remembered but not offered, as the Inspector is what shows', () => {
+    expect(rail.rightRailPress(at({ content: true, rightTab: 'styles' }), 'inspect')).toEqual({ dockOpen: false });
+    expect(rail.rightRailPress(at({ role: 'copy-editor', rightTab: 'styles' }), 'inspect')).toEqual({ dockOpen: false });
+  });
+
+  it('never presses a button the opening does not offer, whatever the state asks for', () => {
+    expect(rail.rightRailPressed(at({ content: true, rightTab: 'styles' }), 'styles')).toBe(false);
+    expect(rail.rightRailPressed(at({ role: 'copy-editor', rightTab: 'styles' }), 'styles')).toBe(false);
+    for (const role of ['viewer', 'copy-editor']) expect(rail.rightRailPressed(at({ role, aiOpen: true }), 'ai')).toBe(false);
+  });
+
   it('asks for nothing from a button the opening does not offer', () => {
     expect(rail.rightRailPress(at({ content: true }), 'styles')).toBeNull();
     expect(rail.rightRailPress(at({ role: 'viewer' }), 'ai')).toBeNull();
     expect(rail.rightRailPress(at({ role: 'copy-editor' }), 'styles')).toBeNull();
+    expect(rail.rightRailPress(at({ role: 'copy-editor' }), 'ai')).toBeNull();
   });
 });

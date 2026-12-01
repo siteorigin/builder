@@ -166,8 +166,8 @@ try {
   failed(await call('ui.click', { target: { ref: heading.ref } }), 'STALE_REF', 'the heading’s old ref (its name changed)');
 
   step('the Inspector shows the committed text');
-  // The right panel opens on the AI (#696): the Inspector is chosen from its tab.
-  await click((await find({ role: 'tab', name: 'Inspector', scope: 'editor' })).ref);
+  // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
+  await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
   await click((await find({ role: 'button', name: 'Layers', scope: 'editor' })).ref);
   await click((await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' })).ref);
   const field = await eventually(async () => {

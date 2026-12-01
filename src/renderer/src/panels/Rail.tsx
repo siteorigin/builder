@@ -1,4 +1,4 @@
-import { Fragment, useState, type KeyboardEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
 import { keepingPages } from '../lib/small-window-pages';
 import { railPress, railSelection } from '../lib/workspace';
@@ -9,11 +9,19 @@ import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
  * A rail's keyboard model (WAI-ARIA APG toolbar), shared by both rails: the rail is one stop in the Tab order, on the
  * button last focused, else the selected one, and the arrow keys, Home and End move between its buttons without
  * pressing them. A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the
- * Tab order.
+ * Tab order; and when that button had focus, focus goes to the stop that takes its place, never to the page's body.
  */
 export function useRailStop(ids: readonly string[], selected: string | null) {
+  const ref = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState<string | null>(null);
   const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
+  const key = ids.join(' ');
+  useLayoutEffect(() => {
+    if (!stop || key.split(' ').includes(stop)) return;
+    const a = document.activeElement;
+    if (a && a !== document.body) return;
+    ref.current?.querySelector<HTMLElement>(`[data-rail="${current}"]`)?.focus();
+  }, [key, stop, current]);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = ids.indexOf(current);
     const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
@@ -23,7 +31,7 @@ export function useRailStop(ids: readonly string[], selected: string | null) {
     setStop(id);
     e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
   };
-  return { current, setStop, onKey };
+  return { ref, current, setStop, onKey };
 }
 
 /** A rail button's tooltip starts this far from the button: the 7px to the rail's edge, and 5px clear of it. */
@@ -40,11 +48,11 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
   const selected = useStore(railSelection);
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
-  const { current, setStop, onKey } = useRailStop(ids, selected);
+  const { ref, current, setStop, onKey } = useRailStop(ids, selected);
 
   return (
     <TooltipProvider>
-      <div className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onKey}>
+      <div ref={ref} className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onKey}>
         {groups.map((g, i) => (
           <Fragment key={g.id}>
             {i > 0 && <div className="rail-sep" role="separator" aria-orientation="horizontal" />}

@@ -89,17 +89,20 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     // The message box, where the conversation goes on; else the column's first stop (a provider to connect).
     const column = editor.querySelector('#editor-ai');
     const box = column?.querySelector<HTMLElement>('.composer textarea');
-    return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column));
+    // Else its heading: a column with nothing to press (a collaborator's AI turned off) is still visited.
+    const title = column?.querySelector<HTMLElement>('.ai-column-title');
+    return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column) ?? (canFocus(title) ? title : null));
   }
   if (pane === 'rightRail') {
     // The right rail's one Tab stop: the button last used, or the shown view's.
     const stop = editor.querySelector<HTMLElement>('.rail-right [tabindex="0"]');
     return canFocus(stop) ? stop : null;
   }
-  // The view the right panel shows: its first control, else its heading.
-  const view = editor.querySelector('#editor-dock > .dock-panel:not([hidden])');
+  // The view the right panel shows: its first control, else its heading, else the view itself (a line saying there is
+  // nothing to inspect).
+  const view = editor.querySelector<HTMLElement>('#editor-dock > .dock-panel:not([hidden])');
   const heading = view?.querySelector<HTMLElement>('h3[tabindex="-1"]');
-  return firstStop(view) ?? (canFocus(heading) ? heading : null);
+  return firstStop(view) ?? (canFocus(heading) ? heading : canFocus(view) ? view : null);
 }
 
 /**

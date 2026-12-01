@@ -36,7 +36,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
     <div class="post-writer-holder" tabindex="-1" id="writer-view" hidden><textarea id="writer" aria-label="Post"></textarea></div>
     <div class="seo-view-holder" tabindex="-1" hidden><button id="seo">Overview</button></div>
     <aside id="editor-dock"><div id="dock-panel-inspect" class="dock-panel" role="region" aria-label="Inspector"><div class="insp-head"><h3 tabindex="-1" id="insp-title">Home</h3><button id="insp-more">More actions</button></div><input id="field" aria-label="Heading"></div><div id="dock-panel-styles" class="dock-panel" role="region" aria-label="Site styles" hidden><button id="styles-jump">Colors</button></div></aside>
-    <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1">AI</h2><button id="ai-notes">Working notes</button></div><div class="ai-column-body"><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></div></aside>
+    <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1" id="ai-title">AI</h2><button id="ai-notes">Working notes</button></div><div class="ai-column-body"><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></div></aside>
     <div class="rail rail-right" role="toolbar"><button data-rail="ai" tabindex="-1" id="rail-ai">AI</button><button data-rail="inspect" tabindex="0" id="rail-inspect">Inspector</button></div>
   </div>
   <footer class="status-bar"><button id="status">Saved</button></footer>
@@ -191,10 +191,16 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
   });
 
-  it('passes over a pane whose stop will not take focus, and lands on the right panel’s heading when it has no control', async () => {
+  it('passes over a pane whose stop will not take focus, and lands on the right panel’s or the AI column’s heading when it has no control', async () => {
     await page.evaluate(`for (const id of ['insp-more', 'styles-jump', 'field', 'chat', 'ai-notes', 'rail-ai', 'rail-inspect']) document.getElementById(id).disabled = true`);
     await page.locator('#canvas').focus();
-    expect(await walk('F6', 2)).toEqual(['insp-title', 'page']);
+    expect(await walk('F6', 3)).toEqual(['insp-title', 'ai-title', 'page']);
+  });
+
+  it('visits the right panel’s view itself when it has neither a control nor a heading (nothing to inspect beside the SEO view)', async () => {
+    await page.evaluate(`document.getElementById('dock-panel-inspect').innerHTML = '<p>Nothing to inspect in the SEO view.</p>'; document.getElementById('dock-panel-inspect').tabIndex = -1`);
+    await page.locator('#canvas').focus();
+    expect(await walk('F6', 1)).toEqual(['dock-panel-inspect']);
   });
 
   it('moves out of the page frame to the next pane, or the one before', async () => {

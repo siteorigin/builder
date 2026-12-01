@@ -133,6 +133,7 @@ await win.waitForSelector('.welcome');
 assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
 await win.waitForSelector('.editor');
 await eventually(async () => assert.equal(await selectedTab(), 'styles', 'the saved view is kept'));
+await win.locator('#dock-panel-styles').waitFor();
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
 
 step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI and Project tabs too) opens the Inspector');
@@ -144,6 +145,7 @@ for (const [saved, opens] of [['styles', 'styles'], ['project', 'inspect'], ['ou
   assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
   await win.waitForSelector('.editor');
   await eventually(async () => assert.equal(await selectedTab(), opens, `a saved "${saved}" opens ${opens}`));
+  await win.locator(`#dock-panel-${opens}`).waitFor();
 }
 
 step('a project whose workspace file holds null opens in the editor with its preview, and a new project opens after it');

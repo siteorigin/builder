@@ -1119,7 +1119,8 @@ export function Editor() {
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
               keeps its state while hidden. The right rail switches them (#2965). */}
           {rightTabs.map((v) => (
-            <div key={v} id={`dock-panel-${v}`} className="dock-panel" role="region" aria-label={dockViews[v].label} hidden={dockView !== v}>
+            // Focusable by F6 itself when its view has nothing else to focus (the Inspector beside the SEO view).
+            <div key={v} id={`dock-panel-${v}`} className="dock-panel" role="region" aria-label={dockViews[v].label} tabIndex={-1} hidden={dockView !== v}>
               {dockViews[v].panel()}
             </div>
           ))}

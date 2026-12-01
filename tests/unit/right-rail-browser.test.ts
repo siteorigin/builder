@@ -75,8 +75,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 type Role = 'collaborator' | 'viewer' | 'copy-editor';
-/** What the window shows on the right, and what the rail presses. */
-type Shown = { dock: string | null; ai: boolean; pressed: string[] };
+/** What the window shows on the right (every right panel view drawn), and what the rail presses. */
+type Shown = { dock: string[]; ai: boolean; pressed: string[] };
+/** An element as the page hands it to a test, which is typed without the DOM. */
+type Drawn = { getAttribute: (name: string) => string | null };
+const labelOf = (all: unknown[]) => (all as Drawn[]).map((el) => el.getAttribute('aria-label') ?? el.getAttribute('role'));
 
 describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 }, () => {
   let browser: Browser;
@@ -86,6 +89,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
   const starter = createStarterState('business', 'Test Studio', false);
   const homeId = starter.site.homePageId;
   const nodeId = starter.pages[homeId].rootIds[0];
+  const otherNodeId = starter.pages[homeId].rootIds[1];
   const packs = json(listThemes());
 
   beforeAll(async () => {
@@ -127,14 +131,14 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
 
   const rail = () => page!.getByRole('toolbar', { name: 'Right panels' });
   const item = (name: string) => rail().getByRole('button', { name, exact: true });
-  const names = () => page!.locator('.rail-right button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  const names = () => page!.locator('.rail-right button').evaluateAll(labelOf);
   /** The view the right panel shows (by its drawn region), whether the AI column shows, and the pressed buttons. */
   const shown = () =>
     page!.evaluate<Shown>(`(() => {
       const drawn = (el) => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
-      const view = [...document.querySelectorAll('#editor-dock > .dock-panel')].find((v) => drawn(v));
+      const views = drawn(document.querySelector('#editor-dock')) ? [...document.querySelectorAll('#editor-dock > .dock-panel')].filter((v) => drawn(v)) : [];
       return {
-        dock: drawn(document.querySelector('#editor-dock')) && view ? view.getAttribute('aria-label') : null,
+        dock: views.map((v) => v.getAttribute('aria-label')),
         ai: drawn(document.querySelector('#editor-ai')),
         pressed: [...document.querySelectorAll('.rail-right [aria-pressed="true"]')].map((b) => b.getAttribute('aria-label'))
       };
@@ -142,8 +146,11 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
   /** The pressed buttons match what the window shows, and are these. */
   const expectShown = async (want: { dock: string | null; ai: boolean }) => {
     const s = await shown();
-    expect({ dock: s.dock, ai: s.ai }).toEqual(want);
+    expect({ dock: s.dock, ai: s.ai }).toEqual({ dock: want.dock ? [want.dock] : [], ai: want.ai });
     expect(s.pressed).toEqual([...(want.ai ? ['AI'] : []), ...(want.dock ? [want.dock] : [])]);
+    // Each pressed button names the panel it shows.
+    expect(await page!.locator('.rail-right [aria-pressed="true"]').evaluateAll((all) => (all as Drawn[]).map((b) => b.getAttribute('aria-controls')))).toEqual([...(want.ai ? ['editor-ai'] : []), ...(want.dock ? ['editor-dock'] : [])]);
+    expect(await page!.locator('.rail-right [aria-pressed="false"][aria-controls]').count()).toBe(0);
   };
   const route = (call: string) => page!.evaluate(`window.__routes.${call}`);
   const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.getAttribute('aria-label') || a?.id || a?.className || ''; })()`);
@@ -152,7 +159,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
   it('stands at the window’s right edge, the left rail’s match, with AI over a rule and the right panel’s two views', async () => {
     await open(1440);
     expect(await names()).toEqual(['AI', 'Inspector', 'Site styles']);
-    expect(await page!.locator('.rail-right > *').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.getAttribute('role')))).toEqual(['Assistant', 'separator', 'Right panel']);
+    expect(await page!.locator('.rail-right > *').evaluateAll(labelOf)).toEqual(['Assistant', 'separator', 'Right panel']);
     const [right, left] = await Promise.all([page!.locator('.rail-right').boundingBox(), page!.locator('.rail:not(.rail-right)').boundingBox()]);
     expect(right!.x + right!.width).toBe(1440);
     expect(right!.width).toBe(left!.width);
@@ -166,7 +173,13 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: 'Inspector', ai: false });
     // The right panel has no tabs, and the AI column no close button: each panel has the one header.
     expect(await page!.locator('#editor-dock [role="tab"], #editor-dock [role="tablist"]').count()).toBe(0);
-    expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Hide AI' }).count()).toBe(0);
+    await item('AI').click();
+    await expectShown({ dock: null, ai: true });
+    expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Hide AI', includeHidden: true }).count()).toBe(0);
+    expect(await page!.locator('#editor-ai').getByRole('heading', { name: 'AI' }).count()).toBe(1);
+    // Site styles names itself in its head, as the Inspector's head names what it shows.
+    await item('Site styles').click();
+    await expect.poll(() => page!.locator('#dock-panel-styles .ss-head').getByRole('heading', { name: 'Site styles' }).isVisible()).toBe(true);
   });
 
   it('shows and hides each panel from its button, the rail staying and pressing what shows, at 1728px', async () => {
@@ -205,7 +218,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
 
   it('is one Tab stop, the arrows, Home and End moving between its buttons without pressing them', async () => {
     await open(1440);
-    const stops = () => page!.locator('.rail-right [tabindex="0"]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+    const stops = () => page!.locator('.rail-right [tabindex="0"]').evaluateAll(labelOf);
     // The shown view's button, short of one focused since.
     expect(await stops()).toEqual(['Inspector']);
     await item('Inspector').focus();
@@ -226,6 +239,24 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.keyboard.press('Enter');
     await expectShown({ dock: 'Site styles', ai: false });
     expect(await focused()).toBe('Site styles');
+    // One Tab stop: Tab leaves the rail from any button, and Shift+Tab comes back to the one last focused.
+    await page!.keyboard.press('Tab');
+    expect(await page!.evaluate(`!!document.activeElement?.closest('.rail-right')`)).toBe(false);
+    await page!.keyboard.press('Shift+Tab');
+    expect(await focused()).toBe('Site styles');
+    await page!.keyboard.press('Shift+Tab');
+    expect(await page!.evaluate(`!!document.activeElement?.closest('.rail-right')`)).toBe(false);
+  });
+
+  it('keeps focus on the rail when a role change takes away the focused button', async () => {
+    await open(1440, { role: 'collaborator' });
+    await item('Inspector').focus();
+    await page!.keyboard.press('ArrowUp');
+    expect(await focused()).toBe('AI');
+    await page!.evaluate(`window.__store.setState({ remote: { ...window.__store.getState().remote, role: 'viewer' } })`);
+    await expect.poll(names).toEqual(['Inspector', 'Site styles']);
+    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.rail-right')`)).toBe(true);
+    expect(await focused()).toBe('Inspector');
   });
 
   it('names each button with the app tooltip, beside the rail, with its shortcut', async () => {
@@ -249,6 +280,19 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await item('Site styles').click();
     expect(await item('Site styles').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+\\');
     expect(await item('Inspector').getAttribute('aria-keyshortcuts')).toBeNull();
+    // Hidden, the panel keeps its view, and the key brings that view back: its button keeps naming it.
+    await item('Site styles').click();
+    await expectShown({ dock: null, ai: false });
+    expect(await item('Site styles').getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+\\');
+    // The tooltip shows the keys as well as the name.
+    await page!.mouse.move(700, 400, { steps: 3 });
+    await item('Site styles').hover();
+    await expect.poll(() => tip().innerText()).toMatch(/Site styles[\s\S]*⇧[\s\S]*⌘[\s\S]*\\/);
+    // Edit with AI's key hides the AI only from inside it: the shown AI's button doesn't offer it.
+    await item('AI').click();
+    expect(await item('AI').getAttribute('aria-keyshortcuts')).toBeNull();
+    await item('AI').click();
+    expect(await item('AI').getAttribute('aria-keyshortcuts')).toBe('Meta+J');
   });
 
   it('presses what the shortcuts and the View menu show and hide', async () => {
@@ -280,12 +324,49 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect')`)).toBe(true);
     await page!.keyboard.press('Meta+Shift+Backslash');
     await expect.poll(focused).toBe('Inspector');
+    expect(await page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('inspect');
     await expectShown({ dock: null, ai: false });
+    // The same for Site styles: focus goes to its own button.
+    await item('Site styles').click();
+    await page!.locator('#dock-panel-styles .insp-jump button').first().focus();
+    await page!.keyboard.press('Meta+Shift+Backslash');
+    await expectShown({ dock: null, ai: false });
+    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('styles');
+  });
+
+  it('hands focus to the AI’s rail button when the AI hides around it with nowhere it came from to go back to', async () => {
+    await open(1440);
+    await item('Inspector').click();
+    await expectShown({ dock: null, ai: false });
+    // Opened with nothing focused, so there is no opener to go back to, and no right panel to land in.
+    await page!.evaluate(`document.activeElement?.blur(); window.__set({ aiOpen: true })`);
+    await expectShown({ dock: null, ai: true });
+    await page!.locator('#editor-ai .ai-column-title').focus();
+    await page!.keyboard.press('Meta+j');
+    await expectShown({ dock: null, ai: false });
+    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('ai');
+  });
+
+  it('visits the right panel with F6 when its view has nothing to press, beside the SEO view', async () => {
+    await open(1440);
+    await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
+    await expectShown({ dock: null, ai: false });
+    await item('Inspector').click();
+    await expectShown({ dock: 'Inspector', ai: false });
+    await expect.poll(() => page!.locator('#editor-dock .insp-workspace-note').innerText()).toBe('Nothing to inspect in the SEO view.');
+    // Back from the right rail, F6 lands in the Inspector rather than passing it over.
+    await item('Inspector').focus();
+    await page!.keyboard.press('Shift+F6');
+    expect(await page!.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect')`)).toBe(true);
   });
 
   it('presses the Inspector for Inspect and for a link to an element, from Site styles or with the panel hidden', async () => {
     await open(1440);
     const ref = { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId };
+    // From a hidden right panel, then from Site styles.
+    await item('Inspector').click();
+    await route(`inspectElement(${json(ref)})`);
+    await expectShown({ dock: 'Inspector', ai: false });
     await item('Site styles').click();
     await route(`inspectElement(${json(ref)})`);
     await expectShown({ dock: 'Inspector', ai: false });
@@ -294,10 +375,11 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     // Project health's and the AI's results lead to an element the same way.
     await route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`);
     await expectShown({ dock: 'Inspector', ai: false });
-    // In place of the AI in a window without room for both.
+    // In place of the AI in a window without room for both, and to another element than the one selected.
     await item('AI').click();
-    await route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`);
+    await route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId: otherNodeId })})`);
     await expectShown({ dock: 'Inspector', ai: false });
+    await expect.poll(() => page!.evaluate(`window.__store.getState().selection?.nodeId`)).toBe(otherNodeId);
   });
 
   it('presses Site styles for Get started’s colors link, a link to the site’s colors and the command menu', async () => {
@@ -327,22 +409,58 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: 'Inspector', ai: false });
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
     expect(await item('AI').getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+    expect(await item('AI').getAttribute('data-run')).toBe('asking');
     expect(await item('AI').locator('.live.asking').count()).toBe(1);
     expect(await item('AI').getAttribute('aria-pressed')).toBe('false');
+    // Drawn as the toggle's is: a ring in the button's corner, not in the flow beside the icon.
+    const mark = await page!.evaluate<{ position: string; width: string; border: string }>(`(() => {
+      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .live'));
+      return { position: cs.position, width: cs.width, border: cs.borderTopStyle };
+    })()`);
+    expect(mark).toEqual({ position: 'absolute', width: '9px', border: 'solid' });
+    await page!.evaluate(`window.__store.setState({ runStatus: 'running' })`);
+    expect(await item('AI').getAttribute('data-run')).toBe('working');
+    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .live')).width`)).toBe('7px');
+    await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
+    expect(await item('AI').locator('.live').count()).toBe(0);
+    expect(await item('AI').getAttribute('data-run')).toBeNull();
   });
 
-  for (const [who, opts, want] of [
+  it('presses the AI for the command menu’s AI chat, from a hidden AI column', async () => {
+    await open(1440);
+    await page!.locator('.canvas').focus();
+    await page!.keyboard.press('Meta+k');
+    await page!.locator('.cmdk').waitFor();
+    await page!.keyboard.type('AI chat');
+    await page!.locator('.cmdk [role="option"]', { hasText: /AI chat/ }).first().click();
+    await expectShown({ dock: null, ai: true });
+  });
+
+  it('takes Site styles off the rail and out of the right panel when Content mode turns on while it shows', async () => {
+    await open(1440);
+    await item('Site styles').click();
+    await expectShown({ dock: 'Site styles', ai: false });
+    await page!.evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }); })()`);
+    await expect.poll(names).toEqual(['AI', 'Inspector']);
+    await expectShown({ dock: 'Inspector', ai: false });
+    expect(await page!.locator('#dock-panel-styles').count()).toBe(0);
+  });
+
+  const offers: [string, { role?: Role; content?: boolean }, readonly string[]][] = [
     ['a collaborator', { role: 'collaborator' }, ['AI', 'Inspector', 'Site styles']],
     ['a viewer', { role: 'viewer' }, ['Inspector', 'Site styles']],
     ['a copy editor', { role: 'copy-editor' }, ['Inspector']],
     ['Content mode', { content: true }, ['AI', 'Inspector']]
-  ] as const)
+  ];
+  for (const [who, opts, want] of offers)
     it(`offers ${who} only the panels it opens today`, async () => {
       await open(1440, opts);
       expect(await names()).toEqual(want);
       // A rule only between the AI and the right panel's views.
       expect(await page!.locator('.rail-right [role="separator"]').count()).toBe(want[0] === 'AI' ? 1 : 0);
       await expectShown({ dock: 'Inspector', ai: false });
+      // The right panel holds only the views offered.
+      expect(await page!.locator('#editor-dock > .dock-panel').evaluateAll(labelOf)).toEqual(want.filter((n) => n !== 'AI'));
       // Asked for some other way, a view the role or mode doesn't open never shows or presses.
       if (!want.includes('Site styles')) {
         await page!.evaluate(`window.__set({ rightTab: 'styles', dockOpen: true })`);

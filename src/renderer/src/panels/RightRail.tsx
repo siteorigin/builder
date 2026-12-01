@@ -44,7 +44,7 @@ export function RightRail() {
   });
   const run = useAiRunMark();
   // The rail's Tab stop, short of one last focused: the right panel's view on screen, else the AI.
-  const { current, setStop, onKey } = useRailStop(ids, pressed.find((id) => id !== 'ai') ?? (pressed[0] || null));
+  const { ref, current, setStop, onKey } = useRailStop(ids, pressed.find((id) => id !== 'ai') ?? (pressed[0] || null));
   const views = ids.filter((id) => id !== 'ai');
   const groups = [ids.includes('ai') ? (['ai'] as RightRailId[]) : [], views].filter((g) => g.length > 0);
 
@@ -52,9 +52,12 @@ export function RightRail() {
     const on = pressed.includes(id);
     const b = BUTTONS[id];
     const live = id === 'ai' ? run : null;
+    // Edit with AI's key shows the AI from anywhere and hides it only from inside it, so the button names it while the AI
+    // is hidden, as the toolbar's toggle does. The right panel's key shows and hides the view the panel keeps.
+    const shortcut = id === 'ai' ? (on ? undefined : 'askAi') : id === remembered ? 'toggleRightPanel' : undefined;
     return (
       // Beside the rail, past its edge, never over the next button.
-      <Tooltip key={id} label={b.label} shortcut={id === 'ai' ? 'askAi' : id === remembered ? 'toggleRightPanel' : undefined} state={live ? `AI: ${live.label}` : undefined} side="left" offset={RAIL_TIP_OFFSET}>
+      <Tooltip key={id} label={b.label} shortcut={shortcut} state={live ? `AI: ${live.label}` : undefined} side="left" offset={RAIL_TIP_OFFSET}>
         <button data-rail={id} className={`icon-btn${id === 'ai' ? ' rail-ai' : ''}`} tabIndex={current === id ? 0 : -1} aria-pressed={on} aria-controls={on ? b.panel : undefined} aria-label={b.label} data-run={live?.phase} onFocus={() => setStop(id)} onClick={() => pressRightRail(id)}>
           {b.icon}
           {live && <span className={`live${live.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
@@ -65,7 +68,7 @@ export function RightRail() {
 
   return (
     <TooltipProvider>
-      <div className="rail rail-right" role="toolbar" aria-orientation="vertical" aria-label="Right panels" onKeyDown={onKey}>
+      <div ref={ref} className="rail rail-right" role="toolbar" aria-orientation="vertical" aria-label="Right panels" onKeyDown={onKey}>
         {groups.map((g, i) => (
           <Fragment key={g[0]}>
             {i > 0 && <div className="rail-sep" role="separator" aria-orientation="horizontal" />}
