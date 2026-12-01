@@ -993,6 +993,8 @@ export const aiOpenAsked = (): boolean => aiAsked;
 
 export const setState = (p: Partial<State>) => {
   const before = getState();
+  // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
+  const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
   p = withWorkspace(p);
   if (!p.screen && typeof window !== 'undefined' && ('aiOpen' in p || 'dockOpen' in p)) p = aiDockRoom(before, p, aiBesideDock(window.innerWidth));
@@ -1011,7 +1013,11 @@ export const setState = (p: Partial<State>) => {
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
-  useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  try {
+    useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  } finally {
+    aiAsked = outerAsked;
+  }
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */

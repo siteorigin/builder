@@ -33,6 +33,8 @@ let setState: (patch: Patch) => void;
 let aiDockRoom: (before: Patch, p: Patch, room: boolean) => Patch;
 let attachToChat: (opening: string, assetId: string) => void;
 let restoreLayout: (saved: Patch) => { aiOpen: boolean; aiWidth: number };
+let aiOpenAsked: () => boolean;
+let subscribe: (f: (s: Shown, prev: Shown) => void) => () => void;
 let actions: {
   askAiAbout: (ref: unknown, together?: boolean) => void;
   writePageWithAi: (pageId: string) => void;
@@ -54,7 +56,9 @@ beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
   vi.stubGlobal('window', win);
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
-  ({ getState, setState, aiDockRoom, attachToChat, restoreLayout } = await import(/* @vite-ignore */ STORE));
+  let useStore: { subscribe: typeof subscribe };
+  ({ getState, setState, aiDockRoom, attachToChat, restoreLayout, aiOpenAsked, useStore } = await import(/* @vite-ignore */ STORE));
+  subscribe = useStore.subscribe;
   actions = await import(/* @vite-ignore */ ACTIONS);
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
@@ -152,6 +156,25 @@ describe('the AI column beside the right panel', () => {
     expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { dockOpen: true }, false)).toEqual({ dockOpen: true, dockYielded: false, aiOpen: false });
     // A dock closed by the author with the AI shown is no longer the AI's to give back.
     expect(aiDockRoom({ aiOpen: true, dockOpen: true, dockYielded: true }, { dockOpen: false }, true)).toEqual({ dockOpen: false, dockYielded: false });
+  });
+});
+
+describe('the author’s choice, as subscribers see it', () => {
+  it('says whether the update asked for the AI column itself, past an update a subscriber makes meanwhile', () => {
+    win.innerWidth = 1100;
+    const seen: boolean[] = [];
+    // A subscriber that updates the store as the AI column changes, ahead of the one that reads the choice.
+    const off1 = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && setState({ chatCommand: null })));
+    const off2 = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && seen.push(aiOpenAsked())));
+    try {
+      setState({ aiOpen: true });
+      // The right panel brought forward hides the AI: no choice about the AI.
+      setState({ dockOpen: true });
+    } finally {
+      off1();
+      off2();
+    }
+    expect(seen).toEqual([true, false]);
   });
 });
 
