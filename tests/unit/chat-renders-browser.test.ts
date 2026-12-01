@@ -271,6 +271,29 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect((await renders()) - before).toBe(0);
   });
 
+  it('hands Undo to the project from a composer the editor emptied, and keeps it with the text the author emptied (#2758)', async () => {
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const mark = () => box.getAttribute('data-empty-history');
+    // Nothing typed yet: no draft to undo.
+    expect(await mark()).toBe('project');
+    await box.click();
+    await box.pressSequentially('ab');
+    expect(await mark()).toBeNull();
+    // Emptied by the author: Undo and Redo stay with the text (Redo brings the draft back).
+    await box.press('Backspace');
+    await box.press('Backspace');
+    expect(await box.inputValue()).toBe('');
+    expect(await mark()).toBeNull();
+    // Sent with Enter: the composer clears, keeps focus, and Undo is the project's again.
+    await box.pressSequentially('Make the hero blue');
+    await box.press('Enter');
+    await expect.poll(() => page.evaluate<number>("so.calls('ai.send').length")).toBe(1);
+    await expect.poll(() => box.inputValue()).toBe('');
+    expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).toBe('Message');
+    expect(await mark()).toBe('project');
+  });
+
   it('grows the composer as text is added and shrinks it as text goes, measuring it afresh only once it has grown', async () => {
     await page.evaluate('so.done()');
     // The composer's own sizing rules (the bundle leaves the stylesheets out).
