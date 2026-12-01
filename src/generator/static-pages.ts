@@ -58,9 +58,9 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
  * pack's current code, so a changed component is looked at again before it counts.
  */
 export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.hero.centered': ['559cdf6c3348e3d0c54aeae61cc6e73e50dbbdc75c4448b07ec0980a8dde0e8e', '0daea1dd69905064cc807f8527cefccc86235ba799004a1a19038d03ea2f2106'],
-  'foundation.hero.split': ['67006d48c97ae12292f61e1e43357abfa6a8c005b35f4ff4300f0a96d7825c2a', '28054404df992f4ffdbd5d902f1f2f77c2b4ca590ffa504d2f45a697c9457b96'],
-  'foundation.hero.screenshot': ['64a4c17e28b38e34fb45d3ae08d165b08fbc76e6ab7b744a077eaf57b41a9c2f', 'acb596dfaf03e6db234e581d38d72713cdae6808917b74b5b854d7ce98102f57'],
+  'foundation.hero.centered': ['a683b080ccc29967a41ae146761dd71347a3b6e93f35d88c63196840bc77def2', 'edf8832faa41208a6e2fc863105a582ddfba66202670466b5ce317e1a099aeb6'],
+  'foundation.hero.split': ['d52295d0d409c3b18673e7c52b58a816544f958f719ba3d1a28713e029432902', '7216870bf434094d74206ad3a7be850979d2a18962bfd62e42cdef65b3c6bdf2'],
+  'foundation.hero.screenshot': ['bb9e01d206e8ad4f2116e487eac712f0d5292313074612f7041d9c18ff52e89e', 'ac769b4630ea031ecd91400fad9ba1bef7758f809edac748b6c61c28906560c2'],
   'foundation.intro.page': ['d55ec7d6854a88453d5875efb280841f760a5e9f95c50dcb99b0d436232cc3ed', '2a61be23965e99ebf745831519432374385db1458cb1a4cf654d6ca42f975086'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['3479246fe766996fb43a15b322b674eed81cb8be203e6106ee16af8494f8fa9c', '2b82ce15a43db5bb1b5b743b157cdf06e04d8a70fff583070b6dd97eae357918'],

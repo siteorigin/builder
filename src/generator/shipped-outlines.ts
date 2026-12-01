@@ -29,7 +29,7 @@ const intro = (b: TreeBuilder) => [b.text('eyebrow', 'p', prop('eyebrow')), chos
  * A section's primary and secondary buttons, each shown while it has words (`{#if has(primaryLabel)}`), under the
  * IDs of the parts the markup gives them.
  */
-const buttons = (b: TreeBuilder, primary: ButtonAppearance = 'primary', secondary: ButtonAppearance = 'secondary', ids: readonly [string, string] = ['primary', 'secondary']) => [
+const buttons = (b: TreeBuilder, primary: ButtonAppearance = 'primary', secondary: ButtonAppearance = 'secondary', ids: readonly [string, string] = ['action', 'secondaryAction']) => [
   b.link(ids[0], prop('primaryLink'), prop('primaryLabel'), primary, { when: prop('primaryLabel') }),
   b.link(ids[1], prop('secondaryLink'), prop('secondaryLabel'), secondary, { when: prop('secondaryLabel') })
 ];

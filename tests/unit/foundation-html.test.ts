@@ -1559,9 +1559,9 @@ describe('the buttons of a Call to action and the Heroes are parts (#2892)', () 
   const links = (out: string) => [...out.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
   const cases = [
     ['cta.banner', 'action', 'link'],
-    ['hero.centered', 'primary', 'secondary'],
-    ['hero.split', 'primary', 'secondary'],
-    ['hero.screenshot', 'primary', 'secondary']
+    ['hero.centered', 'action', 'secondaryAction'],
+    ['hero.split', 'action', 'secondaryAction'],
+    ['hero.screenshot', 'action', 'secondaryAction']
   ] as const;
   for (const [componentId, primary, secondary] of cases) {
     it(`${componentId} puts the ${primary} and ${secondary} parts’ classes on the buttons themselves`, () => {
@@ -1572,6 +1572,9 @@ describe('the buttons of a Call to action and the Heroes are parts (#2892)', () 
         secondaryLink: { href: '/work/' },
         so_o: { [primary]: 'so-o-test-first', [secondary]: 'so-o-test-second' }
       });
+      // Each class is placed once, on the button itself.
+      expect(out.match(/so-o-test-first/g)).toHaveLength(1);
+      expect(out.match(/so-o-test-second/g)).toHaveLength(1);
       const first = links(out).filter((t) => classed('so-o-test-first').test(t));
       const second = links(out).filter((t) => classed('so-o-test-second').test(t));
       expect(first).toHaveLength(1);

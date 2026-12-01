@@ -8,13 +8,13 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateProject, pageFile } from '@generator/index';
+import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 
 const CASES = [
   ['cta.banner', 'action', 'link'],
-  ['hero.centered', 'primary', 'secondary'],
-  ['hero.split', 'primary', 'secondary'],
-  ['hero.screenshot', 'primary', 'secondary']
+  ['hero.centered', 'action', 'secondaryAction'],
+  ['hero.split', 'action', 'secondaryAction'],
+  ['hero.screenshot', 'action', 'secondaryAction']
 ] as const;
 
 /** Two pages, each with the section placed on it, its buttons linked. */
@@ -44,7 +44,13 @@ function twoPages(componentId: string) {
 
 /** Every override map the page hands a placement (`so_o={{...}}`). */
 const overrideMaps = (route: string) => [...route.matchAll(/so_o=\{(\{[^}]*\})\}/g)].map((m) => JSON.parse(m[1]) as Record<string, string>);
-const css = (files: Map<string, string>) => [...files.entries()].filter(([p]) => p.endsWith('.css')).map(([, c]) => c);
+/** The declarations of the site stylesheet's rule for exactly this override class (repeated for strength). */
+const ruleFor = (sheet: string, cls: string) => {
+  const selector = `.${cls}`.repeat(3);
+  const blocks = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim() === selector);
+  expect(blocks, selector).toHaveLength(1);
+  return blocks[0][2];
+};
 
 describe('a Call to action’s and a Hero’s buttons take local styles (#2892)', () => {
   for (const [componentId, first, second] of CASES) {
@@ -52,34 +58,50 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
       const { s, one } = twoPages(componentId);
       const owner = { kind: 'page' as const, id: 'pg_one' };
       const set = (partId: string, property: string, value: unknown) => ({ type: 'node.setStyle', owner, nodeId: one, partId, scope: 'base', property, value }) as EditOperation;
-      const styled = applyOperations(s, [
-        set(first, 'fontSize', '1.5rem'),
-        set(first, 'paddingInline', '3rem'),
-        set(first, 'background', '#123456'),
-        set(second, 'color', '#654321')
-      ]);
-      expect(styled.results.every((r) => !('error' in r))).toBe(true);
-      const files = generateProject(styled.state, { instrument: false });
+      const styled = applyOperations(s, [set(first, 'fontSize', '1.5rem'), set(first, 'paddingInline', '3rem'), set(first, 'background', '#123456'), set(second, 'color', '#654321')]).state;
+      const files = generateProject(styled, { instrument: false });
       const before = generateProject(s, { instrument: false });
 
-      const onOne = overrideMaps(files.get(pageFile(styled.state.pages.pg_one))!).find((m) => m[first]);
-      expect(onOne, 'page one hands its placement the button classes').toBeDefined();
-      const firstCls = onOne![first].split(' ')[0];
-      const secondCls = onOne![second].split(' ')[0];
-      const sheet = css(files).join('\n');
-      const rule = (cls: string) => sheet.match(new RegExp(`\\.${cls}[^{]*\\{[^}]*\\}`, 'g'))?.join('\n') ?? '';
-      expect(rule(firstCls)).toMatch(/font-size: 1\.5rem/);
-      expect(rule(firstCls)).toMatch(/padding-inline: 3rem/);
-      expect(rule(firstCls)).toMatch(/background(-color)?: #123456/);
-      expect(rule(secondCls)).toMatch(/color: #654321/);
+      const routeOne = files.get(pageFile(styled.pages.pg_one))!;
+      // The buttons render linked, so the export keeps them.
+      expect(routeOne).toContain('primaryLink={{"href":"/one/"}}');
+      expect(routeOne).toContain('secondaryLink={{"href":"/two/"}}');
+      const map = overrideMaps(routeOne).find((m) => m[first]);
+      expect(map, 'page one hands its placement the button classes').toBeDefined();
+      const firstCls = map![first].split(' ')[0];
+      const secondCls = map![second].split(' ')[0];
+      const sheet = files.get(`${STYLES_DIR}/site.css`)!;
+      const firstRule = ruleFor(sheet, firstCls);
+      expect(firstRule).toMatch(/font-size: 1\.5rem/);
+      expect(firstRule).toMatch(/padding-inline: 3rem/);
+      expect(firstRule).toMatch(/background(-color)?: #123456/);
+      expect(ruleFor(sheet, secondCls)).toMatch(/color: #654321/);
 
-      // The other page's placement carries none of those classes, and the site's tokens are untouched.
-      const twoRoute = files.get(pageFile(styled.state.pages.pg_two))!;
-      expect(twoRoute).not.toContain(firstCls);
-      expect(twoRoute).not.toContain(secondCls);
-      const tokens = [...files.keys()].filter((p) => /tokens/.test(p) && p.endsWith('.css'));
-      expect(tokens.length).toBeGreaterThan(0);
-      for (const p of tokens) expect(files.get(p)).toBe(before.get(p));
+      // The other page renders exactly as it did, and the site's tokens are untouched.
+      expect(files.get(pageFile(styled.pages.pg_two))).toBe(before.get(pageFile(s.pages.pg_two)));
+      expect(files.get(`${STYLES_DIR}/tokens.css`)).toBeTruthy();
+      expect(files.get(`${STYLES_DIR}/tokens.css`)).toBe(before.get(`${STYLES_DIR}/tokens.css`));
     });
   }
+
+  it('keeps a Hero button’s styles off the Split layout’s columns when it is swapped for one, and on the Call to action’s button', () => {
+    const { s, one } = twoPages('hero.split');
+    const owner = { kind: 'page' as const, id: 'pg_one' };
+    const hidden = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: one, partId: 'action', scope: 'base', property: 'hidden', value: true } as EditOperation]).state;
+    const overridesAfter = (componentId: string) => {
+      const swapped = applyOperations(hidden, [{ type: 'instance.swapComponent', owner, nodeId: one, componentId, allowDrops: true } as EditOperation]).state;
+      return (swapped.pages.pg_one.nodes[one] as { overrides?: Record<string, unknown> }).overrides ?? {};
+    };
+    const layout = overridesAfter('layout.split');
+    expect(layout.primary).toBeUndefined();
+    expect(layout.secondary).toBeUndefined();
+    expect(overridesAfter('cta.banner').action).toEqual((hidden.pages.pg_one.nodes[one] as { overrides?: Record<string, unknown> }).overrides!.action);
+  });
+
+  it('still refuses a part the section does not have', () => {
+    const { s, one } = twoPages('hero.centered');
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_one' }, nodeId: one, partId: 'primary', scope: 'base', property: 'color', value: '#000000' } as EditOperation])
+    ).toThrow(/has no part/);
+  });
 });
