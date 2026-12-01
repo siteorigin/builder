@@ -1482,9 +1482,16 @@ function DraftField({
   draftRef.current = draft;
   const sameTextRef = useRef(sameText);
   sameTextRef.current = sameText;
+  const onLiveRef = useRef(onLive);
+  onLiveRef.current = onLive;
   /** Show the saved value, unless what is shown already says the same. */
   const showSaved = (saved: string) => {
-    if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) setDraft(saved);
+    if (draftRef.current !== saved && !sameTextRef.current?.(draftRef.current, saved)) {
+      setDraft(saved);
+      // What was typed was reported as it came (a live preview shows it); the saved value is reported back so that
+      // preview does not keep text the field no longer holds.
+      onLiveRef.current?.(saved);
+    }
   };
   // A field follows the project until the author types in it, focused or not, so typing always starts
   // from what the project holds. Text refused for being too long stays whatever the project does meanwhile.
