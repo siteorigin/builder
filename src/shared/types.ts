@@ -1315,9 +1315,22 @@ export interface SiteDoc {
    * Whether the whole site asks search engines not to list it (Site visibility, src/shared/seo.ts `siteNoindex`), as a
    * staging site or an intranet does: every page, entry and archive says noindex, the host is sent `X-Robots-Tag:
    * noindex` for every file, and the sitemap and the files for AI agents are left out. robots.txt stays open, so crawlers
-   * read the noindex. Each page's and entry's own setting is kept as it is. Stored only while on.
+   * read the noindex. Each page's and entry's own setting is kept as it is. Stored only while on. This is the Public
+   * setting: while the site is in a holding mode (visibility), holdingPage.noindex says it instead.
    */
   noindex?: boolean;
+  /**
+   * Who can see the site (Site visibility, src/shared/site-visibility.ts): absent while it is Public. In Coming soon or
+   * Maintenance the exported and published website holds only the holding page (src/generator/holding.ts), at Home and
+   * at every missing address; the project and the editor keep the whole site.
+   */
+  visibility?: 'coming-soon' | 'maintenance';
+  /**
+   * The holding page both holding modes show: its title and message (each absent while it is the mode's default), and
+   * `noindex: false` once the author lets search engines list the site while it is held (on by default). Kept while the
+   * site is Public, for the next time it is held.
+   */
+  holdingPage?: { title?: string; message?: string; noindex?: false };
   /**
    * Which crawlers the website's robots.txt asks to stay away, and whether its pages ask AI services not to train on
    * them (src/shared/crawler-policy.ts). Absent: every crawler is let in, as the website always did.

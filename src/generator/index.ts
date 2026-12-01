@@ -133,6 +133,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { derived, isTracked, type GenerationCache } from './cache';
 import { createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from './seo-metadata';
 import { ogLocale, siteNoindex, twitterHandle, type EffectiveSeo } from '@shared/seo';
+import { generateHoldingPage, isHoldingWebsite } from './holding';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
@@ -7092,9 +7093,11 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   files.set('src/routes/+layout.svelte', file(`layout${mode}`, (s) => generateLayout(s, opts)));
   files.set('src/routes/+layout.js', LAYOUT_TS);
   files.set('src/app.html', file('app.html', generateAppHtml));
+  // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
+  const holding = isHoldingWebsite(state);
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
-    if (page) files.set(pageFile(page), file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)));
+    if (page) files.set(pageFile(page), holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)));
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
@@ -7137,7 +7140,8 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   for (const id of staticPageIds(state)) files.set(staticPageModule(state.pages[id]), opts.instrument ? HYDRATED_PAGE_JS : STATIC_PAGE_JS);
   // The not-found page and the site's server hook (in the library) that makes it work at any address both read the
   // whole site's sections; the hook also gives each page in another language than the site's its own <html lang>.
-  files.set(NOT_FOUND_COMPONENT, file('not-found', generateNotFound));
+  // A holding website shows its holding page at every address it does not have too.
+  files.set(NOT_FOUND_COMPONENT, holding ? generateHoldingPage(state, 'missing') : file('not-found', generateNotFound));
   files.set(`${NOT_FOUND_DIR}/+page.svelte`, NOT_FOUND_ROUTE_SVELTE);
   files.set(ERROR_PAGE_FILE, ERROR_PAGE_SVELTE);
   files.set(`${NOT_FOUND_DIR}/+page.js`, NOT_FOUND_PAGE_JS);

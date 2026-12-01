@@ -28,6 +28,7 @@ import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Di
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
+import { holdingState, HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
 import { PUBLISH_HISTORY_FILE, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishTargets } from './publish-status';
@@ -48,7 +49,8 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
@@ -259,6 +261,11 @@ interface SnapshotOptions {
   /** The brief and to-do list an editable export was asked to carry (#2194): checked against the folder. */
   privateNotes?: ExportNotesChoice;
   forBuild?: boolean;
+  /**
+   * The copy builds the website visitors get (an export or a publish, not a review): in Coming soon or Maintenance its
+   * generated files are the holding website's (generator/holding.ts), and the project's own routes are left out.
+   */
+  website?: boolean;
   /** Files at the project's top the fingerprints cover too (projectInventory). */
   roots?: readonly string[];
   /** The name of the version the export is listed as once delivered; its capture's release goes in `held`. */
@@ -7204,8 +7211,9 @@ export class Controller {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
-    // Published pages that link to a draft would send visitors to a page the website leaves out.
-    const drafts = draftLinksStop(s!.state) ?? publishedChanged(s!.state, published);
+    // Published pages that link to a draft would send visitors to a page the website leaves out. Held (#2616), the
+    // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
+    const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
     if (drafts) return { ok: false, ...drafts };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.toolsUnready(s!);
@@ -8798,8 +8806,9 @@ export class Controller {
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
-        // The addresses visitors now reach are the project's published ones, as a website export records them.
-        await this.notePublished(s, live, warn, (n) => void notes.push(n));
+        // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
+        // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
+        if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
         const next = { firstPublish: !bound.receipt, form: websiteForm(live) };
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
@@ -9199,7 +9208,11 @@ export class Controller {
       const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
       // A publish straight to a host carries that host's own redirect and header files (#2642).
       const target = opts.host ? onHost(publishedState(shows?.state ?? s.state), opts.host) : shows && publishedState(shows.state);
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, target, drafts))();
+      // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
+      // (under src/routes, or in static/) answers beside it.
+      const held = opts.forBuild && opts.website && !shows && holdingMode(s.state.site) ? holdingState(target || publishedState(s.state)) : undefined;
+      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts))();
+      if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -9249,7 +9262,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.deploy?.mode === 'static' ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.deploy?.mode === 'static' ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -9264,13 +9277,18 @@ export class Controller {
     const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
+    // Coming soon or Maintenance (#2616): visitors get the holding page alone, made from the snapshot as it was copied
+    // (snapshotSourceNow), so nothing of the whole site stops it.
+    const holding = !opts.review && holdingMode(state.site) !== null;
     // The snapshot may differ from what the export was started on (the folder picker gives the project time to
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
-    const draftStop = draftLinksStop(state) ?? publishedChanged(state, shown);
+    const draftStop = holding ? null : (draftLinksStop(state) ?? publishedChanged(state, shown));
     if (draftStop) return { ok: false, ...draftStop };
-    // What visitors get: the published pages and the old addresses that lead to them, with the rules of the host a static
-    // site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
-    const live = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
+    // The published pages and the old addresses that lead to them, whose drafts are kept back, with the rules of the host
+    // a static site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
+    const published = onHost(publishedState(state), opts.deploy?.mode === 'static' ? opts.deploy.provider : null);
+    // What visitors get: those, or the holding website.
+    const live = holding ? holdingState(published) : published;
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
@@ -9284,21 +9302,23 @@ export class Controller {
     if (ownNotFound) return { ok: false, message: ownNotFound, warnings: [] };
     // A file of the author's own at a draft's address the website answers at (an old address kept working there) would
     // be built with the website's page there: the built page alone cannot tell (#1363).
-    const around = await answeredAddressFile(project, state, live);
+    const around = await answeredAddressFile(project, state, published);
     if (around) return { ok: false, message: `The website has ${around.file} at ${around.route}, the address of the draft ${around.draft}. Remove or move the file, then export again.`, warnings: [] };
     // A Node.js server runs the project's own endpoints when visitors ask (#1481): one whose route can answer at a
     // draft's address, or at an old address that leads to one, would publish what the author kept back, and no built
     // file shows it.
     if (runsOnNode(live.site)) {
       const endpoints = await listEndpoints(project);
-      for (const { route, draft } of withheldRoutes(state, live)) {
+      for (const { route, draft } of withheldRoutes(state, published)) {
         const answering = endpoints.find((e) => endpointAnswers(e.route, route));
         if (answering) return { ok: false, message: `The API endpoint ${answering.file} can answer at ${route}, the address of the draft ${draft}, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.`, warnings: [] };
       }
     }
     // An image file the site uses but the folder does not have fails the build without naming the picture: stop first,
     // naming it. The staged copy is checked, not what Project health last saw, so the answer is right for this export.
-    const missingFiles = await timed('export.assets.missing', () => missingWebsiteAssets(project, state))();
+    // What the website is made from: the snapshot, or while held the holding website, which uses the logo and favicon alone.
+    const website = holding ? live : state;
+    const missingFiles = await timed('export.assets.missing', () => missingWebsiteAssets(project, website))();
     const missing = missingFiles.filter((m) => m.used);
     if (missing.length) {
       void this.checkAssetFiles(s);
@@ -9306,16 +9326,16 @@ export class Controller {
     }
     // The snapshot keeps the whole library, as the editable project does; visitors get only the files the site uses.
     // Credits are read first: a page can use a responsive copy whose original is pruned.
-    const credits = await timed('export.assets.credits', () => variantCredits(project, state))();
-    const omitted = await timed('export.assets.prune', () => pruneWebsiteAssets(project, state))();
+    const credits = await timed('export.assets.credits', () => variantCredits(project, website))();
+    const omitted = await timed('export.assets.prune', () => pruneWebsiteAssets(project, website))();
     // What visitors download carries no location or device metadata; the project's own photos keep theirs.
-    const photos = await timed('export.assets.photos', () => cleanWebsitePhotos(project, state, credits))();
+    const photos = await timed('export.assets.photos', () => cleanWebsitePhotos(project, website, credits))();
     // Nor do its videos and recordings carry where they were recorded, or what recorded them (#2197).
-    const media = await timed('export.assets.media', () => cleanWebsiteMedia(project, state))();
+    const media = await timed('export.assets.media', () => cleanWebsiteMedia(project, website))();
     const unclean = uncleanableMessage(photos, media);
     if (unclean) return { ok: false, message: unclean, warnings: [] };
     // The feed says each episode's size as its recording now ships (#2207).
-    await timed('export.feedSizes', () => shipFeedSizes(project, state))();
+    await timed('export.feedSizes', () => shipFeedSizes(project, website))();
     if ((off = calledOff())) return off;
     // The build gets its own copy of the tools: what they write must not land in the project, which may have been
     // taken over by the time the build starts. The copy is kept between exports, checked against the project's tools.
@@ -9503,7 +9523,7 @@ export class Controller {
     // static/, say, would publish the address the author kept back.
     // An archive page, or an old address kept working, the website has at such an address is its own
     // (route/index.html); any other file there is not.
-    for (const { route, draft, answered } of withheldRoutes(state, live)) {
+    for (const { route, draft, answered } of withheldRoutes(state, published)) {
       // A Node.js server answers from its pages' folder and its assets' alike.
       for (const root of publicRoots) {
         if ((!answered && existsSync(join(root, route, 'index.html'))) || existsSync(join(root, `${route.replace(/\/$/, '')}.html`)) || (isFileAddress(route) && fileAtAddress([root], route)))
@@ -9517,6 +9537,31 @@ export class Controller {
     const notFound = notFoundSeen ?? (await readNotFoundPage(pagesRoot));
     const notFoundStop = notFoundPageProblem(notFound);
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
+    // Held (#2616), Home and every missing address show the holding page, and no other page may answer beside it: one
+    // the build still has, among the files it serves, came from the author's own build setup, which the export can only
+    // point out.
+    if (holding) {
+      const label = SITE_VISIBILITY_LABELS[holdingMode(state.site)!];
+      const homeRel = builtRel(pageFile('/'));
+      const isHolding = (html: string | null | undefined) => !!html && new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(html);
+      const homeHtml = await readExportFile(pageFile('/'), 'utf8').catch(() => null);
+      if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
+      // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
+      // A host serves the whole folder its build uploads, around the site's sub-path too.
+      const served = hostBuild ? [''] : publicRoots.map((root) => builtRel(root));
+      const address = (rel: string) => {
+        const root = served.find((r) => !r || rel.startsWith(r + '/'));
+        return root === undefined ? null : '/' + (root ? rel.slice(root.length + 1) : rel);
+      };
+      const others = [...builtPages.keys()]
+        .filter((rel) => rel !== homeRel && rel !== notFoundRel)
+        .flatMap((rel) => address(rel) ?? [])
+        .sort();
+      if (others.length) {
+        const named = others.slice(0, 3).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
+        warn(`${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} visitors can open: ${named}. Remove what puts ${others.length === 1 ? 'it' : 'them'} in the build to keep everyone on the holding page.`);
+      }
+    }
     perf.mark('export.verify.pagesChecked');
     for (const f of await listFiles(out)) {
       if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
@@ -9531,17 +9576,19 @@ export class Controller {
     if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
-    const searchFails = searchSocketNote(state);
-    notes.unshift(...websiteFormNotes(state), ...(searchFails ? [searchFails] : []));
+    // Held, the website has neither (#2616).
+    const searchFails = holding ? null : searchSocketNote(state);
+    notes.unshift(...(holding ? [] : websiteFormNotes(state)), ...(searchFails ? [searchFails] : []));
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
     if (placeholders) warn(placeholders === 1 ? 'One image has not been chosen yet and shows a placeholder.' : `${placeholders} images have not been chosen yet and show placeholders.`);
-    warn(...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
+    // The holding page has no content of its own to be blank (#2616).
+    warn(...(holding ? [] : blankPageWarnings(live)), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
     notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
-    warn(...assetSizeWarnings(state, omitted, absent));
+    warn(...assetSizeWarnings(website, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
     const left = omittedAssetsWarning(omitted);
     if (left) warn(left);
@@ -9623,13 +9670,13 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), notFoundLanguageSections(state).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
-    await this.notePublished(s, live, warn, (n) => void notes.push(n));
+    if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n));
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
