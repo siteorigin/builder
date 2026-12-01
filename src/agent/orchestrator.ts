@@ -52,6 +52,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
@@ -199,6 +200,8 @@ export interface RunSession {
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
   discardAppliedDrafts(runId: string, paths: string[]): Promise<void>;
   runChanged(): boolean;
+  /** The project the active run's checkpoint holds: where it started, with what the author saved during it (#2838). */
+  runStartState?(): ProjectState | null;
   /** The text each part of a code component's code shows, by part (main/codecheck.ts codePartTexts); null when it cannot be read. */
   codePartTexts?(source: string): Promise<Record<string, { paths: string[]; keep: string[]; perItem: string[]; parts: string[] }> | null>;
   /** `collectionWrite`: the post tool's grant for this one batch, never the model's (see shared/collection-grant). */
@@ -3347,6 +3350,10 @@ export class Orchestrator {
       ...(offersLibrary && libraryWanted.save ? { saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)) } : {}),
       ...(offersLibrary && libraryWanted.use ? { insertSaved } : {})
     };
+    /** Set when the author kept a library file whose uses this run had already removed (#2838): the run ends, rolled back. */
+    let keptAsset: string | null = null;
+    /** What the author chose for each library file in use that the run asked to delete (#2838). */
+    const assetRemovals = new Map<string, AssetRemovalChoice>();
     const host: ToolHost = {
       macros,
       // The author's personal library (#1970), listed for any request of theirs, without what Developer mode would refuse
@@ -3600,7 +3607,7 @@ export class Orchestrator {
         const revision = session.revision;
         // Asked as the batch's turn comes and as it is saved: a guest whose access has gone since lands nothing, and no
         // batch may change what only the host decides (where a contact form sends its messages).
-        const guard = delegation
+        const guest = delegation
           ? (next: ProjectState | null): ToolError | null => {
               const gone = delegation.check();
               if (gone) return { code: 'CANCELLED', message: gone, recoverable: false };
@@ -3608,6 +3615,11 @@ export class Orchestrator {
               return problem ? { code: 'SCOPE_MISMATCH', message: `${problem} Nothing in this batch was applied.`, recoverable: true } : null;
             }
           : undefined;
+        // Nor may any change take away a use of a library file the author chose to keep, or to replace (#2838).
+        const guard =
+          guest || [...assetRemovals.values()].some((d) => d.choice !== 'remove')
+            ? (next: ProjectState | null): ToolError | null => guest?.(next) ?? (next ? assetUseLoss(assetRemovals, session.state, next, operations) : null)
+            : undefined;
         let res: Awaited<ReturnType<typeof session.apply>>;
         try {
           // A layout's run writes that layout: the grant is the run's own authority, never the model's (see shared/collection-grant).
@@ -3655,6 +3667,12 @@ export class Orchestrator {
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
       // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
       // question was worded, and the author allows exactly what it shows.
+      // The run's checkpoint, which takes in what the author saved while it waited, as stopping it would restore.
+      runStart: () => session.runStartState?.() ?? startState,
+      assetRemovals,
+      revertRun: (summary) => {
+        keptAsset = summary;
+      },
       confirm: (question, choices, detail) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { ...(detail ? { detail } : {}) }),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
@@ -3806,8 +3824,10 @@ export class Orchestrator {
       const lost = [...evidence, ...keptFiles, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
       // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
       // that could not be confirmed undone are checked first, so the request is not offered again until they are.
-      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : repair && !mutated ? ` ${UNCHANGED}` : '';
-      await finish(status, `${summary}${outcome}`, { error, usage, repair: mutated && !r.restored ? undefined : repair, ...(lost.length ? { checks: lost } : {}) });
+      // A request that ends changing nothing (#2838) says so only once its changes are confirmed undone.
+      const unconfirmed = status === 'no-changes' && mutated && !r.restored;
+      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : unconfirmed ? ' Its changes could not be confirmed undone. Check the project before going on.' : repair && !mutated ? ` ${UNCHANGED}` : '';
+      await finish(unconfirmed ? 'failed' : status, `${summary}${outcome}`, { error, usage, repair: mutated && !r.restored ? undefined : repair, ...(lost.length ? { checks: lost } : {}) });
     };
 
     /** Connect links whose page now exists, recording the change like any other step of the run. */
@@ -4662,6 +4682,12 @@ export class Orchestrator {
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
+          // The author kept a file whose uses this request had already removed (#2838): everything it changed goes back.
+          if (keptAsset && !signal.aborted) {
+            activity.status = 'done';
+            await revertAndFinish('no-changes', keptAsset);
+            return;
+          }
           if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
