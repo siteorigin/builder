@@ -3032,7 +3032,7 @@ describe('review regressions', () => {
 
 describe('the header notice (#269)', () => {
   const NOTICE = 'Studio closed on Friday for repairs';
-  const END_DATE_RULE = 'is only a reminder in Project health and Export: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host)';
+  const END_DATE_RULE = 'is only a reminder in Project health and Publish: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host)';
 
   it('points a notice for every page at the shared header, where one edit reaches every page', async () => {
     const { session, adapter, run } = await setup([

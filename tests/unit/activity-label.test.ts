@@ -118,6 +118,7 @@ describe('activity labels', () => {
     // Nor what an object inherits, from a value a view or a viewport does not have.
     const state = site();
     expect(label('open_in_editor', { view: 'constructor' }, { state })).toBe('Opening the editor view');
+    expect(label('open_in_editor', { view: 'export' }, { state })).toBe('Opening Publish');
     expect(label('inspect_layout', { viewport: '__proto__' }, { state })).toBe('Checking the page at desktop width');
     expect(label('set_preview', { viewport: 'constructor', scheme: 'toString' }, { state })).toBe('Changing the preview');
     // Component Studio's bar, in its own words (#1980).

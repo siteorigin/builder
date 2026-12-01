@@ -789,6 +789,9 @@ describe('opening entries, sections and editor views, and saving versions, from 
     expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { name: 'Before spring launch' } });
     expect(lastResult(adapter, 2)).toMatchObject({ ok: true, opened: { view: 'export' } });
     expect(lastResult(adapter, 2).note).toMatch(/Nothing was exported/);
+    // #2795: the toolbar button is Publish, so the opened view is named that and never a removed Export control.
+    expect(lastResult(adapter, 2).opened).toMatchObject({ label: 'the Publish dialog' });
+    expect(adapter.requests[0].system).not.toMatch(/the Project brief, Export,/);
     expect(openings(events)).toEqual([{ kind: 'view', view: 'export' }]);
     expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Before spring launch']);
     expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, versionsSaved: ['Before spring launch'] });
