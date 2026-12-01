@@ -86,8 +86,8 @@ describe('the addresses a missing picture may be downloaded from', () => {
 
   it('offers none for a picture on this computer or the local network, and says why upfront (#2783)', async () => {
     const local = (host: string, offSite = false) =>
-    offSite
-      ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
+      offSite
+        ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
         : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
     const staging = await located(['http://127.0.0.1:49512/media/kiln-band.png', '/wp-content/uploads/2019/03/rooted.jpg', 'https://192.168.1.20/photo.jpg', 'http://localhost/wp-content/uploads/a.jpg', '/media/a%2Fb.jpg'], 'http://127.0.0.1:49512');
     expect(staging.map(({ download, problem }) => ({ download, problem }))).toEqual([
