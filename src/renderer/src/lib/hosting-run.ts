@@ -131,6 +131,8 @@ export interface RunOptions {
   replaceLive?: string;
   /** Publish anyway (HostingPublishRequest.force, #2651): sent even when the host already serves the website as it builds. */
   force?: boolean;
+  /** The author confirmed the host's own password protection is on (HostingPublishRequest.hostProtected, #2620). */
+  hostProtected?: boolean;
   /** The author confirmed replacing the website in the web server folder, backed up first (HostingPublishRequest.replaceSite, #2659). */
   replaceSite?: true;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
@@ -192,7 +194,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (go !== true && 'stop' in go) return go;
         j.asked = true;
         const checked = o.checked?.();
-        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(go === true ? {} : go) });
+        return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(go === true ? {} : go) });
       }
     );
     if (!started.ok) {

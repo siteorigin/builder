@@ -50,7 +50,7 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck, PageCheckCookie } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answersUnavailable, holdingMode, holdingServerOf, passwordDeliveryStop, passwordProtected, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answersUnavailable, holdingMode, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
@@ -589,6 +589,8 @@ interface DeployRun {
   publicUrl?: string;
   /** The revision a publish's checks ran on (HostingPublishRequest.checked): a snapshot of another is not built. */
   checked?: number;
+  /** The author confirmed the host's own password protection is on (HostingPublishRequest.hostProtected, #2620). */
+  hostProtected?: boolean;
 }
 
 /** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
@@ -9586,6 +9588,8 @@ export class Controller {
     const publicUrl = r.publicUrl;
     if (r.force !== undefined && typeof r.force !== 'boolean') return fail('invalid', 'That is not a way to publish.');
     const force = r.force === true;
+    if (r.hostProtected !== undefined && typeof r.hostProtected !== 'boolean') return fail('invalid', 'That is not a confirmation of the host’s password protection.');
+    const hostProtected = r.hostProtected === true;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
     if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
@@ -9618,8 +9622,11 @@ export class Controller {
       }
       if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
-      // Password protected (#2618): no host checks the password yet, so nothing is built or sent to one.
-      const locked = passwordDeliveryStop(s.state.site, 'host', HOSTING_PROVIDER_LABELS[binding.provider]);
+      // Password protected (#2618): nothing is built or sent but to a host whose own protection the author confirmed
+      // is on (#2620).
+      const provider = binding.provider;
+      const passwordStop = (site: ProjectState['site']) => passwordPublishStop(site, provider, HOSTING_PROVIDER_LABELS[provider], hostProtected);
+      const locked = passwordStop(s.state.site);
       if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'full' : 'static'} site. Choose a site for the ${mode === 'full' ? 'full' : 'static'} site, then publish again.`);
@@ -9696,6 +9703,8 @@ export class Controller {
       const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent }) => {
         // A full site in Maintenance whose host answers it with HTTP 503 (#2617), as its build was set up to.
         const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider));
+        // Password protected, left to the host's own protection (#2620): checked there once it is live, static or full.
+        const behindHost = passwordProtected(live.site) && isPasswordHost(bound.provider) ? bound.provider : undefined;
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -9731,11 +9740,14 @@ export class Controller {
           unchanged: {
             kind: bound.kind,
             last: async () => {
+              // Behind the host's password, each publish is sent and checked there, whatever was live before.
+              if (behindHost) return null;
               const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
               const receipt = now && sameTarget(now) ? now.receipt : null;
               // Nor while a publish of its own whose outcome was unknown may yet go live there (#2656): the website is sent.
               // One with no digest (recorded by Check what's live) says nothing of what it was built from.
-              const last = receipt?.digest && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
+              // Nor one checked behind the host's password: that check says nothing of how an open website answers.
+              const last = receipt?.digest && !receipt.hostProtected && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
               if (!last) return null;
               compared.receipt = last.receipt;
               // A publish since that was never heard to finish may still go live in its place: the website is sent.
@@ -9762,6 +9774,9 @@ export class Controller {
             }
             // Looked at last, after every wait: a project closing meanwhile sends nothing.
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
+            // Turned Password protected since it was asked for: what was built before then doesn't go live either.
+            const unconfirmed = passwordStop(s.state.site);
+            if (unconfirmed) return { ok: false, code: 'unsupported-target', message: unconfirmed };
             return null;
           },
           // A sign-in that would expire before the upload, the host's polling and the cleanup are done is renewed first.
@@ -9780,9 +9795,17 @@ export class Controller {
           // Asked by the adapter again just before the request that can put it live, once the files are up.
           beforeLive: async () => {
             const changed = await liveGuard();
+            // Looked at after that wait, as the last thing before the request that can put it live.
+            const unconfirmed = passwordStop(s.state.site);
+            if (unconfirmed) throw new HostingError('failed', unconfirmed);
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
+          },
+          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile.
+          beforeRetry: () => {
+            const unconfirmed = passwordStop(s.state.site);
+            if (unconfirmed) throw new HostingError('failed', unconfirmed);
           }
         });
         // A backup made of what a web server's upload replaced can be shown in the file manager (#2659), whatever came of it.
@@ -9825,7 +9848,7 @@ export class Controller {
         const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
         const forms = websiteForms(live).map((form) => ({ form: { ...form, key: digest(form.key) }, print: digest(formPrint(form)) }));
         const formTests = formTestPages(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
-        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, digest: d.digest, kind: bound.kind, mode: bound.mode, forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
+        let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, digest: d.digest, kind: bound.kind, mode: bound.mode, ...(behindHost ? { hostProtected: true as const } : {}), forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
         // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
@@ -9833,8 +9856,9 @@ export class Controller {
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
         const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
-        say(built ? 'smoke' : 'finalize');
-        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+        const checkedThere = !!built || !!behindHost;
+        say(checkedThere ? 'smoke' : 'finalize');
+        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkedThere ? { ...confirmed, smoke: interrupted } : confirmed);
         // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
         // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
         // closed meanwhile, keeps the address the deployment was confirmed at, kept above; one that cannot check a custom
@@ -9847,16 +9871,16 @@ export class Controller {
         // Kept before the check, so a project closed during it keeps this address too.
         if (address && address !== confirmed.url && !run.closed.signal.aborted) {
           confirmed = { ...confirmed, url: address };
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkedThere ? { ...confirmed, smoke: interrupted } : confirmed);
         }
         // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it and the
         // address visitors use (#2649).
         await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn, publishSlot('host', bound.mode));
         await this.refreshPublishing(s);
         let receipt = confirmed;
-        if (built) {
-          const endpoints = await listEndpoints(built.within).catch(() => []);
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+        if (checkedThere) {
+          const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, ...(behindHost ? { hostProtected: behindHost } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
@@ -9871,7 +9895,7 @@ export class Controller {
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, false, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state), ...(web?.backup ? { backup: web.backup } : {}) };
         return { ok: true, message: '', warnings: [] };
       };
@@ -9905,7 +9929,7 @@ export class Controller {
       if (signal.aborted || this.session !== s) return stopped();
       // The version of what is sent, captured as it is staged and listed once the host has it.
       const held: Array<() => void> = [];
-      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy, publicUrl, ...(checked !== undefined ? { checked } : {}) } })).finally(() => held.forEach((release) => release()));
+      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy, publicUrl, hostProtected, ...(checked !== undefined ? { checked } : {}) } })).finally(() => held.forEach((release) => release()));
       if (outcome.result) return outcome.result;
       if (signal.aborted) return stopped();
       if (built.message === HOSTING_WANTS_FULL || built.message === HOSTING_WANTS_STATIC) return fail('unsupported-target', built.message);
@@ -10048,7 +10072,10 @@ export class Controller {
       // The forms that went with it, by the same fingerprints a publish keeps (#2657).
       const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
       const forms = Object.fromEntries(websiteForms(unknown.live).slice(0, HOSTING_RECEIPT_FORMS).map((f) => [digest(f.key), digest(formPrint(f))]));
-      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
+      // One left to the host's own protection (#2620) was never checked there: its receipt says so, and so does this.
+      // So does one built while the site was open, when it has been protected since: what went live may be open.
+      const behindHost = (passwordProtected(unknown.live.site) || passwordProtected(s.state.site)) && isPasswordHost(bound.provider);
+      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(behindHost ? { hostProtected: true as const } : {}), ...(behindHost || bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
       if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
       this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
@@ -10057,7 +10084,10 @@ export class Controller {
       // The addresses visitors now reach are the project's published ones, as a publish that was answered records them.
       const said: string[] = [];
       await this.notePublished(s, unknown.live, (...m) => void said.push(...m.map((x) => redactSecrets(x, [access.token, ...tokens]))));
-      return { ok: true, status: 'recorded', message: [`The publish went live on ${label} after all. It is recorded as the last publish, so there is no need to publish again.`, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null } };
+      const recorded = behindHost
+        ? `The publish went live on ${label} after all, and is recorded as the last publish. Whether ${label} asks for a password there wasn’t checked: open the site in a private window to check that it does, or publish again to have it checked.`
+        : `The publish went live on ${label} after all. It is recorded as the last publish, so there is no need to publish again.`;
+      return { ok: true, status: 'recorded', message: [recorded, ...said].join(' '), live, binding: { ...bound, receipt, replaces: null } };
     }
     if (live.deployId === bound.receipt?.deployId || live.deployId === bound.replaces || live.deployId === otherHere || (unknown && live.deployId === unknown.before))
       return {
@@ -10512,10 +10542,13 @@ export class Controller {
     const published = onHost(publishedState(state), opts.deploy?.mode === 'static' ? redirectHostOf(opts.deploy.provider) : null);
     // What visitors get: those, or the holding website.
     const live = holding ? holdingState(published) : published;
-    // Password protected (#2618): the whole website, delivered only where its password is checked, a Node.js server so
+    // Password protected, delivered for the host to check (#2620): a host's own protection the author confirmed, or a
+    // static website exported for another host. Its files hold no gate.
+    const hostChecks = opts.deploy ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider) : passwordLeftToHost(live.site);
+    // Password protected (#2618): otherwise the whole website, delivered only where its password is checked, a Node.js server so
     // far, and only once a password is set; a static website or a host would put it live open.
-    const locked = !opts.review && passwordProtected(state.site);
-    const lockStop = locked ? passwordDeliveryStop(state.site, opts.deploy ? 'host' : runsOnNode(live.site) ? 'node' : 'static', opts.deploy ? HOSTING_PROVIDER_LABELS[opts.deploy.provider] : undefined) : null;
+    const locked = !opts.review && passwordProtected(state.site) && !hostChecks;
+    const lockStop = !locked ? null : opts.deploy ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false) : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
@@ -10662,6 +10695,7 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
+    if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: any other host would serve one the build carries (the project's own, in
     // static/) as a public file (#2643). A static website leaves it out, never the project; a host's build has already

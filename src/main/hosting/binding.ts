@@ -98,8 +98,8 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     (r.digest === undefined || (typeof r.digest === 'string' && /^[0-9a-f]{64}$/.test(r.digest))) &&
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
-    // Only a full site is checked at the host.
-    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke))) &&
+    (r.smoke === undefined || smokeOk(r.smoke)) &&
+    (r.hostProtected === undefined || r.hostProtected === true) &&
     receiptFormsOk(r.forms)
   );
 }
@@ -150,7 +150,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   mode: b.mode,
   replaces: b.replaces,
   ...(b.server ? { server: plainServer(b.server) } : {}),
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), ...(b.receipt.hostProtected ? { hostProtected: true as const } : {}), forms: { ...b.receipt.forms } }
 });
 
 /** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */

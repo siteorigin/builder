@@ -158,6 +158,8 @@ interface CallOptions {
   attempts: number;
   once429?: boolean;
   track?: Track;
+  /** Asked before the request is made again (DeployRequest.beforeRetry): throws when it no longer may be. */
+  beforeRetry?: () => void;
   /** Its success is its status alone: its answer's body is never read, so a body cut off is no lost answer. */
   statusOnly?: boolean;
 }
@@ -316,6 +318,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     let rateLimited = 0;
     for (;;) {
       attempt++;
+      if (attempt > 1) opts.beforeRetry?.();
       const stopped = () => (opts.signal?.aborted ? new Stopped(stoppedBy(opts.signal)) : null);
       const before = stopped();
       if (before) throw before;
@@ -893,10 +896,13 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           json: { files: digests, ...withFunctions, draft: false, async: files.length + functions.length > NETLIFY_ASYNC_OVER },
           attempts: 1,
           once429: true,
-          track
+          track,
+          beforeRetry: request.beforeRetry
         });
         deployment = deployOf(made);
       } catch (e) {
+        // Not asked for again (beforeRetry), once Netlify had refused it: it has none.
+        if (e instanceof HostingError && track.refused && !track.ambiguous) throw e;
         // Refused outright, or stopped before it went (or while waiting to ask again once refused): Netlify has none.
         // A timeout's answer may come after Netlify took it, as no answer may.
         if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) throw failure(e);
@@ -993,7 +999,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           }
           if (failed !== null || base.signal.aborted) return;
           try {
-            await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry });
+            // The held-back upload puts the deployment live: asked about once its file is read, right before it is
+            // sent, and before it is ever sent again.
+            if (item === last) request.beforeRetry?.();
+            await call(token, path, { ...base, method: 'PUT', bytes, timeoutMs: uploadMs, track: entry, ...(item === last ? { beforeRetry: request.beforeRetry } : {}) });
             entry.done = true;
             done += item.count;
             request.onProgress?.(done, total);

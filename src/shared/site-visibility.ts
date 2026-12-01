@@ -91,10 +91,13 @@ export function visibilityNoindex(site: Partial<Pick<SiteDoc, 'noindex' | 'visib
   return shownPageMode(site) ? holdingNoindex(site) : site?.noindex === true;
 }
 
-/** The status line the Export and Publish tabs show while the site is not Public. */
-export function holdingStatus(site: Partial<VisibilityFields> | undefined): string | null {
+/**
+ * The status line the Export and Publish tabs show while the site is not Public. A Password protected static website
+ * says what Site visibility says: its files check no password (#2620).
+ */
+export function holdingStatus(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
   const mode = siteVisibility(site);
-  if (mode === 'password') return `${SITE_VISIBILITY_LABELS.password} is on: visitors need the password to see the site.`;
+  if (mode === 'password') return `${SITE_VISIBILITY_LABELS.password} is on${site?.deployTarget === 'node' ? ': visitors need the password to see the site.' : `. ${STATIC_PASSWORD_NOTE}`}`;
   return mode === 'public' ? null : `${SITE_VISIBILITY_LABELS[mode]} is on: visitors see one page.`;
 }
 
@@ -203,22 +206,67 @@ export async function hashSitePassword(password: string, salt: Uint8Array = cryp
 /** What a password-protected site's lock page is known by: the export, the server's checks and the host's smoke check. */
 export const LOCK_PAGE_CLASS = 'so-lock';
 
+/** A host SiteOrigin Builder publishes to that checks the password itself, with its own protection (#2620). */
+export type PasswordHost = 'vercel' | 'netlify';
+
+/** How the author turns each such host's own protection on: short steps, and the host's page about it. */
+export const PASSWORD_HOST_GUIDES: Record<PasswordHost, { label: string; steps: string; url: string }> = {
+  vercel: {
+    label: 'Vercel',
+    steps: 'In the project’s Settings, open Deployment Protection. Turn on Password Protection (one password for visitors) or Vercel Authentication (only people with access through Vercel), and set it to cover All Deployments: Standard Protection leaves the production address open. What it costs depends on your plan.',
+    url: 'https://vercel.com/docs/deployment-protection'
+  },
+  netlify: {
+    label: 'Netlify',
+    steps: 'In the project’s configuration, under General › Visitor access, turn on password protection for production as well as previews: protecting previews alone leaves the live site open. It needs a paid plan.',
+    url: 'https://docs.netlify.com/manage/security/secure-access-to-sites/password-protection/'
+  }
+};
+
+export const isPasswordHost = (host: unknown): host is PasswordHost => host === 'vercel' || host === 'netlify';
+
 /**
- * Why the website can't be delivered as asked while it is Password protected (#2618), or null when it can: only a
- * Node.js server checks the password so far, and only once one is set. `how`: a static website export, a Node.js server
+ * Whether the website exported as static files leaves the password to its host (#2620): Password protected, built as a
+ * static website, and written (SiteDoc.redirectHost) for a host other than Cloudflare. Its files hold no gate.
+ */
+export function passwordLeftToHost(site: Partial<Pick<SiteDoc, 'visibility' | 'deployTarget' | 'redirectHost'>> | undefined): boolean {
+  return passwordProtected(site) && site?.deployTarget !== 'node' && (site?.redirectHost === 'vercel' || site?.redirectHost === 'netlify' || site?.redirectHost === 'apache');
+}
+
+/** That a static website checks no password, and what does, as Site visibility and Export say it. */
+export const STATIC_PASSWORD_NOTE = 'A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.';
+
+/**
+ * Why the website can't be delivered as asked while it is Password protected (#2618), or null when it can: SiteOrigin
+ * Builder's own check runs only on a Node.js server so far, and only once a password is set. A static website written
+ * for another host leaves it to that host (passwordLeftToHost). `how`: a static website export, a Node.js server
  * export, a publish to a host (`host` names it), or a publication to a Git repository a host builds from.
  */
 export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: string): string | null {
   if (!passwordProtected(site)) return null;
-  if (how === 'static') return 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, or make the site Public under Site visibility.';
+  if (how === 'static') return passwordLeftToHost(site) ? null : 'Password protected is on, but a static website is plain files, so it can’t check a password, and it wasn’t exported. Choose Full site under Deployment and export it as a Node.js server, choose Vercel, Netlify or Apache under Redirects if the site goes there, to protect it with the host’s own password, or make the site Public under Site visibility.';
   if (how === 'host') return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ?? 'this host'} yet, so nothing was published. Export the site as a Node.js server, or make the site Public under Site visibility.`;
   if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Export the site as a Node.js server, or make the site Public under Site visibility.';
   return sitePassword(site) ? null : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
 }
 
+/**
+ * Why a Password protected site can't be published to `provider`, or null when it can: Vercel and Netlify check the
+ * password with their own protection (#2620), so only once the author has confirmed it is on (`confirmed`). Any other
+ * host would put it live open.
+ */
+export function passwordPublishStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, provider: string, label: string, confirmed: boolean): string | null {
+  if (!passwordProtected(site)) return null;
+  if (!isPasswordHost(provider)) return passwordDeliveryStop(site, 'host', label);
+  return confirmed ? null : `Password protected is on, and only ${label}’s own protection can check a password for this website, so nothing was published. Turn it on at ${label}, confirm that under Publish to web, then publish again.`;
+}
+
+/** What an export of a Password protected static website says with its files (#2620). */
+export const HOST_PASSWORD_EXPORT_NOTE = `Password protected is on, but these files check no password: anyone who can reach them can open the site. ${STATIC_PASSWORD_NOTE}`;
+
 /** What Site visibility says about where a password is checked, by how the site is built (SiteDoc.deployTarget). */
 export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 'deployTarget'>> | undefined): string | null {
   if (!passwordProtected(site)) return null;
-  if (site?.deployTarget !== 'node') return 'A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.';
-  return 'Exported as a Node.js server, the website asks for the password before it sends any page, file or API endpoint. Publishing to Vercel, Netlify or Cloudflare waits until the site is Public.';
+  if (site?.deployTarget !== 'node') return STATIC_PASSWORD_NOTE;
+  return 'Exported as a Node.js server, the website asks for the password before it sends any page, file or API endpoint. Published to Vercel or Netlify, only the host’s own protection can check one: turn it on, then confirm that as you publish. Publishing to Cloudflare waits until the site is Public.';
 }

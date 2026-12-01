@@ -26,6 +26,8 @@ import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
 import { ExportNoteLine } from './ExportNoteLine';
+import { PasswordHostGuides } from '../components/PasswordHostGuides';
+import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
@@ -194,7 +196,7 @@ export interface HostingState {
    * changes nothing for it. `replaceLive`: the deployment live at the site that the author confirmed replacing (#2656).
    * `force`: Publish anyway, sent even when the host already serves the website as it builds (#2651).
    */
-  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null> } & PublishPress): Promise<void>;
+  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null>; hostProtected?: boolean } & PublishPress): Promise<void>;
   /** Accept the identity the web server showed (the `trust` outcome, #2659): true once it is kept, to publish again. */
   trustServer(): Promise<boolean>;
   cancel(): void;
@@ -420,13 +422,13 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const publishable = !choosing && targetPublishable(binding, bound, mode, refused);
 
   const publish = useCallback(
-    async ({ published, ready, replaceLive, force, replaceSite }: Parameters<HostingState['publish']>[0]) => {
+    async ({ published, ready, replaceLive, force, replaceSite, hostProtected }: Parameters<HostingState['publish']>[0]) => {
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
       // Named with the account it publishes with (#2653): “Publishing to client-site on Client Co’s Cloudflare”.
       const accountName = namedAccount(bound, binding.connectionId);
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), alive: () => mounted.current && live.current === at });
     },
     [binding, bound, mode, publishable, busy]
   );
@@ -648,7 +650,17 @@ export interface PublishModeChoice {
  * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
  * naming those notes for the Publish button; `locked` while any job runs.
  */
-export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+/**
+ * What a Password protected site needs before it is published to a host that checks the password (#2620): the author's
+ * word that the host's own protection is on.
+ */
+export interface HostPasswordConfirmation {
+  provider: PasswordHost;
+  confirmed: boolean;
+  onConfirm(confirmed: boolean): void;
+}
+
+export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, hostPassword, onPublish, publishRef, outcomeRef }: { hostPassword?: HostPasswordConfirmation | null; hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
@@ -719,7 +731,8 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               : binding.receipt
                 ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.`
                 : 'Not published from this project yet.';
-  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked);
+  const unconfirmed = !!hostPassword && !hostPassword.confirmed;
+  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || unconfirmed;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
@@ -816,7 +829,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
                   </span>
                   {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
-                  <button type="button" className="btn btn-sm" aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
+                  <button type="button" className="btn btn-sm" aria-describedby={unconfirmed ? `${targetId}-password` : undefined} aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
                     Publish anyway
                   </button>
                 </span>
@@ -864,7 +877,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               <>
                 <strong id={`${targetId}-replace`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-replace`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => onPublish({ replaceLive: outcome.live.deployId })}>
+                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => onPublish({ replaceLive: outcome.live.deployId })}>
                     Replace live site
                   </button>
                   <button type="button" className="btn btn-sm" onClick={hosting.dismiss}>
@@ -957,12 +970,33 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
               </strong>
               <span id={`${targetId}-state`}>{targetState}</span>
             </span>
-            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={publishOff || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...describedBy].join(' ')} onClick={() => onPublish()}>
+            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={publishOff || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => onPublish()}>
               {hosting.busy ? 'Publishing…' : 'Publish'}
             </button>
           </div>
+          {hostPassword && (
+            <div className="publish-host-password" data-testid="publish-host-password">
+              <p id={`${targetId}-password`}>
+                <strong>Password protected is on.</strong> Only {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s own protection can check a password for this website. Turn it on first, then confirm it here to publish.
+              </p>
+              <PasswordHostGuides hosts={[hostPassword.provider]} />
+              <label className="publish-host-password-confirm">
+                <input type="checkbox" checked={hostPassword.confirmed} disabled={locked || hosting.busy} onChange={(e) => hostPassword.onConfirm(e.target.checked)} />
+                <span>
+                  {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s protection is turned on for {binding.siteName}, including its live address
+                </span>
+              </label>
+            </div>
+          )}
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} title="Last published from this project" line={`Published ${publishedOn(binding.receipt.publishedAt)}`} />}
+          {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
+          {binding.receipt?.hostProtected && binding.receipt.smoke?.status !== 'passed' && !live && (
+            <p className="publish-host-unverified" data-testid="publish-host-unverified">
+              <TriangleAlert aria-hidden />
+              <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
+            </p>
+          )}
           <PublishEnvSection env={env} disabled={locked || envDisabled} />
         </section>
       )}

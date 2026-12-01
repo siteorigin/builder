@@ -55,6 +55,12 @@ export interface DeployRequest {
    * first: throws when the target now serves a deployment the author did not agree to replace, and nothing is sent.
    */
   beforeLive?(): Promise<void>;
+  /**
+   * Asked, with nothing waited for after it, before a request that can put the deployment live is sent when time has
+   * passed since beforeLive (sent again after the provider's limit, or once its file was read): throws when it no
+   * longer may be, as when the site was Password protected meanwhile (#2620).
+   */
+  beforeRetry?(): void;
 }
 
 /**

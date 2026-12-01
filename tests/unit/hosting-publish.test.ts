@@ -1869,7 +1869,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'failed' } } } });
   }, 30_000);
 
-  it('checks no static site at the host', async () => {
+  it('checks no public static site at the host', async () => {
     const { c, live } = await bound();
     const r = await publish(c, 's');
     if (!r.ok) throw new Error(r.message);
@@ -2534,6 +2534,19 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(host.deploys).toEqual([]);
   });
 
+  it('says a publish built while the site was open, found live once it is protected, was never checked for a password (#2620)', async () => {
+    const { c, host, binding } = await bound();
+    host.afterLive = async (deployId) => {
+      throw Object.assign(new HostingError('outcome-unknown', 'The connection dropped.'), { deployId });
+    };
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.afterLive = null;
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password' }] })).ok).toBe(true);
+    const checked = await c.hostingCheckLive(binding.id);
+    expect(checked).toMatchObject({ ok: true, status: 'recorded', message: expect.stringContaining('asks for a password there wasn’t checked'), binding: { receipt: { hostProtected: true, smoke: { status: 'interrupted' } } } });
+    expect((checked as { message: string }).message).not.toContain('no need to publish again');
+  });
+
   it('records a publish whose outcome was unknown once Check what’s live finds it live, so publishing again does not repeat it', async () => {
     const { c, host, binding } = await bound();
     expect(await publish(c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
@@ -2887,5 +2900,115 @@ describe('the digest of what a publish hands the host (#2651)', () => {
     expect(new Set([base, ...statics, full, ...fulls]).size).toBe(2 + statics.length + fulls.length);
     // A full site's lists in another order are the same build.
     expect(deployDigest({ artifact: artifact({ server: [file('server/index.js', 'run()'), file('functions/render.mjs', 'export {}')] }) }, '1.0.0')).toBe(full);
+  });
+});
+
+describe('publishing a Password protected site to a host that checks the password (#2620)', () => {
+  /** A site, set Password protected with no password of its own, bound to a fake Vercel or Netlify the way it is built. */
+  async function protectedAt(provider: 'netlify' | 'vercel' | 'cloudflare', opts: { node?: boolean; answer?: () => Response } = {}) {
+    const live = fakeLiveSite(opts.answer ?? (() => new Response('Authentication required', { status: 401 })));
+    const at = await site(opts.node ? { node: true } : {});
+    const host = fakeHost({ provider });
+    at.c.hostingProviders = { [provider]: host.adapter };
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    expect(await at.c.hostingConnect(provider, TOKEN)).toMatchObject({ ok: true });
+    const mode: HostingPublishMode = opts.node ? 'full' : 'static';
+    const kind = provider === 'cloudflare' ? (opts.node ? 'worker' : 'pages') : 'site';
+    const made = await at.c.hostingCreateSite(provider, 'team_books', 'bookshop', kind);
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding({ provider, accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode });
+    if (!set.ok || !set.binding) throw new Error(set.ok ? 'not bound' : set.message);
+    // Left open to search engines, so Public and protected build the same files.
+    const protect = async () => expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'password', noindex: false }] })).ok).toBe(true);
+    const go = (extra: Record<string, unknown> = {}) => at.c.hostingPublish({ bindingId: set.binding!.id, mode, id: 'locked', ...extra });
+    const sent = () => host.deploys.length + host.servers.length;
+    return { ...at, host, live, protect, go, sent, mode };
+  }
+
+  for (const provider of ['vercel', 'netlify'] as const) {
+    for (const node of [false, true]) {
+      it(`sends a ${node ? 'full' : 'static'} site to ${provider} only once the author confirms its protection is on, then checks the host asks`, async () => {
+        const at = await protectedAt(provider, { node });
+        await at.protect();
+        for (const extra of [{}, { hostProtected: false }]) expect(await at.go(extra)).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('own protection can check a password for this website, so nothing was published') });
+        expect(await at.go({ hostProtected: 'yes' })).toMatchObject({ ok: false, code: 'invalid' });
+        expect(at.sent()).toBe(0);
+        const r = await at.go({ hostProtected: true });
+        if (!r.ok) throw new Error(r.message);
+        expect(at.sent()).toBe(1);
+        expect(r.receipt.smoke?.status).toBe('passed');
+        expect(at.live.requests.length).toBeGreaterThan(1);
+        expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'passed' } } } });
+        // The same website again is still sent, and checked again: the host's protection may have changed since.
+        expect(await at.go({ hostProtected: true })).toMatchObject({ ok: true });
+        expect(at.sent()).toBe(2);
+      }, 60_000);
+    }
+  }
+
+  it('says a site the host serves to anyone may be open, keeping its receipt, and sends it again to check again', async () => {
+    const at = await protectedAt('netlify', { answer: () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) });
+    await at.protect();
+    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('it may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
+    expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { hostProtected: true, smoke: { status: 'failed' } } } });
+    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed' });
+    expect(at.sent()).toBe(2);
+    // Public again, built the same or not, it is sent: the password check stands for no open website's.
+    expect((await at.c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
+    const open = await at.go();
+    expect(open).toMatchObject({ ok: true });
+    expect(open).not.toHaveProperty('upToDate');
+    expect(at.sent()).toBe(3);
+  }, 60_000);
+
+  it('uploads nothing of a site protected while it was being built, without the confirmation', async () => {
+    const at = await protectedAt('netlify');
+    env.duringBuild = async () => {
+      env.duringBuild = null;
+      await at.protect();
+    };
+    expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
+    expect(at.sent()).toBe(0);
+  }, 60_000);
+
+  it('uploads nothing of a site protected during the last look at the host before the upload', async () => {
+    const at = await protectedAt('netlify');
+    const read = at.host.adapter.liveDeployment.bind(at.host.adapter);
+    // The first look comes before the build; the second just before the upload.
+    let looks = 0;
+    at.host.adapter.liveDeployment = async (...args) => {
+      const live = await read(...args);
+      if (++looks === 2) await at.protect();
+      return live;
+    };
+    expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
+    expect(looks).toBeGreaterThanOrEqual(2);
+    expect(at.sent()).toBe(0);
+  }, 60_000);
+
+  it('uploads nothing of a site protected during the last look before it goes live, nor sends it again', async () => {
+    const at = await protectedAt('netlify');
+    const deploy = at.host.adapter.deployFiles.bind(at.host.adapter);
+    let retried: unknown;
+    at.host.adapter.deployFiles = async (token, request) => {
+      // Protected once the upload is under way: the next request that could put it live is never made.
+      await at.protect();
+      try {
+        request.beforeRetry!();
+      } catch (e) {
+        retried = e;
+      }
+      return deploy(token, request);
+    };
+    expect(await at.go()).toMatchObject({ ok: false, message: expect.stringContaining('so nothing was published') });
+    expect(retried).toMatchObject({ message: expect.stringContaining('so nothing was published') });
+    expect(at.sent()).toBe(0);
+  }, 60_000);
+
+  it('never publishes one to a host with no protection of its own here, whatever is confirmed', async () => {
+    const at = await protectedAt('cloudflare');
+    await at.protect();
+    for (const extra of [{}, { hostProtected: true }]) expect(await at.go(extra)).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t check a password on Cloudflare yet') });
+    expect(at.sent()).toBe(0);
   });
 });
