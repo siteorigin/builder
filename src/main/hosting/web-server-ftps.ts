@@ -60,7 +60,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     try {
       await race(client.useTLS(options));
     } catch (e) {
-      if (e instanceof FTPError) {
+      if (e instanceof FTPError && !DROPPED.has(e.code)) {
         throw new WebServerError(
           'unsupported-target',
           `The server at ${where} offers only plain FTP, which sends the password unencrypted, so Builder did not sign in. Turn on FTPS (FTP over TLS) or SFTP for the account at your host.`,
@@ -123,7 +123,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
       await race(client.send('PBSZ 0'));
       await race(client.send('PROT P'));
     } catch (e) {
-      if (e instanceof FTPError) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
+      if (e instanceof FTPError && !DROPPED.has(e.code)) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
       throw e;
     }
     try {

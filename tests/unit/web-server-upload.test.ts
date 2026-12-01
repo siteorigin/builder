@@ -418,7 +418,7 @@ describe('the server identity', () => {
 });
 
 /** A folder on a server, in memory, for the cases a real server can't easily be made to show. */
-function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string> } = {}) {
+function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string> } = {}) {
   const key = (p: string) => (opts.ignoreCase ? p.toLowerCase() : p);
   const files = new Map<string, { path: string; bytes: Buffer }>();
   const dirs = new Map<string, string>([['.', '.']]);
@@ -449,6 +449,8 @@ function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; li
     async rename(from, to) {
       const f = files.get(key(from));
       if (!f) throw new Error('no such file');
+      if (opts.noRenameInto?.has(to)) throw new Error('not allowed');
+      if (opts.noOverwrite && files.has(key(to))) throw new Error('exists');
       files.delete(key(from));
       files.set(key(to), { path: to, bytes: f.bytes });
     },
@@ -489,6 +491,29 @@ describe('the upload against a folder in memory', () => {
     const result = await run(m.remote, build({ 'about.html': 'about' }));
     expect(result.deleted).toBe(1);
     expect([...m.files.keys()].sort()).toEqual([PUBLISH_RECORD, 'about.html']);
+  });
+
+  it('tells a folder renamed only in case apart on servers that ignore or heed case', async () => {
+    const insensitive = memoryFolder({ ignoreCase: true });
+    await run(insensitive.remote, build({ 'Docs/index.html': 'guide' }));
+    expect(await run(insensitive.remote, build({ 'docs/index.html': 'guide' }))).toMatchObject({ deleted: 0 });
+    expect(insensitive.files.get('docs/index.html')?.bytes.toString()).toBe('guide');
+
+    const sensitive = memoryFolder();
+    await run(sensitive.remote, build({ 'Docs/index.html': 'guide' }));
+    expect(await run(sensitive.remote, build({ 'docs/index.html': 'guide' }))).toMatchObject({ deleted: 1 });
+    expect([...sensitive.files.keys()].sort()).toEqual([PUBLISH_RECORD, 'docs/index.html']);
+  });
+
+  it('writes the old page back when the server will rename it away but not back into its name', async () => {
+    const m = memoryFolder({ noOverwrite: true });
+    await run(m.remote, build({ 'index.html': 'old home' }));
+    const refusing = memoryFolder({ noOverwrite: true, noRenameInto: new Set(['index.html']) });
+    for (const [k, v] of m.files) refusing.files.set(k, v);
+    const e = (await run(refusing.remote, build({ 'index.html': 'new home' })).catch((x: unknown) => x)) as WebServerError;
+    expect(e.step).toBe('upload');
+    expect(refusing.files.get('index.html')?.bytes.toString()).toBe('old home');
+    expect([...refusing.files.keys()].filter((k) => k.includes('.so-old'))).toEqual([]);
   });
 
   it('takes the record moved aside when the drop left no other, and refuses one it cannot read', async () => {

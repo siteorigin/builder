@@ -306,7 +306,12 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         while ((i = buffered.indexOf('\r\n')) >= 0) {
           const line = buffered.slice(0, i);
           buffered = buffered.slice(i + 2);
-          queue = queue.then(() => handle(line)).catch(() => reply('451 Failed'));
+          queue = queue
+            .then(() => handle(line))
+            .then(
+              () => {},
+              () => void reply('451 Failed')
+            );
         }
       });
     };

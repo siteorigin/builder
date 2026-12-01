@@ -193,7 +193,8 @@ const pathOk = (v: unknown): v is string =>
   !v.includes('\\') &&
   // eslint-disable-next-line no-control-regex
   !/[\u0000-\u001f\u007f]/.test(v) &&
-  v.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
+  // A part with space at either end is refused: FTP servers trim a command's argument, and would act on another name.
+  v.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && p === p.trim());
 
 /** Whether `path` is a name Builder keeps for itself: its record, or a temporary file. */
 const RECORD_NAMES = new Set([PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]);
@@ -290,7 +291,12 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       remote = await connect(target, signal);
     } catch (e) {
       if (signal.aborted) throw cancelled(state.live);
-      if (state.live && e instanceof WebServerError && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} The connection had dropped while files were going into place, so some of the new version may already be on the server: publish again to finish it.`, e.step);
+      if (state.live && e instanceof WebServerError) {
+        // Files had begun going into place when the connection dropped: whatever stops the reconnect, the author must
+        // know the site may be part new. A question for the author (a changed host key) keeps its code to be asked.
+        const message = `${e.message} The connection had dropped while files were going into place, so some of the new version may already be on the server: publish again to finish it.`;
+        throw new WebServerError(e.code === 'failed' ? 'outcome-unknown' : e.code, message, e.step, e.identity);
+      }
       throw e;
     }
     const onAbort = () => remote.close();
@@ -402,7 +408,11 @@ async function uploadOnce(
     // The record moved aside by an earlier attempt is not needed once the record is in place.
     const aside = root!.get(PUBLISH_RECORD_ASIDE);
     if (root!.get(PUBLISH_RECORD)?.type === 'file' && aside?.type === 'file') {
-      const bytes = await remote.read(at(PUBLISH_RECORD_ASIDE));
+      // Left alone when it can't be read: only a record of Builder's is deleted.
+      const bytes = await remote.read(at(PUBLISH_RECORD_ASIDE)).catch((e: unknown) => {
+        if (e instanceof ConnectionLost) throw e;
+        return null;
+      });
       if (bytes && typeof parsePublishRecord(bytes) !== 'string') {
         await remote.remove(at(PUBLISH_RECORD_ASIDE));
         root!.delete(PUBLISH_RECORD_ASIDE);
@@ -434,14 +444,14 @@ async function uploadOnce(
   // place, so that file is Builder's in its new form. A file moved aside for one is left over, to delete.
   const partial = new Map<string, { put: PendingPut; size: number }>();
   /** Whether the file at `path` has the bytes whose digest is `digest`: read back, so nothing is taken on its size. */
-  const holds = async (path: string, digest: string) => {
+  /** Whether the file at `path` has the bytes whose digest is `digest` (read back, never taken on its size), or null when the server won't hand it over. */
+  const holds = async (path: string, digest: string): Promise<boolean | null> => {
     try {
       const bytes = await remote.read(at(path));
       return !!bytes && sha256(bytes) === digest;
     } catch (e) {
       if (e instanceof ConnectionLost) return fail('upload', `${path} could not be read`, e);
-      // One the server won't hand over is not taken as having anything.
-      return false;
+      return null;
     }
   };
   /**
@@ -450,8 +460,11 @@ async function uploadOnce(
    */
   const plainWay = async (path: string) => {
     for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) {
-      const type = (await listing(posix.dirname(dir)))?.get(posix.basename(dir))?.type;
-      if (type !== undefined && type !== 'dir') return false;
+      const parent = await listing(posix.dirname(dir));
+      const name = posix.basename(dir);
+      // Under its own spelling, or failing that any other case of it, as a server that ignores case would follow.
+      const entry = parent?.get(name) ?? [...(parent?.entries() ?? [])].find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1];
+      if (entry && entry.type !== 'dir') return false;
     }
     return true;
   };
@@ -461,8 +474,13 @@ async function uploadOnce(
       if (!temp) {
         // Gone once it was being put in place: renamed there, when the file there now has its bytes.
         const live = await entryOf(path);
-        if (record.pending.phase === 'applying' && live?.type === 'file' && live.size === put.size && (await holds(path, put.sha256))) owned[path] = { sha256: put.sha256, size: put.size };
-      } else if (temp.type === 'file' && temp.size === put.size && (await holds(put.temp, put.sha256))) staged.set(path, put);
+        if (record.pending.phase === 'applying' && live?.type === 'file' && live.size === put.size) {
+          const landed = await holds(path, put.sha256);
+          // A file that may be Builder's but can't be read now is not forgotten on a guess: the upload stops.
+          if (landed === null) fail('upload', `${path}, which an earlier upload may have put in place, can't be read from the server, so no file was changed`);
+          if (landed) owned[path] = { sha256: put.sha256, size: put.size };
+        }
+      } else if (temp.type === 'file' && temp.size === put.size && (await holds(put.temp, put.sha256)) === true) staged.set(path, put);
       else if (temp.type === 'file' && temp.size >= RESUME_FROM_BYTES && temp.size < put.size) partial.set(path, { put, size: temp.size });
       else if (temp.type === 'file') leftovers.add(put.temp);
       const aside = asideOf(put.temp);
@@ -554,7 +572,16 @@ async function uploadOnce(
       await remote.rename(at(from), at(to));
     } catch (e) {
       if (e instanceof ConnectionLost) throw e;
-      await remote.rename(at(aside), at(to));
+      try {
+        await remote.rename(at(aside), at(to));
+      } catch (back) {
+        // A server that won't rename into this name at all gets the old file's bytes written back to it instead.
+        if (back instanceof ConnectionLost) throw back;
+        const bytes = await remote.read(at(aside));
+        if (!bytes) throw back;
+        await remote.write(at(to), bytes);
+        await remote.remove(at(aside));
+      }
       throw e;
     }
     await remote.remove(at(aside));
@@ -613,14 +640,21 @@ async function uploadOnce(
     await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
   }
   const wantedFolded = new Map([...wanted].map((p) => [p.toLowerCase(), p]));
+  /**
+   * Whether `path` and `spelling`, the same but for case, are two files on this server: at the first part where they
+   * differ, a server that heeds case lists both names; one that ignores case lists only one, the same file.
+   */
+  const twoFiles = async (path: string, spelling: string) => {
+    const a = path.split('/');
+    const b = spelling.split('/');
+    const i = a.findIndex((part, n) => part !== b[n]);
+    const parent = i === 0 ? '.' : a.slice(0, i).join('/');
+    const fresh = await step(`The folder of ${path} could not be read`, () => remote.list(at(parent)));
+    return !!fresh?.has(a[i]) && fresh.has(b[i]);
+  };
   for (const path of deletes) {
     const spelling = wantedFolded.get(path.toLowerCase());
-    if (spelling) {
-      // The build has it under another case. A server that ignores case shows one file now, the new one, which is not
-      // to be deleted; one that heeds case shows both, and the old one goes as any other.
-      const fresh = await step(`The folder of ${path} could not be read`, () => remote.list(at(posix.dirname(path))));
-      if (!fresh?.has(posix.basename(path)) || !fresh.has(posix.basename(spelling))) continue;
-    }
+    if (spelling && !(await twoFiles(path, spelling))) continue;
     const live = await entryOf(path);
     if (live?.type !== 'file') continue;
     if (!(await plainWay(path))) {
@@ -651,7 +685,10 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
  * when it isn't, or the server won't add to a file, so it is sent again whole.
  */
 async function resumed(remote: RemoteFolder, temp: string, bytes: Buffer, from: number): Promise<boolean> {
-  const there = await remote.read(temp);
+  const there = await remote.read(temp).catch((e: unknown) => {
+    if (e instanceof ConnectionLost) throw e;
+    return null;
+  });
   if (!there || there.length !== from || from >= bytes.length || !there.equals(bytes.subarray(0, from))) return false;
   try {
     await remote.append(temp, bytes.subarray(from), from);
