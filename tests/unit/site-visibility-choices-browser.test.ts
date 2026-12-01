@@ -41,7 +41,11 @@ const BRIDGE = `
   window.builder = any();
 `;
 
-const css = ['styles/tokens', 'styles/reset', 'styles/primitives', 'panels/SiteStyles'].map((n) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8')).join('\n');
+const read = (n: string) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8');
+// The app's own layer order, which decides whether the section's rules beat the shared segmented control's.
+const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0];
+if (!layers) throw new Error('styles/index.css no longer declares the layer order');
+const css = [layers, ...['styles/tokens', 'styles/reset', 'styles/primitives', 'panels/SiteStyles'].map(read)].join('\n');
 if (!sectionSource.includes('site-visibility-mode')) throw new Error('The section no longer names its choice');
 
 async function bundle(): Promise<string> {
@@ -82,6 +86,8 @@ const MEASURE = `(() => {
     return {
       label: b.textContent,
       checked: b.getAttribute('aria-checked'),
+      bordered: getComputedStyle(b).boxShadow.includes('inset'),
+      inDock: t.left >= 0 && t.right <= document.documentElement.clientWidth,
       above: top - r.top,
       below: r.bottom - bottom,
       beside: Math.min(left - r.left, r.right - right),
@@ -120,6 +126,8 @@ interface Ring {
 interface Option {
   label: string;
   checked: string;
+  bordered: boolean;
+  inDock: boolean;
   above: number;
   below: number;
   beside: number;
@@ -158,6 +166,8 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
       for (const o of options) {
         const where = `${o.label}, with ${chosen} chosen`;
         expect(o.checked, where).toBe(String(o.label === chosen));
+        expect(o.bordered, where).toBe(o.label === chosen);
+        expect(o.inDock, where).toBe(true);
         expect(o.inTray, where).toBe(true);
         expect(o.above, where).toBeGreaterThanOrEqual(3);
         expect(o.below, where).toBeGreaterThanOrEqual(3);
@@ -188,6 +198,7 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
     for (const chosen of LABELS) {
       await page.getByRole('radio', { name: chosen, exact: true }).click();
       for (const o of (await page.evaluate(MEASURE)) as Option[]) {
+        expect(o.inDock, o.label).toBe(true);
         expect(o.inTray, o.label).toBe(true);
         expect(o.above, o.label).toBeGreaterThanOrEqual(0);
         expect(o.below, o.label).toBeGreaterThanOrEqual(0);
