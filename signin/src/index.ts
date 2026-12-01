@@ -47,7 +47,13 @@ export default {
       routed = { response: json(500, { error: 'unavailable' }), outcome: 'request:failed' };
     }
     const { response, outcome } = routed;
-    if (outcome) ctx.waitUntil(outcomeCounts(env).add(outcome).catch(() => {}));
+    if (outcome) {
+      try {
+        ctx.waitUntil(outcomeCounts(env).add(outcome).catch(() => {}));
+      } catch {
+        // A count is best effort; it never changes the answer.
+      }
+    }
     return withPrivacyHeaders(response);
   }
 } satisfies ExportedHandler<Env>;
@@ -149,14 +155,18 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
   // Either a code or a denial, never both or neither, and never an empty denial.
   const malformed = error === null ? code === null || !AUTHORIZATION_CODE_RE.test(code) : code !== null || !/^[\x21-\x7e]{1,64}$/.test(error);
   if (malformed) return page(400, 'invalid_request', 'This sign-in link is malformed.');
+  const stub = attempt(env, state);
   let result: CallbackResult;
   if (error === null) {
     const codeHash = await sha256(code!);
-    // A code is pinned to the first attempt whose callback brings it, and never to another.
-    if (!(await env.CODES.get(env.CODES.idFromName(codeHash)).claim())) return page(400, 'replayed', 'This sign-in link has already been used. Return to SiteOrigin Builder.');
-    result = await attempt(env, state).callback(provider, codeHash);
+    // A code is pinned to the first attempt whose callback brings it, and never to another. It is claimed only for an
+    // attempt still waiting for its callback, so a callback with a wrong or spent state can't burn a good code, and
+    // claims are bounded by attempts, which are rate-limited.
+    result = await stub.awaitsCallback(provider);
+    if (result.ok && !(await env.CODES.get(env.CODES.idFromName(codeHash)).claim())) result = { ok: false, reason: 'replayed' };
+    if (result.ok) result = await stub.callback(provider, codeHash);
   } else {
-    result = await attempt(env, state).deny(provider);
+    result = await stub.deny(provider);
   }
   if (!result.ok) {
     const message =

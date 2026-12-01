@@ -55,6 +55,18 @@ export class SignInAttempt extends DurableObject<Env> {
   }
 
   /**
+   * Whether `callback` would accept a code for this provider now, without changing anything. The Worker asks before
+   * claiming a code, so a callback for an unknown, expired or already answered attempt never claims one.
+   */
+  async awaitsCallback(provider: SignInProvider): Promise<CallbackResult> {
+    const record = await this.live();
+    if (!record) return { ok: false, reason: 'unknown' };
+    if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };
+    if (record.codeHash !== null) return { ok: false, reason: 'replayed' };
+    return { ok: true, port: record.port };
+  }
+
+  /**
    * The provider's callback when the user didn't authorize (or the provider failed). It counts as the first callback
    * and ends the attempt, since there is no code to exchange; the app is told on its listener.
    */

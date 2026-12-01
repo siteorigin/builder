@@ -19,8 +19,9 @@ The app side's contract (paths, limits, request and response shapes) is in `src/
    The first callback for a live attempt of that provider pins the code it carries and redirects the browser to
    `http://127.0.0.1:<port>/oauth/<provider>/callback?code=…&state=…`, built only from the attempt's port and the
    provider's fixed path. The attempt stays live for the exchange. Each code is also claimed, Worker-wide, by the
-   first callback that brings it (a `CodeClaim` object named by its SHA-256, kept 30 minutes), so a code taken from
-   the browser or the app's listener can't be pinned to an attempt someone else started. A replayed callback, a code
+   first callback that brings it to an attempt still waiting for one (a `CodeClaim` object named by its SHA-256, kept
+   30 minutes), so a code taken from the browser or the app's listener can't be pinned to an attempt someone else
+   started, and a callback with a wrong state never burns a good code. A replayed callback, a code
    already claimed, an unknown or expired `state`, or a callback carrying both a code and an error gets a small page
    saying sign-in didn't finish; it changes nothing but the claim. A callback at another provider's path never
    reaches the attempt. A provider's denial reaches the app as `?error=access_denied&state=…` (or `server_error`)

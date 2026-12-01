@@ -266,6 +266,17 @@ describe('the callback', () => {
     expect((await signIn.exchange({ state: victim.state, code: victim.code, codeVerifier: victim.verifier })).status).toBe(200);
   });
 
+  it('never burns a code on a callback whose state is wrong', async () => {
+    const started = await signIn.start(43000);
+    const approved = signIn.netlify.authorize(started.start.authorizeUrl);
+    // The code arrives first with a state that isn't live (mistyped, spent or someone else's)...
+    expect((await signIn.callback(`/callback/netlify?code=${approved.code}&state=${randomBytes(32).toString('base64url')}`)).status).toBe(400);
+    // ...and still works with its own.
+    const response = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`);
+    expect(response.status).toBe(302);
+    expect((await signIn.exchange({ state: approved.state, code: approved.code, codeVerifier: started.verifier })).status).toBe(200);
+  });
+
   it('takes a code or a denial, never both, and never an empty denial', async () => {
     const started = await signIn.start();
     const approved = signIn.netlify.authorize(started.start.authorizeUrl);
