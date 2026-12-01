@@ -1103,8 +1103,8 @@ describe('update_site_brand', () => {
     });
 
     it.each([
-      ['a large model', {}],
-      ['a small model', { contextWindowTokens: 64_000 }]
+      ['a large model', {} as Partial<ModelCapabilities>],
+      ['a small model', { contextWindowTokens: 64_000 } as Partial<ModelCapabilities>]
     ])('keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font, on %s (#2072)', async (_model, caps) => {
       const promo = { name: 'Promo band', properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Visit' }], nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] };
       const { session, adapter, run } = await setup(

@@ -327,7 +327,7 @@ export function applyContextBudget(
   opts: {
     system: string;
     tools: ToolDefinition[];
-    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling'>>;
+    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling' | 'sharedSchemas'>>;
     isMutation: (toolName: string) => boolean;
     /** A call's arguments as its tool read them, where that differs from the text the model sent. */
     argumentsOf?: (call: { name: string; arguments: string }) => string;
