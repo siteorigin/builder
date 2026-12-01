@@ -110,7 +110,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
 
   /** The project's API path, for a Pages target and a domain name as hostingDomainName gives it. */
   const pathOf = (target: EnvTarget, name?: string) => {
-    if (target.kind !== 'pages') throw new HostingError('unsupported-target', 'Cloudflare attaches custom domains to Pages projects here. Add a Worker’s domain in the Cloudflare dashboard.');
+    if (target.kind !== 'pages') throw new HostingError('unsupported-target', 'These custom domains are attached to Cloudflare Pages projects.');
     if (name !== undefined && hostingDomainName(name) !== name) throw new HostingError('invalid', `${String(name)} is not a domain name.`);
     return projectPath(target.accountId, target.siteId);
   };

@@ -76,14 +76,14 @@ describe('the hosting credential store', () => {
 
 describe('the project’s deployment target', () => {
   const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
-  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', ...over });
+  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', forms: {}, ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
     expect(await readDeployBinding(dir, owner, 'static')).toBeNull();
     expect(await readDeployBindings(dir, owner)).toEqual({ static: null, full: null });
-    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const };
+    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const, forms: { '00000000000000ff': '0123456789abcdef' } };
     await writeDeployBinding(dir, owner, { ...binding, receipt });
     expect(await readDeployBinding(dir, owner, 'static')).toEqual({ ...binding, receipt });
     expect(await readDeployBinding(dir, owner, 'full')).toBeNull();
@@ -150,14 +150,17 @@ describe('the project’s deployment target', () => {
       // A receipt of a publish to another kind of target, or the other way, is none of this target's.
       { ...binding, receipt: receiptOf({ mode: 'full' }) },
       { ...binding, receipt: receiptOf({ kind: 'pages' }) },
-      { ...binding, receipt: receiptOf({ kind: undefined }) }
+      { ...binding, receipt: receiptOf({ kind: undefined }) },
+      // Its forms' fingerprints, as the app writes them (#2657), or none at all.
+      { ...binding, receipt: receiptOf({ forms: undefined }) },
+      { ...binding, receipt: receiptOf({ forms: { '00000000000000ff': 'nope' } }) }
     ])
       await expect(writeDeployBinding(dir, owner, bad as HostingBinding)).rejects.toThrow(/not a deployment target/);
     mkdirSync(join(dir, '.siteorigin'), { recursive: true });
     writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: { ...binding, extra: { provider: 'x' }, siteId: '' } } }));
     await expect(readDeployBinding(dir, owner, 'static')).rejects.toThrow(/could not be read/);
     // Edited by hand to another kind or way, or a receipt of the other way: refused as read, not only as written.
-    for (const bad of [{ ...binding, kind: 'worker', mode: 'full' }, { ...binding, mode: undefined }, { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' }, { ...binding, receipt: receiptOf({ mode: 'full' }) }]) {
+    for (const bad of [{ ...binding, kind: 'worker', mode: 'full' }, { ...binding, mode: undefined }, { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' }, { ...binding, receipt: receiptOf({ mode: 'full' }) }, { ...binding, receipt: receiptOf({ forms: { '00000000000000ff': 'nope' } }) }]) {
       writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ owner, bindings: { static: bad } }));
       await expect(readDeployBinding(dir, owner, 'static'), JSON.stringify(bad)).rejects.toThrow(/could not be read/);
     }

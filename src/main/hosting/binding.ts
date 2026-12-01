@@ -14,7 +14,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_PUBLISH_MODES, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -75,6 +75,16 @@ export function smokeOk(v: unknown): v is HostingSmoke {
   );
 }
 
+/** A fingerprint of a form's place on the website, or of its settings, as the app writes them. */
+const FORM_PRINT_RE = /^[0-9a-f]{16}$/;
+
+/** Whether `v` is the forms of a receipt as the app writes them: each form's fingerprint, by its place. */
+export function receiptFormsOk(v: unknown): v is Record<string, string> {
+  if (!isRecord(v)) return false;
+  const keys = Object.keys(v);
+  return keys.length <= HOSTING_RECEIPT_FORMS && keys.every((k) => FORM_PRINT_RE.test(k) && typeof v[k] === 'string' && FORM_PRINT_RE.test(v[k] as string));
+}
+
 export function receiptOk(r: unknown): r is HostingReceipt {
   return (
     isRecord(r) &&
@@ -86,7 +96,8 @@ export function receiptOk(r: unknown): r is HostingReceipt {
     isHostingTargetKind(r.kind) &&
     isHostingPublishMode(r.mode) &&
     // Only a full site is checked at the host.
-    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke)))
+    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke))) &&
+    receiptFormsOk(r.forms)
   );
 }
 
@@ -123,7 +134,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   siteId: b.siteId,
   siteName: b.siteName,
   mode: b.mode,
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}) }
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
 });
 
 /** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */

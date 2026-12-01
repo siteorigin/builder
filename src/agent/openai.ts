@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, StopReason, ToolCall } from './types';
-import { classifyHttpError, classifyProviderCode, errorCodes, withoutEnv } from './types';
+import { classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
+import { wireSchema } from './wire-schema';
 import { modelInfo } from './models';
 
 /** Smallest output budget the Responses API accepts; used by the connection ping. */
@@ -36,7 +37,7 @@ export class OpenAIAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('openai', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
   }
 
   private buildInput(req: CanonicalModelRequest): unknown[] {
@@ -59,15 +60,18 @@ export class OpenAIAdapter implements AgentModelAdapter {
   private params(req: CanonicalModelRequest): Record<string, unknown> {
     const p: Record<string, unknown> = {
       model: req.model,
-      instructions: req.system,
-      input: this.buildInput(req),
+      // The instructions lead the input as developer messages, never as top-level `instructions`: GPT-6.2 and later
+      // models take those after the input, so no cached prefix ever holds them and every turn pays for them in full
+      // (#2072). Their own part comes first, then what they say about the project now, so a change to the project
+      // leaves the first cached.
+      input: [...systemParts(req).map((content) => ({ role: 'developer', content })), ...this.buildInput(req)],
       max_output_tokens: this.outputCap ? Math.min(this.outputCap, req.maxOutputTokens) : req.maxOutputTokens,
       store: false,
       stream: true
     };
     // The API rejects tool options without tools (the code fixer sends none).
     if (req.tools.length) {
-      p.tools = req.tools.map((t) => ({ type: 'function' as const, name: t.name, description: t.description, parameters: t.parameters, strict: false }));
+      p.tools = req.tools.map((t) => ({ type: 'function' as const, name: t.name, description: t.description, parameters: wireSchema(t.parameters), strict: false }));
       // A model that rejects the option gets none at all (and so its own default).
       if (this.parallelCalls) p.parallel_tool_calls = true;
     }
