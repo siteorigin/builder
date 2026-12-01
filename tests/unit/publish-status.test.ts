@@ -1,0 +1,52 @@
+/**
+ * Which target the editor speaks of, and what it says of it, when a project has a host, a Git repository or both
+ * (#2649), and what Versions calls what was published.
+ */
+import { describe, expect, it } from 'vitest';
+import { VERSION_NAME_MAX } from '@shared/version-review';
+import { publishStatus, publishVersionName, type PublishRecord, type PublishTargets } from '../../src/main/publish-status';
+
+const print = { site: { h: 'one' } };
+const targets: PublishTargets = {
+  host: { bindingId: 'hb_1', label: 'Cloudflare', siteName: 'bookshop', url: null, last: null },
+  git: { bindingId: 'rb_1', url: 'https://github.com/books/site.git', branch: 'main', last: null }
+};
+const record = (over: Partial<PublishRecord> = {}): PublishRecord => ({ bindingId: 'rb_1', dir: '/p', publishedAt: '2026-05-02T10:00:00.000Z', url: 'https://github.com/books/site.git', delivery: 'abc', print, authored: 'x', ...over });
+const status = (t: PublishTargets, records: Parameters<typeof publishStatus>[1], now = print, authored: string | null = 'x') => publishStatus(t, records, '/p', () => now, authored);
+
+describe('publishStatus', () => {
+  it('says nothing without a bound target, and speaks of the host while neither target has been published to', () => {
+    expect(status({ host: null, git: null }, { git: record() })).toBeNull();
+    expect(status(targets, {})).toEqual({ state: 'never', by: 'host', host: 'Cloudflare', site: 'bookshop', address: 'bookshop' });
+  });
+
+  it('speaks of the target published to most recently', () => {
+    expect(status(targets, { git: record() })).toMatchObject({ state: 'live', by: 'git', site: 'github.com/books/site', branch: 'main' });
+    const host = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: '2026-05-03T10:00:00.000Z' });
+    expect(status(targets, { git: record(), host })).toMatchObject({ by: 'host', site: 'books.example', publishedAt: host.publishedAt });
+  });
+
+  it('counts a record only for the binding and the folder it was made through', () => {
+    expect(status(targets, { git: record({ bindingId: 'rb_old' }) })).toMatchObject({ state: 'never' });
+    expect(status(targets, { git: record({ dir: '/copy' }) })).toMatchObject({ state: 'never' });
+  });
+
+  it('calls it changed for other content, other hand-written files, a publish left unconfirmed, or a later delivery with no record', () => {
+    expect(status(targets, { git: record() }, { site: { h: 'two' } })).toMatchObject({ state: 'changes' });
+    expect(status(targets, { git: record() }, print, 'y')).toMatchObject({ state: 'changes' });
+    // Files that could not be read, then or now, say nothing.
+    expect(status(targets, { git: record() }, print, null)).toMatchObject({ state: 'live' });
+    expect(status(targets, { git: record({ unconfirmed: true }) })).toMatchObject({ state: 'changes' });
+    const later = { ...targets, git: { ...targets.git!, last: { delivery: 'def', at: '2026-05-04T10:00:00.000Z' } } };
+    expect(status(later, { git: record() })).toMatchObject({ state: 'changes', publishedAt: '2026-05-04T10:00:00.000Z' });
+    // The same delivery heard of again later (a push with nothing to send) keeps the record's time.
+    const again = { ...targets, git: { ...targets.git!, last: { delivery: 'abc', at: '2026-05-04T10:00:00.000Z' } } };
+    expect(status(again, { git: record() })).toMatchObject({ state: 'live', publishedAt: '2026-05-02T10:00:00.000Z' });
+  });
+
+  it('names a version by where it went, never longer than a version name may be', () => {
+    expect(publishVersionName('Cloudflare', 'https://example.com/', 'host')).toBe('Published to Cloudflare, example.com');
+    expect(publishVersionName('Git', 'https://github.com/books/site.git', 'git')).toBe('Published to Git, github.com/books/site');
+    expect(publishVersionName('Git', `https://git.example/${'a'.repeat(200)}.git`, 'git')).toHaveLength(VERSION_NAME_MAX);
+  });
+});

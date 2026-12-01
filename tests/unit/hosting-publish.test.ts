@@ -798,6 +798,9 @@ describe('publishing a full site (#2522, #2524)', () => {
     // The host has it: the receipt is the new deployment's, with its check.
     expect(host.servers).toHaveLength(2);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
+    // And so it is what is live now, with a version of its own (#2649).
+    expect(c.snapshot()!.publishStatus).toMatchObject({ state: 'live', publishedAt: failed.receipt.publishedAt });
+    expect(c.snapshot()!.versions!.list.filter((v) => v.name.startsWith('Published to Netlify, '))).toHaveLength(2);
   });
 
   it('settles with the check interrupted when the project closes while the live site is checked', async () => {
@@ -1277,5 +1280,98 @@ describe('searching a file of the website for secrets', () => {
     const huge = gzipSync(Buffer.alloc(65 * 1024 * 1024));
     expect(secretInFile('data.bin.gz', huge, [secret])).toMatch(/too much to search for your secrets/);
     expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
+  });
+});
+
+describe('whether the live site is up to date (#2649)', () => {
+  const status = (c: InstanceType<typeof Controller>) => c.snapshot()!.publishStatus;
+  const published = (c: InstanceType<typeof Controller>) => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+  const rename = async (c: InstanceType<typeof Controller>, name: string) => expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
+  const ROW = 'Published to Netlify, bookshop.netlify.app';
+
+  it('goes from never published to live, to changes not published after an edit, and lists a version for every delivery', async () => {
+    const { c, dir } = await bound();
+    expect(status(c)).toEqual({ state: 'never', by: 'host', host: 'Netlify', site: 'bookshop', address: 'bookshop' });
+    expect(published(c)).toEqual([]);
+
+    const first = await publish(c, 'p1');
+    if (!first.ok) throw new Error(first.message);
+    expect(first.warnings.join(' ')).not.toContain('Saved versions');
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, publishedAt: first.receipt.publishedAt });
+    expect(published(c)).toEqual([ROW]);
+    const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+
+    await rename(c, 'Bookshop & Café');
+    expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
+    expect((await c.undo()).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+
+    // The same website again is a delivery of its own, and so is the next change.
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    await rename(c, 'Bookshop & Café');
+    expect((await publish(c, 'p3')).ok).toBe(true);
+    expect(published(c)).toEqual([ROW, ROW, ROW]);
+
+    // Restoring what was live first and publishing it puts it back.
+    const key = c.snapshot()!.workspaceKey;
+    const review = (await c.reviewVersion(original.id, key)).review!;
+    expect((await c.restoreVersion(original.id, c.snapshot()!.revision, { files: review.files, replaced: review.replaced }, key)).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect((await publish(c, 'p4')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    expect(published(c)).toHaveLength(4);
+
+    // A publish says nothing of the website export, and is still there at the next opening.
+    expect(c.snapshot()!.unexported).toBeUndefined();
+    await c.close();
+    const again = await open(dir);
+    expect(await again.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(status(again.c)).toMatchObject({ state: 'live', by: 'host' }));
+    expect((await again.c.hostingSetBinding(null)).ok).toBe(true);
+    expect(status(again.c)).toBeUndefined();
+  });
+
+  it('records nothing for a publish that did not go live, and calls the site changed after one whose outcome is unknown', async () => {
+    const { c, host, builder } = await bound();
+    host.duringUpload = async () => {
+      expect(c.hostingCancel('p1')).toBe('requested');
+    };
+    expect(await publish(c, 'p1')).toMatchObject({ ok: false, code: 'cancelled' });
+    c.hostingServerBuilder = builder;
+    expect(status(c)).toMatchObject({ state: 'never' });
+    expect(published(c)).toEqual([]);
+
+    host.duringUpload = async () => undefined;
+    expect((await publish(c, 'p2')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    host.duringUpload = async () => {
+      c.hostingCancel('p3');
+      throw new Error('socket hang up');
+    };
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect(published(c)).toEqual([ROW]);
+  });
+
+  it('keeps what was sent, not what the project held by the time the host answered', async () => {
+    const { c, host } = await bound();
+    host.duringUpload = async () => void (await rename(c, 'Edited during the upload'));
+    const sent = await publish(c, 'p1');
+    expect(sent).toMatchObject({ ok: true, laterEdits: true });
+    expect(status(c)).toMatchObject({ state: 'changes' });
+    expect((await c.undo()).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+  });
+
+  it('sees a file written by hand changed since the publish', async () => {
+    const { c, dir } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    expect(status(c)).toMatchObject({ state: 'live' });
+    writeFileSync(join(dir, 'static', 'notes.txt'), 'Opening hours\n');
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
+    rmSync(join(dir, 'static', 'notes.txt'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
   });
 });

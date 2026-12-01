@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { TOOLBAR_FULL_MIN } from '../../src/renderer/src/lib/layout';
+import { TOOLBAR_FULL_MIN, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
 import { MENU_BUTTON_ROOM } from '@shared/window-chrome';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -30,7 +30,7 @@ const ENTRY = [
   "const remote = window.__remote ?? { phase: 'idle', ended: null };",
   "const live = window.__live ?? { phase: 'idle', lastError: null };",
   "const key = remote.phase === 'admitted' ? 'remote:' + remote.joinId : 'w1';",
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, remote, live, liveClock: null, snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, notes: { notes: window.__notes, guestNotes: true, opening: key }, selection: null }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, remote, live, liveClock: null, snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], publishStatus: window.__publish, diagnostics: [], history: { canUndo: false, canRedo: false } }, notes: { notes: window.__notes, guestNotes: true, opening: key }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Toolbar)));"
 ].join('\n');
 
@@ -78,7 +78,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 type Role = 'collaborator' | 'copy-editor' | 'viewer';
 type Fit = { width: number; tier: string | null; overflow: number; clipped: string[]; overlap: number };
-type Session = { remote?: Record<string, unknown>; live?: Record<string, unknown> };
+type Session = { remote?: Record<string, unknown>; live?: Record<string, unknown>; publish?: Record<string, unknown> };
 
 /** The exact first widths of the full toolbar are measured against macOS's own fonts; elsewhere the browser's fonts differ. */
 const macFonts = process.platform === 'darwin';
@@ -157,7 +157,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${bridge(platform)}window.__project = ${project}; window.__notes = ${json(notes)}; window.__remote = ${json(session.remote ?? null)}; window.__live = ${json(session.live ?? null)};</script><script src="/app.js"></script></body>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${bridge(platform)}window.__project = ${project}; window.__notes = ${json(notes)}; window.__publish = ${json(session.publish ?? null)}; window.__remote = ${json(session.remote ?? null)}; window.__live = ${json(session.live ?? null)};</script><script src="/app.js"></script></body>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -200,6 +200,28 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   const WIDTHS = [1440, 1366, 1280, 1232, 1100, 1640];
   /** The widths to check a session at: the usual ones, and on macOS its full toolbar's first width with either palette. */
   const widths = (full: number) => (macFonts ? [full, ...WIDTHS] : WIDTHS);
+
+  // The bound target's state beside Publish (#2649): the longest words it says.
+  const publish = { state: 'changes', by: 'host', host: 'Cloudflare', site: 'a-rather-long-site-name.pages.dev', address: 'https://a-rather-long-site-name.pages.dev/', publishedAt: '2025-11-12T10:00:00.000Z' };
+
+  it('keeps the live site’s state inside the window, in words where there is room and its icon below that (#2649)', async () => {
+    for (const session of [{ publish }, { ...host(), publish }]) {
+      const full = TOOLBAR_FULL_MIN[session.live ? 'hosting' : 'local'];
+      for (const palettes of ['single', 'dual'] as const) {
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+      }
+    }
+    await fit(1640, { publish });
+    const state = page!.getByTestId('publish-state');
+    expect(await state.innerText()).toMatch(/^Changes not published\n.*2025 · Cloudflare$/);
+    expect(await state.getAttribute('title')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    await fit(1280, { publish });
+    expect(await page!.getByTestId('publish-state').innerText()).toBe('');
+    expect(await page!.getByTestId('publish-state').getAttribute('aria-label')).toContain('Changes not published. Cloudflare:');
+    expect(await page!.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
+    await fit(1640);
+    expect(await page!.getByTestId('publish-state').count()).toBe(0);
+  });
 
   it('keeps every control of a collaborator’s toolbar inside the window, Leave session too', async () => {
     for (const palettes of ['single', 'dual'] as const) {

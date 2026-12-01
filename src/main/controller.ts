@@ -1048,11 +1048,11 @@ export class Controller {
   /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
   private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; changes: UnexportedChanges | null } | null = null;
   /**
-   * What the open project's bound targets are and were last published with (#2649), once read for this opening. `at`
-   * counts the reads, so one overtaken by a later one never lands.
+   * What the open project's bound targets are and were last published with (#2649), once read for this opening. Reads
+   * run one at a time, so the last one asked for is the last to land.
    */
   private publishState: { session: ProjectSession; targets: PublishTargets; records: PublishRecords; authored: string | null } | null = null;
-  private publishingReads = 0;
+  private publishingRead: Promise<void> = Promise.resolve();
   /** Each hand-written file's hash by its stamp (ProjectSession.authoredDigest). */
   private authoredHashes = new Map<string, { stamp: string; hash: string }>();
   private publishingTimer: NodeJS.Timeout | null = null;
@@ -1369,7 +1369,7 @@ export class Controller {
       recentExports: this.recentExports,
       ...(this.websiteBaseline ? { unexported: this.unexported(s) } : {}),
       // Another app may be publishing a project open read-only, so nothing is said of its live site.
-      ...(!s.readOnly && this.publishState?.session === s ? { publishStatus: this.publishStatusOf(s) } : {}),
+      ...this.shownPublishStatus(s),
       sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
@@ -9886,6 +9886,12 @@ export class Controller {
     return changes;
   }
 
+  /** The snapshot's publish status (#2649): none without a bound target, nor for a project open read-only. */
+  private shownPublishStatus(s: ProjectSession): Pick<ProjectSnapshot, 'publishStatus'> {
+    const publishStatus = s.readOnly ? null : this.publishStatusOf(s);
+    return publishStatus ? { publishStatus } : {};
+  }
+
   /** Whether the open project's live site is up to date (#2649), from what was last read of its targets. */
   private publishStatusOf(s: ProjectSession) {
     const known = this.publishState;
@@ -9897,9 +9903,14 @@ export class Controller {
    * Read again where the open project publishes to, what was last published there, and its hand-written files, and
    * tell the editor when what it shows changed (#2649). A target that cannot be read is shown as none.
    */
-  private async refreshPublishing(s: ProjectSession): Promise<void> {
+  private refreshPublishing(s: ProjectSession): Promise<void> {
+    const read = this.publishingRead.then(() => this.readPublishing(s)).catch(() => undefined);
+    this.publishingRead = read;
+    return read;
+  }
+
+  private async readPublishing(s: ProjectSession): Promise<void> {
     if (this.session !== s || s.readOnly) return;
-    const read = ++this.publishingReads;
     const [host, git] = await Promise.all([
       this.hostingBinding().then(
         (r) => (r.ok ? r.binding : null),
@@ -9922,7 +9933,7 @@ export class Controller {
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
     const authored = records.host || records.git ? await s.authoredDigest(this.authoredHashes) : null;
-    if (read !== this.publishingReads || this.session !== s) return;
+    if (this.session !== s) return;
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.broadcast();
@@ -9933,7 +9944,7 @@ export class Controller {
     const s = this.session;
     if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.git)) return;
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
-    this.publishingTimer = setTimeout(() => void this.refreshPublishing(s).catch(() => undefined), 500);
+    this.publishingTimer = setTimeout(() => void this.refreshPublishing(s), 500);
     this.publishingTimer.unref?.();
   }
 
@@ -9996,7 +10007,6 @@ export class Controller {
     this.websiteBaseline = null;
     this.unexportedFor = null;
     this.publishState = null;
-    this.publishingReads++;
     this.authoredHashes.clear();
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
     this.publishingTimer = null;

@@ -120,6 +120,35 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await homeGlyphs()).toBe(1);
   });
 
+  it('marks Publish by the last publish to the bound target once there is one, else by the last export (#2649)', async () => {
+    const button = page.locator('.toolbar .export-btn');
+    const patch = (fields: Record<string, unknown>) =>
+      page.evaluate((f) => {
+        const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
+        w.set({ snapshot: { ...w.current(), ...f } });
+      }, fields);
+    const status = (state: string, publishedAt?: string) => ({ state, by: 'host', host: 'Netlify', site: 'books.example', address: 'https://books.example/', ...(publishedAt ? { publishedAt } : {}) });
+    const exported = { exportedAt: '2026-09-14T10:42:00.000Z', path: '/exports/site', format: 'folder', pages: [], entries: [], shared: [{ kind: 'header' }] };
+    const AT = '2026-09-15T09:00:00.000Z';
+    expect(await page.getByTestId('publish-state').count()).toBe(0);
+
+    // Nothing published to it yet: the export is still the measure.
+    await patch({ publishStatus: status('never'), unexported: exported });
+    expect(await page.getByTestId('publish-state').getAttribute('data-state')).toBe('never');
+    expect(await page.getByTestId('publish-state').getAttribute('title')).toContain('Never published. Netlify: https://books.example/.');
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet');
+
+    // Published since: what the export left out no longer counts.
+    await patch({ publishStatus: status('live', AT) });
+    expect(await page.getByTestId('publish-state').getAttribute('title')).toMatch(/^Live\. Netlify: https:\/\/books\.example\/\. Last published /);
+    expect(await button.getAttribute('data-unexported')).toBeNull();
+
+    await patch({ publishStatus: status('changes', AT), unexported: null });
+    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet');
+    expect(await button.locator('.export-unexported-dot').count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
+  });
+
   it('marks Publish while the website has changes its last export left out, keeping its name (#2137, #2497)', async () => {
     const button = page.locator('.toolbar .export-btn');
     expect(await button.getAttribute('data-unexported')).toBeNull();

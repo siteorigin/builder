@@ -625,6 +625,49 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
 });
 
 describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, () => {
+  it('says whether what was last pushed is still the site, and lists a version only for a push the host took (#2649)', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const status = () => c.snapshot()!.publishStatus;
+    const rows = () => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+    expect(status()).toBeUndefined();
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    expect(status()).toMatchObject({ state: 'never', by: 'git', host: 'Git', address: h.url, branch: 'main' });
+
+    const first = await publish();
+    expect(first).toMatchObject({ ok: true, uploaded: true });
+    expect(first).not.toHaveProperty('warnings');
+    const live = status()!;
+    expect(live).toMatchObject({ state: 'live', by: 'git', publishedAt: expect.any(String) });
+    expect(rows()).toEqual([`Published to Git, ${live.site}`]);
+
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: live.publishedAt });
+    expect(await publish()).toMatchObject({ ok: true, uploaded: true });
+    expect(status()).toMatchObject({ state: 'live' });
+    expect(rows()).toHaveLength(2);
+
+    // Nothing to send: the host already holds it, so it is no new delivery.
+    const pushedAt = status()!.publishedAt;
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(status()).toMatchObject({ state: 'live', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+
+    // A push the host refuses records nothing.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop' }] })).ok).toBe(true);
+    c.remoteTransport = { ...c.remoteTransport, push: async () => Promise.reject(new GitError('auth-rejected', 'Refused.')) };
+    expect(await publish()).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+
+    expect(await c.gitRemoteDisconnect()).toMatchObject({ ok: true });
+    expect(status()).toBeUndefined();
+  });
+
   it('stops at the author’s word before anything is sent, and says a push stopped once sent as unknown', async () => {
     const dir = await project();
     const { c } = await open(dir, '');
