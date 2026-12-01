@@ -2706,7 +2706,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'saved as a draft, previewed in the site' },
-      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'back to writing, backdated and published' },
+      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'back to writing from the canvas’s own Preview bar, backdated and published' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: posts published, one renamed after publishing, and a draft' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the website has the published posts, keeps the renamed one' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the sitemap under /studio lists each published post with the day it last changed, and no draft' },
