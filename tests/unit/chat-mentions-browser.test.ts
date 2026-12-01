@@ -261,6 +261,10 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     expect(await chip.innerText()).toMatch(new RegExp(`^@${other.title}`));
     expect(await page.locator('.msg-user').innerText()).not.toContain('](page:');
     expect(await page.locator('.msg-user').innerText()).toMatch(/^You: Link to @.+ now/);
-    expect(await chip.getAttribute('title')).toBe(`Page: ${other.title}`);
+    expect(await chip.getAttribute('title')).toBeNull();
+    // Named by the app tooltip: the kind of thing it points at.
+    await chip.hover();
+    await page.locator('.tip').waitFor();
+    expect(await page.locator('.tip').innerText()).toBe('Page');
   });
 });

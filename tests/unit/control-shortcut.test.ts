@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { ariaKeys, controlShortcut, shortcutReference, type ShortcutId } from '../../src/renderer/src/lib/shortcut-reference';
 
-const IDS: ShortcutId[] = ['commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject'];
+const IDS: ShortcutId[] = ['commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject', 'stepOut'];
 const ACTIONS: Record<string, string> = {
   commandMenu: 'Command menu',
   keyboardShortcuts: 'Keyboard shortcuts',
@@ -21,7 +21,8 @@ const ACTIONS: Record<string, string> = {
   publishChanges: 'Publish changes',
   newProject: 'New project',
   openProject: 'Open project',
-  closeProject: 'Close project'
+  closeProject: 'Close project',
+  stepOut: 'Step out of the selection'
 };
 
 describe('a control’s shortcut', () => {

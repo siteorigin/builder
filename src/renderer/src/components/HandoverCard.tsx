@@ -13,6 +13,7 @@ import { handoverCardOnOpen, markHandoverDocSeen } from '../lib/handover-seen';
 import { isRemoteOpening } from '../lib/remote-snapshot';
 import { openProjectSettings } from '../lib/site-settings';
 import { Modal } from './ui';
+import { Tooltip } from './Tooltip';
 import './HandoverCard.css';
 
 /**
@@ -118,10 +119,10 @@ export function HandoverCard() {
           </button>
         </p>
         <div className="handover-actions" role="group" aria-label="Get started">
+          <Tooltip state={readOnly ?? undefined}>
           <button
             className="action-card"
             disabled={!!readOnly}
-            title={readOnly ?? undefined}
             onClick={() => {
               // The page and its sections in view, the Inspector beside them rather than an AI not yet set up.
               setState({ modal: null, mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
@@ -135,6 +136,7 @@ export function HandoverCard() {
               <span>Click any text or picture on the page to change it</span>
             </span>
           </button>
+          </Tooltip>
           <button className="action-card" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
             <span className="ico">
               <Bot size={18} aria-hidden="true" />
@@ -144,7 +146,8 @@ export function HandoverCard() {
               <span>{connected ? 'The AI assistant is ready to use' : 'To make changes by asking the AI assistant'}</span>
             </span>
           </button>
-          <button className="action-card" disabled={!!readOnly} title={readOnly ?? undefined} onClick={() => setState({ modal: { kind: 'export' } })}>
+          <Tooltip state={readOnly ?? undefined}>
+          <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export' } })}>
             <span className="ico">
               <Download size={18} aria-hidden="true" />
             </span>
@@ -153,6 +156,7 @@ export function HandoverCard() {
               <span>To publish your changes</span>
             </span>
           </button>
+          </Tooltip>
         </div>
       </div>
     </Modal>

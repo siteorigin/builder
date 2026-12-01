@@ -250,13 +250,13 @@
   .image-choice { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 5px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
   .image-choice-preview { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: none; overflow: hidden; cursor: zoom-in; }
   .image-choice-preview .asset-thumb { width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-xs); }
-  .image-choice-preview:disabled { cursor: default; }
+  .image-choice-preview:is(:disabled, [aria-disabled='true']) { cursor: default; }
   /* Says the picture opens larger. It is a mark on the picture, not a button of its own: a flat solid badge with no
      edge or lift, legible on bright and dark photos alike. The whole picture is the target, and says so on hover. */
   .image-choice-zoom { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r-xs); background: rgb(16 22 38 / 0.72); color: #fff; pointer-events: none; }
   .image-choice-zoom svg { width: 13px; height: 13px; }
-  .image-choice-preview:hover:not(:disabled) .asset-thumb::after { box-shadow: inset 0 0 0 2px var(--border-control); }
-  .image-choice-preview:hover:not(:disabled) .image-choice-zoom { background: rgb(16 22 38 / 0.88); }
+  .image-choice-preview:hover:not(:disabled, [aria-disabled='true']) .asset-thumb::after { box-shadow: inset 0 0 0 2px var(--border-control); }
+  .image-choice-preview:hover:not(:disabled, [aria-disabled='true']) .image-choice-zoom { background: rgb(16 22 38 / 0.88); }
   .image-choice-name { display: flex; flex-direction: column; min-width: 0; padding: 0 2px; font-size: 12px; line-height: 1.35; }
   .image-choice-pick { justify-content: center; width: 100%; margin-top: auto; }
   /* --text-2, because the chip's own tint takes --text-3 under 4.5:1 in dark. */
@@ -363,8 +363,8 @@
   .chip button { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; color: inherit; padding: 0; }
   .chip button:hover { background: var(--hover); }
   .send-btn { flex: none; width: 28px; height: 28px; border-radius: var(--r-sm); border: 0; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); }
-  .send-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
-  .send-btn:disabled { background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .send-btn:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill-hover); }
+  .send-btn:is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .send-btn svg { width: 15px; height: 15px; }
   /* While this conversation's request runs, the button queues the message (#1998), and says so in words. */
   .send-btn.queue-btn { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 12px; font-weight: 600; }
@@ -415,7 +415,7 @@
   .queued-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .queued-target { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
   .queued-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
-  .queued-actions .link:disabled { color: var(--disabled-ink); text-decoration: none; }
+  .queued-actions .link:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); text-decoration: none; }
   /* The step in the panel's body size and ink, whole: it wraps rather than clip, so a long step is read without a hover. */
   .run-phase { grid-area: 1 / 2 / 2 / 4; min-width: 0; padding-right: 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
   /* What the request may change starts under the glyph, not under the phase, so it takes the glyph's track too and
@@ -446,7 +446,7 @@
   .turn-model > span { min-width: 0; overflow-wrap: anywhere; }
   /* Before a message goes to a model that has not seen the recent messages of the conversation. */
   .switch-note:not(.danger) { background: var(--panel-2); }
-  .switch-note .link:disabled { color: var(--disabled-ink); text-decoration: none; cursor: default; }
+  .switch-note .link:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); text-decoration: none; cursor: default; }
   /* Before a message that may not fit the local model's context: an advisory, so neutral (amber means site-wide); Send
      stays available. Its live
      region stays in place, empty, while a local model takes the message. */

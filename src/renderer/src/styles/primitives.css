@@ -132,6 +132,7 @@
   .tip-key { min-width: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--border-strong); background: var(--panel); font-family: var(--font); font-size: 11px; line-height: 16px; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .tip-join, .tip-state { color: var(--text-3); }
   .tip-join { font-size: 11px; }
+  .tip-state { white-space: pre-line; }
   @media (forced-colors: active) { .tip { border-color: CanvasText; } .tip-key { border-color: CanvasText; } }
   .info-bubble[data-side='above']::after { top: 100%; }
   .info-bubble[data-side='below']::after { bottom: 100%; }
