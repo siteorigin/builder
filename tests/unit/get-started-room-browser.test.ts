@@ -248,6 +248,20 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // The name is in Site settings and the colors in Site styles (#2894): each half of the step has its own button.
+  it('takes Change name or colors to the site name in Site settings, and its colors button to Site styles', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      await page.getByRole('button', { name: 'Change name or colors' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.leftTab]; })()`)).toEqual(['site', 'site']);
+      await page.evaluate(`window.store.setState({ leftTab: 'pages' })`);
+      await page.getByRole('button', { name: 'Change colors in Site styles' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual([null, 'styles', true]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   // The narrowest sidebar in the smallest window (1100x700), at 150%: 387px under the editor's chrome.
   it('shows all three pages whole at 150%, the card giving way to them', async () => {
     const page = await open(business, 200, 387);

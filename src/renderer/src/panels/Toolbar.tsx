@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, PanelLeft, PanelRight, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -92,6 +92,9 @@ export function Toolbar() {
   // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
   const workspace = useStore(activeWorkspace);
   const seo = workspace === 'seo';
+  // Site settings (#2894) names itself the same way.
+  const siteSetting = workspace === 'site';
+  const ownName = seo || siteSetting;
   const covered = canvasCovered(workspace);
   const post = useStore((s) => s.post);
   const listed = useStore((s) => s.contentCollection);
@@ -354,11 +357,11 @@ export function Toolbar() {
   // the library before the first collection.
   const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : listedCollection(state, listed, post)) : undefined;
   const EntryGlyph = !shownCollection ? Library : isArticleCollection(shownCollection) ? Newspaper : FileText;
-  const defName = !shown && !seo && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
+  const defName = !shown && !ownName && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
   // A collection's layout open on the canvas covers the page that was open, which is named again once it is left.
-  const layoutName = !shown && !seo && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
-  const placeName = seo ? 'SEO' : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
-  const isHome = seo ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
+  const layoutName = !shown && !ownName && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
+  const placeName = seo ? 'SEO' : siteSetting ? 'Site settings' : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
+  const isHome = ownName ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
   // The width is a whole number from 240 to 2560. Anything else is not applied: the field says why and
   // keeps focus after Enter so it can be corrected, or goes back to the current width when left.
   const validWidth = (raw: string) => {
@@ -452,6 +455,8 @@ export function Toolbar() {
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
+  ) : siteSetting ? (
+    <Settings2 aria-hidden="true" />
   ) : defName ? (
     <Component role="img" aria-label="Component" />
   ) : layoutName ? (
@@ -526,7 +531,7 @@ export function Toolbar() {
               </button>
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
-              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : `${placeName}, in Content`}>
+              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : siteSetting ? 'Site settings: Esc goes back to the page' : `${placeName}, in Content`}>
                 {place}
               </span>
             )}

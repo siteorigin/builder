@@ -129,7 +129,7 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(planReplace(s2, settings(s2, '1', ['Site name', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
     // The description, which a footer can follow, as the address.
     const s3 = applyOperations(s2, [{ type: 'site.update', name: 'Harbour', description: 'Studio 11' }]).state;
-    expect(planReplace(s3, settings(s3, '1', ['Default description', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    expect(planReplace(s3, settings(s3, '1', ['Default search description', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
     // The name as the opening hours read in the site's language.
     const s4 = applyOperations(createStarterState('business', 'Monday, 9:30am – 5pm', false), [{ type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: ['Mo 09:30-17:00'] } }]).state;
     expect(planReplace(s4, settings(s4, '30', ['Site name', 'Opening hours']), '45')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });

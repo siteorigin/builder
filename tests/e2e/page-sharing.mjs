@@ -72,8 +72,8 @@ const field = (label) => section().locator('.field', { has: win.locator('label',
 /** The editor has every edit saved, so the next one typed starts from them (an edit begun before the last one lands is held). */
 const allSaved = () => eventually(async () => assert.equal(await win.locator('.toolbar .save-state').innerText(), 'Saved'));
 
-/** The site's own sharing image, in Site details. */
-const siteSocial = () => win.locator('#dock-panel-styles .insp-image.plain-social');
+/** The site's own sharing image, in Site settings' Site details (#2894). */
+const siteSocial = () => win.locator('.site-settings-view .insp-image.plain-social');
 async function setSiteImage(name) {
   await siteSocial().getByRole('button', { name: /Choose image…|Change…/ }).click();
   await win.locator('.insp-image-pop .insp-pick-tile', { hasText: new RegExp(`^${name}$`) }).click();
@@ -209,7 +209,7 @@ await siteSocial().waitFor({ state: 'visible' });
 await eventually(async () => assert.equal(await siteSocial().locator('.insp-image-top .btn').first().evaluate((el) => el === document.activeElement), true, 'Site details opens with the sharing image under the cursor'));
 await setSiteImage('Studio table');
 await eventually(() => assert.equal(siteFile().socialImage, 'a_studio'));
-const url = win.locator('#dock-panel-styles .field', { has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('textbox', { name: 'Public URL', exact: true });
+const url = win.locator('.site-settings-view .field', { has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('textbox', { name: 'Public URL', exact: true });
 await url.fill('https://studio.example/work/');
 await url.press('Tab');
 await eventually(() => assert.equal(siteFile().baseUrl, 'https://studio.example/work'));

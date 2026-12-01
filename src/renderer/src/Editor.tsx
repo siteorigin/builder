@@ -4,7 +4,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed, X } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, type LeftTab, type RightTab, type State } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -22,6 +22,7 @@ import { FirstSteps, GetStartedStatus, useFirstStepsTracking } from './panels/Fi
 import { PostsPanel } from './panels/PostsPanel';
 import { PostWriter } from './panels/PostWriter';
 import { SeoPanel, SeoView, useLeaveInspectorForSeo } from './panels/SeoView';
+import { SiteSettingsPanel, SiteSettingsView } from './panels/SiteSettings';
 import { LayersPanel } from './panels/LayersPanel';
 import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
@@ -199,7 +200,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
       if (s.seoSubject) setState({ seoSubject: null });
       else leaveSeoView();
-    } else if (covered) return true;
+    }
+    // Site settings is left the same way, back to where it was opened from (#2894).
+    else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
+    else if (covered) return true;
     // Several layers selected together: the first Escape keeps only the one everything follows.
     else if (planLayers(s)?.several) setState({ layerSet: null });
     // A slot picked for Insert is let go first, as a selection would be; editing a component everywhere stays.
@@ -521,7 +525,8 @@ export function Editor() {
   const templateModeOn = useStore((s) => !!s.templateMode);
   const editMode = useStore((s) => s.mode === 'edit');
   const modal = remoteShell && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
-  // Content mode (#2403) protects the site's design: nothing to insert, and no Site styles.
+  // Content mode (#2403) protects the site's design: nothing to insert, no Site styles, and no Site settings, whose
+  // changes it refuses too.
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
@@ -548,6 +553,7 @@ export function Editor() {
     if (!contentOn) return;
     const s = getState();
     if (s.leftTab === 'insert') setState({ leftTab: 'pages' });
+    if (s.workspace === 'site') leaveSiteSettings();
     if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
@@ -606,6 +612,8 @@ export function Editor() {
   const workspace = useStore(activeWorkspace);
   const writing = workspace === 'write';
   const seoing = workspace === 'seo';
+  const siteSetting = workspace === 'site';
+  const siteOffered = leftTabs.some((t) => t.id === 'site');
   const covered = canvasCovered(workspace);
   // A field with focus in the Inspector is left as the SEO view comes in front, the first time too (it is built then).
   useLeaveInspectorForSeo();
@@ -687,11 +695,12 @@ export function Editor() {
       const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && !e.isComposing && e.keyCode !== 229 && focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
-      // Escape in a checkbox or other button-like input is no typing: it leaves the SEO view all the same. Held down, it
+      // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
+      // no typing: it leaves the SEO view or Site settings all the same. Held down, it
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && getState().workspace === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
@@ -912,10 +921,10 @@ export function Editor() {
     []
   );
 
-  // The band names the component edited on the canvas, so it goes while the SEO view covers the canvas: its buttons
-  // would act on what is out of sight. The mode itself is kept for when the canvas shows again.
+  // The band names the component edited on the canvas, so it goes while the SEO view or Site settings covers the canvas:
+  // its buttons would act on what is out of sight. The mode itself is kept for when the canvas shows again.
   const definitionMode = useStore((s) => s.definitionMode);
-  const defining = seoing ? null : definitionMode;
+  const defining = seoing || siteSetting ? null : definitionMode;
   // The page row is outlined only while the page itself is what the inspector shows, on screen.
   const pageInspected = useStore((s) => s.mode === 'edit' && !s.selection && !s.definitionMode && s.dockOpen && s.rightTab === 'inspect' && !activeWorkspace(s));
   const defName = useStore((s) => (s.definitionMode ? s.snapshot?.state.components[s.definitionMode.definitionId]?.name ?? 'component' : null));
@@ -1054,6 +1063,7 @@ export function Editor() {
                     {t === 'insert' && <InsertPanel />}
                     {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
                     {t === 'seo' && <SeoPanel />}
+                    {t === 'site' && <SiteSettingsPanel />}
                   </Hideable>
                 </ShownOnce>
               )}
@@ -1062,7 +1072,7 @@ export function Editor() {
           ))}
         </aside>
         <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
-        {/* While a post is being written, or the SEO view is open, the canvas stays loaded under it, as it was. */}
+        {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
@@ -1076,6 +1086,18 @@ export function Editor() {
             <ShownOnce shown={seoing && leftTabs.some((t) => t.id === 'seo')}>
               <SeoView shown={seoing} />
             </ShownOnce>
+          )}
+        </div>
+        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: shown.right + shown.ai }} hidden={!siteSetting}>
+          {timedPanel(
+            'siteSettings',
+            // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
+            // goes (with any picker it has open) once a guest's role or Content mode takes it away.
+            siteOffered && (
+              <ShownOnce shown={siteSetting}>
+                <SiteSettingsView shown={siteSetting} />
+              </ShownOnce>
+            )
           )}
         </div>
         {/* A dock put away for the AI column has no seam of its own: the AI's toggle gives it back. */}

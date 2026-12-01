@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
@@ -3113,6 +3114,8 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
 /** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
 function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
   const kind = l.destination.kind;
+  // Site details' fields are in Site settings (#2894).
+  if (l.destination.kind === 'site' && isSiteDetailsField(l.destination.field)) return { label: 'Site settings', icon: <Settings2 /> };
   if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
   if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
   return { label: 'inspector', icon: <SlidersHorizontal /> };

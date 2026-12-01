@@ -3,17 +3,14 @@ import { Image as ImageIcon, ImageOff } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { useStore } from '../store';
 import { AssetImage } from '../components/AssetImage';
-import { openSection } from '../components/ui';
-import { openSiteStyles } from '../lib/actions';
+import { openSiteSettings } from '../lib/site-settings';
 import type { LinkCard } from '../lib/seo-preview';
 import { cropWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
 import { missingKey } from './ImagesPicker';
 
-/** Site details, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */
+/** Site details, in Site settings, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */
 export function openSiteSharing(field: 'socialImage' | 'baseUrl') {
-  openSiteStyles();
-  // Once Site styles shows (built then, the first time it does): its section hears the request only once it is there.
-  requestAnimationFrame(() => openSection('site-settings', { focus: field === 'baseUrl' ? '#site-public-url' : '.insp-image.plain-social .insp-image-top .btn' }));
+  openSiteSettings(field);
 }
 
 /** `cropWarning` of the library picture a Sharing image field shows, its own or the one standing in. */

@@ -10,6 +10,7 @@ import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { isSyncedCollection } from '@shared/collections';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
@@ -58,8 +59,11 @@ export const admittedRemote = (s: Pick<State, 'remote'>): AdmittedRemote | null 
 /** Whether the editor shows the host's project as a guest (any phase of an admitted join). */
 export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote.phase === 'admitted' && s.snapshot?.workspaceKey === remoteOpening(s.remote.joinId);
 
-/** The sidebar views a guest has: the host's pages, their layers, and what can be inserted from the host's project. */
-export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert']);
+/**
+ * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, and Site
+ * settings (#2894), whose Site details a viewer and a collaborator had in Site styles before.
+ */
+export const REMOTE_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'layers', 'insert', 'site']);
 /**
  * A collaborator also writes the host's collections' entries, in the Content view, and pages' and entries' search
  * text, in the SEO view (#2187). A viewer has neither.
@@ -189,6 +193,8 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 
 export function guestCommand(id: string, role: GuestRole, writable: boolean): boolean {
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
+  // Site settings and its Site details fields (#2894), for a role with the workspace.
+  if (id === 'settings:site' || id.startsWith('details:')) return remoteLeftTabs(role).has('site');
   if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteAiOffered(role);
   if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
@@ -218,7 +224,9 @@ export function guestReachesOwner(state: ProjectState, owner: { kind: string; id
  */
 export function guestReaches(dest: EditorDestination, role: GuestRole, state: ProjectState): boolean {
   switch (dest.kind) {
+    // Site details are in Site settings (#2894); the other site settings are still in Site styles.
     case 'site':
+      return isSiteDetailsField(dest.field) ? remoteLeftTabs(role).has('site') : remoteRightTabs(role).has('styles');
     case 'colors':
       return remoteRightTabs(role).has('styles');
     // Deployment and API endpoints are the host's: never shown in the remote shell.

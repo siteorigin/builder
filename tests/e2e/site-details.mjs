@@ -31,20 +31,22 @@ const menu = (label) =>
   }, label);
 
 const status = () => win.locator('.toolbar .save-state');
-const head = () => win.locator('#dock-panel-styles button.section-head', { hasText: 'Site details' });
-const details = () => win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Site details' }) });
+/** Site details, in the Site settings workspace (#2894), opened from its rail button. */
+const railButton = () => win.locator('.rail [data-rail="site"]');
+const details = () => win.locator('.site-settings-view');
 const field = (name) => details().locator('.field').filter({ has: win.locator('label', { hasText: name }) });
 const input = (name) => field(name).getByRole('textbox', { name, exact: true });
 const error = (name) => field(name).locator('.field-error');
 const focused = (name) => input(name).evaluate((el) => el === document.activeElement);
 const expand = async () => {
-  if ((await head().getAttribute('aria-expanded')) !== 'true') await head().click();
+  if (!(await details().isVisible())) await railButton().click();
+  await details().waitFor();
 };
+/** Site settings left by its Close button, back to the page. */
+const leaveDetails = () => details().getByRole('button', { name: 'Close' }).click();
 /** Past the moment a refused field used to put its saved value back. */
 const afterRevert = () => win.waitForTimeout(800);
 
-await win.locator('.dock-tab', { hasText: 'Styles' }).click();
-await win.locator('#dock-panel-styles').waitFor();
 await expand();
 const language = site().language;
 assert.equal(site().baseUrl, undefined, 'a new site has no public URL');
@@ -205,11 +207,11 @@ assert.equal(await field('Public URL').locator('.field-fix').count(), 0, 'no fix
 assert.equal(site().baseUrl, 'https://kloof.example', 'the last valid address is kept');
 assert.equal(await status().innerText(), 'Unsaved change');
 
-step('a closed Site details section hides the draft and keeps it with its reason');
-await head().click();
-assert.equal(await input('Public URL').isVisible(), false, 'the closed section shows nothing');
+step('leaving Site settings hides the draft and keeps it with its reason');
+await leaveDetails();
+assert.equal(await input('Public URL').isVisible(), false, 'the page is back and Site settings shows nothing');
 await expand();
-assert.equal(await input('Public URL').inputValue(), 'https://example.com:65536', 'the draft survived closing the section');
+assert.equal(await input('Public URL').inputValue(), 'https://example.com:65536', 'the draft survived leaving Site settings');
 assert.match(await error('Public URL').innerText(), /port 65536/);
 
 step('correcting the text clears the reason as it is typed, and leaving saves the address as browsers write it');
@@ -253,6 +255,10 @@ await eventually(async () => assert.equal(await status().innerText(), 'Saved', '
 
 step('Redirects lists, adds, changes and removes old addresses, with the host rules written beside the website (#581)');
 {
+  // Redirects are still in Site styles.
+  await leaveDetails();
+  await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+  await win.locator('#dock-panel-styles').waitFor();
   const section = () => win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: /^Redirects/ }) });
   const rules = () => readFileSync(join(dir, 'static/_redirects'), 'utf8');
   const hasRules = () => existsSync(join(dir, 'static/_redirects'));
@@ -323,15 +329,13 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
 }
 
 step('leaving the project with a refused draft asks first, and Keep editing shows Site details and returns to it');
+await expand();
 await input('Language').fill('Englisch');
 await input('Language').press('Tab');
 await afterRevert();
 assert.match(await error('Language').innerText(), /The saved value is still en-AU\./);
-await head().click();
-assert.equal(await head().getAttribute('aria-expanded'), 'false', 'the section is closed');
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
-await win.locator('#dock-panel-inspect').waitFor();
-assert.equal(await win.locator('#dock-panel-styles').isVisible(), false, 'Site styles is out of sight');
+await leaveDetails();
+assert.equal(await details().isVisible(), false, 'Site settings is out of sight');
 await menu('Close Project');
 const dialog = win.getByRole('dialog', { name: 'Leave without your last change?' });
 await dialog.waitFor();
@@ -339,8 +343,7 @@ assert.match(await dialog.innerText(), /Language/, 'the question names the field
 await win.waitForTimeout(400);
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
 await eventually(async () => assert.equal(await focused('Language'), true, 'focus is back in the Language field'));
-assert.equal(await head().getAttribute('aria-expanded'), 'true', 'the section opened to show it');
-assert.equal(await input('Language').isVisible(), true, 'Site styles is shown again');
+assert.equal(await input('Language').isVisible(), true, 'Site settings is shown again');
 assert.equal(await input('Language').inputValue(), 'Englisch', 'what was typed is still there');
 assert.match(await error('Language').innerText(), /Type a language, such as Spanish, or a code/);
 assert.equal(await win.locator('.editor').count(), 1, 'the project stayed open');

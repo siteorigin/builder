@@ -290,7 +290,7 @@ describe('the RSS feed', () => {
     const { state } = seoSite();
     expect(publicUrlWarning(state)).toBeNull();
     expect(publicUrlWarning(run(state, { type: 'site.update', baseUrl: '' }))).toBe(
-      'No public site URL is set, so canonical links, social image URLs, the sitemap and the RSS feed were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.'
+      'No public site URL is set, so canonical links, social image URLs, the sitemap and the RSS feed were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.'
     );
     const broken = copy(state);
     broken.site.baseUrl = 'ftp://example.com';

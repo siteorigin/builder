@@ -89,7 +89,8 @@ interface Shown {
 }
 
 const TOOLS = ['Pages', 'Layers', 'Insert', 'Assets'];
-const WORKSPACES = ['Content', 'SEO'];
+// Site settings (#2894) is a workspace too, a viewer's and a collaborator's as Site details in Site styles was.
+const WORKSPACES = ['Content', 'SEO', 'Site settings'];
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
 
 /** An element as the page hands it to a test, which is typed without the DOM. */
@@ -155,10 +156,10 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   });
 
   it.each([
-    ['a viewer', 'viewer', false, ['Pages', 'Layers', 'Insert'], []],
+    ['a viewer', 'viewer', false, ['Pages', 'Layers', 'Insert'], ['Site settings']],
     ['a collaborator', 'collaborator', false, ['Pages', 'Layers', 'Insert'], WORKSPACES],
-    ['a copy editor', 'copy-editor', false, ['Pages', 'Layers'], WORKSPACES],
-    ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], WORKSPACES]
+    ['a copy editor', 'copy-editor', false, ['Pages', 'Layers'], ['Content', 'SEO']],
+    ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], ['Content', 'SEO']]
   ] as const)('keeps what %s has today, in its group', async (_who, role, contentOn, tools, spaces) => {
     await offer(role, contentOn);
     expect(await names('Page tools')).toEqual(tools);
@@ -315,17 +316,17 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('is one Tab stop, with the arrows, Home and End moving through both groups', async () => {
     expect(await stops()).toEqual(['Pages']);
     await item('Pages').focus();
-    for (const next of ['Layers', 'Insert', 'Assets', 'Content', 'SEO', 'Pages']) {
+    for (const next of ['Layers', 'Insert', 'Assets', 'Content', 'SEO', 'Site settings', 'Pages']) {
       await page.keyboard.press('ArrowDown');
       expect(await focused()).toBe(next);
       expect(await stops()).toEqual([next]);
     }
     await page.keyboard.press('ArrowUp');
-    expect(await focused()).toBe('SEO');
+    expect(await focused()).toBe('Site settings');
     await page.keyboard.press('Home');
     expect(await focused()).toBe('Pages');
     await page.keyboard.press('End');
-    expect(await focused()).toBe('SEO');
+    expect(await focused()).toBe('Site settings');
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('after');
   });

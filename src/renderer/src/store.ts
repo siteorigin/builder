@@ -10,7 +10,7 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { panelAfterSeo, rememberPanelBeforeSeo, workspaceFor, type CentreWorkspace } from './lib/workspace';
+import { panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
@@ -61,8 +61,8 @@ export const api = transport.api;
 /** What a closed project left in this renderer, given back once Welcome has stood a while (lib/release-memory.ts, #1941). */
 export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 
-export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo';
-const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'];
+export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo' | 'site';
+const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'site'];
 export type { PostRef };
 export type RightTab = 'inspect' | 'styles' | 'project';
 /** Every view of the right panel, in the order the dock shows them: the Inspector first, as the view a new window opens on. The AI has a column of its own (#2895). */
@@ -364,7 +364,8 @@ export interface State {
   /** The sidebar's list, or null while the sidebar is hidden. */
   leftTab: LeftTab | null;
   /**
-   * The workspace held in the centre (#2886): the SEO view, or the Posts workspace, apart from whether the sidebar shows.
+   * The workspace held in the centre (#2886): the SEO view, Site settings (#2894) or the Posts workspace, apart from
+   * whether the sidebar shows.
    * Kept in step with `leftTab` by every write (see withWorkspace): hiding the sidebar keeps it, another list leaves it.
    */
   workspace: CentreWorkspace | null;
@@ -1004,9 +1005,9 @@ export const setState = (p: Partial<State>) => {
     }
   }
 
-  // The panel showing as the SEO view opens is where leaving the view goes back to: the writer's list for a writer whose
-  // list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
-  if (p.workspace === 'seo' && (before.workspace !== 'seo' || 'screen' in p)) rememberPanelBeforeSeo('screen' in p ? 'pages' : (before.leftTab ?? (before.workspace === 'posts' ? 'posts' : 'pages')));
+  // The panel showing as the SEO view or Site settings opens is where leaving it goes back to: the list of a workspace
+  // whose list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
+  if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p)) rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
@@ -1021,6 +1022,12 @@ export const setState = (p: Partial<State>) => {
 export function leaveSeoView() {
   if (getState().workspace !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
+}
+
+/** Leave Site settings (#2894) for where it was opened from, as the SEO view is left: the canvas as it was, or the SEO view. */
+export function leaveSiteSettings() {
+  if (getState().workspace !== 'site') return;
+  setState({ leftTab: panelAfter('site') as State['leftTab'] });
 }
 
 /** What is selected on the canvas, by identity: the element, or the layers selected together, whichever of them leads. */

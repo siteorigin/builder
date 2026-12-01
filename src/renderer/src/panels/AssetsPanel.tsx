@@ -16,6 +16,8 @@ import { inSeries, sortAssets } from '@shared/asset-order';
 import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
 import { Picture, Thumb } from '../components/AssetPicture';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
+import { openSiteSettings } from '../lib/site-settings';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { assetDropRefusal, goToShellPart, imagePlacement, openComponentStudio, openPost, openSiteStyles, placeAsset, selectPage, openLayout } from '../lib/actions';
 import { beginAssetDrag } from '../lib/asset-drag';
 import { SHOW_ASSET_EVENT, takeShowAsset } from '../lib/place';
@@ -613,11 +615,11 @@ function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'wh
 
 /**
  * Where Show goes for one use of an image: its element and field (in Component Studio for a component's design), where
- * a component's starting image is changed, its page's settings, or Site styles.
+ * a component's starting image is changed, its page's settings, or Site settings at the site's own picture.
  */
 export function showUse(state: ProjectState, u: ImageUseRow): (() => void) | undefined {
   if (u.at || u.definitionId || u.post) return goToPlace(state, u);
-  if (u.setting === 'site') return openSiteStyles;
+  if (u.setting === 'site') return () => void openSiteSettings(u.target?.kind === 'site' && isSiteDetailsField(u.target.field) ? u.target.field : 'socialImage');
   const pageId = u.setting?.pageId;
   return pageId ? () => showPageSettings(pageId) : undefined;
 }
@@ -692,9 +694,10 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       out.push({ key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`, icon: 'post', where: entry.title || entry.id, what: v.field?.label ?? 'In the text', count: c, go: () => void openPost(collectionId, entry.id), ...(fixed ? { fixed: true as const } : {}), ...(synced ? { synced: true as const } : {}) });
     }
   }
-  if (state.site.favicon === assetId) out.push({ key: 'favicon', icon: 'site', where: 'Site', what: 'Browser tab icon', count: 1, go: openSiteStyles });
-  if (state.site.socialImage === assetId) out.push({ key: 'social', icon: 'site', where: 'Site', what: 'Sharing image', count: 1, go: openSiteStyles });
-  if (state.site.identity?.logo === assetId) out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, go: openSiteStyles });
+  // The site's own pictures are in Site settings' Site details, each at its field (#2894).
+  if (state.site.favicon === assetId) out.push({ key: 'favicon', icon: 'site', where: 'Site', what: 'Browser tab icon', count: 1, go: () => void openSiteSettings('favicon') });
+  if (state.site.socialImage === assetId) out.push({ key: 'social', icon: 'site', where: 'Site', what: 'Sharing image', count: 1, go: () => void openSiteSettings('socialImage') });
+  if (state.site.identity?.logo === assetId) out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, go: () => void openSiteSettings('logo') });
   return out;
 }
 
