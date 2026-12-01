@@ -2162,6 +2162,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await note.isVisible()).toBe(true);
     expect(await note.innerText()).toBe('Your published website keeps working if you stop using or uninstall SiteOrigin Builder.');
     expect(await page.evaluate(`document.querySelector('.publish-panel').lastElementChild.dataset.testid`)).toBe('publish-lock-in');
+    // No intro: the tab opens straight on what the website publishes to.
+    await expect.poll(() => page.getByRole('tabpanel', { name: 'Publish to web' }).innerText()).toMatch(/^Publishes to test-studio /);
     await tab('Export files').click();
     expect(await note.isVisible()).toBe(false);
     expect(await page.locator('.export-intro').innerText()).toBe('Save your website files for hosting, or an editable project for backup or handoff.');
