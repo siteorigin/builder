@@ -12,6 +12,7 @@ import { CircleAlert, CircleCheck, Clock, ExternalLink, Info, ShieldCheck, Trian
 import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
+import { Disclosure } from '../components/Disclosure';
 import { api, confirmDialog, useStore, withdrawConfirm, type ConfirmDetail } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { clock } from '../lib/when';
@@ -46,6 +47,11 @@ export interface PublishDomainsProps {
   onDomainRemoved?(): void;
   /** Whether a domain removal is in flight, so Publish waits until it finishes and refreshes the live address. */
   onRemovingChange?(removing: boolean): void;
+  /**
+   * The host's live address, when the dialog already asks whether to use it as the website's address (#2866): a domain
+   * that is that address isn't offered again here, so the question is asked in one place.
+   */
+  askedAddress?: string;
 }
 
 /** What the most recent completed check found for a domain, with when it finished. */
@@ -555,7 +561,9 @@ function RecordRow({ record, alternative }: { record: HostingDnsRecord; alternat
   );
 }
 
-function RecordTable({ records, caption }: { records: HostingDnsRecord[]; caption: string }) {
+function RecordTable({ records, caption, domain }: { records: HostingDnsRecord[]; caption: string; /** The domain the records are for: the hint is written for it. */ domain: string }) {
+  // The domain the author registered: what is left once a leading www. is taken off (a deeper subdomain says its own part).
+  const apex = domain.replace(/^www\./, '');
   return (
     <>
       <table className="publish-domain-records" data-testid="publish-domain-records">
@@ -573,7 +581,9 @@ function RecordTable({ records, caption }: { records: HostingDnsRecord[]; captio
           ))}
         </tbody>
       </table>
-      <p className="publish-domain-hint">Some registrars want only the part before your domain under Name/Host: www for www.yourbusiness.com, or @ for yourbusiness.com itself.</p>
+      <p className="publish-domain-hint">
+        {domain === apex ? <>Some registrars want @ under Name/Host for {apex} itself.</> : <>Some registrars want only the part before {apex} under Name/Host: {domain.slice(0, -apex.length - 1)}.</>}
+      </p>
     </>
   );
 }
@@ -727,7 +737,7 @@ function DomainRow({
           <CircleAlert size={13} aria-hidden /> {removeError}
         </p>
       )}
-      {domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0 && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} />}
+      {domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0 && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} domain={domain.name} />}
       <div className="publish-domain-check" data-testid="publish-domain-check-row">
         <button
           type="button"
@@ -749,13 +759,13 @@ function DomainRow({
       {offer &&
         (offer.current ? (
           <p className="publish-domain-text faint" data-testid="publish-domain-is-public-url">
-            It is the website’s Public URL.
+            It is your website’s address.
           </p>
         ) : (
           <span className="publish-domain-offer" data-testid="publish-domain-offer">
-            <span id={`${ids}-offer`}>{offer.reason || 'Make it the website’s Public URL, so canonical links, social previews, the sitemap and RSS use it.'}</span>
-            <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${ids}-offer`} aria-disabled={disabled || !offer.editable || undefined} onClick={() => !disabled && offer.editable && offer.onUse()}>
-              Use as Public URL and publish
+            <span id={`${ids}-offer`}>{offer.reason || 'Make it your website’s address, so links in search results, social previews, the sitemap and RSS use it.'}</span>
+            <button type="button" className="btn btn-sm" aria-describedby={`${ids}-offer`} aria-disabled={disabled || !offer.editable || undefined} onClick={() => !disabled && offer.editable && offer.onUse()}>
+              Use as your address and publish
             </button>
           </span>
         ))}
@@ -764,7 +774,7 @@ function DomainRow({
 }
 
 /** The Your own domain section of the bound host's card. */
-export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved, onRemovingChange }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
+export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved, onRemovingChange, askedAddress }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -912,22 +922,31 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
+  // Opened or closed by the author: until then it opens itself only for what needs them now.
+  const [foldOpen, setFoldOpen] = useState<boolean | undefined>(undefined);
+  // The field for another domain, asked for once a domain is already added.
+  const [addingAnother, setAddingAnother] = useState(false);
   // A folder on the author's own web server (#2659) has no host to attach a domain at: its DNS points at the server.
   if (!binding || !reachable || !isCloudHostingProvider(binding.provider)) return null;
   const host = HOSTING_PROVIDER_LABELS[binding.provider];
   const settings = HOSTING_DOMAIN_SETTINGS[binding.provider];
+  // Before the first publish there is nothing to point a domain at yet: the section comes once the website is live
+  // (#2866), unless a domain is already on its way.
+  if (!binding.receipt && !(state.domains?.length)) return null;
   if (!supported)
     return (
-      <section className="publish-domains" aria-labelledby={`${ids}-title`} data-testid="publish-domains" data-supported="false">
-        <h4 id={`${ids}-title`}>Your own domain</h4>
-        <p className="publish-env-intro">
-          SiteOrigin Builder can’t add domains at {host} yet. Add yours in {host}’s domain settings: once it is live there, it is picked up as the website’s address when you publish.
-        </p>
-        <span>
-          <button type="button" className="btn btn-sm" data-testid="publish-domains-settings" onClick={() => void api.app.openExternal(settings)}>
-            Open {host} domain settings <ExternalLink size={12} aria-hidden />
-          </button>
-        </span>
+      // Nothing to do here, only where to do it: folded, so it never sits beside Publish as a limitation to read.
+      <section className="publish-domains is-folded" data-testid="publish-domains" data-supported="false">
+        <Disclosure className="publish-domains-fold" summary="Use your own domain">
+          <p className="publish-env-intro">
+            Add your domain in {host}’s domain settings. Once it is live there, it is picked up as the website’s address when you publish.
+          </p>
+          <span>
+            <button type="button" className="btn btn-sm" data-testid="publish-domains-settings" onClick={() => void api.app.openExternal(settings)}>
+              Open {host} domain settings <ExternalLink size={12} aria-hidden />
+            </button>
+          </span>
+        </Disclosure>
       </section>
     );
   const mutating = !!state.adding || !!state.removing;
@@ -938,7 +957,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const name = hostingDomainName(typed);
     if (!name) return setProblem('Enter a domain you own, like yourbusiness.com or www.yourbusiness.com, without https:// or a path.');
     setProblem('');
-    if (await state.add(name)) setTyped('');
+    if (await state.add(name)) (setTyped(''), setAddingAnother(false));
   };
   const useWww = (www: string) => void state.add(www);
   const list = state.domains ?? [];
@@ -1027,122 +1046,159 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const url = hostPublicUrl(`https://${d.name}`);
     if (!url) return null;
     const current = publicUrlStanding(saved, url) === 'live';
-    return { url, current, editable: editable && !contentOn && !publishBlocked, reason: contentOn ? 'Content mode is on, so the Public URL can’t be changed here.' : !editable ? 'The Public URL can’t be changed while the project is read-only or the AI is changing it.' : publishBlocked, onUse: () => onUseAsPublicUrl(url) };
+    if (!current && askedAddress && publicUrlStanding(askedAddress, url) === 'live') return null;
+    return { url, current, editable: editable && !contentOn && !publishBlocked, reason: contentOn ? 'Content mode is on, so your website’s address can’t be changed here.' : !editable ? 'Your website’s address can’t be changed while this website is read-only or the AI is changing it.' : publishBlocked, onUse: () => onUseAsPublicUrl(url) };
   };
   const checkDisabled = hosting.busy || state.checking !== null || mutating;
   const polling = waiting(list);
+  // A domain that needs the author now (records to add, a setup that failed, a refusal) opens the section; otherwise it
+  // is one line naming each domain and where it is (#2866). The field for another domain stays closed until asked for.
+  const needsAuthor = list.some((d) => d.status === 'waiting-dns' || d.status === 'failed') || !!refusal || !!problem || !!state.problem || Object.keys(state.notes).length > 0;
+  const summary = list.length ? list.map((d) => `${d.name}: ${statusOf(d, binding.provider, host, wwwInstead(d, list)).label}`).join(' · ') : '';
+  const fieldShown = list.length === 0 || addingAnother || !!problem || !!state.adding;
   return (
-    <section ref={sectionRef} className="publish-domains" aria-labelledby={`${ids}-title`} data-testid="publish-domains" data-supported="true">
-      <div className="publish-domains-head">
-        <h4 id={`${ids}-title`}>Your own domain</h4>
-      </div>
+    <section ref={sectionRef} className="publish-domains is-folded" aria-labelledby={`${ids}-title`} data-testid="publish-domains" data-supported="true">
       <p className="sr-only" role="status" data-testid="publish-domains-announce">
         {announce.text}
       </p>
-      <p className="publish-env-intro">Use an address you own, such as www.yourbusiness.com. {host} adds it to this site, then SiteOrigin Builder shows what to change at your registrar and checks until the website is live there.</p>
-      {writable && (
-        <form className="publish-env-form" data-testid="publish-domain-form" noValidate onSubmit={(e) => void submit(e)}>
-          <label className="sr-only" htmlFor={`${ids}-name`}>
-            Your domain
-          </label>
-          <input
-            ref={inputRef}
-            id={`${ids}-name`}
-            className="input"
-            type="text"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="yourbusiness.com"
-            value={typed}
-            readOnly={mutating}
-            aria-invalid={!!problem || undefined}
-            aria-describedby={problem ? `${ids}-problem` : undefined}
-            onChange={(e) => (setTyped(e.target.value), setProblem(''))}
-          />
-          <button type="submit" className="btn btn-primary" aria-disabled={off || !typed.trim() || undefined}>
-            {state.adding ? 'Adding…' : 'Add domain'}
-          </button>
-        </form>
-      )}
-      {problem && (
-        <p className="publish-env-failure" id={`${ids}-problem`} role="alert">
-          <CircleAlert size={13} aria-hidden /> {problem}
-        </p>
-      )}
-      {refusal && !managedRefusal && (
-        <p className="publish-env-failure" role="alert" data-testid="publish-domain-failure" data-code={refusal.code}>
-          <CircleAlert size={13} aria-hidden /> {refusal.message}
-        </p>
-      )}
-      {managedRefusal && (
-        <>
-          <p className="publish-env-failure" role="alert" data-testid="publish-domain-failure" data-code={managedRefusal.code}>
-            <Info size={13} aria-hidden /> {managedRefusal.message}
-          </p>
-          <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} attached={false} settings={settings} disabled={off} onUseWww={useWww} />
-        </>
-      )}
-      {state.problem && (
-        <p className="publish-env-problem" role="alert" data-testid="publish-domains-problem">
-          <CircleAlert size={13} aria-hidden /> <span>{state.problem}</span>{' '}
-          <button type="button" className="link-btn" aria-disabled={checkDisabled || undefined} onClick={() => !checkDisabled && state.check()}>
-            Try again
-          </button>
-        </p>
-      )}
-      {state.missingCheck && (
-        <p className="publish-domain-checked" data-testid="publish-domains-missing-check" data-check={state.missingCheck.seq}>
-          Checked at <time dateTime={state.missingCheck.at}>{clock(state.missingCheck.at)}</time>: {state.missingCheck.text}
-        </p>
-      )}
-      {Object.entries(state.notes)
-        .filter(([name]) => !list.some((d) => d.name === name))
-        .map(([name, note]) => (
-          <p key={name} className="publish-env-failure" role="alert" data-testid="publish-domain-note" data-domain={name}>
-            <CircleAlert size={13} aria-hidden /> {note}
-          </p>
-        ))}
-      {!state.domains && !state.problem ? (
-        <p className="publish-env-intro">Checking {host}…</p>
-      ) : (
-        list.length > 0 && (
-          <>
-            <ul className="publish-domain-list">
-              {list.map((d) => (
-                <DomainRow
-                  key={d.name}
-                  domain={d}
-                  list={list}
-                  provider={binding.provider}
-                  host={host}
-                  kind={binding.kind}
-                  settings={settings}
-                  disabled={off}
-                  writable={writable}
-                  mutating={mutating}
-                  checkingThis={state.checking === d.name}
-                  checkDisabled={checkDisabled}
-                  removingThis={state.removing === d.name}
-                  removeDisabled={off}
-                  checked={state.checks[d.name]}
-                  note={state.notes[d.name]}
-                  removeError={state.removeErrors[d.name]}
-                  onCheck={() => state.check(d.name)}
-                  onRemove={() => void confirmRemove(d)}
-                  onUseWww={useWww}
-                  offer={offerFor(d)}
-                />
-              ))}
-            </ul>
-            {polling && (
-              <p className="publish-domain-hint" data-testid="publish-domains-auto">
-                SiteOrigin Builder checks again automatically while setup is in progress.
-              </p>
+      <Disclosure
+        className="publish-domains-fold"
+        open={foldOpen ?? needsAuthor}
+        onToggle={(e) => setFoldOpen((e.currentTarget as HTMLDetailsElement).open)}
+        summary={
+          <span className="publish-domains-summary">
+            <span id={`${ids}-title`}>{list.length ? 'Your own domain' : 'Use your own domain'}</span>
+            {/* Each domain's state, while folded: opened, its own row says it. */}
+            {summary && !(foldOpen ?? needsAuthor) && <span className="publish-domains-state">{summary}</span>}
+          </span>
+        }
+      >
+        {!state.domains && !state.problem ? (
+          <p className="publish-env-intro">Checking {host}…</p>
+        ) : (
+          list.length > 0 && (
+            <>
+              <ul className="publish-domain-list">
+                {list.map((d) => (
+                  <DomainRow
+                    key={d.name}
+                    domain={d}
+                    list={list}
+                    provider={binding.provider}
+                    host={host}
+                    kind={binding.kind}
+                    settings={settings}
+                    disabled={off}
+                    writable={writable}
+                    mutating={mutating}
+                    checkingThis={state.checking === d.name}
+                    checkDisabled={checkDisabled}
+                    removingThis={state.removing === d.name}
+                    removeDisabled={off}
+                    checked={state.checks[d.name]}
+                    note={state.notes[d.name]}
+                    removeError={state.removeErrors[d.name]}
+                    onCheck={() => state.check(d.name)}
+                    onRemove={() => void confirmRemove(d)}
+                    onUseWww={useWww}
+                    offer={offerFor(d)}
+                  />
+                ))}
+              </ul>
+              {polling && (
+                <p className="publish-domain-hint" data-testid="publish-domains-auto">
+                  SiteOrigin Builder checks again automatically while setup is in progress.
+                </p>
+              )}
+            </>
+          )
+        )}
+        {writable && list.length > 0 && !fieldShown && (
+          <span>
+            <button type="button" className="link-btn" data-testid="publish-domain-add-another" disabled={disabled} onClick={() => (setAddingAnother(true), requestAnimationFrame(() => document.getElementById(`${ids}-name`)?.focus()))}>
+              Add another domain
+            </button>
+          </span>
+        )}
+        {fieldShown && <p className="publish-env-intro">Use an address you own, such as www.yourbusiness.com. {host} adds it to this site, then SiteOrigin Builder shows what to change at your registrar and checks until the website is live there.</p>}
+        {writable && fieldShown && (
+          <form className="publish-env-form" data-testid="publish-domain-form" noValidate onSubmit={(e) => void submit(e)}>
+            <label className="sr-only" htmlFor={`${ids}-name`}>
+              Your domain
+            </label>
+            <input
+              ref={inputRef}
+              id={`${ids}-name`}
+              className="input"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="yourbusiness.com"
+              value={typed}
+              readOnly={mutating}
+              aria-invalid={!!problem || undefined}
+              aria-describedby={problem ? `${ids}-problem` : undefined}
+              onChange={(e) => (setTyped(e.target.value), setProblem(''))}
+            />
+            <button type="submit" className="btn btn-sm" aria-disabled={off || !typed.trim() || undefined}>
+              {state.adding ? 'Adding…' : 'Add domain'}
+            </button>
+            {addingAnother && !state.adding && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setAddingAnother(false);
+                  setTyped('');
+                  setProblem('');
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="publish-domain-add-another"]')?.focus());
+                }}
+              >
+                Cancel
+              </button>
             )}
+          </form>
+        )}
+        {problem && (
+          <p className="publish-env-failure" id={`${ids}-problem`} role="alert">
+            <CircleAlert size={13} aria-hidden /> {problem}
+          </p>
+        )}
+        {refusal && !managedRefusal && (
+          <p className="publish-env-failure" role="alert" data-testid="publish-domain-failure" data-code={refusal.code}>
+            <CircleAlert size={13} aria-hidden /> {refusal.message}
+          </p>
+        )}
+        {managedRefusal && (
+          <>
+            <p className="publish-env-failure" role="alert" data-testid="publish-domain-failure" data-code={managedRefusal.code}>
+              <Info size={13} aria-hidden /> {managedRefusal.message}
+            </p>
+            <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} attached={false} settings={settings} disabled={off} onUseWww={useWww} />
           </>
-        )
-      )}
+        )}
+        {state.problem && (
+          <p className="publish-env-problem" role="alert" data-testid="publish-domains-problem">
+            <CircleAlert size={13} aria-hidden /> <span>{state.problem}</span>{' '}
+            <button type="button" className="link-btn" aria-disabled={checkDisabled || undefined} onClick={() => !checkDisabled && state.check()}>
+              Try again
+            </button>
+          </p>
+        )}
+        {state.missingCheck && (
+          <p className="publish-domain-checked" data-testid="publish-domains-missing-check" data-check={state.missingCheck.seq}>
+            Checked at <time dateTime={state.missingCheck.at}>{clock(state.missingCheck.at)}</time>: {state.missingCheck.text}
+          </p>
+        )}
+        {Object.entries(state.notes)
+          .filter(([name]) => !list.some((d) => d.name === name))
+          .map(([name, note]) => (
+            <p key={name} className="publish-env-failure" role="alert" data-testid="publish-domain-note" data-domain={name}>
+              <CircleAlert size={13} aria-hidden /> {note}
+            </p>
+          ))}
+      </Disclosure>
     </section>
   );
 }
