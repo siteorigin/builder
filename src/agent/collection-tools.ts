@@ -13,7 +13,7 @@ import { COLLECTION_FIELD_TYPES, LINK_RELS, MAX_GALLERY_PHOTOS, type LinkValue }
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
-import { COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
+import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
@@ -931,6 +931,7 @@ export const DEFINE_COLLECTION_ARGS = z
       .describe('Category archive search descriptions ("" removes one); others keep theirs.'),
     structuredData: COLLECTION_STRUCTURED_DATA,
     cardFields: COLLECTION_CARD_FIELDS,
+    archivePreset: COLLECTION_ARCHIVE_PRESET.describe(`${ARCHIVE_PRESET_TEXT} An index with a design of its own (read_project indexLayout "custom") refuses it: only the author can give that up, with Layout in the index settings in Pages.`),
     language: z.string().max(20).optional().describe('The language code its pages are in ("ar", "fr"). "" (the default) follows the translated Home its address is under (/ar/news/ under an Arabic Home at /ar/), else the site language.'),
     translationOf: z
       .string()
@@ -946,7 +947,7 @@ export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 export const DEFINE_COLLECTION_DESCRIPTION =
   'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. Then its entries with upsert_collection_entry. Never a readOnly one.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. Never a readOnly one.';
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
@@ -995,7 +996,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const issues: FieldIssue[] = [];
   const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
   if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives, language: args.language?.trim(), linkTranslationTo: args.translationOf });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, archivePreset: args.archivePreset, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives, language: args.language?.trim(), linkTranslationTo: args.translationOf });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -1085,6 +1086,8 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     }
     settings.taxonomies = taxonomies;
   }
+  if (args.archivePreset && collection?.settings.archiveTemplate)
+    issues.push({ field: 'archivePreset', message: `the ${collection.settings.name} index has a design of its own, which a ready-made layout would replace. Only the author can do that, with Layout in the index settings in Pages: tell them so, or change the design with edit_collection_layout` });
   if (collection && !Object.keys(settings).length) issues.push({ field: 'arguments', message: 'send at least one setting, field or grouping to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
@@ -1115,6 +1118,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),
             ...(now.browse ? { browse: now.browse } : {}),
             ...(now.cardFields ? { cardFields: now.cardFields } : {}),
+            ...(now.archivePreset ? { archivePreset: now.archivePreset } : {}),
             entryType: collectionEntryType(now),
             ...(now.structuredData ? { structuredData: now.structuredData } : {})
           }

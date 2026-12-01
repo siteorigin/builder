@@ -29,7 +29,7 @@ import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
-import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
+import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { isFileAddress } from '@shared/routes';
@@ -37,7 +37,7 @@ import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
-import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -1672,6 +1672,33 @@ export async function leaveOutDrafts(dir: string, state: ProjectState, live: Pro
 }
 
 /**
+ * In Coming soon or Maintenance (#2616) the website answers only with its holding page, so the project's own pages are
+ * left out of the staged copy too: the route files of the author's under src/routes (a `+page`, `+server` or `+layout`
+ * file the generator never writes; a helper module beside them stays, as code that survives may import it), and the
+ * HTML and Markdown pages of the author's in static/ (the library's own files in static/assets/ are pruned with the
+ * rest of the library). No address but the holding page's may answer. `website` is the holding website
+ * (generator/holding.ts holdingState) the copy's generated files were made from. The paths left out, project-relative.
+ */
+export async function leaveOutOwnPages(dir: string, website: ProjectState): Promise<string[]> {
+  const generated = generateProject(website, { instrument: false });
+  const removed: string[] = [];
+  const leaveOut = async (folder: string, own: (path: string) => boolean) => {
+    const root = join(dir, folder);
+    for (const rel of await listFiles(root)) {
+      const path = `${folder}/${rel.split(sep).join('/')}`;
+      if (generated.has(path) || !own(path)) continue;
+      const abs = join(root, rel);
+      await fs.rm(abs, { force: true });
+      await removeEmptyDirs(dirname(abs), root);
+      removed.push(path);
+    }
+  };
+  await leaveOut('src/routes', (path) => basename(path).startsWith('+'));
+  await leaveOut('static', (path) => !path.startsWith('static/assets/') && /\.(html?|md)$/i.test(path));
+  return removed.sort();
+}
+
+/**
  * Take the editor's markers (see shared/code-markers.ts), and the text hook they were written through (see
  * withoutCodeMarkers), out of a staged copy's code components, for both exports:
  * the preview finds what it edits in a code component by its markers, and the published site carries none, whoever
@@ -1972,8 +1999,19 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
  * project, not the website). A file of the author's own already in the website (from static/) is never replaced:
  * the reason the export stops is returned.
  */
-export async function deliverVercelConfig(project: string, out: string, live: ProjectState): Promise<string | null> {
+export async function deliverVercelConfig(project: string, out: string, live: ProjectState, publishing = false): Promise<string | null> {
   if (redirectHost(live.site) !== 'vercel') return null;
+  // A publish straight to Vercel (#2642) uploads only the built website: its rules go there as the site makes them,
+  // whatever lies beside package.json (an author's own vercel.json configures their project, and is never uploaded).
+  if (publishing) {
+    const made = generateVercelConfig(live);
+    if (made === null) return null;
+    const there = join(out, VERCEL_CONFIG_FILE);
+    if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, made)) return null;
+    if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
+    await fs.writeFile(there, made);
+    return null;
+  }
   // leaveOutDrafts lists in the manifest exactly the generated files the staged copy has.
   let manifest: { files?: Record<string, string> } = {};
   try {
@@ -1989,6 +2027,28 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
   await fs.writeFile(there, config);
   return null;
+}
+
+/**
+ * Why the `_redirects` a publish straight to Cloudflare Pages or Netlify needs (#2642) is not in the staged project at
+ * `project`, or null when it is: `live` is the site with that host's rules (onHost). A file of the author's own there
+ * is never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or
+ * not at all: the publish stops instead of going out without them. Vercel's go with the website (deliverVercelConfig).
+ */
+export async function hostRulesStop(project: string, live: ProjectState): Promise<string | null> {
+  const host = redirectHost(live.site);
+  if (host === 'vercel' || generateHostRedirects(live) === null) return null;
+  let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
+  try {
+    manifest = JSON.parse((await readExportText(join(project, MANIFEST_PATH))) ?? '{}');
+  } catch {
+    // Read as listing nothing: the rules are then the author's.
+  }
+  const staged = isPlainFile(join(project, HOST_REDIRECTS_FILE)) ? await readExportText(join(project, HOST_REDIRECTS_FILE)) : null;
+  // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
+  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, HOST_REDIRECTS_FILE) || (Object.hasOwn(manifest.pending ?? {}, HOST_REDIRECTS_FILE) && manifest.pending![HOST_REDIRECTS_FILE] === sha(staged)));
+  if (ours) return null;
+  return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'}, so nothing was published. Delete or rename it, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */
@@ -2075,14 +2135,17 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
   return false;
 }
 
-/** Make an exported source project ready to hand over: the current README and notices, and the sync script its sources need. */
-export async function finishExportedSource(dest: string, state: ProjectState, noticePath: string, syncCli: string | null = null) {
+/**
+ * Make an exported source project ready to hand over: the current README and notices, and the sync script its sources
+ * need. `bound` is the host the project publishes to, which the README's handover section names (#2642).
+ */
+export async function finishExportedSource(dest: string, state: ProjectState, noticePath: string, syncCli: string | null = null, bound: HandoverHost | null = null) {
   const syncs = await writeSyncScript(dest, state, syncCli);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))])));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound)));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -2136,9 +2199,21 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
+/** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
+const hostedBuilds = (node: boolean) => `### When a host builds from the repository
+
+Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the endpoints read (declared in \`src/env.js\`) in the host’s settings.' : ''}
+
+- **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
+- **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
+- **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Enter the build command \`npm run build\` (Cloudflare calls it optional, but this website needs it). ${node ? 'Change the deploy command to `npx wrangler deploy --keep-vars`, which keeps the variables set in Cloudflare’s dashboard.' : 'Keep the deploy command, `npx wrangler deploy`.'} There is no output folder to set.
+${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command \`npm run build\`, build output directory \`.svelte-kit/cloudflare\`.'}
+${node ? '' : '\nRules for old addresses are written for one host (see Redirects below): choose the host you import into before publishing.\n'}`;
+
 /** How a README says the static website is published. */
 const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. On GitHub Pages, keep the hidden \`.nojekyll\` file (\`static/.nojekyll\`, \`build/.nojekyll\` after a build) at the top of the folder it publishes (the branch's root or its \`docs/\` folder), above any sub-folder the site lives in: without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.
 
+${hostedBuilds(false)}
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
@@ -2152,7 +2227,7 @@ It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the add
 
 ### Building for Vercel, Netlify or Cloudflare
 
-The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build without the variable is the Node.js server again.
+The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build on your own computer without the variable is the Node.js server again.
 
 \`\`\`sh
 SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/, for Vercel
@@ -2160,8 +2235,9 @@ SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/, for Netlify
 SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudflare Worker with static assets
 \`\`\`
 
-In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). When the host builds the site from its Git repository, set \`SITEORIGIN_ADAPTER\` in its build environment instead, with \`npm run build\` as the build command. A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
+In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
 
+${hostedBuilds(true)}
 `;
 
 /** A README without its handover section (#2134), which is written from the project and so is never the same twice. */
@@ -2276,7 +2352,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
   vercel: {
     notFound: 'Vercel uses it automatically',
     redirects:
-      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there; set the Vercel project’s Output Directory to `build`. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
+      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there: leave the Vercel project’s Output Directory unset. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
     caching: 'For Vercel, the same rule is in the `headers` of `vercel.json`, beside `package.json`, whether or not the site keeps old addresses. Vercel reads that file from the root of what you deploy: when Vercel builds this project, it is already there; when you deploy `build/` by itself, copy `vercel.json` into `build/` after each build (`npm run build` does not); if the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its paths already include the sub-folder).'
   }
 };
@@ -2553,7 +2629,7 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
   const shown = routes.slice(0, 5);
   const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
-  const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Full site under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
+  const message = `The website is set to Static site, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Full site under Deployment in Site settings (with Developer mode on) to publish ${routes.length === 1 ? 'it' : 'them'} to a host or export ${routes.length === 1 ? 'it' : 'them'} as a Node.js server, then publish or export again.`;
   const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
   // Deployment first: choosing a full site exports every endpoint as it is; API endpoints is where one is made to prerender.
   const fixes: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];

@@ -630,6 +630,80 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
 });
 
 describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git repository sends (#2289)', { timeout: 60_000 }, () => {
+  it('says whether what was last pushed is still the site, and lists a version only for a push the host took (#2649)', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const status = () => c.snapshot()!.publishStatus;
+    const rows = () => (c.snapshot()!.versions?.list ?? []).map((v) => v.name).filter((n) => n.startsWith('Published to '));
+    expect(status()).toBeUndefined();
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const { bindingId } = connected.remote;
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    expect(status()).toMatchObject({ state: 'never', by: 'git', host: 'Git', address: h.url, branch: 'main' });
+
+    const first = await publish();
+    expect(first).toMatchObject({ ok: true, uploaded: true });
+    expect(first).not.toHaveProperty('warnings');
+    const live = status()!;
+    expect(live).toMatchObject({ state: 'live', by: 'git', publishedAt: expect.any(String) });
+    expect(rows()).toEqual([`Published to Git, ${live.site}`]);
+
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: live.publishedAt });
+    expect(await publish()).toMatchObject({ ok: true, uploaded: true });
+    expect(status()).toMatchObject({ state: 'live' });
+    expect(rows()).toHaveLength(2);
+
+    // Nothing to send: the host already holds it, so it is no new delivery.
+    const pushedAt = status()!.publishedAt;
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(status()).toMatchObject({ state: 'live', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+
+    // A push the host refuses records nothing.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop' }] })).ok).toBe(true);
+    c.remoteTransport = { ...c.remoteTransport, push: async () => Promise.reject(new GitError('auth-rejected', 'Refused.')) };
+    expect(await publish()).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+    // Refused, with the edit undone: the host is known to hold what it held.
+    expect(await c.undo()).toMatchObject({ ok: true });
+    expect(await publish()).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(status()).toMatchObject({ state: 'live' });
+    // A push whose outcome is unknown leaves it unsaid, until a push settles it.
+    const transport = c.remoteTransport;
+    c.remoteTransport = {
+      ...transport,
+      push: async () => {
+        // Said before anything is sent.
+        expect(JSON.parse(readFileSync(join(dir, '.siteorigin/publish-history.json'), 'utf8')).git.unconfirmed).toBe(true);
+        throw new GitError('outcome-unknown', 'Lost.');
+      }
+    };
+    expect(await publish()).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(status()).toMatchObject({ state: 'changes', publishedAt: pushedAt });
+    expect(rows()).toHaveLength(2);
+    c.remoteTransport = httpsGitTransport(inProcessGit(h.ca));
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(status()).toMatchObject({ state: 'live', publishedAt: pushedAt });
+
+    // A version that could not be listed is listed by sending the same publication again, and only once.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Corner Bookshop' }] })).ok).toBe(true);
+    const listing = vi.spyOn(ProjectSession.prototype, 'listPublished').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect(await publish()).toMatchObject({ ok: true, uploaded: true, warnings: [expect.stringContaining('The disk is full.')] });
+    expect(rows()).toHaveLength(2);
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(rows()).toHaveLength(3);
+    expect(await publish()).toMatchObject({ ok: true, uploaded: false });
+    expect(rows()).toHaveLength(3);
+    listing.mockRestore();
+
+    expect(await c.gitRemoteDisconnect()).toMatchObject({ ok: true });
+    expect(status()).toBeUndefined();
+  });
+
   it('never sends a publication prepared here that the host never took, with whatever it held', async () => {
     const h = await host();
     const dir = await project();

@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -32,25 +33,107 @@ function buildDay(now = new Date()) {
 // The hosts a server can be built for, named by SITEORIGIN_ADAPTER for one build (`node` when it is not set).
 const SERVER_ADAPTERS = ['node', 'vercel', 'netlify', 'cloudflare'];
 
-// The host a build of a server is for: a site built as a server is built for any of them without changing its settings.
-function serverAdapter() {
-	const name = process.env.SITEORIGIN_ADAPTER;
-	if (name === undefined) return 'node';
-	if (SERVER_ADAPTERS.includes(name)) return name;
-	throw new Error(`SITEORIGIN_ADAPTER is "${name}": set it to one of ${SERVER_ADAPTERS.join(', ')}, or leave it unset to build a Node.js server.`);
+// Set by a host while it builds the website from its Git repository. SiteOrigin Builder's own builds never carry them.
+const HOST_VARIABLES = [
+	['WORKERS_CI', 'workers'],
+	['CF_PAGES', 'pages'],
+	['NETLIFY', 'netlify'],
+	['VERCEL', 'vercel']
+];
+
+// The host building the website, or null for any other build.
+function buildingHost() {
+	return HOST_VARIABLES.find(([name]) => process.env[name])?.[1] ?? null;
 }
 
-// A static website: every page is prerendered into plain HTML in the build/ folder, whatever SITEORIGIN_ADAPTER says.
+// The adapter a build of a server is for: what SITEORIGIN_ADAPTER names, else the host that is building it, else Node.js.
+function serverAdapter(host) {
+	const name = process.env.SITEORIGIN_ADAPTER;
+	if (name !== undefined) {
+		if (SERVER_ADAPTERS.includes(name)) return name;
+		throw new Error(`SITEORIGIN_ADAPTER is "${name}": set it to one of ${SERVER_ADAPTERS.join(', ')}, or leave it unset to build a Node.js server.`);
+	}
+	if (host === 'pages') throw new Error('Cloudflare Pages cannot run this website’s server code: import the repository into Cloudflare Workers instead (Workers & Pages > Create > Workers).');
+	if (host === 'workers') return 'cloudflare';
+	return host ?? 'node';
+}
+
+// A host serves the folder it publishes at the root of its address. A website under a sub-path has its files at that
+// sub-path inside the folder, as each host's server adapter lays them out. The host's rule files stay at the top, and so
+// does a copy of the not-found page.
+function mount(folder, base) {
+	if (!base) return;
+	const held = `${folder}.mounted`;
+	renameSync(folder, held);
+	mkdirSync(dirname(folder + base), { recursive: true });
+	renameSync(held, folder + base);
+	for (const file of ['_headers', '_redirects']) if (existsSync(`${folder + base}/${file}`)) renameSync(`${folder + base}/${file}`, `${folder}/${file}`);
+	if (existsSync(`${folder + base}/404.html`)) cpSync(`${folder + base}/404.html`, `${folder}/404.html`);
+}
+
+// Vercel's Build Output API (.vercel/output/), written by adapter-static with no options, with two things it leaves out:
+// the files of a website under a sub-path go there, and a missing address shows the not-found page.
+function vercelStatic(base) {
+	const zeroConfig = staticAdapter();
+	return {
+		name: zeroConfig.name,
+		async adapt(builder) {
+			await zeroConfig.adapt(builder);
+			const file = '.vercel/output/config.json';
+			const config = JSON.parse(readFileSync(file, 'utf8'));
+			mount('.vercel/output/static', base);
+			if (base) config.overrides = Object.fromEntries(Object.entries(config.overrides ?? {}).map(([page, to]) => [`${base.slice(1)}/${page}`, to]));
+			if (existsSync(`.vercel/output/static${base}/404.html`)) config.routes.push({ src: '/.*', status: 404, dest: '/404.html' });
+			writeFileSync(file, JSON.stringify(config, null, '  '));
+		}
+	};
+}
+
+// A static website in the folder `folder`.
+function staticFiles(folder, base = '', after = () => {}) {
+	const files = staticAdapter({ pages: folder, assets: folder, fallback: undefined, strict: true });
+	return {
+		name: files.name,
+		async adapt(builder) {
+			await files.adapt(builder);
+			mount(folder, base);
+			after();
+		}
+	};
+}
+
+// Cloudflare Workers Builds deploys with `npx wrangler deploy`, which reads .wrangler/deploy/config.json to find the
+// configuration a build wrote: here, a Worker of static files alone, serving build/.
+// Workers Builds gives the name of the Worker the repository was imported as.
+function workerOfFiles() {
+	const given = process.env.WRANGLER_CI_OVERRIDE_NAME || String(JSON.parse(readFileSync('package.json', 'utf8')).name ?? '');
+	const name = given.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 63).replace(/^-+|-+$/g, '') || 'website';
+	mkdirSync('.wrangler/deploy', { recursive: true });
+	writeFileSync('.wrangler/deploy/wrangler.json', JSON.stringify({ name, compatibility_date: '2026-08-04', previews: {}, assets: { directory: '../../build', not_found_handling: '404-page' } }, null, 2));
+	writeFileSync('.wrangler/deploy/config.json', JSON.stringify({ configPath: 'wrangler.json' }));
+}
+
+// A static website: every page is prerendered into plain HTML, whatever SITEORIGIN_ADAPTER says, in the build/ folder,
+// or where the host building it looks: .vercel/output/ on Vercel, .svelte-kit/cloudflare/ on Cloudflare Pages (its
+// SvelteKit preset), and build/ served by a Worker on Cloudflare Workers Builds.
 // A server: pages are still prerendered, and it also answers the site's own API endpoints (src/routes/**/+server.js),
 // hooks (src/hooks.server.js) and old addresses that redirect. Built for Node.js (node build/index.js) by default, or
 // for a host with its own adapter: Vercel (.vercel/output/), Netlify (build/ and .netlify/), or Cloudflare Workers with
 // static assets (.svelte-kit/cloudflare/, deployed with wrangler deploy). A host's adapter is loaded only for its build.
 async function adapter(settings, build) {
-	if (!build || settings.deployTarget !== 'node') return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
-	const host = serverAdapter();
-	if (host === 'vercel') return (await import('@sveltejs/adapter-vercel')).default();
-	if (host === 'netlify') return (await import('@sveltejs/adapter-netlify')).default();
-	if (host === 'cloudflare') return (await import('@sveltejs/adapter-cloudflare')).default();
+	const host = build ? buildingHost() : null;
+	if (!build || settings.deployTarget !== 'node') {
+		const base = publishedBase(settings);
+		if (host === 'vercel') return vercelStatic(base);
+		if (host === 'netlify') return staticFiles('build', base);
+		if (host === 'pages') return staticFiles('.svelte-kit/cloudflare', base);
+		if (host === 'workers') return staticFiles('build', base, workerOfFiles);
+		return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
+	}
+	const target = serverAdapter(host);
+	if (target === 'vercel') return (await import('@sveltejs/adapter-vercel')).default();
+	if (target === 'netlify') return (await import('@sveltejs/adapter-netlify')).default();
+	if (target === 'cloudflare') return (await import('@sveltejs/adapter-cloudflare')).default();
 	return nodeAdapter({ out: 'build' });
 }
 

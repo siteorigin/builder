@@ -149,5 +149,6 @@ export interface GitRemotePublishRequest {
 /**
  * What publishing did: the publication prepared from the website as it is and pushed to the branch. `uploaded` is false
  * when the host already held it; `reconciled` when the reply was lost and the host's branch showed it had landed.
+ * `warnings`: what the project could not keep of it, such as its version in Saved versions (#2649).
  */
-export type GitRemotePublishResult = { ok: true; commit: string; uploaded: boolean; reconciled: boolean } | GitRemoteFailure;
+export type GitRemotePublishResult = { ok: true; commit: string; uploaded: boolean; reconciled: boolean; warnings?: string[] } | GitRemoteFailure;

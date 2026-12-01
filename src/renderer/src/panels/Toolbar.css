@@ -212,6 +212,16 @@
   /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
   .toolbar .export-btn { position: relative; }
   .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent); }
+  /* Whether the live site is up to date (#2649): two quiet lines on the 28px rail, or the state's icon alone. */
+  .toolbar .publish-state { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-2); text-align: left; cursor: pointer; }
+  .toolbar .publish-state:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+  .toolbar .publish-state[data-compact] { width: 28px; padding: 0; justify-content: center; }
+  .toolbar .publish-state svg { flex: none; width: 14px; height: 14px; }
+  .toolbar .publish-state[data-state='live'] svg { color: var(--green); }
+  .publish-state-words { display: grid; max-width: 140px; line-height: 13px; white-space: nowrap; }
+  .publish-state-words > * { overflow: hidden; text-overflow: ellipsis; }
+  .publish-state-words strong { font-size: 11px; font-weight: 600; color: var(--text); }
+  .publish-state-words small { font-size: 11px; color: var(--text-3); }
   /* On the bar's centre line wherever a row is taller than the tray (a wrapped row of the overflow toolbar). */
   .toolbar .segmented { align-self: center; }
 

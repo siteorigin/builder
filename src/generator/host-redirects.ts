@@ -5,7 +5,8 @@
  * page (see generateRedirect), which sends visitors on from any host, but with HTTP 200, as a page that is there.
  *
  * `_redirects` (in static/, so a build puts it at the root of the website) is read by Cloudflare Pages and Netlify,
- * one rule per line. The two read it differently, so it is written for the host the site names (SiteDoc.redirectHost):
+ * one rule per line. The two read it differently, so it is written for the host the site names (SiteDoc.redirectHost),
+ * or for the host a publish goes straight to, whatever the site names (onHost, #2642):
  *
  * - Cloudflare Pages always follows a rule, ahead of any page at the address, but matches the address exactly, so each
  *   old address gets a rule with its trailing slash and one without. It refuses Netlify's forced status (`301!`).
@@ -73,6 +74,18 @@ function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [s
 /** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
 export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
   return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' ? site.redirectHost : 'cloudflare';
+}
+
+/**
+ * `state` with its rules written for `host` (#2642): a site published straight to a host gets that host's own rules,
+ * whatever the Redirects setting names, which decides only for a website or project exported as files. The same state
+ * when no host is given or it already names that one.
+ */
+export function onHost(state: ProjectState, host: RedirectHost | null | undefined): ProjectState {
+  if (!host || redirectHost(state.site) === host) return state;
+  const { redirectHost: _setting, ...site } = state.site;
+  void _setting;
+  return { ...state, site: host === 'cloudflare' ? site : { ...site, redirectHost: host } };
 }
 
 /** An old address the website keeps, where it sends visitors in the end, and the status that sends them. */

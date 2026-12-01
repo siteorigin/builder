@@ -10,6 +10,8 @@ import type { EndpointFile } from '@shared/endpoints';
 import { receiptOk } from '../../src/main/hosting/binding';
 import { smokeCheck, smokeMessage } from '../../src/main/hosting/smoke';
 import { fakeLiveSite } from './fixtures/fake-hosting';
+import { publishedState } from '@generator/index';
+import { holdingState } from '@generator/holding';
 
 /** A business site under /venue that keeps /old/ working as a permanent move to /contact/. */
 function live() {
@@ -54,6 +56,30 @@ describe('checking a full site at the host', () => {
     expect(at.requests).toHaveLength(4);
     // Asked at the deployment's own origin, never following a redirect for the site.
     expect(at.calls.every((call) => call.url.startsWith('https://harbour.vercel.app/venue/') && call.init?.redirect === 'manual')).toBe(true);
+  });
+
+  it('passes a held site that answers only with its holding page, asking for no old address or endpoint it left out (#2616)', async () => {
+    // The holding page at Home, 404 everywhere else: the old address and the endpoint the whole site has answer 404 too.
+    const holdingPage = () => new Response('<!doctype html><section class="so-holding svelte-1x2y3z">', { status: 200, headers: { 'content-type': 'text/html' } });
+    const at = site((path) => (path === '/venue/' ? holdingPage() : new Response('', { status: 404 })));
+    const held = holdingState(publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'coming-soon' }]).state));
+    const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: held, endpoints: [], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(smoke).toEqual({
+      status: 'passed',
+      checks: [
+        { kind: 'page', result: 'passed', path: '/venue/' },
+        { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+        { kind: 'redirect', result: 'skipped' },
+        { kind: 'endpoint', result: 'skipped' }
+      ]
+    });
+    expect(at.requests).toHaveLength(2);
+    // The whole site's Home still answering there (the deployment didn't take) is not the holding page.
+    const stale = site((path) => (path === '/venue/' ? undefined : new Response('', { status: 404 })));
+    const failed = await smokeCheck({ url: 'https://harbour.vercel.app/', live: held, endpoints: [], signal: new AbortController().signal, fetch: stale.fetch, budgetMs: 0, backoffMs: [0] });
+    expect(failed.status).toBe('failed');
+    expect(failed.checks[0]).toEqual({ kind: 'page', result: 'failed', path: '/venue/', answer: 'another page' });
+    expect(smokeMessage(failed)).toContain('/venue/ answered with another page instead of the holding page');
   });
 
   it('asks again while a fresh deployment is not reachable yet, within its budget', async () => {

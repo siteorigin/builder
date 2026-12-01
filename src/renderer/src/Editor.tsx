@@ -30,6 +30,7 @@ import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { ProjectBrief } from './panels/ProjectBrief';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
+import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ExportModal } from './panels/ExportModal';
@@ -472,6 +473,8 @@ export function Editor() {
   useFirstStepsTracking();
   // A note left for whoever the project was handed to (#2406), once on this computer.
   useHandoverWelcome();
+  // Where a project moved, renamed or copied outside the app published to, for its author to keep or replace (#2654).
+  usePublishingRecovery();
   const leftTab = useStore((s) => s.leftTab);
   const rightTab = useStore((s) => s.rightTab);
   const leftWidth = useStore((s) => s.leftWidth);

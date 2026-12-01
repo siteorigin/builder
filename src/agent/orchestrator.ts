@@ -160,7 +160,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
-  const deploy = node ? 'The site is built as a full site (a server), which runs them for visitors.' : 'The site is built as a static site: an endpoint that answers each request differently needs the Full site deployment (deployTarget "node"), or the export stops.';
+  const deploy = node ? 'The site is set to Full site (a server), which runs them for visitors once published or exported as a Node.js server.' : 'The site is set to Static site: an endpoint that answers each request differently needs Full site (deployTarget "node"), which can be published to a host or exported as a Node.js server, or the publish or export stops.';
   if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
 }
@@ -906,7 +906,9 @@ function postsGuidance(state: ProjectState, run: RunTools): string {
  */
 function collectionLayoutGuidance(run: RunTools): string {
   if (!run.tools.some((t) => t.name === 'edit_collection_layout')) return '';
-  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.`;
+  return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.${
+    run.tools.some((t) => t.name === 'define_collection') ? " How a ready-made index lays out its entries (a grid, picture left, text only, which details show) is define_collection's archivePreset, not a layout of its own: start one only for a design no archivePreset gives." : ''
+  }`;
 }
 
 /**
