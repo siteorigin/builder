@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://redirect-form.test';
@@ -151,13 +152,13 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   });
 
   it('says an old address to a term archive only a draft is filed under waits for a published post there (#2784)', async () => {
-    const ops = [
+    const ops: EditOperation[] = [
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
       { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
       { type: 'redirect.add', from: '/category/gone/', to: '/blog/category/gone/' }
-    ] as const;
+    ];
     const show = async (state: unknown) => {
       await page.evaluate((s) => {
         const w = globalThis as unknown as { after: unknown; take: () => void };

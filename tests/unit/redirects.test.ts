@@ -210,7 +210,7 @@ describe('following redirects', () => {
     expect(awaits(s, 'pages', '/blog/category/internal/')).toBeUndefined();
     expect(awaits(run(s, { type: 'collection.update', collectionId: 'posts', termArchives: false }), 'posts', '/blog/category/internal/')).toBeUndefined();
     const unarchived = structuredClone(s);
-    unarchived.collections.posts.settings.pages = { archive: false };
+    unarchived.collections.posts.settings.pages = { detail: true, archive: false };
     expect(awaits(unarchived, 'posts', '/blog/category/internal/')).toBeUndefined();
     // A published post filed there: its archive is due now, so whatever keeps it away is a fault, not a wait.
     expect(awaits(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', terms: { categories: ['internal'] } }), 'posts', '/blog/category/internal/')).toBeUndefined();
