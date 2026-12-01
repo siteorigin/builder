@@ -738,10 +738,10 @@ describe('the site’s own header and footer on a page in another language, as t
     const page = await prerender(files);
     const arabic = page(ar);
     expect(wrappers(arabic)).toEqual([english, english]);
-    // The header sits inside its wrapper and the footer inside its own; the page between them keeps the page's language.
-    expect(arabic.indexOf(english)).toBeLessThan(arabic.indexOf('<header'));
-    expect(arabic.lastIndexOf(english)).toBeGreaterThan(arabic.indexOf('<main id="main">'));
-    expect(arabic).toContain('<main id="main">');
+    // The header opens its wrapper and the footer its own, after the page, which keeps the page's language.
+    expect(arabic).toMatch(/<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">\s*<header\b/);
+    expect(arabic).toMatch(/<main id="main">[\s\S]*<\/main>\s*<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">\s*<footer\b/);
+    expect(arabic.slice(arabic.indexOf('<main id="main">'), arabic.indexOf('</main>'))).not.toContain('so-shell-language');
     // The menu button's name is the Arabic wording: it says so inside the English header.
     expect(menuMark(arabic)).toBe(' lang="ar"');
     const home = page('/');
@@ -751,11 +751,26 @@ describe('the site’s own header and footer on a page in another language, as t
 
   it('adds nothing to a part with a version in the page’s language, nor on a site in one language', async () => {
     const { s, ar } = arabicAbout();
-    const localized = apply(s, { type: 'shell.localize', part: 'header', language: 'ar' });
+    const res = applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'ar' }]);
+    const [copy] = (res.results[0] as { nodeIds: string[] }).nodeIds;
+    const localized = apply(res.state, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: copy, prop: 'ctaLabel', value: 'احجز الآن' });
     const files = generateProject(localized);
     // The Arabic header is the page's own; the footer is still the English one.
-    expect(wrappers((await prerender(files))(ar))).toEqual([english]);
+    const arabic = (await prerender(files))(ar);
+    expect(arabic).toContain('احجز الآن');
+    expect(wrappers(arabic)).toEqual([english]);
+    expect(arabic).toMatch(/<\/main>\s*<div class="so-shell-language"[^>]*>\s*<footer\b/);
     expect(files.get('src/routes/+layout.svelte')).not.toContain('shellHeaderLang ');
+    // An alias of the site's language is its language; a page in it running the other way still gets the site's.
+    const hebrew = (direction?: 'ltr') => {
+      const base = apply(fresh(), { type: 'site.update', language: 'he', ...(direction ? { direction } : {}) });
+      return generateProject(apply(base, { type: 'page.update', pageId: byTitle(base, 'About').id, language: 'iw' })).get('src/routes/+layout.svelte')!;
+    };
+    expect(hebrew()).not.toContain('SoShellLanguage');
+    const forced = hebrew('ltr');
+    expect(forced).toContain('const shellHeaderLangForeign = new Set(["iw"]);');
+    expect(forced).toContain('<SoShellLanguage lang={shellHeaderLang} dir={shellHeaderLang ? "ltr" : undefined}>');
+    expect(forced).toContain('shellHeaderLangForeign.has(language.toLowerCase()) ? "he" : undefined');
     const one = generateProject(fresh());
     expect(one.get('src/routes/+layout.svelte')).not.toContain('SoShellLanguage');
     expect(one.has(`${RUNTIME_DIR}/ShellLanguage.svelte`)).toBe(false);
