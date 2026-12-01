@@ -36,6 +36,11 @@ const ENTRY = [
   '  window.setSilent = (on) => flushSync(() => setSilent(on));',
   '  return h(Tooltip, { label: "Flip", silent }, button("flip", "Flip"));',
   '}',
+  // A seam that can be hidden under the keyboard's focus: its words go with it.
+  'function Seam() {',
+  '  const [shown, setShown] = useState(true);',
+  '  return h(Tooltip, { state: shown ? "Drag to resize." : undefined }, h("div", { id: "seam", role: "separator", tabIndex: 0, style: { width: "6px", height: "30px", background: "gray" }, onKeyDown: (e) => { if (e.key === "Enter") setShown(false); } }));',
+  '}',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
@@ -51,6 +56,7 @@ const ENTRY = [
   '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
   '      h(Tooltip, { label: "Silent", silent: true }, button("silent", "Silent")),',
   '      h(Flip),',
+  '      h(Seam),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
@@ -363,6 +369,24 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await tip().count()).toBe(0);
     await page.keyboard.press('Escape');
     await wait(50);
+  });
+
+  it('closes a tooltip whose last words go while it is open, and shows none for a control with nothing to say', async () => {
+    await page.keyboard.press('Tab');
+    await page.locator('#seam').focus();
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Drag to resize.');
+    await page.keyboard.press('Enter');
+    await wait(50);
+    expect(await tip().count()).toBe(0);
+    expect(await activeId()).toBe('seam');
+    // Nothing to say: neither the pointer nor the keyboard opens an empty bubble.
+    await rest();
+    await hover('seam');
+    await wait(times.delay + 50);
+    expect(await tip().count()).toBe(0);
+    await page.keyboard.press('Escape');
+    expect(await win('escapes')).toBe(2);
   });
 
   it('keeps a disabled control reachable, its reason shown and described, and pressing it does nothing', async () => {

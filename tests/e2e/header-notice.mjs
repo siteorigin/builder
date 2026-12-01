@@ -117,7 +117,7 @@ await eventually(async () => assert.match(await bar.innerText(), /Back on Saturd
 
 step('at phone width the notice wraps above the menu button, and the open menu sits below both');
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 const phone = async () =>
   frame.locator('html').evaluate(() => {
     const box = (sel) => {
@@ -200,7 +200,7 @@ await frame.locator('.so-header__toggle').click();
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 assert.ok((await setNotice(REWORDED)).ok);
 await eventually(async () => assert.match(await bar.innerText(), /Back on Saturday\./, 'the notice is back to its wording'), 30000);
-await win.locator('button[title^="Edit:"]').click();
+await win.locator('button[role="radio"][aria-label="Edit"]').click();
 await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
 
 const exportStatic = async (name) => {

@@ -163,8 +163,8 @@ const formName = async () => {
 };
 
 step('a visitor’s typing in Preview keeps its own history');
-await win.locator('button[title^="Preview:"]').click();
-await eventually(async () => assert.equal(await win.locator('button[title^="Preview:"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
+await eventually(async () => assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
 // The preview is scaled to fit, so focus the field directly rather than aiming a click at it.
 await nameField.focus();
 await eventually(async () => assert.equal(await focusedTag(), 'IFRAME', 'the preview frame has focus'));
@@ -188,7 +188,7 @@ for (const [how, act] of [
   assert.equal(await form.count(), 1, `${how} in Preview leaves the Contact form on the page`);
 }
 await nameField.fill('');
-await win.locator('button[title^="Edit:"]').click();
+await win.locator('button[role="radio"][aria-label="Edit"]').click();
 
 step('a form field reached in Edit mode keeps its own history');
 await nameField.focus();

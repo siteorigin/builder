@@ -62,7 +62,7 @@ await emptyCard.waitFor({ timeout: 20000 });
 await win.screenshot({ path: join(SHOTS, 'view-index-edit.png') });
 
 step('Preview after it starts on Home');
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await pill.waitFor();
 await eventually(async () => assert.equal(await pill.locator('output').innerText(), home.route, 'the pill shows Home\'s address'), 15000);
 assert.equal(await framePath(), home.route, 'the frame stays on Home');

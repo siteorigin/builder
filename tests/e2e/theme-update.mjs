@@ -42,7 +42,7 @@ await win.waitForSelector('.editor');
 await eventually(async () => assert.deepEqual((await snapshot()).themeUpdates?.available.map((u) => u.id), [HERO], 'the older hero is offered an update'));
 const pageFile = await homeFile();
 const page = readFileSync(pageFile, 'utf8');
-await win.getByTitle('Project health: check this project for problems').click();
+await win.locator('.status-bar button.problems').click();
 const health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 await eventually(async () => assert.ok(await health.getByText('1 theme component has an update.').isVisible(), 'the update is listed'));

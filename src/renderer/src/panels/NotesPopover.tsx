@@ -5,6 +5,7 @@ import { StickyNote, Trash2, X } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
 import { projectTasks } from '@shared/tasks';
 import { getState, projectHistory, setState, useStore } from '../store';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { openDialogs, openMenus, TOOLBAR_MOVED, useDialogOpen } from '../components/ui';
 import { focusedSurface } from '../lib/history';
 import { isRemoteShell } from '../lib/remote-session';
@@ -71,7 +72,7 @@ export function NotesControl() {
       const s = getState();
       if (s.notesOpen || openDialogs.length || (s.snapshot?.workspaceKey ?? null) !== fromOpening) return;
       if (mode === 'trigger') {
-        trigger.current?.focus();
+        if (trigger.current) quietFocus(trigger.current);
       } else if (!document.activeElement || document.activeElement === document.body) {
         for (const q of ['.post-writer :is(input, textarea, [contenteditable="true"]):not(:disabled)', '.canvas[tabindex], .canvas [tabindex]', '.toolbar button.toolbar-page', '.toolbar button.toolbar-project', '.toolbar .toolbar-mark']) {
           const el = [...document.querySelectorAll<HTMLElement>(q)].find((n) => !n.closest('[inert]'));
@@ -93,24 +94,25 @@ export function NotesControl() {
   const label = count === 0 ? `${heading}: none open` : `${heading}: ${counts} open`;
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className="btn btn-sm notes-btn"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={label}
-        title={`${heading}, ${count === 0 ? 'none open' : `${counts} open`}`}
-        onClick={() => {
-          if (open) return dismiss('none');
-          refreshNotes();
-          setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: 'notes' } : null });
-        }}
-      >
-        <StickyNote aria-hidden="true" />
-        <span className="notes-text">{count === 0 ? heading : counts}</span>
-      </button>
+      <Tooltip side="top" label={`${heading}, ${count === 0 ? 'none open' : `${counts} open`}`}>
+        <button
+          ref={trigger}
+          type="button"
+          className="btn btn-sm notes-btn"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={label}
+          onClick={() => {
+            if (open) return dismiss('none');
+            refreshNotes();
+            setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: 'notes' } : null });
+          }}
+        >
+          <StickyNote aria-hidden="true" />
+          <span className="notes-text">{count === 0 ? heading : counts}</span>
+        </button>
+      </Tooltip>
       {open && (
         <NotesPopover
           id={id}

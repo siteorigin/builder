@@ -10,6 +10,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Info, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
 import { getState, setState, useStore, type State } from '../store';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
@@ -67,14 +68,17 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
   useEffect(() => () => void (getState().publishOpen === 'inspect' && setState({ publishOpen: false })), []);
   const label = publishButtonLabel(status, running);
   const changes = oneClick || running;
+  // What the button does, in words; its shortcut is the tooltip's keycaps (Publish changes has a key of its own).
   const what =
     label === 'Publishing…'
       ? 'Show the publish under way'
       : label === 'Published'
         ? `Your website on ${site} is up to date. Show where it is published (${keys('⌘E')} opens the Publish dialog)`
         : changes
-          ? `Publish your changes to ${site} (${keys('⇧⌘E')}). Open the Publish dialog with ${keys('⌘E')}`
-          : `Publish your website (${keys('⌘E')})`;
+          ? `Publish your changes to ${site}. ${keys('⌘E')} opens the Publish dialog`
+          : 'Publish your website';
+  // The key of what the button does: Published only shows the site's state, and ⌘E (named in its words) opens another dialog.
+  const shortcut = label === 'Publishing…' || label === 'Published' ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
     setState({ publishOpen: false });
@@ -98,45 +102,47 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
     <>
       {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
       {status && (
-        <button
-          ref={stateButton}
-          className="publish-state"
-          data-testid="publish-state"
-          data-state={status.state}
-          data-compact={compact || undefined}
-          title={publishStateDetail(status)}
-          aria-label={publishStateDetail(status)}
-          aria-haspopup={oneClick ? 'dialog' : undefined}
-          aria-expanded={oneClick ? open : undefined}
-          aria-controls={open ? id : undefined}
-          // A Git repository is published from the dialog.
-          onClick={() => (oneClick ? toggle(stateButton.current) : setState({ modal: { kind: 'export' } }))}
-        >
-          {status.state === 'live' ? <CircleCheck aria-hidden /> : status.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-          {!compact && (
-            <span className="publish-state-words">
-              <strong>{PUBLISH_STATE_LABELS[status.state]}</strong>
-              <small>{status.publishedAt ? `${publishedWhen(status.publishedAt)} · ${status.host}` : status.host}</small>
-            </span>
-          )}
-        </button>
+        // Named by its full words (the aria-label), so the bubble repeats them for the eye alone.
+        <Tooltip label={publishStateDetail(status)}>
+          <button
+            ref={stateButton}
+            className="publish-state"
+            data-testid="publish-state"
+            data-state={status.state}
+            data-compact={compact || undefined}
+            aria-label={publishStateDetail(status)}
+            aria-haspopup={oneClick ? 'dialog' : undefined}
+            aria-expanded={oneClick ? open : undefined}
+            aria-controls={open ? id : undefined}
+            // A Git repository is published from the dialog.
+            onClick={() => (oneClick ? toggle(stateButton.current) : setState({ modal: { kind: 'export' } }))}
+          >
+            {status.state === 'live' ? <CircleCheck aria-hidden /> : status.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
+            {!compact && (
+              <span className="publish-state-words">
+                <strong>{PUBLISH_STATE_LABELS[status.state]}</strong>
+                <small>{status.publishedAt ? `${publishedWhen(status.publishedAt)} · ${status.host}` : status.host}</small>
+              </span>
+            )}
+          </button>
+        </Tooltip>
       )}
-      <button
-        ref={trigger}
-        className={`btn btn-sm export-btn ${label === 'Published' ? 'is-published' : 'btn-primary'}`}
-        data-testid="publish-button"
-        data-one-click={changes || undefined}
-        title={unpublished ? `${unpublishedNote}. ${what}` : what}
-        aria-description={unpublished ? unpublishedNote : undefined}
-        aria-haspopup={changes ? 'dialog' : undefined}
-        aria-expanded={changes ? open : undefined}
-        aria-controls={open ? id : undefined}
-        data-unexported={unpublished || undefined}
-        onClick={press}
-      >
-        {running ? <LoaderCircle className="spin" /> : label === 'Published' ? <CircleCheck /> : <Upload />} {label}
-        {unpublished && !running && label !== 'Published' && <span className="export-unexported-dot" aria-hidden />}
-      </button>
+      <Tooltip shortcut={shortcut} state={unpublished ? `${unpublishedNote}. ${what}` : what}>
+        <button
+          ref={trigger}
+          className={`btn btn-sm export-btn ${label === 'Published' ? 'is-published' : 'btn-primary'}`}
+          data-testid="publish-button"
+          data-one-click={changes || undefined}
+          aria-haspopup={changes ? 'dialog' : undefined}
+          aria-expanded={changes ? open : undefined}
+          aria-controls={open ? id : undefined}
+          data-unexported={unpublished || undefined}
+          onClick={press}
+        >
+          {running ? <LoaderCircle className="spin" /> : label === 'Published' ? <CircleCheck /> : <Upload />} {label}
+          {unpublished && !running && label !== 'Published' && <span className="export-unexported-dot" aria-hidden />}
+        </button>
+      </Tooltip>
       {view && <PublishPopover id={id} trigger={trigger} triggers={[trigger, stateButton]} opener={opener} />}
     </>
   );
@@ -153,7 +159,12 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
     setState({ publishOpen: false });
     // What it came to is seen: the next click publishes again, from a clean popover.
     forgetHostingOutcome();
-    if (back) requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : trigger.current)?.focus());
+    // Back where the person was: their button's tooltip has nothing new to say.
+    if (back)
+      requestAnimationFrame(() => {
+        const to = opener.current?.isConnected ? opener.current : trigger.current;
+        if (to) quietFocus(to);
+      });
   };
   // Opened, focus goes into it so Escape and Cancel publish are a key away, unless it came back on its own with a
   // result. A press anywhere else puts it away.
@@ -266,9 +277,11 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>{title}</h2>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
-          <X />
-        </button>
+        <Tooltip label="Close">
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => close(true)}>
+            <X />
+          </button>
+        </Tooltip>
       </div>
       <div className="share-body publish-popover-body">
         {said && run && (

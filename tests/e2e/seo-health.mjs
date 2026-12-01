@@ -21,7 +21,7 @@ const apply = async (operations, label) => {
 const modal = win.locator('.modal');
 const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
 const openHealth = async () => {
-  await win.getByTitle('Project health: check this project for problems').click();
+  await win.locator('.status-bar button.problems').click();
   const health = win.getByRole('dialog', { name: 'Project health' });
   await health.waitFor();
   return health;

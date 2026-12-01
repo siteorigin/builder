@@ -117,7 +117,7 @@ await issue.waitFor({ state: 'detached', timeout: 60000 });
 await pause(1500);
 
 // In Preview: the bar sits above the preview pill.
-await win.locator('button[title^="Preview:"]').click();
+await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await win.locator('.preview-pill').waitFor({ timeout: 8000 });
 await pause(1500);
 await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });

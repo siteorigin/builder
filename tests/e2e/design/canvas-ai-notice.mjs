@@ -101,7 +101,7 @@ async function bridge(type, payload) {
   }, [type, payload]);
 }
 const toPreview = async () => {
-  await win.locator('button[title^="Preview:"]').click();
+  await win.locator('button[role="radio"][aria-label="Preview"]').click();
   await win.locator('.preview-pill').waitFor({ timeout: 8000 });
   await pause(1200);
 };
