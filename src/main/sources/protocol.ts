@@ -45,7 +45,7 @@ export interface NormalizedRecord {
   terms?: Record<string, string[]>;
   /** How search engines and link previews show its page. What it leaves out goes back to what the entry's page says. */
   seo?: RecordSeo;
-  /** Custom field values by field name; an image field's is a SourceImageRef. */
+  /** Custom field values by field name; an image field's is a SourceImageRef, and a list field's its rows (ListItem), each picture cell's a SourceImageRef. */
   values?: Record<string, unknown>;
   body?: RichText;
 }
@@ -80,8 +80,21 @@ export const spoolFile = (index: number) => `${index}.picture`;
  */
 export type SyncFailure = 'adapter-unavailable' | 'auth' | 'network' | 'invalid' | 'too-large' | 'image' | 'converter' | 'failed';
 
-/** The kind of value each of a collection's custom fields holds, by field name: what a mapped value is read as. */
-export type FieldKinds = Record<string, string>;
+/** What a list field's rows hold: each cell's kind, by cell name, and the most rows an entry's list takes. */
+export interface ListKind {
+  type: 'list';
+  cells: Record<string, string>;
+  max: number;
+}
+
+/**
+ * The kind of value each of a collection's custom fields holds, by field name: what a mapped value is read as. A list
+ * field's is what its rows hold.
+ */
+export type FieldKinds = Record<string, string | ListKind>;
+
+/** A field's kind by its name alone (`list` for a list's rows). */
+export const kindOf = (k: string | ListKind | undefined): string | undefined => (typeof k === 'string' ? k : k?.type);
 
 /** Each of a collection's groupings' terms, their names by term ID, by grouping ID: what a mapped term is matched to. */
 export type TermNames = Record<string, Record<string, string>>;
@@ -247,13 +260,21 @@ export function textImages(blocks: unknown): SourceImage[] {
   return out;
 }
 
-/** The pictures a record shows: its featured image, its image fields', and those in its text and rich text fields. */
+/** The pictures the picture cells of a list field's rows show: each row's cells that are picture references. */
+export function rowImages(rows: unknown): SourceImage[] {
+  if (!Array.isArray(rows)) return [];
+  const out: SourceImage[] = [];
+  for (const row of rows) if (row && typeof row === 'object' && !Array.isArray(row)) for (const v of Object.values(row)) if (isImageRef(v)) out.push(v.$image);
+  return out;
+}
+
+/** The pictures a record shows: its featured image, its image fields', its list fields' rows', and those in its text and rich text fields. */
 export function recordImages(r: NormalizedRecord): SourceImage[] {
   const out: SourceImage[] = [];
   if (isImageRef(r.featuredImage)) out.push(r.featuredImage.$image);
   for (const v of Object.values(r.values ?? {})) {
     if (isImageRef(v)) out.push(v.$image);
-    else out.push(...textImages(v));
+    else out.push(...textImages(v), ...rowImages(v));
   }
   out.push(...textImages(r.body));
   return out;

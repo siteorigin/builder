@@ -175,16 +175,28 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
           b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
         )
       : blocks;
+  // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.
+  const rows = (v: unknown) =>
+    Array.isArray(v)
+      ? v.map((row) =>
+          row && typeof row === 'object' && !Array.isArray(row)
+            ? Object.fromEntries(Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => [k, isImageRef(cell) ? { assetId: asset(cell.$image), alt: cell.$image.alt ?? '' } : cell]))
+            : row
+        )
+      : v;
   const fields = (r: NormalizedRecord) => {
     // Own keys whatever they are named, so a record's "__proto__" reaches the engine, which refuses it, rather than nothing.
     const terms = Object.fromEntries([...Object.keys(c.settings.taxonomies ?? {}).map((tax): [string, string[]] => [tax, []]), ...Object.entries(r.terms ?? {}).map(([tax, ids]): [string, string[]] => [tax, [...ids]])]);
     const values = Object.fromEntries([
-      // A list's rows are kept unless the record names them: a mapping cannot read them yet (#2942), so a record
-      // leaving them out says nothing about them.
+      // A list's rows are kept unless the record names them: a mapping that reads no rows into a list (one written
+      // before it was mapped, or by hand) says nothing about them. A mapped list is the source's, rows and all.
       ...Object.entries(c.settings.fields ?? {})
         .filter(([, f]) => f?.type !== 'list')
         .map(([name]): [string, unknown] => [name, null]),
-      ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => [name, isImageRef(v) ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' } : text(v)])
+      ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => [
+        name,
+        isImageRef(v) ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' } : c.settings.fields?.[name]?.type === 'list' ? rows(v) : text(v)
+      ])
     ]);
     return {
       title: r.title,

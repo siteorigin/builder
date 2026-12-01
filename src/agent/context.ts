@@ -587,8 +587,9 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
     ...(f.required ? { required: true } : {}),
     ...(f.type === 'enum' ? { options: (Array.isArray(f.options) ? f.options : []).flatMap((o) => (o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : [])) } : {}),
     ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
-    // Its rows are the author's to edit in Content until the assistant can write them (#2941).
-    ...(f.type === 'list' ? { editorOnly: true } : {})
+    // Its rows are the author's to edit in Content until the assistant can write them (#2941); a source's mapping can
+    // read them, cell by cell (#2942).
+    ...(f.type === 'list' ? { editorOnly: true, cells: Object.fromEntries(Object.entries(f.fields && typeof f.fields === 'object' ? f.fields : {}).flatMap(([k, c]) => (c && typeof c === 'object' ? [[k, c.type]] : []))) } : {})
   };
 }
 

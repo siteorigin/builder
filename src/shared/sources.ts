@@ -4,7 +4,7 @@
  * never hold a credential: a credential is named (`{ "$secret": "team-read" }`) and its value is kept in the user's
  * own `source-secrets.json`, outside the project (see main/sources/secrets.ts).
  */
-import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourcePagination, SourceRemoval } from './types';
+import { MAX_LIST_FIELD_CELLS, type ProjectState, type SourceConfig, type SourceDoc, type SourceListMapping, type SourceMapping, type SourcePagination, type SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
@@ -372,7 +372,10 @@ export function mappingProblem(m: unknown): string | null {
       if (!isPlain(v) || Object.keys(v).length > 100) return 'where its fields are read from is damaged.';
       for (const [f, path] of Object.entries(v)) {
         if (!FIELD_NAME.test(f) || f in Object.prototype) return 'one of its fields has a name no field can have.';
-        if (!isPath(path)) return `where its ${f} field is read from is not a path ("fields.role").`;
+        if (isPlain(path)) {
+          const rows = listMappingProblem(f, path);
+          if (rows) return rows;
+        } else if (!isPath(path)) return `where its ${f} field is read from is not a path ("fields.role").`;
       }
     } else if (k === 'terms') {
       if (!isPlain(v) || Object.keys(v).length > 100) return 'where its groupings are read from is damaged.';
@@ -385,12 +388,45 @@ export function mappingProblem(m: unknown): string | null {
   return null;
 }
 
-/** A mapping as a source keeps it: only the details it reads, each path trimmed. */
+const LIST_MAPPING_KEYS = new Set(['path', 'rowId', 'fields']);
+
+/** What is wrong with where list field `f`'s rows are read from (SourceListMapping), or null. */
+function listMappingProblem(f: string, m: Record<string, unknown>): string | null {
+  for (const k of Object.keys(m)) if (!LIST_MAPPING_KEYS.has(k)) return `where its ${f} field’s rows are read from names one no list has (${k.slice(0, 40)}).`;
+  if (!isPath(m.path)) return `where its ${f} field’s rows are read from is not a path ("acf.team_members").`;
+  if (m.rowId !== undefined && !isPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id").`;
+  if (!isPlain(m.fields) || !Object.keys(m.fields).length || Object.keys(m.fields).length > MAX_LIST_FIELD_CELLS) return `where its ${f} field’s cells are read from is damaged: name one to ${MAX_LIST_FIELD_CELLS} cells.`;
+  for (const [cell, path] of Object.entries(m.fields)) {
+    if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id') return `one of its ${f} field’s cells has a name no cell can have.`;
+    if (!isPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name").`;
+  }
+  return null;
+}
+
+/** Whether a mapping's reading of a field is a list's rows rather than one path. */
+export const isListMapping = (v: unknown): v is SourceListMapping => isPlain(v);
+
+/** A mapping as a source keeps it: only the details it reads, each path trimmed. A list's rows read from nowhere, or with no cell read, are not read. */
 export function cleanMapping(m: SourceMapping): SourceMapping {
   const out: Record<string, unknown> = {};
+  const trimmed = (paths: Record<string, unknown>) => Object.fromEntries(Object.entries(paths ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
   for (const [k, v] of Object.entries(m)) {
-    if (k === 'values' || k === 'terms') {
-      const paths = Object.fromEntries(Object.entries((v as Record<string, string>) ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
+    if (k === 'values') {
+      const paths: Record<string, unknown> = {};
+      for (const [f, p] of Object.entries((v as Record<string, unknown>) ?? {})) {
+        if (typeof p === 'string') {
+          if (p.trim()) paths[f] = p.trim();
+        } else if (isListMapping(p)) {
+          const path = typeof p.path === 'string' ? p.path.trim() : '';
+          const fields = trimmed(isPlain(p.fields) ? p.fields : {});
+          if (!path || !Object.keys(fields).length) continue;
+          const rowId = typeof p.rowId === 'string' ? p.rowId.trim() : '';
+          paths[f] = { path, ...(rowId ? { rowId } : {}), fields } satisfies SourceListMapping;
+        }
+      }
+      if (Object.keys(paths).length) out[k] = paths;
+    } else if (k === 'terms') {
+      const paths = trimmed(v as Record<string, unknown>);
       if (Object.keys(paths).length) out[k] = paths;
     } else if (typeof v === 'string' && v.trim()) out[k] = v.trim();
   }

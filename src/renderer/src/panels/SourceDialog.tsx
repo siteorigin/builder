@@ -20,7 +20,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
-import type { SourceDoc } from '@shared/types';
+import type { ListFieldSchema, SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
@@ -314,6 +314,9 @@ function shown(v: unknown): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
+  // A list's rows (each with its ID and no block type): each by its cells' words and pictures.
+  if (Array.isArray(v) && v.length && v.every((r) => !!r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' && !('type' in r)))
+    return `${v.map((r) => Object.entries(r as Record<string, unknown>).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ')).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
@@ -432,6 +435,31 @@ function EntryTable({ entry, paths, given, named, fields, groupings, caption }: 
         })}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * Where a list field's rows are read (#2942): the list in each record its rows are made from, the key each item is
+ * known by, and where each cell is read within an item. Typed by key into the form's flat paths (SourceForm.mapping).
+ */
+function ListMapping({ uid, name, field, mapping, onChange }: { uid: string; name: string; field: ListFieldSchema; mapping: Record<string, string>; onChange: (m: Record<string, string>) => void }) {
+  const path = mapping[`values.${name}`] ?? '';
+  const cells = Object.entries(field.fields && typeof field.fields === 'object' ? field.fields : {});
+  const read = cells.some(([cell]) => mapping[`cells.${name}.${cell}`]?.trim());
+  const error = path.trim() && !read ? 'Say where at least one cell is read in a row.' : !path.trim() && read ? 'Say where the list of rows is.' : undefined;
+  const input = (key: string, label: string, placeholder: string, hint?: string) => (
+    <Field key={key} label={label} controlId={`${uid}-map-${key}`} {...(hint ? { hint } : {})}>
+      <input id={`${uid}-map-${key}`} className="input" placeholder={placeholder} value={mapping[key] ?? ''} onChange={(e) => onChange({ ...mapping, [key]: e.target.value })} />
+    </Field>
+  );
+  return (
+    <div className="sd-map-list" role="group" aria-label={`Where ${field.label}’s rows are read from`}>
+      <Field label={field.label} controlId={`${uid}-map-values-${name}`} {...(error ? { error } : { hint: 'The list in each record its rows are made from, such as acf.team_members. The source writes every row.' })}>
+        <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={path} onChange={(e) => onChange({ ...mapping, [`values.${name}`]: e.target.value })} />
+      </Field>
+      {input(`rowId.${name}`, `Each ${field.itemLabel || 'row'}’s key`, 'Not read', 'Keeps a row’s ID when the source edits or moves it.')}
+      {cells.map(([cell, c]) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read'))}
+    </div>
   );
 }
 
@@ -984,6 +1012,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                     {fields.map(([name, f]) => {
                       const path = form.mapping[`values.${name}`] ?? '';
                       const why = Object.hasOwn(UNSYNCED_FIELDS, f.type) ? UNSYNCED_FIELDS[f.type] : undefined;
+                      if (f.type === 'list') return <ListMapping key={name} uid={uid} name={name} field={f} mapping={form.mapping} onChange={(mapping) => set({ mapping })} />;
                       // A kind a sync never fills is said before anything is typed; a path saved for it (the field's kind
                       // changed since) stays editable, so it can be cleared.
                       return (

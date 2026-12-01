@@ -3,10 +3,10 @@
  * `source.upsert` as the main process tests and saves it; what a sync changed, in words; and detaching a collection
  * from its source, which turns its entries into local ones.
  */
-import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
+import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceListMapping, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
-import { droppedLinksText, freeSourceId, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
+import { droppedLinksText, freeSourceId, isListMapping, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
 
@@ -41,8 +41,7 @@ export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, '
 /** The kinds of custom field a sync never fills in, and why, as the dialog says it beside their boxes. */
 export const UNSYNCED_FIELDS: Readonly<Record<string, string>> = {
   reference: 'A sync doesn’t fill in links to other entries.',
-  gallery: 'A sync doesn’t bring a gallery’s photos in.',
-  list: 'A sync doesn’t bring a list’s rows in.'
+  gallery: 'A sync doesn’t bring a gallery’s photos in.'
 };
 
 /** Everything the Connect dialog edits, as text the author types. */
@@ -76,7 +75,10 @@ export interface SourceForm {
   /** The secret a CMS's own token is, by name. */
   token: string;
   shape: 'mapping' | 'converter';
-  /** Paths by detail, by `values.<field>` for a custom field, and by `terms.<grouping>` for a grouping. */
+  /**
+   * Paths by detail, by `values.<field>` for a custom field, and by `terms.<grouping>` for a grouping. A list field's
+   * rows are read from the list at `values.<field>`: each one's key at `rowId.<field>`, each cell at `cells.<field>.<cell>`.
+   */
   mapping: Record<string, string>;
   bodyFormat: '' | NonNullable<SourceMapping['bodyFormat']>;
   converter: string;
@@ -112,7 +114,15 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
   const p = c.pagination;
   const mapping: Record<string, string> = {};
   for (const [k, v] of Object.entries(source?.mapping ?? {})) {
-    if (k === 'values' || k === 'terms') for (const [f, path] of Object.entries(v as Record<string, string>)) mapping[`${k}.${f}`] = path;
+    if (k === 'values' || k === 'terms')
+      for (const [f, path] of Object.entries(v as Record<string, unknown>)) {
+        if (typeof path === 'string') mapping[`${k}.${f}`] = path;
+        else if (k === 'values' && isListMapping(path)) {
+          mapping[`values.${f}`] = path.path;
+          if (path.rowId) mapping[`rowId.${f}`] = path.rowId;
+          for (const [cell, p] of Object.entries(path.fields ?? {})) mapping[`cells.${f}.${cell}`] = p;
+        }
+      }
     else if (k !== 'bodyFormat' && typeof v === 'string') mapping[k] = v;
   }
   return {
@@ -251,12 +261,22 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
   const draft: SourceSettingsDraft = { sourceId: f.sourceId, name: f.name.trim(), adapter: f.adapter, collectionId, config, ...(f.removal !== 'unpublish' ? { removal: f.removal } : {}) };
   if (f.shape === 'converter') return { ...draft, converter: f.converter };
   const mapping: Record<string, unknown> = {};
-  const values: Record<string, string> = {};
+  const values: Record<string, string | SourceListMapping> = {};
   const terms: Record<string, string> = {};
+  // Each list field's cells, by field: a field read with any is a list's rows.
+  const cells: Record<string, Record<string, string>> = {};
   for (const [k, v] of Object.entries(f.mapping)) {
-    if (!v.trim()) continue;
-    if (k.startsWith('values.')) values[k.slice(7)] = v.trim();
-    else if (k.startsWith('terms.')) terms[k.slice(6)] = v.trim();
+    if (!v.trim() || !k.startsWith('cells.')) continue;
+    const [field, cell] = [k.slice(6, k.indexOf('.', 6)), k.slice(k.indexOf('.', 6) + 1)];
+    if (k.indexOf('.', 6) > 6 && cell) (cells[field] ??= {})[cell] = v.trim();
+  }
+  for (const [k, v] of Object.entries(f.mapping)) {
+    if (!v.trim() || k.startsWith('cells.') || k.startsWith('rowId.')) continue;
+    if (k.startsWith('values.')) {
+      const field = k.slice(7);
+      const rowId = f.mapping[`rowId.${field}`]?.trim();
+      values[field] = Object.hasOwn(cells, field) ? { path: v.trim(), ...(rowId ? { rowId } : {}), fields: cells[field] } : v.trim();
+    } else if (k.startsWith('terms.')) terms[k.slice(6)] = v.trim();
     else mapping[k] = v.trim();
   }
   if (Object.keys(values).length) mapping.values = values;

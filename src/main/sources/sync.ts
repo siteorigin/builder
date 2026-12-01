@@ -5,7 +5,7 @@
  * against the very revision of the project the sync began from, or nothing does. A sync is no step of History: the
  * source is where its entries change, and undoing one would only be put back by the next.
  */
-import type { AssetRecord, ProjectState, SourceDoc } from '@shared/types';
+import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
 import type { SourceDroppedLinks, SourceSampleResult, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import { converterProblems, converterProblemText } from './converter';
 import { applyOperations } from '@engine/apply';
@@ -135,7 +135,12 @@ export function pictureName(given: string | undefined, url: string): string {
 /** The kinds of value the collection's custom fields hold, by name: how a mapping reads a record's values. */
 export function fieldKinds(state: ProjectState, collectionId: string): FieldKinds {
   const c = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
-  return Object.fromEntries(Object.entries(c?.settings.fields ?? {}).map(([k, f]) => [k, f.type]));
+  return Object.fromEntries(
+    Object.entries(c?.settings.fields ?? {}).map(([k, f]): [string, FieldKinds[string]] => [
+      k,
+      f.type === 'list' ? { type: 'list', cells: Object.fromEntries(Object.entries(f.fields ?? {}).map(([cell, cf]) => [cell, cf.type])), max: Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) } : f.type
+    ])
+  );
 }
 
 /** The names of the collection's groupings' terms, by term ID, by grouping ID: what a mapping matches a record's terms to. */
