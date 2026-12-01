@@ -2197,14 +2197,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Put the website at my own domain',
     start: 'Business site, a host that takes domains connected and the site it publishes to chosen',
-    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'dialog:Publish › Your own domain › Use as Public URL and publish'],
-    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as registrars name them (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for DNS, securing HTTPS, live), checked again on its own and on demand; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, and no nameserver is changed; a live domain is offered as the Public URL, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
+    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'dialog:Publish › Your own domain › Remove', 'dialog:Publish › Your own domain › Use as Public URL and publish'],
+    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as registrars name them (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for the host to see the record, securing HTTPS, live), checked again on its own and on demand beside each domain with a timed result; any domain row can be removed at the host after confirmation; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, and no nameserver is changed; a live domain is offered as the Public URL, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
     scenario: 'Business starter · fake Netlify that takes domains (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'www is added at the host, its CNAME record shown to copy' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'waiting, the section checks again on its own, and Check now asks at once' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'live, it is offered as the Public URL, asked first, then the website is published with it' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a domain can be removed from the dialog after confirmation' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ]

@@ -73,6 +73,8 @@ export interface PublicAddress {
   prepare(asked: PublishAsked, stopped: () => boolean): Promise<string | null>;
   /** Set the Public URL, as an edit of the project as it is now. False when it wasn't made (said where edits say it). */
   save(url: string): Promise<boolean>;
+  /** Ask the host for the target's live address again, dropping any earlier read. */
+  refresh(): void;
   /** The question answered without an address. */
   dismiss(): void;
 }
@@ -119,13 +121,17 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     return asked.answer;
   }, []);
 
-  useEffect(() => {
-    // What was read before this publish, or for another target, is no longer acted on: asked again.
+  const refresh = useCallback(() => {
+    // What was read before this change, or for another target, is no longer acted on: asked again.
     going.current = null;
     answered.current = null;
     setRead(null);
     void readNow();
-  }, [key, deployed, readNow]);
+  }, [readNow]);
+
+  useEffect(() => {
+    refresh();
+  }, [key, deployed, refresh]);
 
   // What was asked of one target is not asked again once the dialog has shown another.
   useEffect(() => setAsk(null), [key]);
@@ -187,6 +193,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     asked,
     prepare,
     save,
+    refresh,
     dismiss
   };
 }

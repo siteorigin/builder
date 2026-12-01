@@ -1944,7 +1944,7 @@ export function ExportModal() {
                     hosting={hosting}
                     env={env}
                     envDisabled={readOnly || modeSaving}
-                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh }}
                     choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }}
                     unavailable={websiteUnavailable}
                     describedBy={websiteBlockedBy}

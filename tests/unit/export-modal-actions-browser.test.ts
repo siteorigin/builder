@@ -470,7 +470,12 @@ const HOSTING_BRIDGE = `
       }
     // The author's own domains (#2645): window.__domains as the host has them, each call kept on window.__calls.
     // window.__addAnswer(request) answers an add in the host's place; window.__makeDomain makes the one it adds.
-    : key === 'hostingDomains' ? async (bindingId) => (window.__calls.push(['domains', bindingId]), window.__domainsAnswer ?? { ok: true, domains: structuredClone(window.__domains) })
+    : key === 'hostingDomains' ? async (bindingId) => {
+        window.__calls.push(['domains', bindingId]);
+        if (window.__holdDomains) await new Promise((r) => (window.__domainsHeld ??= []).push(r));
+        if (window.__domainsAnswer) return typeof window.__domainsAnswer === 'function' ? window.__domainsAnswer(bindingId) : window.__domainsAnswer;
+        return { ok: true, domains: structuredClone(window.__domains) };
+      }
     : key === 'hostingAddDomain' ? async (request) => {
         window.__calls.push(['addDomain', { ...request }]);
         if (window.__addAnswer) return window.__addAnswer(request);
@@ -480,9 +485,17 @@ const HOSTING_BRIDGE = `
       }
     : key === 'hostingCheckDomain' ? async (request) => {
         window.__calls.push(['checkDomain', { ...request }]);
+        if (window.__holdCheck) await new Promise((r) => (window.__checksHeld ??= []).push(r));
         if (window.__checkAnswer) return window.__checkAnswer(request);
         const d = window.__domains.find((x) => x.name === request.name);
         return d ? { ok: true, domain: structuredClone(d) } : { ok: false, code: 'not-found', message: 'Not there.' };
+      }
+    : key === 'hostingRemoveDomain' ? async (request) => {
+        window.__calls.push(['removeDomain', { ...request }]);
+        if (window.__holdRemove) await new Promise((r) => (window.__removesHeld ??= []).push(r));
+        if (window.__removeAnswer) return window.__removeAnswer(request);
+        window.__domains = window.__domains.filter((x) => x.name !== request.name);
+        return { ok: true };
       }
     : key === 'reviewEditions' ? async () => []
     ${NO_GIT}
@@ -498,6 +511,9 @@ const HOSTING_BRIDGE = `
   window.__local = [];
   window.__releaseReads = () => ((window.__readHeld = false), (window.__readsHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseScans = () => ((window.__scanHeld = false), (window.__scansHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseDomains = () => ((window.__holdDomains = false), (window.__domainsHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseChecks = () => ((window.__holdCheck = false), (window.__checksHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseRemoves = () => ((window.__holdRemove = false), (window.__removesHeld ?? []).splice(0).forEach((r) => r()));
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
   window.__cf = {
     accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
@@ -2096,9 +2112,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.site.baseUrl = baseUrl;
     return state;
   };
-  const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '', clock = false }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string; /** The page's timers under the test's control. */ clock?: boolean } = {}) => {
-    page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
-    if (clock) await page.clock.install();
+  const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '', clock = false, clockTime, locale, timezoneId }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string; /** The page's timers under the test's control. */ clock?: boolean; clockTime?: string; locale?: string; timezoneId?: string } = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce', ...(locale ? { locale } : {}), ...(timezoneId ? { timezoneId } : {}) })).newPage();
+    if (clock || clockTime) await page.clock.install(clockTime ? { time: new Date(clockTime) } : undefined);
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
@@ -4643,9 +4659,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       await addDomain(' WWW.Test-Studio.org ');
       expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
-      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for Netlify to see the record');
       expect(await section().getByRole('textbox', { name: 'Your domain' }).inputValue()).toBe('');
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('up to 48 hours');
+      expect(await section().getByTestId('publish-domains-auto').innerText()).toBe('SiteOrigin Builder checks again automatically while setup is in progress.');
       const table = domain('www.test-studio.org').getByTestId('publish-domain-records');
       expect(await table.locator('th').allInnerTexts()).toEqual(['Type', 'Name/Host', 'Value/Points to']);
       const record = table.getByTestId('publish-domain-record');
@@ -4668,9 +4685,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-records').count()).toBe(0);
       // Check now asks at once.
       await page.evaluate("window.__domains[0].status = 'live'");
-      await section().getByRole('button', { name: 'Check now' }).click();
+      await domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' }).click();
       await expect.poll(() => status('www.test-studio.org')).toBe('Live');
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toBe('Your website is live at https://www.test-studio.org.');
+      expect(await section().getByTestId('publish-domains-auto').count()).toBe(0);
       // Live: no more checks on their own.
       const settled = (await domainCalls('domains')).length;
       await page.clock.runFor(300_000);
@@ -4700,7 +4718,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }];` });
       const choices = domain('test-studio.org').getByTestId('publish-domain-managed');
       await choices.waitFor();
-      expect(await status('test-studio.org')).toBe('Waiting for DNS');
+      expect(await status('test-studio.org')).toBe('Waiting for Netlify to manage DNS');
       expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding there from test-studio.org to https://www.test-studio.org');
       expect(await choices.getByTestId('publish-domain-email-warning').innerText()).toContain('MX, SPF, DKIM and DMARC');
       expect(await choices.innerText()).toContain('never changes your nameservers');
@@ -4708,7 +4726,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://app.netlify.com/']]);
 
       await choices.getByRole('button', { name: 'Use www.test-studio.org' }).click();
-      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for Netlify to see the record');
       expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-record').getAttribute('data-type')).toBe('CNAME');
       // The bare domain stays at the host, said as forwarded to www rather than offered again.
@@ -4726,7 +4744,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await section().getByTestId('publish-domain-failure').getAttribute('data-code')).toBe('managed-dns-required');
       await page.evaluate('window.__addAnswer = null');
       await choices.getByRole('button', { name: 'Use www.test-studio.org' }).click();
-      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for DNS');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Waiting for Netlify to see the record');
       expect(await section().getByTestId('publish-domain-managed').count()).toBe(0);
     });
 
@@ -4756,12 +4774,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
     it('asks the host nothing while a publish is under way, and reads the domains again once it ends', async () => {
       await open({ setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'verifying', records: [], needsManagedDns: false }];`, clock: true });
-      await expect.poll(() => status('www.test-studio.org')).toBe('Checking DNS');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Confirming HTTPS');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
       await expect.poll(publishes).toBe(1);
       const during = (await domainCalls('domains')).length;
-      expect(await section().getByRole('button', { name: 'Check now' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' }).getAttribute('aria-disabled')).toBe('true');
+      expect(await domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' }).getAttribute('aria-disabled')).toBe('true');
       await page.clock.runFor(120_000);
       expect(await domainCalls('domains')).toHaveLength(during);
       await page.evaluate("window.__domains[0].status = 'live'; window.__settlePublish({ ok: false, code: 'failed', message: 'The host refused it.', warnings: [] })");
@@ -4814,7 +4833,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('keeps the way to move the DNS when the www domain used instead failed', async () => {
       await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }, { name: 'www.test-studio.org', status: 'failed', reason: 'The CNAME points at another host.', records: [], needsManagedDns: false }];` });
       await domain('test-studio.org').getByTestId('publish-domain-managed').waitFor();
-      expect(await status('test-studio.org')).toBe('Waiting for DNS');
+      expect(await status('test-studio.org')).toBe('Waiting for Netlify to manage DNS');
       expect(await status('www.test-studio.org')).toBe('Setup failed');
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('The CNAME points at another host.');
     });
@@ -4840,10 +4859,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await types(domain('shop.test-studio.org').getByTestId('publish-domain-record'))).toEqual(['TXT', 'CNAME']);
       // A check the host refuses is said, and stays said once the host no longer lists the domain.
       await page.evaluate("window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org was added to another Netlify site.' })");
-      await section().getByRole('button', { name: 'Check now' }).click();
+      await domain('shop.test-studio.org').getByRole('button', { name: 'Check now for shop.test-studio.org' }).click();
       await expect.poll(() => section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Couldn’t check shop.test-studio.org.');
       await page.evaluate('window.__domains = []');
-      await section().getByRole('button', { name: 'Check now' }).click({ trial: true }).catch(() => undefined);
       await page.evaluate("window.dispatchEvent(new Event('focus'))");
       await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
       expect(await section().getByTestId('publish-domain-note').innerText()).toContain('added to another Netlify site');
@@ -4859,7 +4878,230 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domainCalls('domains')).toHaveLength(1);
       await domain('shop.test-studio.org').waitFor();
       expect(await section().getByTestId('publish-domain-form').count()).toBe(0);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-remove').count()).toBe(0);
+      // Read-only Check now refreshes the list without calling hostingCheckDomain, and says the host still lists the TXT record.
+      await domain('shop.test-studio.org').getByRole('button', { name: 'Check now for shop.test-studio.org' }).click();
+      await expect.poll(() => domainCalls('domains')).toHaveLength(2);
       expect(await domainCalls('checkDomain')).toEqual([]);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('Netlify still lists the TXT record as needed.');
+    });
+
+    it('reports a timed result next to the record on manual and automatic checks, including unchanged results and failures (#2867)', async () => {
+      await open({
+        setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];`,
+        clockTime: '2026-12-01T15:10:00Z',
+        locale: 'en-US',
+        timezoneId: 'UTC'
+      });
+      await domain('www.test-studio.org').waitFor();
+      const checked = domain('www.test-studio.org').getByTestId('publish-domain-checked');
+      await expect.poll(() => checked.innerText()).toBe('Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
+      expect(await checked.locator('time').getAttribute('datetime')).toMatch(/^2026-12-01T15:10:/);
+      // Check now sits right after the records table inside the domain row.
+      const orderOk = await domain('www.test-studio.org').evaluate((el) => {
+        const table = el.querySelector('[data-testid="publish-domain-records"]');
+        const check = el.querySelector('[data-testid="publish-domain-check-row"]');
+        return !!table && !!check && Boolean(table.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      expect(orderOk).toBe(true);
+      const checkBtn = domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' });
+      const firstSeq = Number(await checked.getAttribute('data-check'));
+      await checkBtn.click();
+      await expect.poll(async () => Number(await checked.getAttribute('data-check'))).toBe(firstSeq + 1);
+      expect(await checked.innerText()).toBe('Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
+      await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
+
+      // A repeat manual check in the same minute still records a new sequence and re-announces on the next frame.
+      await checkBtn.click();
+      await expect.poll(async () => Number(await checked.getAttribute('data-check'))).toBe(firstSeq + 2);
+      await page.clock.runFor(50);
+      await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
+
+      // An automatic check after the backoff crosses the minute boundary updates the displayed clock time even when the record still isn't there.
+      await page.clock.runFor(75_000);
+      await expect.poll(() => checked.innerText()).toBe('Checked at 3:11 PM: Netlify hasn’t seen the record yet.');
+
+      // A host read failure preserves the last known status and shows a timed failure on the checked row.
+      await page.evaluate("window.__domainsAnswer = { ok: false, code: 'failed', message: 'Netlify is unreachable.' }");
+      await checkBtn.click();
+      await expect.poll(() => checked.innerText()).toBe('Checked at 3:11 PM: Couldn’t check www.test-studio.org.');
+      expect(await status('www.test-studio.org')).toBe('Waiting for Netlify to see the record');
+      expect(await section().getByTestId('publish-domains-problem').innerText()).toContain('Netlify is unreachable.');
+
+      // If the host no longer lists the domain being checked, the section reports that with a timestamp.
+      await page.evaluate('window.__domainsAnswer = null; window.__domains = []');
+      await checkBtn.click();
+      await expect.poll(() => section().getByTestId('publish-domains-missing-check').innerText()).toBe('Checked at 3:11 PM: Netlify no longer lists www.test-studio.org on this site.');
+      expect(await domain('www.test-studio.org').count()).toBe(0);
+    });
+
+    it('labels Cloudflare verifying as Checking DNS while Netlify verifying is Confirming HTTPS (#2867)', async () => {
+      await open({
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' }; window.__domains = [{ name: 'www.test-studio.org', status: 'verifying', records: [], needsManagedDns: false }];`,
+        clockTime: '2026-12-01T15:10:00Z',
+        locale: 'en-US',
+        timezoneId: 'UTC'
+      });
+      await expect.poll(() => status('www.test-studio.org')).toBe('Checking DNS');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-checked').innerText()).toBe('Checked at 3:10 PM: Cloudflare is still checking DNS.');
+    });
+
+    it('removes domains in every state after confirmation, handles refusals and races, and refreshes the live address (#2867)', async () => {
+      const state = blank();
+      state.site.baseUrl = 'https://live.test-studio.org/blog';
+      const ALL_STATES = [
+        { name: 'wait.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'wait.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false },
+        { name: 'check.test-studio.org', status: 'verifying', records: [], needsManagedDns: false },
+        { name: 'tls.test-studio.org', status: 'issuing-certificate', records: [], needsManagedDns: false },
+        { name: 'live.test-studio.org', status: 'live', records: [], needsManagedDns: false },
+        { name: 'bad.test-studio.org', status: 'failed', reason: 'CNAME mismatch.', records: [], needsManagedDns: false }
+      ];
+      await open({ state, setup: `${DOMAINS} window.__domains = ${JSON.stringify(ALL_STATES)};` });
+      for (const d of ALL_STATES) {
+        await domain(d.name).waitFor();
+        expect(await domain(d.name).getByRole('button', { name: `Remove ${d.name}` }).count()).toBe(1);
+      }
+
+      // Cancel leaves the domain untouched and sends no IPC.
+      await domain('bad.test-studio.org').getByRole('button', { name: 'Remove bad.test-studio.org' }).click();
+      const cancelDialog = page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' });
+      await cancelDialog.waitFor();
+      expect(await cancelDialog.innerText()).toContain('Netlify makes one of them primary');
+      await cancelDialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => cancelDialog.count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toEqual([]);
+
+      // Netlify refusal during Securing HTTPS keeps the row visible with the error, and retry succeeds.
+      await page.evaluate("window.__removeAnswer = () => ({ ok: false, code: 'failed', message: 'Netlify is setting up the site’s certificate and cannot change its domains until that is done. Try again in a few minutes.' })");
+      await domain('tls.test-studio.org').getByRole('button', { name: 'Remove tls.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove tls.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('tls.test-studio.org').getByTestId('publish-domain-remove-error').innerText()).toContain('setting up the site’s certificate');
+      expect(await domain('tls.test-studio.org').count()).toBe(1);
+      expect(await domain('tls.test-studio.org').getByRole('button', { name: 'Remove tls.test-studio.org' }).getAttribute('aria-disabled')).toBeNull();
+      await page.evaluate('window.__removeAnswer = null');
+      await domain('tls.test-studio.org').getByRole('button', { name: 'Remove tls.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove tls.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('tls.test-studio.org').count()).toBe(0);
+
+      // Removing a live domain matching saved Public URL (even with a path) warns about Public URL, refreshes live address, and makes no project edit.
+      const readsBefore = await page.evaluate<number>('window.__reads');
+      await domain('live.test-studio.org').getByRole('button', { name: 'Remove live.test-studio.org' }).click();
+      const liveDialog = page.getByRole('dialog', { name: 'Remove live.test-studio.org?' });
+      await liveDialog.waitFor();
+      expect(await liveDialog.innerText()).toContain('This address is set as the website’s Public URL');
+      await liveDialog.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('live.test-studio.org').count()).toBe(0);
+      await expect.poll(() => page.evaluate<number>('window.__reads')).toBeGreaterThan(readsBefore);
+      expect(await applied()).toEqual([]);
+
+      // Remove works while a manual check is in flight, and the stale held read cannot bring the removed row back.
+      await page.evaluate('window.__holdDomains = true');
+      await domain('wait.test-studio.org').getByRole('button', { name: 'Check now for wait.test-studio.org' }).click();
+      await expect.poll(() => domain('wait.test-studio.org').getByTestId('publish-domain-check').innerText()).toBe('Checking…');
+      expect(await domain('wait.test-studio.org').getByRole('button', { name: 'Remove wait.test-studio.org' }).getAttribute('aria-disabled')).toBeNull();
+      await domain('wait.test-studio.org').getByRole('button', { name: 'Remove wait.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove wait.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('wait.test-studio.org').count()).toBe(0);
+      // Release the stale check (which still had wait.test-studio.org) and confirm wait.test-studio.org never returns.
+      await page.evaluate('window.__releaseDomains()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await domain('wait.test-studio.org').count()).toBe(0);
+
+      // Switching project while the Remove confirmation is open withdraws the confirmation and sends no remove IPC.
+      const removesBefore = (await domainCalls('removeDomain')).length;
+      await domain('bad.test-studio.org').getByRole('button', { name: 'Remove bad.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' }).waitFor();
+      await page.evaluate("window.__setOpening('w2')");
+      await expect.poll(() => page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' }).count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toHaveLength(removesBefore);
+    });
+
+    it('clears a TXT refusal note on remove, restores managed DNS choices when www is removed, and uses host-specific Cloudflare copy (#2867)', async () => {
+      const TXT_AND_APEX = [
+        { name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true },
+        { name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false },
+        { name: 'shop.test-studio.org', status: 'waiting-dns', records: [{ type: 'TXT', name: '_netlify-challenge.shop.test-studio.org', value: 'abc123' }], needsManagedDns: false }
+      ];
+      await open({
+        setup: `${DOMAINS} window.__domains = ${JSON.stringify(TXT_AND_APEX)}; window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is on another site.' });`
+      });
+      await expect.poll(() => domain('shop.test-studio.org').getByTestId('publish-domain-note').innerText()).toContain('on another site');
+      // Removing the TXT row clears its refusal note too (no orphan note left behind).
+      await domain('shop.test-studio.org').getByRole('button', { name: 'Remove shop.test-studio.org' }).click();
+      const txtConfirm = page.getByRole('dialog', { name: 'Remove shop.test-studio.org?' });
+      await txtConfirm.waitFor();
+      expect(await txtConfirm.innerText()).toContain('stops setup for shop.test-studio.org');
+      await txtConfirm.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
+      expect(await section().getByTestId('publish-domain-note').count()).toBe(0);
+
+      // Removing www restores the managed DNS choices on the bare domain.
+      expect(await status('test-studio.org')).toBe('Not used');
+      await domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove www.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('www.test-studio.org').count()).toBe(0);
+      await expect.poll(() => status('test-studio.org')).toBe('Waiting for Netlify to manage DNS');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-managed').count()).toBe(1);
+
+      // Cloudflare Pages confirmation names the Pages project and DNS records.
+      await page.context().close();
+      await open({
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' }; window.__domains = [{ name: 'www.test-studio.org', status: 'live', records: [], needsManagedDns: false }];`
+      });
+      await domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' }).click();
+      const cfConfirm = page.getByRole('dialog', { name: 'Remove www.test-studio.org?' });
+      await cfConfirm.waitFor();
+      expect(await cfConfirm.innerText()).toContain('studio-pages Pages project');
+      expect(await cfConfirm.innerText()).toContain('Manage its DNS records separately');
+      await cfConfirm.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('www.test-studio.org').count()).toBe(0);
+      // After removing the only row, focus recovers to the domain input instead of falling to document.body.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('yourbusiness.com');
+
+      // Cloudflare Worker confirmation names the Worker.
+      await page.context().close();
+      const workerState = blank();
+      workerState.site.deployTarget = 'node';
+      await open({
+        state: workerState,
+        setup: `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__domains = [{ name: 'api.test-studio.org', status: 'live', records: [], needsManagedDns: false }];`
+      });
+      await domain('api.test-studio.org').getByRole('button', { name: 'Remove api.test-studio.org' }).click();
+      const workerConfirm = page.getByRole('dialog', { name: 'Remove api.test-studio.org?' });
+      await workerConfirm.waitFor();
+      expect(await workerConfirm.innerText()).toContain('studio-api Worker');
+    });
+
+    it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {
+      const state = blank();
+      state.site.deployTarget = 'node';
+      await open({
+        state,
+        setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: false }];`
+      });
+      // Add domain matches its input height.
+      const domainInputH = await section().getByRole('textbox', { name: 'Your domain' }).evaluate((el) => el.getBoundingClientRect().height);
+      const addDomainH = await section().getByRole('button', { name: 'Add domain' }).evaluate((el) => el.getBoundingClientRect().height);
+      expect(addDomainH).toBe(domainInputH);
+
+      // PublishEnv secret value Save and Cancel buttons match their password input height.
+      await page.getByTestId('publish-env').getByRole('button', { name: 'Set the value of API_SECRET' }).click();
+      const envInputH = await page.getByTestId('publish-env').locator('input[type="password"]').evaluate((el) => el.getBoundingClientRect().height);
+      const envSaveH = await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).evaluate((el) => el.getBoundingClientRect().height);
+      const envCancelH = await page.getByTestId('publish-env').getByRole('button', { name: 'Cancel' }).evaluate((el) => el.getBoundingClientRect().height);
+      expect(envSaveH).toBe(envInputH);
+      expect(envCancelH).toBe(envInputH);
+
+      // Host card Create and use and Test and connect already match their adjacent input heights.
+      await page.getByTestId('publish-target').getByRole('button', { name: 'Change' }).click();
+      const createInputH = await page.getByRole('textbox', { name: 'New site' }).evaluate((el) => el.getBoundingClientRect().height);
+      const createBtnH = await page.getByRole('button', { name: 'Create and use' }).evaluate((el) => el.getBoundingClientRect().height);
+      expect(createBtnH).toBe(createInputH);
+      await page.getByRole('radio', { name: /Vercel/ }).click();
+      const vercelPanel = page.locator('.publish-host:not([hidden])');
+      const tokenInputH = await vercelPanel.getByLabel('Access token').evaluate((el) => el.getBoundingClientRect().height);
+      const testBtnH = await vercelPanel.getByRole('button', { name: 'Test and connect' }).evaluate((el) => el.getBoundingClientRect().height);
+      expect(testBtnH).toBe(tokenInputH);
     });
   });
 });
