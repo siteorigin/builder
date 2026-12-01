@@ -337,6 +337,46 @@
   .publish-env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .publish-env-form { display: flex; flex-wrap: wrap; gap: 6px; }
   .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
+  /* The author's own domain on the target (#2645): each with where it is on its way, and the records to add. */
+  .publish-domains { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-domains h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .publish-domains-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .publish-domain-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .publish-domain { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
+  .publish-domain:first-child { border-top: 0; padding-top: 0; }
+  .publish-domain-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .publish-domain-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-domain-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .publish-domain-status.is-live { color: var(--green); }
+  .publish-domain-status.is-failed { color: var(--red); }
+  .publish-domain-text, .publish-domain-hint { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
+  .publish-domain-hint { color: var(--text-3); }
+  .publish-domain-records { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+  .publish-domain-records th { padding: 4px 6px; font-weight: 600; text-align: left; color: var(--text-2); border-bottom: 1px solid var(--border); }
+  .publish-domain-records th:first-child { width: 72px; }
+  .publish-domain-records td { padding: 4px 6px; vertical-align: top; color: var(--text); border-bottom: 1px solid var(--border); }
+  .publish-domain-records code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .publish-domain-records tr.is-alternative td { color: var(--text-2); }
+  .publish-domain-or td { color: var(--text-2); font-style: italic; }
+  .publish-domain-cell { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; min-width: 0; }
+  .publish-domain-cell > code { min-width: 0; padding-top: 3px; }
+  .publish-domain-cell .copy-text { flex: none; gap: 4px; min-height: 22px; padding: 0 6px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+  .publish-domain-cell .copy-text svg { width: 12px; height: 12px; }
+  .publish-domain-managed { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
+  .publish-domain-managed-title { margin: 0; font-size: 12px; font-weight: 500; color: var(--text); text-wrap: pretty; }
+  .publish-domain-choices { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
+  .publish-domain-choices > li { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; overflow-wrap: anywhere; }
+  .publish-domain-choices strong { color: var(--text); font-weight: 600; }
+  .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
+  .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
+  .publish-domain-choice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-domain-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--text-2); }
+  .publish-domain-offer > span { flex: 1 1 200px; min-width: 0; text-wrap: pretty; }
+  @media (max-width: 560px) {
+    .publish-domain-records thead { display: none; }
+    .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }
+    .publish-domain-records td::before { content: attr(data-label); display: block; font-weight: 600; color: var(--text-2); }
+  }
   .publish-hosts { display: flex; flex-direction: column; gap: 8px; }
   .publish-hosts-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .publish-hosts-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
