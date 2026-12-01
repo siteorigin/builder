@@ -265,7 +265,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     })()`);
     await inspectItem().click();
     await page.waitForTimeout(100);
-    expect(await storeRead('[s.rightTab, s.selection]')).toEqual(['project', null]);
+    expect(await storeRead('[s.rightTab, s.selection]')).toEqual(['styles', null]);
     expect(await focusedLabel()).not.toBe('First field');
   });
 
