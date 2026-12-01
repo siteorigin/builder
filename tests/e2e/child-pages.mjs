@@ -1,8 +1,8 @@
 // Child pages (#169): Lookbook is added from the Pages panel and Kitchens is added inside it from Lookbook's
 // options, previewed at /lookbook/kitchens/. Pages lists Kitchens under Lookbook, and its header link lands under
 // Lookbook's, which Edit menu shows and can undo and redo without touching the page. Kitchens then moves into Work
-// from its page settings: Pages lists it in Work straight away (#2294), and the menu stays as it was. Listed apart
-// from Work, as a project saved that way has it, Move under puts it there. The static export, served under /studio/, loads the nested address directly, sends the old address on to the
+// from its page settings: Pages lists it in Work straight away (#2294), and the menu stays as it was. Saved apart
+// from Work in the order, as a project saved that way has it, Pages still lists it in Work. The static export, served under /studio/, loads the nested address directly, sends the old address on to the
 // new one, and its submenu works by keyboard (Enter, Space, Tab, Escape), by pointer and by touch at phone width.
 // A page titled お問い合わせ (#36) previews and gets that address, takes another typed in Japanese in Page address,
 // and the editor follows a visitor's link to it in Preview; the export has it at /studio/お問い合わせ/, escaped in
@@ -137,22 +137,16 @@ try {
   assert.equal(after.find((r) => r.target === kitchens.id)?.id, kitchensItem.id, 'it is the same link, still leading to Kitchens');
   assert.deepEqual((await snapshot()).state.site.redirects, [{ from: '/lookbook/kitchens/', pageId: kitchens.id }], 'the old address keeps leading to Kitchens');
 
-  step('a page listed apart from its section, as a project saved that way has it: Move under lists it in Work');
+  step('a page saved apart from its section, as a project saved that way has it: Pages still lists it in Work');
   const order = (await snapshot()).state.site.pageOrder;
   const apart = [...order.filter((id) => id !== kitchens.id && id !== workId), kitchens.id, workId];
-  assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
-  await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Work']));
-  assert.equal(await pageRow('Kitchens').locator('.page-aside').getAttribute('title'), 'Listed apart from Work');
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '1');
-  assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, listed apart from Work');
-  assert.ok(await pageRow('Kitchens').locator('.page-aside svg').isVisible(), 'the row shows that it is listed apart');
-  await pageRow('Kitchens').hover();
-  await pageRow('Kitchens').getByRole('button', { name: 'Kitchens options' }).click();
-  await win.getByRole('menuitem', { name: 'Move under Work' }).click();
+  assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'Save Kitchens before Work')).ok, true);
+  await eventually(async () => assert.deepEqual((await snapshot()).state.site.pageOrder, apart));
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
-  assert.equal(await pageRow('Kitchens').locator('.page-aside').count(), 0, 'and no longer says it is listed apart');
+  // Back to the order the move left, for the steps that follow.
+  assert.equal((await apply([{ type: 'page.reorder', pageIds: order }], 'Save Work before Kitchens')).ok, true);
 
   step('a page titled in Japanese gets its natural address, and another one typed in Page address');
   const menuBefore = (await menuRows()).map((r) => r.row);
