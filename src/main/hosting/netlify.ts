@@ -374,7 +374,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   return {
     id: 'netlify',
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } },
 
     async verifyToken(token, signal) {
       try {

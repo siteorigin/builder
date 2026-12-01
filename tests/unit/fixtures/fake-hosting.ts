@@ -1,14 +1,15 @@
 /**
  * A fake hosting provider and a fixture full-site build, for every test of publishing straight to a host (#2492,
  * #2522): a provider adapter in place of Vercel, Netlify and Cloudflare that keeps the sites made in it, each
- * deployment it was handed with every file's bytes, and the variables set on each target; a server builder in place
+ * deployment it was handed with every file's bytes, the variables set on each target, and the author's own domains
+ * attached to each (#2644); a server builder in place
  * of the host's SvelteKit adapter (#2523, #2524) that writes each host's own layout of a full site into the staged
  * project; and a full site live at the host, for its check there. No network is used.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { HostingError, type DeployRequest, type HostingProviderAdapter, type HostingServerBuilder, type ServerDeployRequest } from '../../../src/main/hosting/provider';
-import type { HostingCapabilities, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
+import { hostingDomainName, type HostingCapabilities, type HostingDnsRecord, type HostingDomain, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 
 /** The token the fake host accepts. */
 export const FAKE_HOST_TOKEN = 'nfp_7Hq2Lx9Vb4Nc6Md8Kf1Jg3Ps5Rt';
@@ -34,12 +35,24 @@ export interface FakeServerDeploy {
   config: { dir: string; files: FakeHostFile[] };
 }
 
-/** A static and full site host, with variables: what the fake claims unless told otherwise. */
-export const FULL_SITE_CAPABILITIES: HostingCapabilities = { targets: { site: { modes: ['static', 'full'], env: true } } };
-/** A host of static sites only. */
-export const STATIC_ONLY_CAPABILITIES: HostingCapabilities = { targets: { site: { modes: ['static'], env: false } } };
-/** Cloudflare: static sites in Pages projects, full sites and their variables in Workers. */
-export const CLOUDFLARE_CAPABILITIES: HostingCapabilities = { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } };
+/** A static and full site host, with variables and domains: what the fake claims unless told otherwise. */
+export const FULL_SITE_CAPABILITIES: HostingCapabilities = { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } };
+/** A host of static sites only, with domains. */
+export const STATIC_ONLY_CAPABILITIES: HostingCapabilities = { targets: { site: { modes: ['static'], env: false, domains: true } } };
+/** Cloudflare: static sites in Pages projects, full sites and their variables in Workers, and domains on both. */
+export const CLOUDFLARE_CAPABILITIES: HostingCapabilities = { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } };
+
+/** The address the fake host's apex records point at, and its fallback for a DNS host without ALIAS records. */
+export const FAKE_APEX_TARGET = 'apex-loadbalancer.fakehost.example';
+export const FAKE_APEX_ADDRESS = '192.0.2.10';
+
+/**
+ * How the fake host treats a domain whose DNS it does not manage, when it is an apex: `outside`, it takes it with the
+ * records to add elsewhere (an ALIAS, or an A record instead); `wait`, it takes it and waits for its DNS to be moved to
+ * it (`needsManagedDns`, as a Cloudflare Pages apex); `refuse`, it will not take it at all (`managed-dns-required`).
+ * The fake counts a two-label name as an apex: a real adapter asks its host.
+ */
+export type FakeApexDns = 'outside' | 'wait' | 'refuse';
 
 /** Where each provider serves a target of each kind named `name`. */
 const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: string): string =>
@@ -47,12 +60,13 @@ const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: st
 
 /**
  * A fake host (Netlify unless `provider` says another): one team with the sites made in it, each deployment it was
- * handed, and a store of variables by target. `capabilities` is what its adapter claims (by default the provider's
- * own kinds: a site taking both ways at Netlify and Vercel, a Pages project and a Worker at Cloudflare); `full: false`
- * leaves out the methods a full site and its variables need, as an adapter that cannot take one has none. Every call
- * refuses any token but FAKE_HOST_TOKEN, and a deployment to a target it has none of.
+ * handed, and stores of variables and domains by target. `capabilities` is what its adapter claims (by default the
+ * provider's own kinds: a site taking both ways at Netlify and Vercel, a Pages project and a Worker at Cloudflare, each
+ * with domains); `full: false` leaves out the methods a full site and its variables need, as an adapter that cannot
+ * take one has none, and `domains: false` the domain methods. `apexDns` is how it takes an apex (FakeApexDns). Every
+ * call refuses any token but FAKE_HOST_TOKEN, and a deployment, variable or domain on a target it has none of.
  */
-export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean } = {}) {
+export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns } = {}) {
   const provider = opts.provider ?? 'netlify';
   const sites: HostingSite[] = [];
   const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[] }> = [];
@@ -60,6 +74,9 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
   /** Each target's variables, by `accountId/kind/siteId`: what the host keeps, values and all. */
   const variables = new Map<string, Map<string, string>>();
   const targetKey = (t: { accountId: string; kind: HostingTargetKind; siteId: string }) => `${t.accountId}/${t.kind}/${t.siteId}`;
+  /** Each target's domains, by `accountId/kind/siteId` and then by name: as the host has them. */
+  const domains = new Map<string, Map<string, HostingDomain>>();
+  const copyDomain = (d: HostingDomain): HostingDomain => structuredClone(d);
   const read = async (files: DeployRequest['files'], signal: AbortSignal, onFile: () => void): Promise<FakeHostFile[]> => {
     const out: FakeHostFile[] = [];
     for (const f of files) {
@@ -83,6 +100,7 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     deploys,
     servers,
     variables,
+    domains,
     targetKey,
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
@@ -91,6 +109,20 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     duringUpload: null as null | ((request: DeployRequest | ServerDeployRequest) => Promise<void>),
     /** Runs as a variable is set or listed, before the host keeps it: a test fails or holds it here. */
     duringEnv: null as null | ((call: { name: string | null; value: string | null; signal?: AbortSignal }) => Promise<void>),
+    /**
+     * Move the domain `name` (on whichever target has it) on, as the host would: a status alone clears the records and
+     * the wait for managed DNS once it is past `waiting-dns`, and a `failed` one needs `reason`. Anything else given
+     * (records, a reason) is taken as it is. Throws when no target has it.
+     */
+    progressDomain(name: string, change: Partial<HostingDomain>) {
+      const d = [...domains.values()].map((m) => m.get(name)).find((x) => !!x);
+      if (!d) throw new Error(`The fake host has no domain ${name}.`);
+      const status = change.status ?? d.status;
+      if (status === 'failed' && !(change.reason ?? d.reason)) throw new Error('A failed domain says why.');
+      const past = status !== 'waiting-dns';
+      Object.assign(d, { ...(past ? { records: [], needsManagedDns: false } : {}), ...change, status });
+      if (status !== 'failed') delete d.reason;
+    },
     adapter: {
       id: provider,
       capabilities: opts.capabilities ?? (provider === 'cloudflare' ? CLOUDFLARE_CAPABILITIES : FULL_SITE_CAPABILITIES),
@@ -161,6 +193,55 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
       const key = targetKey(target);
       if (!variables.has(key)) variables.set(key, new Map());
       variables.get(key)!.set(name, value);
+    };
+  }
+  if (opts.domains !== false) {
+    const apexDns = opts.apexDns ?? 'outside';
+    const onTarget = (target: { accountId: string; kind: HostingTargetKind; siteId: string }) => {
+      const key = targetKey(target);
+      if (!domains.has(key)) domains.set(key, new Map());
+      return domains.get(key)!;
+    };
+    const named = (name: string) => {
+      if (hostingDomainName(name) !== name) throw new HostingError('invalid', `${name} is not a domain.`);
+      return name;
+    };
+    host.adapter.addDomain = async (token, target, name) => {
+      authorized(token);
+      const site = targetOf(target, target.kind);
+      named(name);
+      const own = onTarget(target);
+      const kept = own.get(name);
+      if (kept) return copyDomain(kept);
+      if ([...domains.entries()].some(([key, m]) => key !== targetKey(target) && m.has(name))) throw new HostingError('domain-in-use', `${name} is already attached to another site.`);
+      const apex = name.split('.').length === 2;
+      if (apex && apexDns === 'refuse') throw new HostingError('managed-dns-required', `${name} can be attached only once its DNS is managed by the host.`);
+      const waits = apex && apexDns === 'wait';
+      const records: HostingDnsRecord[] = waits
+        ? []
+        : apex
+          ? [{ type: 'ALIAS', name, value: FAKE_APEX_TARGET, or: [{ type: 'A', name, value: FAKE_APEX_ADDRESS }] }]
+          : [{ type: 'CNAME', name, value: new URL(site.url ?? servedAt(provider, target.kind, site.name)).hostname }];
+      const domain: HostingDomain = { name, status: 'waiting-dns', records, needsManagedDns: waits };
+      own.set(name, domain);
+      return copyDomain(domain);
+    };
+    host.adapter.listDomains = async (token, target) => {
+      authorized(token);
+      targetOf(target, target.kind);
+      return [...(domains.get(targetKey(target))?.values() ?? [])].map(copyDomain);
+    };
+    host.adapter.getDomain = async (token, target, name) => {
+      authorized(token);
+      targetOf(target, target.kind);
+      const d = domains.get(targetKey(target))?.get(named(name));
+      if (!d) throw new HostingError('not-found', `The site has no domain ${name}.`);
+      return copyDomain(d);
+    };
+    host.adapter.removeDomain = async (token, target, name) => {
+      authorized(token);
+      targetOf(target, target.kind);
+      domains.get(targetKey(target))?.delete(named(name));
     };
   }
   return host;

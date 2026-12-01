@@ -446,7 +446,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
-    capabilities: { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } },
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
     verifyToken,
     listSites,
     createSite,
