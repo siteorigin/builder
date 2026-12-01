@@ -1217,6 +1217,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   readOnlyRef.current = readOnly;
   const guest = role !== null;
   const copyOnly = role === 'copy-editor';
+  // Deleted, its unsaved text kept to copy.
+  const gone = status.problem?.kind === 'gone';
+  // The fieldsets stop the buttons; the lock also stops the picker the thumbnail opens.
+  const pictureLocked = copyOnly || readOnly || gone;
   const noun = entryNoun(collection);
   const nounLower = entryNounLower(collection);
   // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
@@ -1286,8 +1290,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {!structured && excerptField}
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
-      <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
-      <LockedFields value={copyOnly || readOnly}>
+      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+      <LockedFields value={pictureLocked}>
       {!structured && featuredImageField}
       {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
       </LockedFields>
@@ -1354,7 +1358,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           : status.dirty || fieldEditing
             ? { text: 'Editing…', tone: 'quiet' }
             : { text: published ? (paged ? 'Saved · changes go live at the next export' : 'Saved · changes show from the next export') : 'Saved', tone: 'quiet', icon: <Check aria-hidden="true" /> };
-  const gone = problem?.kind === 'gone';
   // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be.
   const held = blocked || fieldHeld;
   /** Typing in a field of the post (not the text, nor a box that only finds something): the bar says Editing… until it commits. */
@@ -1490,9 +1493,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onKeyDown={(e) => {
             if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.post-body')) setFieldEditing(false);
           }}
-          // Nothing dropped on a synced entry is imported either: it would be refused once it was.
-          onDropCapture={readOnly ? (e) => (e.preventDefault(), e.stopPropagation()) : undefined}
-          onDragOverCapture={readOnly ? (e) => e.stopPropagation() : undefined}
+          // Nothing dropped on a synced or deleted entry is imported either: it would be refused once it was.
+          onDropCapture={readOnly || gone ? (e) => (e.preventDefault(), e.stopPropagation()) : undefined}
+          onDragOverCapture={readOnly || gone ? (e) => e.stopPropagation() : undefined}
         >
           <AutosaveFields value={autosaveFields}>
           {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
@@ -1511,8 +1514,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               <div className="post-fields">
                 {excerptField}
                 {/* A copy editor writes words, not the picture (#2187). */}
-                <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
-                  <LockedFields value={copyOnly || readOnly}>{featuredImageField}</LockedFields>
+                <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+                  <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
                 </fieldset>
               </div>
               <fieldset disabled={copyOnly} style={{ display: 'contents' }}>

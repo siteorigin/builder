@@ -31,7 +31,9 @@ const ENTRY = [
   "    leftTab: 'posts', post: { collectionId, entryId }, postView: 'write'",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
-  '};'
+  '};',
+  // A change as it arrives from main.
+  'window.change = (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } }); });'
 ].join('\n');
 
 const BRIDGE = `
@@ -63,16 +65,22 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** A Services record without text or pages, and a post. */
-const site = (): ProjectState =>
-  run(
+/** A Services record with a picture and no text or pages, one with neither, a Projects record with text, and a post. */
+const site = (): ProjectState => {
+  const made = run(
     createStarterState('blank', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { icon: { type: 'string', label: 'Card icon' } } },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_audit', title: 'Water-use review', publishedAt: '2026-01-10', draft: false, excerpt: '45-minute visit, R500.' },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_bare', title: 'Leak check', publishedAt: '2026-01-10', draft: false },
+    { type: 'collection.create', collectionId: 'projects', kind: 'structured', singularName: 'Project', hasBody: true, pages: { detail: false, archive: false } },
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Village hall', publishedAt: '2026-01-10', draft: false, body: ['A new roof.'] },
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2026-01-10', draft: false }
   );
+  made.assets.assets.a_tap = { id: 'a_tap', name: 'Tap', file: 'tap.png', mime: 'image/png', bytes: 1, hash: 'tap', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+  made.collections.services.entries.en_audit.featuredImage = 'a_tap';
+  return made;
+};
 
 describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#2745)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -83,7 +91,9 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
 
   const mount = (collectionId: string, entryId: string, copyEditor = false) =>
     page.evaluate(([state, c, e, g]) => (globalThis as unknown as { mount(s: unknown, c: unknown, e: unknown, g: unknown): void }).mount(state, c, e, g), [site(), collectionId, entryId, copyEditor] as const);
-  const choose = () => image().getByRole('button', { includeHidden: true }).first();
+  const choose = () => image().getByRole('button', { name: /^(Choose|Change)/ });
+  const form = () => page.locator('.post-record');
+  const thumbnail = () => image().locator('.insp-image-thumb');
   const excerpt = () => page.locator('[data-entry-field="excerpt"] textarea');
   const image = () => page.getByRole('group', { name: 'Featured image', includeHidden: true });
   const details = () => page.locator('.post-details:not(.post-seo, .post-translations)');
@@ -120,6 +130,8 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
     expect(await excerpt().inputValue()).toBe('45-minute visit, R500.');
     expect(await image().count()).toBe(1);
     expect(await image().isVisible()).toBe(true);
+    expect(await form().locator('[data-entry-field="excerpt"]').count()).toBe(1);
+    expect(await form().getByRole('group', { name: 'Featured image' }).count()).toBe(1);
     expect(await details().locator('[data-entry-field="excerpt"]').count()).toBe(0);
   });
 
@@ -133,13 +145,31 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
 
   it('leave a copy editor the excerpt to write, and not the picture', async () => {
     await mount('services', 'en_audit', true);
-    expect(await excerpt().isEnabled()).toBe(true);
+    expect(await excerpt().isEditable()).toBe(true);
     expect(await choose().isDisabled()).toBe(true);
+    expect(await image().getByRole('button', { name: /Remove/ }).isDisabled()).toBe(true);
+    await thumbnail().click();
+    expect(await choose().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('lock the picture of a deleted record whose unsaved text the writer still holds', async () => {
+    await mount('projects', 'en_hall');
+    await page.getByRole('textbox', { name: 'Project text' }).click();
+    await page.keyboard.type('Unsaved words. ');
+    const gone = site();
+    delete gone.collections.projects.entries.en_hall;
+    await page.evaluate((state) => (globalThis as unknown as { change(s: unknown): void }).change(state), gone);
+    await page.locator('[data-problem="gone"]').waitFor();
+    expect(await choose().isDisabled()).toBe(true);
+    await thumbnail().click();
+    expect(await choose().getAttribute('aria-expanded')).toBe('false');
   });
 
   it('stay in a post’s details', async () => {
     await mount('posts', 'en_spring');
     expect(await excerpt().isVisible()).toBe(false);
+    expect(await image().count()).toBe(1);
+    expect(await image().isVisible()).toBe(false);
     await details().locator('.section-head').click();
     expect(await details().locator('[data-entry-field="excerpt"] textarea').isVisible()).toBe(true);
     expect(await details().getByRole('group', { name: 'Featured image' }).isVisible()).toBe(true);
