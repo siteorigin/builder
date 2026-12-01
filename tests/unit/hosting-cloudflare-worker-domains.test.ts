@@ -19,7 +19,7 @@ async function setup() {
   const cf = fakeCloudflare({ token: TOKEN });
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-  cf.zones.set(ACCOUNT, [{ id: ZONE, name: 'example.com', status: 'active' }]);
+  cf.zones.push({ id: ZONE, name: 'example.com', account: ACCOUNT, status: 'active', records: [] });
   const adapter = createCloudflareAdapter({ fetch: cf.fetch, probe: cf.probe, sleep: async () => undefined });
   await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'bookshop', kind: 'worker' });
   await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'agency', kind: 'worker' });
@@ -40,16 +40,15 @@ async function failure(p: Promise<unknown>): Promise<HostingError> {
 const writes = (requests: FakeRequest[]) => requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path.replace(`/accounts/${ACCOUNT}`, '')}`);
 
 describe('a Cloudflare Worker’s own domains', () => {
-  it('are claimed for Workers alone, with every domain method', () => {
+  it('are claimed for Workers, with every domain method', () => {
     const adapter = createCloudflareAdapter({ fetch: fakeCloudflare({ token: TOKEN }).fetch });
     expect(adapter.capabilities.targets.worker?.domains).toBe(true);
-    expect(adapter.capabilities.targets.pages?.domains).toBe(false);
     expect([adapter.addDomain, adapter.listDomains, adapter.getDomain, adapter.removeDomain].every((f) => typeof f === 'function')).toBe(true);
   });
 
   it('attaches a domain whose zone is on the account, to the most specific zone, with no records for the author to add', async () => {
     const { cf, adapter, domains } = await setup();
-    cf.zones.get(ACCOUNT)!.push({ id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', name: 'shop.example.com', status: 'active' });
+    cf.zones.push({ id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', name: 'shop.example.com', account: ACCOUNT, status: 'active', records: [] });
     const d = await adapter.addDomain!(TOKEN, TARGET, 'www.shop.example.com');
     expect(d).toEqual({ name: 'www.shop.example.com', status: 'issuing-certificate', records: [], needsManagedDns: false });
     expect(domains()).toMatchObject([{ hostname: 'www.shop.example.com', service: 'bookshop', zone_id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6' }]);
@@ -73,7 +72,7 @@ describe('a Cloudflare Worker’s own domains', () => {
     // A zone the token cannot see is listed as none: the permission is named too.
     expect(missing.message).toContain('Zone › Zone › Read');
 
-    cf.zones.get(ACCOUNT)!.push({ id: 'c1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', name: 'bookshop.co.uk', status: 'pending' });
+    cf.zones.push({ id: 'c1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', name: 'bookshop.co.uk', account: ACCOUNT, status: 'pending', records: [] });
     const pending = await failure(adapter.addDomain!(TOKEN, TARGET, 'www.bookshop.co.uk'));
     expect(pending.code).toBe('managed-dns-required');
     expect(pending.message).toContain('bookshop.co.uk is on this Cloudflare account');
@@ -167,14 +166,17 @@ describe('a Cloudflare Worker’s own domains', () => {
     expect((await adapter.listDomains!(TOKEN, { ...TARGET, siteId: 'agency' })).map((d) => d.name)).toEqual(['www.example.com']);
   });
 
-  it('refuses a workers.dev address, a name that is no domain, and a Pages project', async () => {
-    const { cf, adapter } = await setup();
+  it('refuses a workers.dev address and a name that is no domain, and leaves a Pages project’s domains to the project', async () => {
+    const { cf, adapter, domains } = await setup();
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'bookshop.bookshop-team.workers.dev'))).code).toBe('invalid');
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'https://example.com/'))).code).toBe('invalid');
-    const pages: EnvTarget = { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' };
-    for (const call of [adapter.addDomain!(TOKEN, pages, 'www.example.com'), adapter.listDomains!(TOKEN, pages), adapter.getDomain!(TOKEN, pages, 'www.example.com'), adapter.removeDomain!(TOKEN, pages, 'www.example.com')])
-      expect((await failure(call)).code).toBe('unsupported-target');
     expect(writes(cf.requests)).toEqual([]);
+    // A Pages project's domains are its own (cloudflare-domains.ts): the Workers' are never asked for or changed.
+    const pages: EnvTarget = { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' };
+    for (const call of [adapter.listDomains!(TOKEN, pages), adapter.getDomain!(TOKEN, pages, 'www.example.com'), adapter.removeDomain!(TOKEN, pages, 'www.example.com')]) await call.catch(() => undefined);
+    expect(cf.requests.length).toBeGreaterThan(0);
+    expect(cf.requests.filter((r) => r.path.includes('/workers/'))).toEqual([]);
+    expect(domains()).toEqual([]);
   });
 
   it('says a domain the Worker does not have is not found, and removes only the Worker’s own', async () => {

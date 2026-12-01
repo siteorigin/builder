@@ -6,9 +6,9 @@ import { randomBytes } from 'node:crypto';
 
 /** Each host the live check can publish to: where its token is read from, and the kind of target each way of publishing takes. */
 export const LIVE_HOSTS = [
-  { provider: 'vercel', label: 'Vercel', tokenVar: 'SITEORIGIN_LIVE_VERCEL_TOKEN', accountVar: 'SITEORIGIN_LIVE_VERCEL_ACCOUNT', kinds: { static: 'site', full: 'site' } },
+  { provider: 'cloudflare', label: 'Cloudflare', tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT', kinds: { static: 'pages', full: 'worker' } },
   { provider: 'netlify', label: 'Netlify', tokenVar: 'SITEORIGIN_LIVE_NETLIFY_TOKEN', accountVar: 'SITEORIGIN_LIVE_NETLIFY_ACCOUNT', kinds: { static: 'site', full: 'site' } },
-  { provider: 'cloudflare', label: 'Cloudflare', tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT', kinds: { static: 'pages', full: 'worker' } }
+  { provider: 'vercel', label: 'Vercel', tokenVar: 'SITEORIGIN_LIVE_VERCEL_TOKEN', accountVar: 'SITEORIGIN_LIVE_VERCEL_ACCOUNT', kinds: { static: 'site', full: 'site' } }
 ];
 
 /** Every token variable, so the app the check launches is given none of them. */

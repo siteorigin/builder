@@ -166,9 +166,9 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingStatus()).toEqual({
       ok: true,
       connections: [
-        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } },
+        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } },
         { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
-        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } }
+        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.
@@ -844,9 +844,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
   /** What the app offers at Cloudflare with no full-site builder (#2524): static sites in Pages projects alone. */
-  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false } } };
+  const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true } } };
   /** With one, as the app has by default: full sites in Workers too (#2529), whose variables are the Worker's secrets, and whose own domains are Workers custom domains (#2647). */
-  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: true } } };
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];

@@ -602,7 +602,7 @@ describe('a Worker served at its own domain (#2647)', () => {
 
   it('still goes live at the domain when the token cannot read zones', async () => {
     const { cf, adapter } = await withWorker();
-    cf.zones.set(ACCOUNT, [{ id: 'z1', name: 'example.com', status: 'active' }]);
+    cf.zones.push({ id: 'z1', name: 'example.com', account: ACCOUNT, status: 'active', records: [] });
     cf.zonesDenied.add(ACCOUNT);
     attach(cf, 'www.example.com');
     cf.serving.add('www.example.com');

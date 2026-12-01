@@ -56,7 +56,7 @@ export function cloudflareWorkerDomains(api: CloudflareClient, probe: HttpsProbe
 
   /** The Worker a domain request is for: only a Worker takes one here (a Pages project's are #2646's). */
   const workerOf = (target: EnvTarget): string => {
-    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Domains are attached here to a Cloudflare Worker, for a full site. Add a Pages project’s domains in the Cloudflare dashboard.');
+    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'These custom domains are attached to Cloudflare Workers, for a full site.');
     return scriptName(target);
   };
 

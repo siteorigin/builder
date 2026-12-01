@@ -54,6 +54,7 @@ function checker() {
   const transport: RemotePushTransport = {
     push: async () => Promise.reject(new Error('not asked')),
     tip: async () => null,
+    head: async () => Promise.reject(new Error('not asked')),
     compare: async (_root, request) => {
       signedIn.push(await request.credentials(request.endpoint));
       return { relation: 'absent', tip: null, local: null };
