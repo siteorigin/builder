@@ -189,6 +189,19 @@ describe('the right panel aside beside the AI column', () => {
     setState({ leftTab: 'pages' });
     expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, dockOpen: false, dockSteppedAside: false });
   });
+
+  it('comes back for a post previewed from the writer in a one-panel window, taking the slot its list had', () => {
+    setState({ leftTab: 'posts', post: spring, postView: 'write' });
+    expect(dock()).toMatchObject({ open: false, aside: true });
+    win.innerWidth = 800;
+    // Preview in site asks for no list: the preview's Inspector, with its way back to writing, has the one slot.
+    setState({ postView: 'preview' });
+    setState({ mode: 'preview' });
+    expect(getState()).toMatchObject({ leftTab: null, dockOpen: true, dockSteppedAside: false });
+    // Back to writing brings the Posts list back, and the panel steps aside again.
+    setState({ postView: 'write', leftTab: 'posts' });
+    expect(getState()).toMatchObject({ leftTab: 'posts', dockOpen: false, dockSteppedAside: true });
+  });
 });
 
 describe('dockStepsAside', () => {

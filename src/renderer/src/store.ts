@@ -997,7 +997,7 @@ type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | '
  * tables and fields get its width. Entering one puts a showing dock away (or one put away for the AI column) and
  * remembers it; leaving gives it back, on the tab it showed, as the AI column's room allows (aiDockRoom). The author
  * showing or hiding the dock inside them (its toggle, its shortcut) is a choice kept on leaving, and so is one made on
- * the way out. A move the window's room makes (`layout`) is no choice. In a one-panel window the list asked for on
+ * the way out. A move the window's room makes (`layout`) is no choice. In a one-panel window a list asked for on
  * leaving keeps its room. A project opening (`fresh`) starts from its own dock, whatever the last one held.
  * Pure, for the tests: `room` is whether the AI column fits beside the dock, `compact` whether the window holds one side panel.
  */
@@ -1017,7 +1017,9 @@ export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { f
   // Shown inside the workspace, by the author or the window, it is there now: nothing is left to give back.
   if (was && now) return aside && (asked || p.dockOpen === true) ? { ...p, dockSteppedAside: false } : p;
   if (!aside) return o.fresh ? { ...p, dockSteppedAside: false } : p;
-  if (asked || (o.compact && ('leftTab' in p ? p.leftTab : before.leftTab))) return { ...p, dockSteppedAside: false };
+  // A list asked for on the way out keeps the one panel's room in a one-panel window; a way out that asks for none (Preview
+  // in site, the open list's own rail button) gives the panel back, and the window's one slot with it.
+  if (asked || (o.compact && p.leftTab)) return { ...p, dockSteppedAside: false };
   return { ...p, dockSteppedAside: false, ...(after.aiOpen && !o.room ? { dockYielded: true } : { dockOpen: true }) };
 }
 
