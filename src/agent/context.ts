@@ -614,6 +614,8 @@ export function collectionsSummary(state: ProjectState) {
         ...(s ? { entryType: collectionEntryType(s) } : {}),
         ...(s?.structuredData && typeof s.structuredData === 'object' ? { structuredData: s.structuredData } : {}),
         taxonomies,
+        // The ready-made layout its index takes, when chosen (define_collection's archivePreset replaces it whole).
+        ...(hasArchivePages(s) && s?.archivePreset ? { archivePreset: s.archivePreset } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
         ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})

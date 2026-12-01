@@ -3,6 +3,7 @@ import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
+import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
@@ -607,6 +608,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'collection.update':
         // Starting the index layout is the first step of editing it, and goes to it.
         if (op.archiveTemplate === 'start') return plain(op, `Started the ${quoted(collectionName(op.collectionId))} index layout`, linkTo({ kind: 'archive', id: op.collectionId }));
+        // A change of the index's ready-made layout alone says which one the index now shows, while it shows one.
+        if (op.archivePreset !== undefined && Object.entries(op).every(([key, value]) => value === undefined || key === 'type' || key === 'collectionId' || key === 'archivePreset')) {
+          const now = after.collections[op.collectionId]?.settings;
+          if (now && !now.archiveTemplate) return plain(op, `Laid out the ${quoted(collectionName(op.collectionId))} index as ${ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(now).layout].label}`, collectionLink(op.collectionId));
+        }
         return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`, collectionLink(op.collectionId));
       case 'collection.remove':
         return plain(op, `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`);

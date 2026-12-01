@@ -1,3 +1,4 @@
+import { ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_SHOWN, type ArchiveShown } from './archive-presets';
 import { z } from 'zod';
 import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
@@ -327,6 +328,25 @@ export const COLLECTION_CARD_FIELDS = z
     `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
   );
 
+/** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
+export const ARCHIVE_PRESET_TEXT =
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+
+/** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
+export const COLLECTION_ARCHIVE_PRESET = z
+  .object({
+    layout: z.enum(ARCHIVE_LAYOUTS),
+    columns: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    imageShape: z.enum(ARCHIVE_IMAGE_SHAPES).optional(),
+    show: z.object(Object.fromEntries(ARCHIVE_SHOWN.map((part) => [part, z.boolean().optional()])) as Record<ArchiveShown, z.ZodOptional<z.ZodBoolean>>).strict().optional()
+  })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -380,6 +400,7 @@ const COLLECTION_SETTINGS = {
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])
     .optional()
     .describe('The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'),
+  archivePreset: COLLECTION_ARCHIVE_PRESET,
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
     .describe('What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'),
