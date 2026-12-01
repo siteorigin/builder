@@ -78,7 +78,7 @@ const LIST_ROW = z
       .array(z.object({ field: z.string().min(1).max(40).describe('A cell\'s name, from read_project collections.'), value: CELL_VALUE }).strict())
       .max(MAX_LIST_FIELD_CELLS)
       .optional()
-      .describe('The cells to set. A kept row keeps every cell not sent; a new row takes the default of each. null keeps a cell as it is.')
+      .describe('The cells to set. A kept row keeps every cell not sent; a new row takes the default of each. null keeps a cell as it is, and so does a long text sent back as it was read (clipped).')
   })
   .strict();
 type ListRowArg = z.infer<typeof LIST_ROW>;
@@ -230,7 +230,7 @@ const LIST_CHARS = 2000;
 /** How much of a list field one read of the field shows: offset goes on from the row after it (next). */
 const LIST_PART_CHARS = 8000;
 /** Most characters one text or rich text cell of a row shows in a read: a longer one is clipped, and a row sent back without it keeps it. */
-const LIST_CELL_CHARS = 1000;
+const LIST_CELL_CHARS = 500;
 const REFERENCES_SHOWN = 10;
 
 /** A custom text or rich text value as text: rich text as its Markdown. */
@@ -707,7 +707,7 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
       if (schema.multiple) return Array.isArray(v) && v.every((id) => typeof id === 'string') ? v : wrong('send a list of entry IDs ([] for none)');
       return typeof v === 'string' ? v : wrong('send one entry ID ("" for none)');
     case 'gallery': {
-      if (!Array.isArray(v) || !v.every((p) => p && typeof p === 'object')) return wrong('send every photo in order, each { id?, assetId, alt?, caption? } ([] for none)');
+      if (!Array.isArray(v) || !v.every((p) => p && typeof p === 'object' && typeof (p as GalleryPhoto).assetId === 'string')) return wrong('send every photo in order, each { id?, assetId, alt?, caption? } ([] for none)');
       // A photo sent with its ID and the picture it shows keeps its description and whether it is decorative unless
       // the call gives another; the engine checks the rest (the ID, the picture in the library).
       const before = new Map(galleryRows(stored).map((r) => [r.id, r]));
@@ -720,7 +720,8 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
       });
     }
     case 'list': {
-      if (!Array.isArray(v) || !v.every((r) => r && typeof r === 'object' && !Array.isArray(r))) return wrong('send every row in order, each { id?, cells?: [{ field, value }] } ([] for none)');
+      // A row is only its id and its cells: a photo's { assetId, alt, caption } is a gallery's, never read as a row of default cells.
+      if (!Array.isArray(v) || !v.every((r) => r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every((k) => k === 'id' || k === 'cells'))) return wrong('send every row in order, each { id?, cells?: [{ field, value }] } ([] for none)');
       return listRows(field, schema, v as ListRowArg[], issues, at, stored, state);
     }
     case 'richtext':
@@ -751,6 +752,12 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
     default:
       return typeof v === 'string' ? v : wrong(schema.type === 'enum' ? `send one of its options (${schema.options.map((o) => o.value).join(', ')})` : schema.type === 'date' ? 'send a date written YYYY-MM-DD ("" for none)' : 'send text');
   }
+}
+
+/** The text a read shows of a text or rich text cell too long to show whole (what a call sends back to keep it), or null when it is shown whole. */
+function clippedText(cell: ListFieldSchema['fields'][string], v: CollectionFieldValue, state?: ProjectState): string | null {
+  const text = cell.type === 'string' || cell.type === 'richtext' ? valueText(cell, v, state?.pages ?? {}) : null;
+  return text !== null && text.length > LIST_CELL_CHARS ? `${text.slice(0, LIST_CELL_CHARS)}…` : null;
 }
 
 /**
@@ -784,6 +791,9 @@ function listRows(field: string, schema: ListFieldSchema, rows: ListRowArg[], is
       }
       sent.add(c.field);
       if (c.value === null) continue;
+      // A cell sent back as it was read cut short (clipped) is the cell as it is, never its preview in place of the whole.
+      const shown = was && typeof c.value === 'string' ? clippedText(schema.fields[c.field], was[c.field] as CollectionFieldValue, state) : null;
+      if (shown !== null && c.value === shown) continue;
       const v = entryValue(`${field}.${c.field}`, schema.fields[c.field] as CollectionFieldSchema, c.value, issues, `${cellAt}.value`, was ? (was[c.field] as CollectionFieldValue) : undefined, state);
       if (v !== undefined) item[c.field] = v;
     }

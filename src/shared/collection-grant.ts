@@ -149,8 +149,8 @@ function listLoss(field: string, now: Record<string, unknown>, was: Record<strin
     if (Array.isArray(before) && (!Array.isArray(after) || before.some((o, i) => canonical(o) !== canonical(after[i])))) return `The collection tool changes no choice of “${cell}” in “${field}”, only adding them after its own.`;
     if (canonical(rest) !== canonical(kept)) return `The collection tool changes no more of “${cell}” in “${field}” than its label and its choices.`;
   }
-  const order = Object.keys(cellsNow).filter((k) => Object.hasOwn(cellsWas, k));
-  if (canonical(order) !== canonical(Object.keys(cellsWas))) return `The collection tool puts the cells of “${field}” in no other order than they have.`;
+  // The cells it has keep their place, first and in their order: a new one goes after them.
+  if (canonical(Object.keys(cellsNow).slice(0, Object.keys(cellsWas).length)) !== canonical(Object.keys(cellsWas))) return `The collection tool adds cells to “${field}” only after those it has, which keep their order.`;
   const { label: _c, itemLabel: _d, titleField: _e, min: _f, max: _g, fields: _h, ...rest } = now;
   const { label: _i, itemLabel: _j, titleField: _k, min: _l, max: _m, fields: _n, ...kept } = was;
   return canonical(rest) !== canonical(kept) ? `The collection tool changes no more of the list “${field}” than its label, what a row is called, its title cell, its limits and its cells.` : null;
