@@ -115,7 +115,10 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
   const list = redirectRecords(state);
   // Worked out once per project state, never per keystroke in the form, as the website has them: one kept at a draft's
   // address still sends visitors on.
-  const live = useMemo(() => new Map(resolveRedirects(state, 'website').live.map((r) => [r.from, r])), [state]);
+  const resolved = useMemo(() => resolveRedirects(state, 'website'), [state]);
+  const live = useMemo(() => new Map(resolved.live.map((r) => [r.from, r])), [resolved]);
+  // The old addresses waiting for a term's archive to have a published post, with that archive's address (#2784).
+  const waiting = useMemo(() => new Map(resolved.problems.flatMap((p) => (p.kind === 'pending' ? [[p.from, p.to] as const] : []))), [resolved]);
   // The drafts by address: one at an old address takes it over once it is published (#1363).
   const draftAt = useMemo(() => new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [[p.route.toLowerCase(), p] as const] : []))), [state]);
   // What the project is now, for a save that comes back refused after it has moved on.
@@ -329,6 +332,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
                     {r.custom ? 'Added by you' : 'Recorded when it moved'}
                     {status ? ` · ${status}` : ''}
                     {where.draft ? ' · to a draft, not exported yet' : ''}
+                    {waiting.has(r.from) ? ` · not exported until a post is published in ${waiting.get(r.from)}` : ''}
                   </div>
                   {held && <div className="so-redirect-meta faint">Draft “{held.title}” takes it over once published</div>}
                   {/* A problem leads with its glyph, in its tone: never the card's colour alone. */}

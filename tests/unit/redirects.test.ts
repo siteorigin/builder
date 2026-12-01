@@ -17,7 +17,7 @@ import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
 import { BASELINE_SECURITY_HEADERS, generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { resolveRedirects } from '@shared/redirects';
-import { archivePages } from '@shared/archives';
+import { archivePages, termArchiveAwaiter } from '@shared/archives';
 import { validateRoute } from '@shared/routes';
 import { heldAsMedia } from '../../src/main/project/versions';
 import { deliverVercelConfig, projectReadme, withheldRoutes } from '../../src/main/export';
@@ -172,6 +172,70 @@ describe('following redirects', () => {
     const taken = withRedirects(s, [{ from: '/blog/page/2/', to: '/preview/' }]);
     expect(liveRedirects(taken)).toEqual([]);
     expect(archivePages(publishedState(taken)).map((p) => p.route)).toEqual(archivePages(taken).map((p) => p.route));
+  });
+
+  it('keeps an old address to a term archive only drafts are filed under waiting, without a warning, until a post there is published (#2784)', () => {
+    let s = run(
+      site(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Plans' }
+    );
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', terms: { categories: ['internal'], tags: ['plans'] } });
+    s = run(s, { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }, { type: 'redirect.add', from: '/tag/plans/', to: '/blog/tag/plans/', archiveOf: 'posts' });
+    // Waiting, as the draft post's own old address waits: left out of the website, and no warning.
+    const { live, problems } = resolveRedirects(s, 'website');
+    expect(live.map((r) => r.from)).toEqual([]);
+    expect(problems).toEqual([
+      { kind: 'pending', from: '/category/internal/', to: '/blog/category/internal/' },
+      { kind: 'pending', from: '/tag/plans/', to: '/blog/tag/plans/' }
+    ]);
+    expect(codes(s)).toEqual([]);
+    // One leading there through another waits with it; one the author wrote without the collection, or one to a later
+    // page the archive may never have, still leads nowhere.
+    const more = withRedirects(s, [...s.site.redirects!, { from: '/internal/', to: '/category/internal/' }, { from: '/hand/', to: '/blog/category/internal/' }, { from: '/later/', to: '/blog/category/internal/page/2/', archiveOf: 'posts' }]);
+    expect(resolveRedirects(more, 'website').problems.filter((p) => !p.from.includes('/plans/'))).toEqual([
+      { kind: 'pending', from: '/category/internal/', to: '/blog/category/internal/' },
+      { kind: 'pending', from: '/internal/', to: '/blog/category/internal/' },
+      { kind: 'missing', from: '/hand/', to: '/blog/category/internal/' },
+      { kind: 'missing', from: '/later/', to: '/blog/category/internal/page/2/' }
+    ]);
+    expect(publishedState(s).site.redirects ?? []).toEqual([]);
+    expect(generateHostRedirects(publishedState(s)) ?? '').not.toContain('/category/internal/');
+    // Only a defined term's first archive page, of the collection named, with its term archives on, waits.
+    const awaits = (state: ProjectState, id: string, path: string) => termArchiveAwaiter(state)(id, path);
+    expect(awaits(s, 'posts', '/blog/category/internal/')).toEqual({ taxonomy: 'categories', id: 'internal' });
+    expect(awaits(s, 'posts', '/blog/tag/plans/')).toEqual({ taxonomy: 'tags', id: 'plans' });
+    expect(awaits(s, 'posts', '/blog/category/internal/page/2/')).toBeUndefined();
+    expect(awaits(s, 'posts', '/blog/category/nothing/')).toBeUndefined();
+    expect(awaits(s, 'pages', '/blog/category/internal/')).toBeUndefined();
+    expect(awaits(run(s, { type: 'collection.update', collectionId: 'posts', termArchives: false }), 'posts', '/blog/category/internal/')).toBeUndefined();
+    const unarchived = structuredClone(s);
+    unarchived.collections.posts.settings.pages = { detail: true, archive: false };
+    expect(awaits(unarchived, 'posts', '/blog/category/internal/')).toBeUndefined();
+    // A hand-edited term value that is no term ID files a published post under nothing, and never stops the work.
+    const damaged = structuredClone(s);
+    (damaged.collections.posts.entries.en_winter as unknown as { terms: unknown }).terms = { tags: [{ toString: null }], categories: [['internal']] };
+    expect(awaits(damaged, 'posts', '/blog/category/internal/')).toEqual({ taxonomy: 'categories', id: 'internal' });
+    expect(resolveRedirects(damaged, 'website').problems.map((p) => p.kind)).toEqual(['pending', 'pending']);
+    // A published post filed there: its archive is due now, so whatever keeps it away is a fault, not a wait.
+    expect(awaits(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', terms: { categories: ['internal'] } }), 'posts', '/blog/category/internal/')).toBeUndefined();
+    // Published, the post's category and tag archives are there, and the old addresses lead to them.
+    const published = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false });
+    expect(liveRedirects(published).map((r) => [r.from, r.to])).toEqual([
+      ['/category/internal/', '/blog/category/internal/'],
+      ['/tag/plans/', '/blog/tag/plans/']
+    ]);
+    expect(publishedState(published).site.redirects).toEqual(expect.arrayContaining([expect.objectContaining({ from: '/category/internal/', to: '/blog/category/internal/' })]));
+    expect(generateHostRedirects(publishedState(published))).toContain('/category/internal/ /blog/category/internal/ 301');
+    expect(codes(published)).toEqual([]);
+    // A term that is gone, or a collection that is, leaves the old address leading nowhere.
+    const removed = run(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'internal' });
+    expect(codes(removed)).toEqual([['REDIRECT_PATH_MISSING', 'redirect:/category/internal/']]);
+    const gone = { ...s, collections: {} };
+    expect(codes(gone).filter(([c]) => c === 'REDIRECT_PATH_MISSING')).toEqual([
+      ['REDIRECT_PATH_MISSING', 'redirect:/category/internal/'],
+      ['REDIRECT_PATH_MISSING', 'redirect:/tag/plans/']
+    ]);
   });
 
   it('leaves out of the published website every redirect that ends at a draft, directly or through others', () => {
