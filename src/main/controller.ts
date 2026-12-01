@@ -9075,6 +9075,8 @@ export class Controller {
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
       if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
       this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
+      // The toolbar's live status reads the receipt just kept (#2649).
+      await this.refreshPublishing(s);
       // The addresses visitors now reach are the project's published ones, as a publish that was answered records them.
       const said: string[] = [];
       await this.notePublished(s, unknown.live, (...m) => void said.push(...m.map((x) => redactSecrets(x, [access.token, ...tokens]))));
