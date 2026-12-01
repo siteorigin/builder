@@ -3,7 +3,7 @@
  * site's Cloudflare Worker, answer every address with 503, Retry-After and the holding page, except the files the
  * holding page loads; and which deliveries send it at all (shared/site-visibility.ts answersUnavailable).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -69,10 +69,15 @@ function siteFiles(root: string) {
   put(join(root, 'site.webmanifest'), JSON.stringify({ icons: [{ src: 'icons/192.png' }, { src: 'https://cdn.example/x.png' }] }));
   put(join(root, 'icons/192.png'), 'png');
   put(join(root, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+  put(join(root, 'favicon.ico'), 'ico');
+  // A chunk the start script imports in turn, named nowhere in the page.
+  put(join(root, '_app/immutable/chunks/dep.abc.js'), 'export {};');
 }
 
 /** The files the holding page loads, served normally. */
-const LOADED = ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/bg.abc.png', '_app/immutable/entry/start.abc.js', 'site.css', 'type.css', 'fonts/brand.woff2', 'assets/hero.jpg', 'assets/logo.png', 'assets/logo@2x.png', 'favicon.png', 'site.webmanifest', 'icons/192.png', 'robots.txt'];
+const LOADED = ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/bg.abc.png', '_app/immutable/entry/start.abc.js', 'site.css', 'type.css', 'fonts/brand.woff2', 'assets/hero.jpg', 'assets/logo.png', 'assets/logo@2x.png', 'favicon.png', 'site.webmanifest', 'icons/192.png', 'robots.txt', 'favicon.ico'];
+/** Loaded by the files the page loads: SvelteKit's own, answered by their folder. */
+const INDIRECT = ['_app/immutable/chunks/dep.abc.js'];
 
 describe('the files the holding page loads', () => {
   it('follows its tags, its stylesheets and its manifest to the site’s own files, never to a page or a file it only links to', async () => {
@@ -133,9 +138,12 @@ describe('a Node.js server in Maintenance', () => {
       const head = await fetch(`${at}/shop/`, { method: 'HEAD' });
       expect(head.status).toBe(503);
       expect(await head.text()).toBe('');
-      for (const file of LOADED) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
+      expect(head.headers.get('retry-after')).toBe('3600');
+      for (const file of [...LOADED, ...INDIRECT]) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
       // Encoded as a browser asks for it.
       expect((await fetch(`${at}/shop/assets/logo%402x.png`)).status).toBe(200);
+      // The root's robots.txt is not the site's under /shop: missing, as it is while the site is public.
+      expect((await fetch(`${at}/robots.txt`)).status).toBe(404);
     }
     // The site's own server code never started.
     expect((globalThis as { __siteServerStarted?: boolean }).__siteServerStarted).toBeUndefined();
@@ -146,13 +154,32 @@ describe('a Node.js server in Maintenance', () => {
   it('stops on a build laid out otherwise, or without the holding page, changing nothing', async () => {
     const out = nodeBuild();
     const settings = readFileSync(join(out, 'adapter-node.js'), 'utf8');
-    put(join(out, 'adapter-node.js'), settings.replace('export const prerendered_assets', 'export const prerendered'));
-    await expect(answerMaintenanceOnNode(out, '/shop')).rejects.toThrow(/Maintenance is on, but the website’s Node\.js server is not built as SiteOrigin Builder expects/);
+    for (const named of ['export { server }', 'export const base', 'export const app_path', 'export const assets', 'export const prerendered_assets']) {
+      put(join(out, 'adapter-node.js'), settings.replace(named, named.replace('export', 'exports')));
+      await expect(answerMaintenanceOnNode(out, '/shop')).rejects.toThrow(/Maintenance is on, but the website’s Node\.js server is not built as SiteOrigin Builder expects/);
+      expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
+    }
     put(join(out, 'adapter-node.js'), settings);
     put(join(out, 'prerendered/shop/404.html'), '<p>Not found</p>');
     await expect(answerMaintenanceOnNode(out, '/shop')).rejects.toBeInstanceOf(MaintenanceBuildError);
     expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
     expect(readFileSync(join(out, 'adapter-node.js'), 'utf8')).toBe(settings);
+  });
+});
+
+describe('a holding page built by a project’s own server hook', () => {
+  it('is answered with its addresses made from the root, so it shows the same at any address', async () => {
+    const out = nodeBuild();
+    // Built as a page at the site's root, its addresses relative to it.
+    put(join(out, 'prerendered/shop/404.html'), HOLDING.replaceAll('"/shop/', '"./').replace('import("/shop/_app/', 'import("./_app/'));
+    await answerMaintenanceOnNode(out, '/shop');
+    const at = await serve(out, 'handler.js');
+    const page = await (await fetch(`${at}/shop/old/deep/`)).text();
+    expect(page).toContain('href="/shop/_app/immutable/assets/0.abc.css"');
+    expect(page).toContain('src="/shop/assets/logo.png" srcset="/shop/assets/logo.png 1x, /shop/assets/logo%402x.png 2x"');
+    expect(page).toContain('import("/shop/_app/immutable/entry/start.abc.js")');
+    expect(page).toContain('href="https://shop.example/shop/"');
+    for (const file of LOADED) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
   });
 });
 
@@ -164,7 +191,9 @@ describe('a Cloudflare Worker in Maintenance', () => {
     siteFiles(join(client, 'shop'));
     put(join(client, 'shop/index.html'), HOLDING);
     put(join(client, 'shop/404.html'), HOLDING);
-    put(join(worker, 'index.js'), 'export default { fetch() { return new Response("site"); } };');
+    put(join(worker, 'index.js'), 'import { server } from "./server/index.js"; export default { fetch() { return server(); } };');
+    put(join(worker, 'server/index.js'), 'import "node:worker_threads"; export const server = () => new Response("site");');
+    put(join(worker, '.dev.vars'), 'SECRET=1');
     put(join(worker, 'wrangler.json'), JSON.stringify({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', not_found_handling: '404-page' } }));
     put(join(project, '.svelte-kit/output/client/_app/version.json'), '{}');
     put(join(worker, 'package.json'), '{"type":"module"}');
@@ -173,14 +202,20 @@ describe('a Cloudflare Worker in Maintenance', () => {
     await answerMaintenanceOnWorker(worker, client, '/shop', appDir);
     expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', not_found_handling: '404-page', run_worker_first: true } });
     const { default: entry } = (await import(pathToFileURL(join(worker, 'index.js')).href)) as { default: { fetch: (r: Request, env: unknown) => Promise<Response> } };
-    const env = { STATIC: { fetch: async () => new Response('asset', { status: 200 }) } };
+    // The site's own server code is gone: only the entry, its settings and the local variables (never sent) are left.
+    expect(readdirSync(worker).sort()).toEqual(['.dev.vars', 'index.js', 'wrangler.json']);
+    const env = { STATIC: { fetch: async (r: Request) => (new URL(r.url).pathname.includes('/gone.') ? new Response('Not found', { status: 404 }) : new Response('asset', { status: 200 })) } };
     for (const path of ['/shop/', '/shop/index.html', '/shop/missing/', '/shop/assets/brochure.pdf', '/']) {
       const res = await entry.fetch(new Request(`https://shop.workers.dev${path}`), env);
       expect([path, res.status, res.headers.get('retry-after')]).toEqual([path, 503, '3600']);
       expect(await res.text()).toContain('class="so-holding');
     }
-    expect((await entry.fetch(new Request('https://shop.workers.dev/shop/', { method: 'HEAD' }), env)).body).toBeNull();
-    for (const file of LOADED) expect([file, (await entry.fetch(new Request(`https://shop.workers.dev/shop/${file}`), env)).status]).toEqual([file, 200]);
+    const head = await entry.fetch(new Request('https://shop.workers.dev/shop/', { method: 'HEAD' }), env);
+    expect([head.status, head.headers.get('retry-after'), head.body]).toEqual([503, '3600', null]);
+    // An older version's hashed file this one does not have answers as every other address.
+    expect((await entry.fetch(new Request('https://shop.workers.dev/shop/_app/immutable/chunks/gone.abc.js'), env)).status).toBe(503);
+    expect((await entry.fetch(new Request('https://shop.workers.dev/robots.txt'), env)).status).toBe(404);
+    for (const file of [...LOADED, ...INDIRECT]) expect([file, (await entry.fetch(new Request(`https://shop.workers.dev/shop/${file}`), env)).status]).toEqual([file, 200]);
     // A file it loads asked for otherwise than to be read is no file request.
     expect((await entry.fetch(new Request('https://shop.workers.dev/shop/site.css', { method: 'POST' }), env)).status).toBe(503);
   });
@@ -189,10 +224,10 @@ describe('a Cloudflare Worker in Maintenance', () => {
 describe('which deliveries answer Maintenance with HTTP 503', () => {
   it('is a Node.js server and a Cloudflare Worker, in Maintenance only', () => {
     const maintenance = { visibility: 'maintenance' as const };
-    expect(answersUnavailable(maintenance, 'node')).toBe(true);
-    expect(answersUnavailable(maintenance, 'cloudflare')).toBe(true);
-    for (const server of ['static', 'vercel', 'netlify'] as const) expect(answersUnavailable(maintenance, server)).toBe(false);
-    expect(answersUnavailable({ visibility: 'coming-soon' }, 'node')).toBe(false);
-    expect(answersUnavailable({}, 'node')).toBe(false);
+    for (const server of ['static', 'node', 'vercel', 'netlify', 'cloudflare'] as const) {
+      expect([server, answersUnavailable({ visibility: 'maintenance' }, server)]).toEqual([server, server === 'node' || server === 'cloudflare']);
+      expect(answersUnavailable({ visibility: 'coming-soon' }, server)).toBe(false);
+      expect(answersUnavailable({}, server)).toBe(false);
+    }
   });
 });

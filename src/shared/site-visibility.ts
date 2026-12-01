@@ -106,5 +106,5 @@ export function maintenanceSignalNote(site: Partial<VisibilityFields & Pick<Site
   if (holdingMode(site) !== 'maintenance') return null;
   if (site?.deployTarget !== 'node')
     return 'Visitors see the holding page, but search engines get no “come back later” signal: a static site can’t answer HTTP 503, so they see the holding page as the site. Choose Full site under Deployment and export it as a Node.js server, or publish it to Cloudflare Workers, to send one.';
-  return 'Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, so search engines keep the site’s listings. Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.';
+  return 'Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later rather than drop the site’s listings. Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.';
 }

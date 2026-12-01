@@ -107,12 +107,20 @@ describe('checking a full site at the host', () => {
     ]);
     expect(smokeMessage(failed, true)).toContain('/venue/ answered HTTP 200 instead of HTTP 503 with Retry-After and the holding page; an address the site does not have answered HTTP 404 instead of HTTP 503 with Retry-After and the holding page');
     // A host's own 503 without Retry-After, or without the holding page, is no Maintenance answer either.
-    const bare = site((path) => (path === '/venue/' ? new Response('<section class="so-holding">', { status: 503 }) : new Response('Service Unavailable', { status: 503, headers: { 'retry-after': '120' } })));
+    const bare = site((path) => (path === '/venue/' ? new Response('<section class="so-holding">', { status: 503 }) : new Response('Service Unavailable', { status: 503, headers: { 'retry-after': '120', 'content-type': 'text/html' } })));
     const wrong = await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: bare.fetch, ...fast });
     expect(wrong.checks.slice(0, 2).map((c) => c.answer)).toEqual(['HTTP 503 without Retry-After', 'HTTP 503 without the holding page']);
     // Coming soon, or a host that cannot send it, keeps the holding page's 200 and the not-found page's 404.
     const soon = holdingState(publishedState(applyOperations(live(), [{ type: 'site.update', visibility: 'coming-soon' }]).state));
     expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: soon, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: ok.fetch, ...fast })).status).toBe('passed');
+    expect((await smokeCheck({ url: 'https://harbour.vercel.app/', live: held, endpoints: [], signal: new AbortController().signal, fetch: ok.fetch, ...fast })).status).toBe('passed');
+    // A 503 that is no page, or names the class only in another attribute, is not the holding page.
+    const text = site(() => new Response('<p data-class="so-holding">', { status: 503, headers: { 'retry-after': '60', 'content-type': 'text/plain' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: text.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without a page');
+    const attr = site(() => new Response('<p data-class="so-holding">', { status: 503, headers: { 'retry-after': 'Wed, 02 Dec 2026 07:28:00 GMT', 'content-type': 'text/html' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: attr.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without the holding page');
+    const loose = site(() => new Response('<section class="so-holding">', { status: 503, headers: { 'retry-after': '2026-12-02', 'content-type': 'text/html' } }));
+    expect((await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: loose.fetch, ...fast })).checks[0].answer).toBe('HTTP 503 without Retry-After');
   });
 
   it('asks again while a fresh deployment is not reachable yet, within its budget', async () => {

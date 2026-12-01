@@ -36,8 +36,13 @@ export const NODE_SITE_MODULE = 'adapter-node-site.js';
 
 const MAINTENANCE_NOTE = '// Written by SiteOrigin Builder: Maintenance is on, so every address answers HTTP 503 with the holding page.\n';
 
-/** Whether a page (the holding page) is in `html`. */
-export const isHoldingHtml = (html: string | null | undefined): boolean => !!html && new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(html);
+/** Whether the holding page is in `html`: an element of its class. */
+export const isHoldingHtml = (html: string | null | undefined): boolean => !!html && new RegExp(`<[a-z][^>]*\\sclass="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`, 'i').test(html);
+
+/** A Retry-After value as HTTP writes it: a delay in seconds, or a date (IMF-fixdate). */
+const RETRY_AFTER = /^(\d+|[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT)$/;
+/** How long the export waits for its own server's answer to each Maintenance request. */
+const PROBE_MS = 10_000;
 
 /**
  * What is wrong with an answer that should be Maintenance's (null when it is one): HTTP 503, a Retry-After, and the
@@ -45,8 +50,8 @@ export const isHoldingHtml = (html: string | null | undefined): boolean => !!htm
  */
 export async function maintenanceAnswerProblem(res: { status: number; headers: { get(name: string): string | null } }, body: (() => Promise<string>) | null): Promise<string | null> {
   if (res.status !== 503) return `HTTP ${res.status}`;
-  const retry = res.headers.get('retry-after')?.trim() ?? '';
-  if (!/^\d+$/.test(retry) && Number.isNaN(Date.parse(retry))) return 'HTTP 503 without Retry-After';
+  if (!RETRY_AFTER.test(res.headers.get('retry-after')?.trim() ?? '')) return 'HTTP 503 without Retry-After';
+  if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return 'HTTP 503 without a page';
   if (body && !isHoldingHtml(await body().catch(() => ''))) return 'HTTP 503 without the holding page';
   return null;
 }
@@ -60,7 +65,7 @@ export async function unansweredMaintenance(siteRoot: string, signal?: AbortSign
     const url = siteRoot + path;
     let problem: string | null;
     try {
-      const res = await get(url, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal });
+      const res = await get(url, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)]) : AbortSignal.timeout(PROBE_MS) });
       try {
         problem = await maintenanceAnswerProblem(res, () => res.text());
       } finally {
@@ -115,6 +120,36 @@ function cssAddresses(css: string): string[] {
 }
 
 const HOST = 'http://site.invalid';
+
+/**
+ * `html`, a page at the root of the base path, with every address relative to it made one from the root, so it reads
+ * the same at any address: the generated server hook does this for the not-found page as it is built
+ * (generator/runtime-files.ts publishNotFound), which a project's own hook may not.
+ */
+export function rootAddressed(html: string, base: string): string {
+  const from = `${HOST}${base}/`;
+  const fix = (v: string) => {
+    if (!v || /^([a-z][a-z0-9+.-]*:|\/|#|\?)/i.test(v)) return v;
+    try {
+      const url = new URL(v, from);
+      return url.origin === HOST ? url.pathname + url.search + url.hash : v;
+    } catch {
+      return v;
+    }
+  };
+  const fixSet = (v: string) =>
+    v
+      .split(',')
+      .map((part) => {
+        const [url, ...rest] = part.trim().split(/\s+/);
+        return [fix(url), ...rest].join(' ');
+      })
+      .join(', ');
+  return html
+    .replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/(\s(href|src|poster|srcset|imagesrcset)\s*=\s*)(["'])([^"']*)\3/gi, (_, pre: string, name: string, q: string, v: string) => pre + q + (/srcset$/i.test(name) ? fixSet(v) : fix(v)) + q))
+    .replace(/\bimport\((["'])([^"'\s]+)\1\)/g, (_, q: string, v: string) => `import(${q}${fix(v)}${q})`)
+    .replace(/new URL\((["'])\.\.?(?:\/\.\.)*\1, location\)\.pathname\.slice\(0, -1\)/g, JSON.stringify(base));
+}
 
 /**
  * The site's own files the holding page loads, relative to the site's base path: what its HTML (`html`, as served at
@@ -179,10 +214,10 @@ async function readText(file: string): Promise<string | null> {
 }
 
 /** The holding page served at the not-found address of the folder at `pagesRoot`, required to be the holding page. */
-async function notFoundHolding(pagesRoot: string, what: string): Promise<string> {
+async function notFoundHolding(pagesRoot: string, base: string, what: string): Promise<string> {
   const html = await readText(join(pagesRoot, '404.html'));
   if (!isHoldingHtml(html)) throw unexpected(what);
-  return html!;
+  return rootAddressed(html!, base);
 }
 
 /**
@@ -198,7 +233,7 @@ export async function answerMaintenanceOnNode(out: string, base: string): Promis
   if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(MAINTENANCE_NOTE)) throw unexpected('Node.js server');
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected('Node.js server');
   const mount = base.split('/').filter(Boolean);
-  const html = await notFoundHolding(join(out, 'prerendered', ...mount), 'Node.js server');
+  const html = await notFoundHolding(join(out, 'prerendered', ...mount), base, 'Node.js server');
   const files = await holdingPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, html);
   await fs.rename(own, join(out, NODE_SITE_MODULE));
   await fs.writeFile(own, nodeMaintenanceModule(html, files));
@@ -214,7 +249,8 @@ const PAGE = ${JSON.stringify(html)};
 const HEADERS = ${JSON.stringify(MAINTENANCE_HEADERS)};
 // The files the holding page loads, by the address each is served at, and SvelteKit's own hashed files.
 const FILES = new Set(${JSON.stringify(files)}.map((file) => \`\${site.base}/\${file}\`));
-const IMMUTABLE = \`\${site.base}/\${site.app_path}/immutable/\`;
+// The app path carries the base path itself (\`shop/_app\` under /shop).
+const IMMUTABLE = \`/\${site.app_path}/immutable/\`;
 const kept = (address) => FILES.has(address) || address.startsWith(IMMUTABLE);
 const only = (table) => ({ ...table, entries: (table?.entries ?? []).filter(([address]) => kept(address)), aliases: (table?.aliases ?? []).filter(([alias, address]) => kept(alias) && kept(address)) });
 
@@ -225,6 +261,8 @@ export const prerendered_assets = only(site.prerendered_assets);
 export const server = {
 	async init() {},
 	async respond(request) {
+		// Under a sub-path, the root's robots.txt is not the site's, and stays missing, as it is while the site is public.
+		if (site.base && new URL(request.url).pathname === '/robots.txt') return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 		return new Response(request.method === 'HEAD' ? null : PAGE, { status: 503, headers: HEADERS });
 	}
 };
@@ -263,8 +301,10 @@ export async function answerMaintenanceOnWorker(worker: string, assetsRoot: stri
   const binding = typeof assets.binding === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(assets.binding) ? assets.binding : 'ASSETS';
   const mount = base.split('/').filter(Boolean);
   const pages = join(assetsRoot, ...mount);
-  const html = await notFoundHolding(pages, 'Cloudflare Worker');
+  const html = await notFoundHolding(pages, base, 'Cloudflare Worker');
   const files = await holdingPageFiles([pages], base, html);
+  // The site's own server code never runs while it answers: only the new entry goes, with its settings.
+  for (const e of await fs.readdir(worker)) if (e !== 'index.js' && e !== 'wrangler.json' && !/^\.dev\.vars(\..*)?$/i.test(e)) await fs.rm(join(worker, e), { recursive: true, force: true });
   await fs.writeFile(entry, workerMaintenanceModule(html, files, base, appDir, binding));
   const written = `${settingsFile}.siteorigin-${process.pid}`;
   await fs.writeFile(written, `${JSON.stringify({ ...settings, assets: { ...assets, binding, run_worker_first: true } }, null, '\t')}\n`);
@@ -278,6 +318,7 @@ const HEADERS = ${JSON.stringify(MAINTENANCE_HEADERS)};
 // The files the holding page loads, by the address each is served at, and SvelteKit's own hashed files.
 const FILES = new Set(${JSON.stringify(files.map((f) => `${base}/${f}`))});
 const IMMUTABLE = ${JSON.stringify(`${base}/${appDir}/immutable/`)};
+const page = (request) => new Response(request.method === 'HEAD' ? null : PAGE, { status: 503, headers: HEADERS });
 
 export default {
 	async fetch(request, env) {
@@ -287,8 +328,14 @@ export default {
 		} catch {
 			// Kept as it was sent.
 		}
-		if ((request.method === 'GET' || request.method === 'HEAD') && (FILES.has(pathname) || pathname.startsWith(IMMUTABLE))) return env[${JSON.stringify(binding)}].fetch(request);
-		return new Response(request.method === 'HEAD' ? null : PAGE, { status: 503, headers: HEADERS });
+		if ((request.method === 'GET' || request.method === 'HEAD') && (FILES.has(pathname) || pathname.startsWith(IMMUTABLE))) {
+			const file = await env[${JSON.stringify(binding)}].fetch(request);
+			// A file this version does not have (an older version's) is no file: it answers as every other address.
+			return file.status === 404 ? page(request) : file;
+		}
+		// Under a sub-path, the root's robots.txt is not the site's, and stays missing, as it is while the site is public.
+		if (${JSON.stringify(Boolean(base))} && pathname === '/robots.txt') return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+		return page(request);
 	}
 };
 `;

@@ -14,7 +14,11 @@ import { join, relative } from 'node:path';
 const filesIn = (dir: string): string[] =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
 
-export function writeAdapterNodeBuild(out: string, base: string): void {
+/**
+ * `bypass`: a handler that serves the files on disk itself instead of through the settings module's tables, as a server
+ * built otherwise would.
+ */
+export function writeAdapterNodeBuild(out: string, base: string, opts: { bypass?: boolean } = {}): void {
   const mount = base.split('/').filter(Boolean);
   const entries = (files: string[], key: (file: string) => string) => files.map((file) => [key(file), { file, size: 0 }]);
   const assets = { entries: entries(filesIn(join(out, 'client', ...mount)), (f) => `${base}/${f}`), aliases: [] };
@@ -29,7 +33,8 @@ export function writeAdapterNodeBuild(out: string, base: string): void {
       `export { server } from './server/server.js';`,
       `export const dir = dirname(fileURLToPath(import.meta.url));`,
       `export const base = ${JSON.stringify(base)};`,
-      `export const app_path = "_app";`,
+      // SvelteKit's app path carries the base path (shop/_app under /shop).
+      `export const app_path = ${JSON.stringify(base ? `${base.slice(1)}/_app` : '_app')};`,
       `export const origin = undefined;`,
       `export const env_prefix = "";`,
       `export const mime_types = {};`,
@@ -51,7 +56,7 @@ export function writeAdapterNodeBuild(out: string, base: string): void {
   );
   writeFileSync(
     join(out, 'server', 'handler.js'),
-    `import { readFileSync } from 'node:fs';
+    `import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { server, dir, base, assets, prerendered_assets } from '../adapter-node.js';
 
@@ -67,7 +72,7 @@ export const handler = async (req, res) => {
 	try {
 		pathname = decodeURIComponent(pathname);
 	} catch {}
-	const file = files.get(pathname);
+	const file = files.get(pathname) ?? (${JSON.stringify(!!opts.bypass)} ? [join(dir, 'prerendered', pathname, pathname.endsWith('/') ? 'index.html' : ''), join(dir, 'client', pathname)].find((f) => existsSync(f) && statSync(f).isFile()) : undefined);
 	if (file && (req.method === 'GET' || req.method === 'HEAD')) {
 		res.statusCode = 200;
 		res.setHeader('content-type', file.endsWith('.html') ? 'text/html' : 'application/octet-stream');

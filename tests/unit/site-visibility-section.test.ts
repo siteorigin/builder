@@ -53,10 +53,11 @@ describe('Site visibility', () => {
     expect(note(shown({ visibility: 'maintenance' }))).toContain('search engines get no “come back later” signal: a static site can’t answer HTTP 503');
     // A full site sends it as a Node.js server or on Cloudflare Workers, and not on Vercel or Netlify.
     const full = note(shown({ visibility: 'maintenance', deployTarget: 'node' }))!;
-    expect(full).toContain('Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After');
+    expect(full).toContain('Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later');
     expect(full).toContain('Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.');
     // Coming soon and Public say nothing of it.
     expect(note(shown({ visibility: 'coming-soon' }))).toBeUndefined();
+    expect(note(shown({ visibility: 'coming-soon', deployTarget: 'node' }))).toBeUndefined();
     expect(note(shown({ deployTarget: 'node' }))).toBeUndefined();
   });
 

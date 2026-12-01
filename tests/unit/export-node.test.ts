@@ -13,7 +13,7 @@ import { geotaggedJpeg } from './fixtures/photos';
 
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false, oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
+const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false as boolean | 'bypass', oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -104,7 +104,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     if (node && env.handoff) {
       mkdirSync(join(assets, '_app', 'immutable', 'assets'), { recursive: true });
       writeFileSync(join(assets, '_app', 'immutable', 'assets', '0.abc.css'), 'main{color:red}');
-      writeAdapterNodeBuild(out, paths.base);
+      writeAdapterNodeBuild(out, paths.base, { bypass: env.handoff === 'bypass' });
     } else if (node) {
       mkdirSync(join(out, 'server'), { recursive: true });
       writeFileSync(join(out, 'server', 'index.js'), 'export const server = {};\n');
@@ -284,6 +284,16 @@ describe('a Node.js server in Maintenance (#2617)', () => {
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('stops, delivering nothing, when its server still answers the holding page with 200, even with no browser to open it', async () => {
+    env.handoff = 'bypass';
+    const { c } = await site('node', { base: '/harbour', visibility: 'maintenance' });
+    c.pageCheck = null;
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: false, message: 'Maintenance is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.' });
     expect(existsSync(dest)).toBe(false);
   });
 
