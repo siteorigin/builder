@@ -10,6 +10,8 @@ import {
 
 /** The sidebar, the right panel (the dock: Inspector, Site styles, Project) and the AI column at the window's right edge. */
 export type PanelSide = "left" | "right" | "ai";
+/** A side of the preview frame, whose handles resize it. */
+export type FrameSide = "left" | "right";
 
 /** The icon rail at the window's left edge. */
 export const RAIL_WIDTH = 48;
@@ -283,7 +285,7 @@ export const FRAME_KEY_STEP = 16;
  * and when the width is already at the limit the key pushes against.
  */
 export function frameKeyResize(
-  side: "left" | "right",
+  side: FrameSide,
   key: string,
   width: number,
 ): number | null {
