@@ -709,14 +709,13 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'pages.seo-mode',
     area: 'pages',
-    intent: 'Move between editing, previewing and the SEO view from the toolbar',
+    intent: 'Move between editing and previewing from the toolbar, with the canvas’s controls only while the canvas shows',
     start: 'Business site with a blog post, a section of Home selected, Layers showing',
-    routes: ['toolbar:SEO', 'toolbar:Edit', 'toolbar:Preview', 'command:edit', 'command:preview'],
-    outcome: 'The Mode toggle offers Edit, Preview and SEO as one radio group; SEO opens the SEO view and is chosen while it is open, however it was opened; Edit or Preview, from the toggle or the command menu, leaves the view for the canvas in that mode with the sidebar back on the panel the view replaced and the selection back; a live session’s guest has no SEO option',
+    routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview'],
+    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, and the command menu offers no mode switch; they come back with the canvas, an entry previewed in the site included',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the toolbar’s Mode toggle opens the view, and Edit or Preview leaves it for the canvas in that mode (#1583)' },
-      { test: 'tests/unit/toolbar-mode.test.ts', kind: 'unit' },
+      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)' },
       { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' }
     ]
   },

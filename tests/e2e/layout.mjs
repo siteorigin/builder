@@ -196,6 +196,15 @@ await eventually(async () => {
   const x = await layout();
   assert.equal(x.frame.width, x.canvas.width - 56, 'Fit fits the preview to the canvas again');
 });
+// The toolbar says Fit, the width and the preset; the canvas's label adds only the scale Fit made (#2887).
+const widthLabel = win.locator('.frame-width-label:not(.measure)');
+await eventually(async () => assert.match(await widthLabel.innerText(), /\d+% to fit$/, 'the canvas says the scale Fit made'));
+await more.click();
+await win.getByRole('menuitemradio', { name: '100%' }).click();
+await eventually(async () => assert.doesNotMatch(await widthLabel.innerText(), /px|zoom|fit/, 'at a fixed zoom it repeats neither the width nor the zoom the toolbar shows'));
+await more.click();
+await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
+await eventually(async () => assert.match(await widthLabel.innerText(), /% to fit$/));
 await more.click();
 await win.getByRole('menuitem', { name: 'Settings…' }).click();
 await win.getByRole('dialog').waitFor();
