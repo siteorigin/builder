@@ -141,11 +141,12 @@ await pause(200);
 await shot('toolbar-mode-focus', '.toolbar :focus-visible', { area: '.toolbar-center', pad: 8, themes: ['light'], keepFocus: true });
 await win.evaluate(() => document.activeElement?.blur());
 
-// ---- The SEO view covers the canvas: the chosen width and mode are unavailable ----
+// ---- The SEO view covers the canvas: its width, zoom and mode controls leave the toolbar (#2887) ----
 await win.locator('.rail [data-rail="seo"]').click();
 await win.locator('.seo-view').waitFor();
 await pause(600);
-await shot('toolbar-covered', '.toolbar-center .segmented button:is(:disabled, [aria-disabled="true"])', { area: TB, pad: 8 });
+if ((await win.locator('.toolbar [role="radiogroup"][aria-label="Mode"], .toolbar .zoom-btn, .toolbar .width-input').count()) !== 0) throw new Error('the canvas’s controls should leave the toolbar while the SEO view covers it');
+await shot('toolbar-covered', '.toolbar', { area: TB, pad: 8 });
 await escape();
 await pause(400);
 

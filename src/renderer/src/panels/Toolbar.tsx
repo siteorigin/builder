@@ -8,7 +8,7 @@ import { api, editRunStatus, openRunThread, projectHistory, setState, setViewpor
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
-import { chooseMode, selectPage, toolbarMode } from '../lib/actions';
+import { selectPage, setMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
@@ -25,7 +25,7 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, isRemoteShell, seoViewOffered } from '../lib/remote-session';
+import { confirmLeaveLive, isRemoteShell } from '../lib/remote-session';
 import { shownLive } from '../lib/live-host';
 import { PublishButton } from './PublishChanges';
 
@@ -36,7 +36,6 @@ export function Toolbar() {
   const reviewSubject = useRoutingReviewSubject();
   // Another computer's project, as a guest in its live session (#766): its host alone exports, shares and versions it.
   const remoteShell = useStore(isRemoteShell);
-  const seoOffered = useStore(seoViewOffered);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
@@ -44,8 +43,8 @@ export function Toolbar() {
   const mode = useStore((s) => s.mode);
   const leftTab = useStore((s) => s.leftTab);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
-  // the writer, and the canvas's width and zoom wait while the writer covers it (#578). The SEO view names itself, the
-  // canvas's width and zoom wait while it covers the canvas (#700), and the Mode toggle has it chosen (#1583).
+  // the writer (#578). The SEO view names itself (#700). While either covers the canvas, the canvas's own controls
+  // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
   const workspace = useStore(activeWorkspace);
   const seo = workspace === 'seo';
   const covered = canvasCovered(workspace);
@@ -121,9 +120,9 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
-  // A tier change swaps Zoom and Settings for More (or back). A menu open from one of them closes, and a
-  // keyboard user on the control that left (or in its menu) lands on the one that took its place: at once,
-  // or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
+  // A tier change swaps Zoom and Settings for More (or back), and the canvas covered takes its controls away. A menu
+  // open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on Settings or
+  // More: at once, or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
   const header = useRef<HTMLElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusAfterMenu = useRef(false);
@@ -184,7 +183,7 @@ export function Toolbar() {
       else if (active.closest('[role="menu"]')) focusAfterMenu.current = true;
     }
     closeIfTriggerGone();
-  }, [tier, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tier, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (menu.isOpen || !focusAfterMenu.current) return;
     focusAfterMenu.current = false;
@@ -281,14 +280,13 @@ export function Toolbar() {
     ['light', 'Light colors', <Sun key="light" />],
     ['dark', 'Dark colors', <Moon key="dark" />]
   ] as const;
-  const schemeItems: MenuItem[] = SCHEMES.map(([id, label, icon]) => ({ label, icon, checked: previewScheme === id, disabled: seo, onSelect: () => setState({ previewScheme: id }) }));
+  const schemeItems: MenuItem[] = SCHEMES.map(([id, label, icon]) => ({ label, icon, checked: previewScheme === id, onSelect: () => setState({ previewScheme: id }) }));
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
   const zoomItems: MenuItem[] = [
-    { label: 'Fit to window', checked: zoom === 'fit', disabled: covered, onSelect: () => setZoom('fit') },
-    ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, disabled: covered, onSelect: () => setZoom(z) }))
+    { label: 'Fit to window', checked: zoom === 'fit', onSelect: () => setZoom('fit') },
+    ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) }))
   ];
   const openSettings = () => setState({ modal: { kind: 'settings' } });
-  const widthCovered = seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to see the page at another width or zoom.' : 'The post writer covers the canvas. Preview in site shows the post at this width and zoom.';
   const commitWidth = (fromEnter: boolean, el: HTMLInputElement) => {
     const v = validWidth(widthDraft);
     if (v !== null) {
@@ -316,7 +314,7 @@ export function Toolbar() {
   // So are Zoom, Preview colors and More, whose choices follow the project and whether the canvas is covered.
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
-  moreRows.current = [{ heading: 'Zoom' }, ...(covered ? [{ info: true, label: seo ? 'The SEO view covers the canvas. Close it (Esc) to zoom or preview other colors.' : 'The post writer covers the canvas. Preview in site shows the post at this zoom.' }] : []), ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []), { separator: true }, { label: 'Settings…', icon: <Settings />, onSelect: openSettings }];
+  moreRows.current = [...(covered ? [] : [{ heading: 'Zoom' }, ...zoomItems, ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : []), { separator: true }]), { label: 'Settings…', icon: <Settings />, onSelect: openSettings }];
   // The project menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is.
   projectRows.current = [
     { heading: 'Pages' },
@@ -423,100 +421,99 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-center">
-        {/* A click leaves focus in an inspector text field, so text being typed there stays in its field while the page
-            is checked at another width. Anywhere else a click moves focus as usual; Tab still reaches the buttons. */}
-        <Segmented
-          radio
-          label="Preview width"
-          value={preset}
-          onChange={(v) => setViewport(VIEWPORT_PRESETS[v])}
-          onMouseDown={(e) => {
-            const at = document.activeElement;
-            if (e.button === 0 && e.target !== e.currentTarget && (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.closest('#dock-panel-inspect')) e.preventDefault();
-          }}
-          options={[
-            { value: 'desktop', icon: <Monitor />, name: 'Desktop', title: covered ? widthCovered : 'Desktop, 1280 px', disabled: covered },
-            { value: 'tablet', icon: <Tablet />, name: 'Tablet', title: covered ? widthCovered : 'Tablet, 834 px', disabled: covered },
-            { value: 'phone', icon: <Smartphone />, name: 'Phone', title: covered ? widthCovered : 'Phone, 390 px', disabled: covered }
-          ]}
-        />
-        <label className="width-field" title={covered ? widthCovered : `Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}>
-          <input
-            className="width-input"
-            aria-label="Preview width in pixels"
-            type="number"
-            disabled={covered}
-            min={VIEWPORT_LIMITS.min}
-            max={VIEWPORT_LIMITS.max}
-            value={widthDraft}
-            aria-invalid={widthError > 0 || undefined}
-            aria-describedby={widthError > 0 ? 'width-error' : undefined}
-            onChange={(e) => {
-              reported.current = null;
-              setWidthError(0);
-              setWidthDraft(e.target.value);
-            }}
-            onBlur={(e) => commitWidth(false, e.currentTarget)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitWidth(true, e.currentTarget);
-              if (e.key === 'Escape') {
-                reported.current = null;
-                setWidthError(0);
-                setWidthDraft(String(viewport));
-                requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
-              }
-            }}
-          />
-          <span className="unit" aria-hidden="true">
-            px
-          </span>
-          {widthError > 0 && (
-            <span key={widthError} id="width-error" className="width-error" role="alert">
-              <CircleAlert aria-hidden="true" />
-              Enter a whole number from {VIEWPORT_LIMITS.min} to {VIEWPORT_LIMITS.max}
-            </span>
-          )}
-        </label>
-        {dualPalette && tier !== 'overflow' && (
-          <button
-            className="icon-btn scheme-btn"
-            {...menu.triggerProps('scheme')}
-            disabled={seo}
-            title={seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to preview the page in other colors.' : `Preview colors: ${schemeLabel.toLowerCase()}`}
-            aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`}
-            onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}
-          >
-            {SCHEMES.find(([id]) => id === previewScheme)![2]}
-          </button>
+        {/* The canvas's own controls, only while the canvas shows (#2887): the SEO view and the post writer have none. */}
+        {!covered && (
+          <>
+            {/* A click leaves focus in an inspector text field, so text being typed there stays in its field while the page
+                is checked at another width. Anywhere else a click moves focus as usual; Tab still reaches the buttons. */}
+            <Segmented
+              radio
+              label="Preview width"
+              value={preset}
+              onChange={(v) => setViewport(VIEWPORT_PRESETS[v])}
+              onMouseDown={(e) => {
+                const at = document.activeElement;
+                if (e.button === 0 && e.target !== e.currentTarget && (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.closest('#dock-panel-inspect')) e.preventDefault();
+              }}
+              options={[
+                { value: 'desktop', icon: <Monitor />, name: 'Desktop', title: 'Desktop, 1280 px' },
+                { value: 'tablet', icon: <Tablet />, name: 'Tablet', title: 'Tablet, 834 px' },
+                { value: 'phone', icon: <Smartphone />, name: 'Phone', title: 'Phone, 390 px' }
+              ]}
+            />
+            <label className="width-field" title={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}>
+              <input
+                className="width-input"
+                aria-label="Preview width in pixels"
+                type="number"
+                min={VIEWPORT_LIMITS.min}
+                max={VIEWPORT_LIMITS.max}
+                value={widthDraft}
+                aria-invalid={widthError > 0 || undefined}
+                aria-describedby={widthError > 0 ? 'width-error' : undefined}
+                onChange={(e) => {
+                  reported.current = null;
+                  setWidthError(0);
+                  setWidthDraft(e.target.value);
+                }}
+                onBlur={(e) => commitWidth(false, e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitWidth(true, e.currentTarget);
+                  if (e.key === 'Escape') {
+                    reported.current = null;
+                    setWidthError(0);
+                    setWidthDraft(String(viewport));
+                    requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
+                  }
+                }}
+              />
+              <span className="unit" aria-hidden="true">
+                px
+              </span>
+              {widthError > 0 && (
+                <span key={widthError} id="width-error" className="width-error" role="alert">
+                  <CircleAlert aria-hidden="true" />
+                  Enter a whole number from {VIEWPORT_LIMITS.min} to {VIEWPORT_LIMITS.max}
+                </span>
+              )}
+            </label>
+            {dualPalette && tier !== 'overflow' && (
+              <button
+                className="icon-btn scheme-btn"
+                {...menu.triggerProps('scheme')}
+                title={`Preview colors: ${schemeLabel.toLowerCase()}`}
+                aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`}
+                onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}
+              >
+                {SCHEMES.find(([id]) => id === previewScheme)![2]}
+              </button>
+            )}
+            {tier !== 'overflow' && (
+              <button
+                className="btn btn-sm btn-ghost zoom-btn"
+                {...menu.triggerProps('zoom')}
+                title="Zoom"
+                aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`}
+                onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
+              >
+                <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+            )}
+            <div className="toolbar-divider" role="presentation" />
+            {/* Named by aria-label, so the buttons keep their names when a narrow window shows only the icons. */}
+            <Segmented
+              radio
+              label="Mode"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: 'Edit: click things on the page to select and change them' },
+                { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: definitionMode?.studio ? 'Preview: use the component as a visitor would' : 'Preview: use the site as a visitor would' }
+              ]}
+            />
+          </>
         )}
-        {tier !== 'overflow' && (
-          <button
-            className="btn btn-sm btn-ghost zoom-btn"
-            {...menu.triggerProps('zoom')}
-            disabled={covered}
-            title={covered ? widthCovered : 'Zoom'}
-            aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`}
-            onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
-          >
-            <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
-            <ChevronDown size={12} aria-hidden="true" />
-          </button>
-        )}
-        <div className="toolbar-divider" role="presentation" />
-        {/* Named by aria-label, so the buttons keep their names when a narrow window shows only the icons. */}
-        <Segmented
-          radio
-          label="Mode"
-          value={toolbarMode({ leftTab, mode })}
-          onChange={chooseMode}
-          options={[
-            { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: 'Edit: click things on the page to select and change them' },
-            { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: definitionMode?.studio ? 'Preview: use the component as a visitor would' : 'Preview: use the site as a visitor would' },
-            // The SEO view (#700) is the third way of working on the site (#1583), in the canvas's place. A live session's
-            // viewer has no SEO view; a collaborator and a copy editor write search text there (#2187).
-            ...(!seoOffered ? [] : [{ value: 'seo' as const, icon: <SearchCheck aria-hidden="true" />, label: tier === 'full' ? 'SEO' : undefined, name: 'SEO', title: 'SEO: how each page and post shows in search results and when shared' }])
-          ]}
-        />
       </div>
 
       <div className="toolbar-end">
@@ -535,7 +532,7 @@ export function Toolbar() {
             key="more"
             className="icon-btn toolbar-more"
             {...menu.triggerProps('more')}
-            title={`More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}) and settings`}
+            title={covered ? 'More: settings' : `More: zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}) and settings`}
             aria-label="More"
             onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}
           >

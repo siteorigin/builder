@@ -4,13 +4,13 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
+import { ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
@@ -227,6 +227,8 @@ export function CommandMenu() {
   const askKey = useAskAiKeys().hint;
   // With an element selected and in sight, that key edits it (see handleShortcut), which Open AI chat does not do.
   const keyEdits = useStore((s) => !!s.selection && !canvasCovered(activeWorkspace(s)));
+  // The SEO view or the post writer in the canvas's place.
+  const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
   const cmds = useMemo<Cmd[]>(() => {
     if (!snap) return [];
     const st = snap.state;
@@ -282,13 +284,8 @@ export function CommandMenu() {
       { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
       { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'Project', icon: <Plus />, run: () => sendCommand('new-project') },
       { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'Project', icon: <FolderOpen />, run: () => sendCommand('open-project') },
-      // From the SEO view, either mode leaves it, as the toolbar's Mode toggle does (#1583).
-      ...(leftTab === 'seo'
-        ? [
-            { id: 'edit', label: 'Switch to editing', keywords: 'edit mode leave seo', action: undefined, group: 'View', icon: <MousePointer2 />, run: () => chooseMode('edit') },
-            { id: 'preview', label: 'Switch to preview', keywords: 'preview mode leave seo', action: undefined, group: 'View', icon: <Eye />, run: () => chooseMode('preview') }
-          ]
-        : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
+      // Edit and Preview are the canvas's, as the toolbar's Mode switch is: not offered while the canvas is covered (#2887).
+      ...(covered ? [] : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
       { id: 'desktop', label: 'Preview at desktop width', group: 'View', icon: <Monitor />, run: () => setViewport(VIEWPORT_PRESETS.desktop) },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
@@ -329,7 +326,7 @@ export function CommandMenu() {
       return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !DESIGN_COMMANDS.has(c.id));
     }
     return all;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
+  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -462,7 +459,7 @@ export function CommandMenu() {
   const copyable = useStore((s) => s.mode === 'edit' && !s.definitionMode && planLayers(s)?.group.owner.kind === 'page');
   const pasteable = useStore((s) => !!copiedHere(s));
   // The page under the post writer or the SEO view, or behind a post's preview, is out of sight: nothing is copied from
-  // it, pasted into it or inserted on it (#578, #700). Edit and Preview leave the SEO view, as the toolbar does (#1583).
+  // it, pasted into it or inserted on it (#578, #700).
   const workspace = useStore(activeWorkspace);
   // The page on screen: none while a workspace is in front of it, so going to the page under it is offered.
   const pageShown = workspace ? null : pageId;
@@ -471,6 +468,7 @@ export function CommandMenu() {
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
+    if (workspace === 'write' && (c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not while writing a post';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     if (c.id === `panel:${leftTab}`) return 'Already open';

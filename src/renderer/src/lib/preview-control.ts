@@ -163,7 +163,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
     if (seo) refused.push({ setting: 'mode', reason: 'The SEO view covers the canvas. Close the SEO view (Esc) to edit or preview the page.' });
     // The writer saves the post before its preview opens, and may stay open: what the controls would show is not known yet.
     // A Preview already chosen there may still be waiting for that save, and is not known to open either.
-    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode)) refused.push({ setting: 'mode', reason: 'The post writer is open. Preview in the toolbar saves the post and shows it in the site.' });
+    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode)) refused.push({ setting: 'mode', reason: 'The post writer is open. Its Preview in site saves the post and shows it in the site.' });
     else if (req.mode !== getState().mode) {
       setMode(req.mode);
       changed.push('mode');

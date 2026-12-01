@@ -91,10 +91,12 @@ await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening
 await eventually(async () => assert.equal(await inspected.innerText(), 'Opening the kiln', 'the Inspector names the post'));
 assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post/);
 await noPageSettings('writing');
-// The canvas is under the writer: its widths and zoom wait for the preview.
-for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isDisabled(), true, `${name} waits while writing`);
-assert.equal(await win.getByLabel('Preview width in pixels').isDisabled(), true, 'and the width field');
-assert.equal(await win.locator('.toolbar .zoom-btn').isDisabled(), true, 'and the zoom');
+// The canvas is under the writer: its widths, zoom and Mode switch leave the toolbar until the preview (#2887).
+assert.equal(await win.getByRole('radiogroup', { name: 'Preview width', exact: true }).count(), 0, 'no widths while writing');
+assert.equal(await win.getByLabel('Preview width in pixels').count(), 0, 'nor the width field');
+assert.equal(await win.locator('.toolbar .zoom-btn').count(), 0, 'nor the zoom');
+assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(), 0, 'nor the Mode switch');
+assert.equal(await win.getByRole('button', { name: 'Preview in site' }).isVisible(), true, 'the writer has its own way to the preview');
 assert.deepEqual(await checkedPages(), [], 'the toolbar menu checks no page while the post is written');
 // No key acts on the section selected out of sight: Delete, Duplicate and Escape from the window leave it as it was.
 const homeNodes = async () => {
@@ -225,6 +227,8 @@ assert.deepEqual(await checkedPages(), [], 'the toolbar menu checks no page whil
 for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isEnabled(), true, `${name} acts on the preview`);
 assert.equal(await win.getByLabel('Preview width in pixels').isEnabled(), true, 'and the width field');
 assert.equal(await win.locator('.toolbar .zoom-btn').isEnabled(), true, 'and the zoom');
+assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'Preview', exact: true }).getAttribute('aria-checked'), 'true', 'and the Mode switch, in Preview');
+assert.equal(await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).count(), 1, 'the canvas’s own way out goes back to writing');
 // The post's page is its collection's layout, read for this post.
 const article = frame.locator('article', { has: frame.locator('h1') });
 await eventually(async () => assert.equal(await article.locator('h1').innerText(), 'Opening the kiln'), 60000);
@@ -272,9 +276,12 @@ await eventually(async () => assert.match(await inspector.locator('.insp-kind-la
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the post again'), 60000);
 
-step('back to writing, backdated and published');
-await win.locator('.posts-panel').getByRole('button', { name: 'Back to writing' }).click();
-await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true));
+step('back to writing from the canvas’s own Preview bar, backdated and published');
+await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).click();
+await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
+assert.equal(await win.locator('.post-writer-holder .post-title-input').inputValue(), 'Opening the kiln', 'on the post that was previewed');
+assert.equal(await win.locator('.posts-panel').isVisible(), true, 'with the Posts panel');
+await eventually(async () => assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(), 0, 'and the canvas’s controls gone with the canvas'));
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 
