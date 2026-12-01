@@ -3,7 +3,7 @@
  * it in Electron, with each load held until the test lets it go (`<module>.go`), as one waiting on macOS's check of a new
  * binary is. An app that dies meanwhile (crashed, so nothing kills it) must not leave it loading the rest.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,13 +13,25 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => tmpdir() }
 
 const { WARM_NATIVES } = await import('../../src/main/runtime/manager');
 
-/** Whether `pid` is a live process. */
+/** Whether `pid` is a live process: one that has exited but not yet been reaped (a zombie) is not. */
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim().startsWith('Z');
+  } catch {
+    return false;
+  }
+};
+/** Kill `pid` when it is still there. */
+const end = (pid: number) => {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* already gone */
   }
 };
 
@@ -47,11 +59,15 @@ process.stdin.on('data', () => process.exit(0));`;
 describe('the process loading native modules', () => {
   let dir = '';
   let warming = 0;
+  let app: ChildProcess | null = null;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'so-warm-natives-'));
   });
   afterEach(() => {
-    if (warming && alive(warming)) process.kill(warming, 'SIGKILL');
+    // Only what is still running: a pid that has gone may be another process's by now.
+    if (app && app.exitCode === null && app.signalCode === null) app.kill('SIGKILL');
+    if (warming && alive(warming)) end(warming);
+    app = null;
     warming = 0;
     rmSync(dir, { recursive: true, force: true });
   });
@@ -61,19 +77,21 @@ describe('the process loading native modules', () => {
     const files = ['first.node', 'stuck.node', 'never.node'];
     for (const f of files) writeFileSync(join(dir, f), '');
     writeFileSync(join(dir, 'held-loads.js'), HELD_LOADS);
-    const env = { ...process.env, NODE_OPTIONS: `--require=${join(dir, 'held-loads.js')}`, WARM_LOG: join(dir, 'log'), WARM_TEST: JSON.stringify([WARM_NATIVES, dir, files]) };
-    const app = spawn(process.execPath, ['-e', APP], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    const env = { ...process.env, NODE_OPTIONS: `--require="${join(dir, 'held-loads.js')}"`, WARM_LOG: join(dir, 'log'), WARM_TEST: JSON.stringify([WARM_NATIVES, dir, files]) };
+    const started = spawn(process.execPath, ['-e', APP], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    app = started;
     warming = await new Promise<number>((resolve, reject) => {
-      app.stdout.once('data', (d: Buffer) => resolve(Number(String(d).trim())));
-      app.once('error', reject);
+      started.stdout!.once('data', (d: Buffer) => resolve(Number(String(d).trim())));
+      started.once('error', reject);
+      started.once('exit', () => reject(new Error('the stand-in app exited before starting the script')));
     });
     // Loading with its app running, it goes on to the next module.
     await vi.waitFor(() => expect(loaded()).toEqual(['first.node']), { timeout: 10_000, interval: 20 });
     writeFileSync(join(dir, 'first.node.go'), '');
     await vi.waitFor(() => expect(loaded()).toEqual(['first.node', 'stuck.node']), { timeout: 10_000, interval: 20 });
     // The app dies while that load waits (a crash: nothing kills the script).
-    const gone = new Promise((r) => app.once('exit', r));
-    app.stdin.write('exit\n');
+    const gone = new Promise((r) => started.once('exit', r));
+    started.stdin!.write('exit\n');
     await gone;
     // Once that load is let go, it stops, rather than waiting on the last one for ever.
     writeFileSync(join(dir, 'stuck.node.go'), '');

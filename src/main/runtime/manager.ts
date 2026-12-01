@@ -530,7 +530,10 @@ interface Warmer {
   moved(root: string): void;
   /** Asked to end, then killed outright once it has had `killMs` to. */
   stop(): void;
-  /** Stop it, and settle once it has gone, or `giveUpMs` after it was killed and has not (it is still tracked to kill on quit). */
+  /**
+   * Stop it, and settle once it has gone, or `giveUpMs` after it was killed and has not (it is still tracked to kill on
+   * quit). Every call shares the first one's wait.
+   */
   end(): Promise<void>;
 }
 
@@ -559,6 +562,7 @@ function startWarmer(signal: AbortSignal): Warmer | null {
   let settle!: () => void;
   const exited = new Promise<void>((resolve) => (settle = resolve));
   let escalate: ReturnType<typeof setTimeout> | undefined;
+  let ending: Promise<void> | null = null;
   const send = (name: NodeJS.Signals) => {
     if (gone) return;
     try {
@@ -615,10 +619,13 @@ function startWarmer(signal: AbortSignal): Warmer | null {
     stop,
     end() {
       stop();
-      if (gone) return Promise.resolve();
-      let wait: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<void>((r) => (wait = setTimeout(r, WARMER_LIMITS.killMs + WARMER_LIMITS.giveUpMs)));
-      return Promise.race([exited, late]).finally(() => clearTimeout(wait));
+      // One wait for every caller: a cancel that ends it again after a discard did adds no more.
+      if (!ending) {
+        let wait: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<void>((r) => (wait = setTimeout(r, WARMER_LIMITS.killMs + WARMER_LIMITS.giveUpMs)));
+        ending = Promise.race([exited, late]).finally(() => clearTimeout(wait));
+      }
+      return ending;
     }
   };
 }

@@ -36,7 +36,7 @@ vi.mock('electron', () => ({
 type WarmMode = 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails';
 const warmProcess = vi.hoisted(() => (mode: WarmMode) => {
   const { EventEmitter } = require('node:events') as typeof import('node:events');
-  const record = { messages: [] as Array<{ root: string; files?: string[] }>, signals: [] as string[], killed: false, exited: false };
+  const record = { args: [] as string[], messages: [] as Array<{ root: string; files?: string[] }>, signals: [] as string[], killed: false, exited: false };
   const child = new EventEmitter() as InstanceType<typeof EventEmitter> & { pid?: number; kill(signal?: string): boolean; stdin: unknown };
   if (mode !== 'spawnFails') child.pid = 1_000_000 + Math.floor(Math.random() * 1000);
   const exit = () => setTimeout(() => {
@@ -45,9 +45,10 @@ const warmProcess = vi.hoisted(() => (mode: WarmMode) => {
     child.emit('exit', 0);
   }, 20);
   if (mode === 'spawnFails') setTimeout(() => child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })), 0);
+  // Every signal asked for is recorded, even to one that has gone (where a real kill would do nothing): none should be.
   child.kill = (signal = 'SIGTERM') => {
-    if (record.exited || mode === 'spawnFails') return false;
     record.signals.push(signal);
+    if (record.exited || mode === 'spawnFails') return false;
     record.killed = true;
     if (signal === 'SIGTERM' && mode === 'termFails') {
       setTimeout(() => child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM' })), 0);
@@ -72,7 +73,7 @@ const npm = vi.hoisted(() => ({
   runs: [] as string[][],
   cwds: [] as string[],
   envs: [] as Array<Record<string, string> | undefined>,
-  warmers: [] as Array<{ messages: Array<{ root: string; files?: string[] }>; signals: string[]; killed: boolean; exited: boolean }>,
+  warmers: [] as Array<{ args: string[]; messages: Array<{ root: string; files?: string[] }>; signals: string[]; killed: boolean; exited: boolean }>,
   /** How the next warming processes end (warmProcess). */
   warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails',
   trace: [] as string[],
@@ -92,6 +93,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       // ends when its input does, or a moment after it is killed.
       if (args[0] === '-e') {
         const warm: ReturnType<typeof warmProcess> = warmProcess(npm.warmMode);
+        warm.record.args = args;
         npm.warmers.push(warm.record);
         return warm.child;
       }
@@ -655,6 +657,8 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       expect(natives().length).toBeGreaterThan(1);
       expect(warm.messages).toEqual([{ root: npm.cwds[0], files: natives() }, { root: project }]);
       expect(warm.killed).toBe(false);
+      // Told the app's pid, so it stops loading once the app has gone without ending it (a crash).
+      expect(warm.args.at(-1)).toBe(String(process.pid));
     });
 
     it('never points it at the project when the install was not moved in, and ends it', async () => {
@@ -690,7 +694,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       let release: () => void = () => undefined;
       beforeEach(() => {
         npm.warmMode = 'stuck';
-        Object.assign(WARMER_LIMITS, { timeoutMs: 60_000, killMs: 50, giveUpMs: 50 });
+        Object.assign(WARMER_LIMITS, { timeoutMs: 60_000, killMs: 50, giveUpMs: 1_000 });
       });
       afterEach(() => {
         release();
@@ -701,6 +705,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         npm.hold = new Promise<void>((r) => (release = r));
         const staged = stage(signal);
         await vi.waitFor(() => expect(npm.warmers).toHaveLength(1));
+        await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
         return staged;
       };
       /** A stage whose install is done and whose warming process has its list. */
@@ -710,27 +715,40 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         await vi.waitFor(() => expect(npm.warmers[0]?.messages).toHaveLength(1));
         return staged;
       };
+      /** How long `work` takes, in ms. */
+      const timed = async (work: Promise<unknown>) => {
+        const start = Date.now();
+        await work;
+        return Date.now() - start;
+      };
 
-      it('kills it outright when the install is discarded, so the discard does not wait on it for ever', async () => {
+      it('kills it outright when the install is discarded, and the discard waits only until it has gone', async () => {
         const staged = await loading();
-        await staged.discard();
+        expect(await timed(staged.discard())).toBeLessThan(WARMER_LIMITS.killMs + WARMER_LIMITS.giveUpMs);
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
         expect(npm.warmers[0].exited).toBe(true);
       });
 
-      it('kills it outright when it has not finished in time', async () => {
+      it('kills it outright when it has not finished in time, and gives it nothing more to load', async () => {
         Object.assign(WARMER_LIMITS, { timeoutMs: 100 });
         const staged = await holding();
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+        // The install goes on, and moves in, without it.
         release();
-        await staged.discard();
+        await staged.adopt(() => undefined, owner());
+        expect(existsSync(join(project, 'node_modules'))).toBe(true);
+        expect(npm.warmers[0].messages).toEqual([]);
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
       });
 
-      it('asks first and kills it outright only after a moment, when the creation is called off', async () => {
+      it('asks first and kills it outright only once it has had its moment, when the creation is called off', async () => {
+        Object.assign(WARMER_LIMITS, { killMs: 300 });
         const abort = new AbortController();
         const staged = await holding(abort.signal);
         abort.abort();
+        expect(npm.warmers[0].signals).toEqual(['SIGTERM']);
+        await new Promise((r) => setTimeout(r, 150));
         expect(npm.warmers[0].signals).toEqual(['SIGTERM']);
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
@@ -746,49 +764,69 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         expect(npm.warmers[0].exited).toBe(true);
       });
 
-      it('gives up waiting for one that outlives SIGKILL, and kills it again when the app quits', async () => {
+      it('gives up waiting for one that outlives SIGKILL once, however often it is ended, and kills it again when the app quits', async () => {
+        Object.assign(WARMER_LIMITS, { giveUpMs: 200 });
         npm.warmMode = 'unkillable';
         const staged = await loading();
-        await staged.discard();
+        const waited = await timed(staged.discard());
+        expect(waited).toBeGreaterThanOrEqual(WARMER_LIMITS.killMs + WARMER_LIMITS.giveUpMs - 20);
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
         expect(npm.warmers[0].exited).toBe(false);
+        // Ended again (a cancel after the discard): no second wait.
+        expect(await timed(staged.discard())).toBeLessThan(WARMER_LIMITS.giveUpMs);
         stopWarmers();
         expect(npm.warmers[0].signals).toEqual(['SIGTERM', 'SIGKILL', 'SIGKILL']);
       });
 
-      it('kills it at once when the app quits, and not again once it has gone', async () => {
+      it('kills it at once when the app quits, gives it nothing more to load, and does not signal it once gone', async () => {
         const staged = await holding();
         stopWarmers();
+        expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
         await vi.waitFor(() => expect(npm.warmers[0].exited).toBe(true));
-        expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
         stopWarmers();
-        expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
         release();
-        await staged.discard();
+        await staged.adopt(() => undefined, owner());
+        expect(npm.warmers[0].messages).toEqual([]);
         expect(npm.warmers[0].signals).toEqual(['SIGKILL']);
       });
     });
 
-    it('does not kill one that goes when asked', async () => {
+    it('does not kill one that goes when asked, nor signal it again', async () => {
+      const limits = { ...WARMER_LIMITS };
       Object.assign(WARMER_LIMITS, { killMs: 50 });
       try {
         const staged = stage();
         await installed();
         await vi.waitFor(() => expect(npm.warmers[0]?.messages).toHaveLength(1));
         await staged.discard();
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 150));
+        stopWarmers();
         expect(npm.warmers[0].signals).toEqual(['SIGTERM']);
       } finally {
-        Object.assign(WARMER_LIMITS, { killMs: 2_000 });
+        Object.assign(WARMER_LIMITS, limits);
       }
     });
 
-    it('sets the tools up without it when it cannot be started', async () => {
+    it('sets the tools up without it when it cannot be started, and has nothing of it to end or wait for', async () => {
+      const limits = { ...WARMER_LIMITS };
+      Object.assign(WARMER_LIMITS, { killMs: 5_000, giveUpMs: 5_000 });
       npm.warmMode = 'spawnFails';
-      await stage().adopt(() => undefined, owner());
-      expect(npm.warmers).toHaveLength(1);
-      expect(npm.warmers[0].signals).toEqual([]);
-      expect(existsSync(join(project, 'node_modules'))).toBe(true);
+      try {
+        await stage().adopt(() => undefined, owner());
+        expect(npm.warmers).toHaveLength(1);
+        expect(existsSync(join(project, 'node_modules'))).toBe(true);
+        rmSync(join(project, 'node_modules'), { recursive: true, force: true });
+        const staged = stage();
+        await vi.waitFor(() => expect(npm.warmers).toHaveLength(2));
+        await vi.waitFor(() => expect(npm.runs).toHaveLength(2));
+        const start = Date.now();
+        await staged.discard();
+        expect(Date.now() - start).toBeLessThan(2_000);
+        stopWarmers();
+        expect(npm.warmers.flatMap((w) => w.signals)).toEqual([]);
+      } finally {
+        Object.assign(WARMER_LIMITS, limits);
+      }
     });
   });
 
