@@ -544,7 +544,12 @@ interface DeployRun {
   /** What builds a full site for the host (Controller.hostingServerBuilder), as it was when the publish began. */
   server: HostingServerBuilder | null;
   handoff: DeployHandoff;
+  /** The Public URL the author's editor asked with, when it said (HostingPublishRequest.publicUrl). */
+  publicUrl?: string;
 }
+
+/** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
+const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
 const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published as a full site, with its server code. Publish it as a full site, or change it to a static website in Site settings.';
@@ -8649,12 +8654,14 @@ export class Controller {
    * publishing: its custom domain when one is verified and serving HTTPS, else its subdomain at the host; null when the
    * host has no address for it yet. A host that does not say is a failure, never an absent address.
    */
-  async hostingProductionUrl(signal?: AbortSignal): Promise<HostingProductionUrlResult> {
+  async hostingProductionUrl(signal?: AbortSignal, bindingId?: unknown): Promise<HostingProductionUrlResult> {
     const s = this.session;
     const bound = await this.hostingBinding();
     if (!bound.ok) return bound;
     const binding = bound.binding;
     if (!s || !binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
+    // Asked about a target the editor shows (#2641): one changed under it is not answered for.
+    if (bindingId !== undefined && binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     const access = await this.hostingAccess(binding.provider);
     if ('ok' in access) return access;
     if (!access.adapter.readProductionUrl) return { ok: false, code: 'unavailable', message: 'The app cannot ask this host for the site’s address yet.' };
@@ -8924,6 +8931,8 @@ export class Controller {
     if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string'))) return fail('invalid', 'That is not a list of published pages.');
     const published = r.published as string[] | undefined;
+    if (r.publicUrl !== undefined && typeof r.publicUrl !== 'string') return fail('invalid', 'That is not a Public URL.');
+    const publicUrl = r.publicUrl;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
     if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
@@ -9095,7 +9104,7 @@ export class Controller {
       if (signal.aborted || this.session !== s) return stopped();
       // The version of what is sent, captured as it is staged and listed once the host has it.
       const held: Array<() => void> = [];
-      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy } })).finally(() => held.forEach((release) => release()));
+      const built = await this.withStaging((staging) => this.buildFromStaging(s, staging, '', 'folder', published, { job, held, deploy: { mode, provider: bound.provider, server, handoff: deploy, publicUrl } })).finally(() => held.forEach((release) => release()));
       if (outcome.result) return outcome.result;
       if (signal.aborted) return stopped();
       if (built.message === HOSTING_WANTS_FULL || built.message === HOSTING_WANTS_STATIC) return fail('unsupported-target', built.message);
@@ -9555,6 +9564,8 @@ export class Controller {
     const live = holding ? holdingState(published) : published;
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
+    // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
+    if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
     const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live) : null;
     if (rulesStop) return { ok: false, message: rulesStop, warnings: [] };

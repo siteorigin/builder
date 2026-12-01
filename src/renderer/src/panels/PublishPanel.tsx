@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { HOSTING_CANCELLED, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishResult, type HostingReceipt, type HostingTarget } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_KIND_LABELS, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingTarget } from '@shared/hosting';
 import { DEPLOY_TARGET_LABELS, runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
@@ -162,13 +162,19 @@ export interface HostingState {
    * setting: coming back, its other notes and next steps are still there.
    */
   keep(): void;
-  /** `ready` is asked once the edits are saved, just before the main process is; false stops it there. */
-  publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean> }): Promise<void>;
+  /**
+   * `ready` is asked once the edits are saved, just before the main process is: null stops it there, and what it
+   * answers goes with the request. Its `stopped` says the publish was called off while it was still asking, so it
+   * changes nothing for it.
+   */
+  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null> }): Promise<void>;
   cancel(): void;
   refresh(): Promise<void>;
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
   /** A host's controls are changing the connection or the target: nothing is published meanwhile. */
   held: boolean;
+  /** The target is being changed: what was said of it as it was is not acted on. */
+  choosing: boolean;
   hold(): () => void;
   /** The hosts that refused their saved token, as their own controls found. */
   refused: readonly HostingProviderId[];
@@ -318,7 +324,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const publishable = !!binding && !choosing && !!bound?.available && bound.connected && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(bound.capabilities, binding.kind, mode);
 
   const publish = useCallback(
-    async ({ published, ready }: { published: () => string[] | undefined; ready: () => Promise<boolean> }) => {
+    async ({ published, ready }: Parameters<HostingState['publish']>[0]) => {
       const at = live.current;
       if (job.current || holds.current || !at || !binding || !publishable) return;
       const label = HOSTING_PROVIDER_LABELS[binding.provider];
@@ -344,7 +350,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
           async (): Promise<HostingPublishResult | null> => {
             if (!mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
             if (j.stopAsked) return cancelled();
-            const go = await ready();
+            const go = await ready(() => j.stopAsked);
             if (j.stopAsked) return cancelled();
             if (!mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
             // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out,
@@ -352,7 +358,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
             if (publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
             if (!go) return null;
             j.asked = true;
-            return await api.project.hostingPublish({ bindingId: j.bindingId, mode: j.mode, id: j.id, published: published() });
+            return await api.project.hostingPublish({ bindingId: j.bindingId, mode: j.mode, id: j.id, published: published(), ...go });
           }
         );
         if (!started.ok) {
@@ -419,7 +425,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
 
   const keep = () => void (kept = opening && outcome?.kind === 'live' ? { opening, outcome } : null);
 
-  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, keep, refresh, setTarget, held, hold, refused, setRefused };
+  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, keep, refresh, setTarget, held, choosing: choosing > 0, hold, refused, setRefused };
 }
 
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
@@ -496,7 +502,7 @@ function FirstPublishSteps({ host, form, formTests, disabled, onLeave }: { host:
         )}
         <li>
           <span id={domainId}>
-            <strong>Use your own domain</strong> by adding it to the site in {host}’s dashboard. Then set it as the Public URL and publish again.
+            <strong>Use your own domain</strong> by adding it to the site in {host}’s dashboard. Once it is live, SiteOrigin Builder offers to make it the Public URL here.
           </span>{' '}
           <button
             type="button"

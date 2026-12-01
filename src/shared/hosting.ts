@@ -434,6 +434,8 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /** The Public URL the editor asked with, "" for none (#2641): a website staged with another is not built. */
+  publicUrl?: string;
 }
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */

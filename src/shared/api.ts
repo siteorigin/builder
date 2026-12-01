@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -541,6 +541,11 @@ export interface LocalWorkspaceState {
   chatMode?: 'edit' | 'ask';
   /** The starter's sample contact details the author chose to keep, which the export no longer reviews. */
   keptSamples?: string[];
+  /**
+   * The Public URL the author chose to keep while the site is published at another address (#2641), with that address:
+   * either changing asks again. Null once the choice is reviewed again.
+   */
+  keptPublicUrl?: { url: string; live: string } | null;
   /**
    * The sample content Project health names that the author chose to keep as it is, each at its own place with its own
    * value (engine/sample-content.ts, keptSampleKey).
@@ -2449,6 +2454,11 @@ export interface BuilderApi {
     hostingBinding(): Promise<HostingBindingResult>;
     /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    /**
+     * The address visitors reach the open project's target at, read from the host without publishing (#2640): null when
+     * the host has none for it yet. With `bindingId`, only of that target.
+     */
+    hostingProductionUrl(bindingId?: string): Promise<HostingProductionUrlResult>;
     /**
      * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
      * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).

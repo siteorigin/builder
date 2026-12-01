@@ -508,6 +508,8 @@ export interface State {
   chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
   /** Sample contact details the author chose to publish as they are, so the export stops reviewing them. */
   keptSamples: string[];
+  /** A Public URL the author keeps though the site is published at another address (LocalWorkspaceState.keptPublicUrl). */
+  keptPublicUrl: { url: string; live: string } | null;
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
   keptSampleContent: string[];
   /** The image replacements whose alt text checks are unfinished, oldest first (LocalWorkspaceState.altReviews, lib/alt-review). */
@@ -690,6 +692,7 @@ const live = create<State>((set) => ({
   chatFocus: null,
   chatCommand: null,
   keptSamples: [],
+  keptPublicUrl: null,
   keptSampleContent: [],
   altReviews: [],
   sampleKeep: null,
@@ -981,6 +984,15 @@ export function keepSamples(values: string[], keep: boolean) {
   const next = keep ? [...new Set([...was, ...values])] : was.filter((v) => !values.includes(v));
   setState({ keptSamples: next });
   saveLocal({ keptSamples: next });
+}
+
+/**
+ * Remember that the author keeps this Public URL though the site is published at another address, or (null) ask about
+ * it again, for this project (#2641).
+ */
+export function keepPublicUrl(kept: { url: string; live: string } | null) {
+  setState({ keptPublicUrl: kept });
+  saveLocal({ keptPublicUrl: kept });
 }
 
 /**

@@ -40,6 +40,7 @@ try {
       setEnv: async (_token, _target, name, value) => void (host.env.set(name, value), host.envSets.push(name)),
       verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
       listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
+      readProductionUrl: async (_token, { siteId }) => sites.find((s) => s.id === siteId).url,
       createSite: async (_token, { name }) => {
         const made = { id: `site-${sites.length + 1}`, name, accountId: 'acc-1', kind: 'site', url: `https://${name}.netlify.app/` };
         sites.push(made);
@@ -130,12 +131,18 @@ try {
   assert.equal(await target.isVisible(), false, 'Publish to web is put away');
   await tab('Publish to web').click();
 
+  const publicUrl = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl ?? '';
+  assert.equal(await publicUrl(), '', 'the new site has no Public URL yet');
+
   step('a publish says its stages, locks the tabs, and Escape calls it off');
   const go = target.getByRole('button', { name: 'Publish', exact: true });
   await go.click();
   const banner = dialog.locator('.export-progress');
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The first publish');
   await eventually(async () => assert.match(await banner.innerText(), /Uploading to Netlify…/));
+  // Set before the website was built (#2641): the host's address, said in the readiness checks.
+  assert.equal(await publicUrl(), LIVE.replace(/\/$/, ''), 'the Public URL is the site’s address');
+  assert.match(await dialog.getByTestId('publish-url-set').innerText(), /Public URL set to https:\/\/harbour-lane\.netlify\.app/);
   const files = (await fake()).files;
   assert.ok(files > 0, 'the built website has files');
   assert.match(await banner.innerText(), new RegExp(`1 of ${files} files sent`), 'the banner counts the files sent');
@@ -284,6 +291,13 @@ try {
   const fullBound = (await hosting('hostingBinding')).binding;
   assert.deepEqual([fullBound?.siteId, fullBound?.mode], ['site-1', 'full'], 'the project publishes its full site there');
   await eventually(async () => assert.match(await target.innerText(), /Not published from this project yet\./, 'the full site’s target is a new one'));
+  // The Public URL is still the static site's address: said, and switched only when asked (#2641).
+  const mismatch = dialog.getByTestId('publish-url-mismatch');
+  await eventually(async () => assert.match(await mismatch.innerText(), /studio-archive\.netlify\.app/));
+  assert.equal(await publicUrl(), LIVE.replace(/\/$/, ''), 'nothing changed by itself');
+  await mismatch.getByRole('button', { name: 'Use the live address' }).click();
+  await eventually(async () => assert.equal(await publicUrl(), FULL_LIVE.replace(/\/$/, '')));
+  await mismatch.waitFor({ state: 'hidden' });
   await eventually(async () => assert.equal(await goButton.getAttribute('aria-disabled'), null, 'Publish is offered'));
 
   step('the full site’s variables say where each is set, and one is set typed and one sent from .env, only when asked');

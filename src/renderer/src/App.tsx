@@ -400,6 +400,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // The conversations that allowed the whole site are this project's own too (#1412).
     chatSiteGrants: cleanGrants(local.chatSiteGrants),
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
+    keptPublicUrl: typeof local.keptPublicUrl?.url === 'string' && typeof local.keptPublicUrl.live === 'string' ? local.keptPublicUrl : null,
     keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
     // Alt text checks left unfinished when the project closed are offered again (#1864).
     altReviews,

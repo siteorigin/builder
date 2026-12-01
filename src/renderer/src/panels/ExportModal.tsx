@@ -34,6 +34,7 @@ import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
+import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
 import type { HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
@@ -741,6 +742,9 @@ export function ExportModal() {
   const hosting = useHostingPublish(workspaceKey, mode);
   // A full site's variables on its host (#2526), reviewed and set before it is published.
   const env = useHostingEnv(workspaceKey, hosting, mode);
+  // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
+  const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
+  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && boundConnection.connected && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
   const { routes: staticRoutes, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
@@ -1073,32 +1077,47 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
-  const publishNow = () => {
+  /** `resume`: from the Public URL asked for, for the target it was asked about and no other. */
+  const publishNow = (resume?: PublishResume) => {
+    if (resume && resume.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
+    // What the author has seen of the Public URL as they ask (#2641).
+    const urlAsked = publicAddress.asked(resume?.without ?? null);
     void hosting.publish({
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
-      // of the site's own needs a server, Static site being unavailable then. A full site's server answers them.
-      ready: async () => {
-        // A full site's variables are read again once its edits are saved: one the host lacks asks first (#2526).
-        if (asked === 'full') return env.confirmMissing(bindingId);
-        const now = await checkServerEndpoints();
-        if (!now?.length) return true;
-        showServerEndpoints(now);
-        return false;
+      // of the site's own needs a server, Static site being unavailable then. A full site's server answers them. A full
+      // site's variables are read again too: one the host lacks asks first (#2526). Then the Public URL the website is
+      // built with (#2641): set to the target's address when it has none.
+      ready: async (stopped) => {
+        if (asked === 'full') {
+          if (!(await env.confirmMissing(bindingId))) return null;
+        } else {
+          const now = await checkServerEndpoints();
+          if (now?.length) {
+            showServerEndpoints(now);
+            return null;
+          }
+        }
+        const publicUrl = await publicAddress.prepare(urlAsked, stopped);
+        return publicUrl === null ? null : { publicUrl };
       }
     });
   };
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
-    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is unavailable.
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
+    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
+    // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does.
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
+  // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
+  const publishLatest = useRef(publishNow);
+  publishLatest.current = publishNow;
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
@@ -1579,6 +1598,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || hosting.choosing} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
@@ -1610,7 +1630,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={() => publishNow()} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

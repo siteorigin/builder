@@ -1,0 +1,323 @@
+/**
+ * The website's Public URL against the address its publish target is served at (#2641), in the Publish dialog. A publish
+ * with no Public URL (or a placeholder one) sets it to that address before the website is built, as an edit like any
+ * other, and says so; where the host has no address to give, or the edit can't be made, the author is asked first. A
+ * Public URL that is another address is said, with the switch to the live one and a way to keep it. It never changes
+ * without being said.
+ */
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrlResult } from '@shared/hosting';
+import { checkPublicUrl, hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
+import { contentMode } from '../lib/content-mode';
+
+/** What the host said of the target's address: the address, or none, with why when it didn't say. */
+interface Answer {
+  url: string | null;
+  message: string;
+}
+
+const NOT_READ = 'The host didn’t say where the site is served.';
+
+function answerOf(r: HostingProductionUrlResult | null): Answer {
+  if (r?.ok !== true) return { url: null, message: typeof r?.message === 'string' ? r.message : NOT_READ };
+  if (r.url === null) return { url: null, message: '' };
+  const url = hostPublicUrl(r.url);
+  return { url, message: url ? '' : NOT_READ };
+}
+
+/** Why the author is asked for the address: what the host said of it, for the target asked about. */
+interface Ask extends Answer {
+  key: string;
+}
+
+/** A publish asked for from the ask form once it is answered: its target, and the Public URL it goes with unset. */
+export interface PublishResume {
+  key: string;
+  /** The saved Public URL the author chose to publish as it is, though it counts as none; null when one was saved. */
+  without: string | null;
+}
+
+/** What one publish was asked with, taken as it was asked for: nothing of it carries to the next. */
+export interface PublishAsked {
+  /** The saved Public URL, when it had been shown against the target's address; else null. */
+  seen: string | null;
+  without: string | null;
+}
+
+export interface PublicAddress {
+  /** The open project and its target, which everything below was read or asked for; null when there is none to read. */
+  key: string | null;
+  host: string;
+  /** The target's address as last read, or null until then and when the host has none to give. */
+  live: string | null;
+  ask: Ask | null;
+  /** The address the Public URL was set to here, to say so. */
+  told: string | null;
+  /** What a publish is asked with, taken as Publish is pressed (`without`: from the ask form). */
+  asked(without: string | null): PublishAsked;
+  /**
+   * Asked once a publish's edits are saved, before anything is built: the Public URL to build with ("" for none), or
+   * null to stop there. `stopped` says the publish was called off meanwhile, so nothing is changed for it.
+   */
+  prepare(asked: PublishAsked, stopped: () => boolean): Promise<string | null>;
+  /** Set the Public URL, as an edit of the project as it is now. False when it wasn't made (said where edits say it). */
+  save(url: string): Promise<boolean>;
+  /** The question answered without an address. */
+  dismiss(): void;
+}
+
+/**
+ * The target's address for the dialog opened on `opening`, read while its host is connected (`readable`), and again
+ * after each publish that goes live (`delivered`: the one just said, before the target's own receipt is read again).
+ */
+export function usePublicAddress(opening: string | undefined, binding: HostingBinding | null, readable: boolean, delivered?: string): PublicAddress {
+  const key = opening && binding && readable ? `${opening}\n${binding.id}` : null;
+  const deployed = delivered ?? binding?.receipt?.deployId ?? '';
+  const current = useRef(key);
+  current.current = key;
+  const [read, setRead] = useState<(Answer & { key: string }) | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [told, setTold] = useState<{ key: string | null; url: string } | null>(null);
+  const going = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
+  // The target whose address has been read and shown since it was last asked about.
+  const answered = useRef<string | null>(null);
+
+  // One read at a time for a target; what comes back for another target, or after a later read, is not shown.
+  const readNow = useCallback((): Promise<Answer> => {
+    const at = current.current;
+    if (!at) return Promise.resolve({ url: null, message: '' });
+    if (going.current?.key === at) return going.current.answer;
+    const asked: { key: string; answer: Promise<Answer> } = { key: at, answer: undefined as never };
+    going.current = asked;
+    asked.answer = Promise.resolve()
+      // Of the target shown here and no other: one changed meanwhile is not answered for.
+      .then(() => api.project.hostingProductionUrl(at.slice(at.indexOf('\n') + 1)))
+      .catch(() => null)
+      .then((r) => {
+        const answer = answerOf(r);
+        if (going.current === asked) {
+          going.current = null;
+          if (current.current === at) {
+            answered.current = at;
+            setRead({ key: at, ...answer });
+          }
+        }
+        return answer;
+      });
+    return asked.answer;
+  }, []);
+
+  useEffect(() => {
+    // What was read before this publish, or for another target, is no longer acted on: asked again.
+    going.current = null;
+    answered.current = null;
+    setRead(null);
+    void readNow();
+  }, [key, deployed, readNow]);
+
+  const save = useCallback(
+    async (url: string) => {
+      const snap = getState().snapshot;
+      if (!snap || snap.workspaceKey !== opening) return false;
+      if (!(await applyOps([{ type: 'site.update', baseUrl: url }], 'Set the Public URL', undefined, snap.revision))) return false;
+      setTold({ key: current.current, url });
+      setAsk(null);
+      return true;
+    },
+    [opening]
+  );
+
+  const asked = useCallback((without: string | null): PublishAsked => ({ seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without }), []);
+
+  const prepare = useCallback(
+    async ({ seen, without }: PublishAsked, stopped: () => boolean) => {
+      const at = current.current;
+      const snap = getState().snapshot;
+      const dialog = getState().modal;
+      if (!at || !snap) return null;
+      const saved = snap.state.site.baseUrl ?? '';
+      // As the author saw it when they asked: a Public URL already shown against the address, or none, chosen as it is.
+      if (saved === (publicUrlUnset(saved) ? without : seen)) return saved;
+      const answer = await readNow();
+      const now = getState().snapshot;
+      // Called off, or the project, the target or the dialog gone while the host answered: nothing is changed.
+      if (stopped() || !now || now.workspaceKey !== snap.workspaceKey || getState().modal !== dialog || current.current !== at) return null;
+      const latest = now.state.site.baseUrl ?? '';
+      if (!publicUrlUnset(latest)) {
+        // Another address, not yet said or kept: it is said first, and the next publish goes.
+        const kept = getState().keptPublicUrl;
+        return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
+      }
+      if (contentMode(now) || !answer.url) {
+        setAsk({ key: at, ...answer });
+        return null;
+      }
+      return (await save(answer.url)) ? answer.url : null;
+    },
+    [readNow, save]
+  );
+
+  const dismiss = useCallback(() => setAsk(null), []);
+
+  return {
+    key,
+    host: binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '',
+    live: read && read.key === key ? read.url : null,
+    ask: ask && ask.key === key ? ask : null,
+    told: told && told.key === key ? told.url : null,
+    asked,
+    prepare,
+    save,
+    dismiss
+  };
+}
+
+/** The control pressed goes with its note: focus moves to the first one of the note that took its place. */
+const focusSoon = (testId: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testId}"] button:not(:disabled)`)?.focus());
+
+/** The path a public URL is served under, "" at the root of its host. */
+const folderOf = (url: string) => {
+  const c = checkPublicUrl(url);
+  return c.ok && c.url ? new URL(c.url).pathname.replace(/\/$/, '') : '';
+};
+
+/** The address asked for, when it can't be read or set: typed and saved, or the publish goes without it. */
+function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { address: PublicAddress; ask: Ask; saved: string; editable: boolean; disabled: boolean; onPublish: (resume: PublishResume) => void }) {
+  const ids = useId();
+  const contentOn = useStore((s) => contentMode(s.snapshot));
+  const [value, setValue] = useState(ask.url ?? '');
+  const [problem, setProblem] = useState('');
+  const [saving, setSaving] = useState(false);
+  const off = disabled || saving;
+  const settable = editable && !contentOn;
+  /** Make the edit, then publish: the publish goes only once it has landed, to the target asked about. */
+  const then = async (url: string, without: string | null) => {
+    setSaving(true);
+    try {
+      if (await address.save(url)) onPublish({ key: ask.key, without });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (off || !settable) return;
+    const check = checkPublicUrl(value);
+    if (!check.ok) return setProblem(check.message);
+    if (publicUrlUnset(check.url)) return setProblem('Enter the address visitors will use, such as https://www.yourbusiness.com.');
+    setProblem('');
+    void then(check.url, null);
+  };
+  const publishWithout = () => {
+    // A placeholder saved would be built into every page: it is taken out first, where it can be.
+    if (saved && settable) return void then('', '');
+    address.dismiss();
+    onPublish({ key: ask.key, without: saved });
+  };
+  const why = contentOn ? 'Content mode is on, so the Public URL can’t be set here.' : ask.url ? `${address.host} serves the website at ${ask.url}.` : ask.message ? `SiteOrigin Builder couldn’t read it from ${address.host}. ${ask.message}` : `${address.host} has no address for this site yet.`;
+  return (
+    <form className="scope-note info export-blocker" data-testid="publish-ask-url" aria-labelledby={`${ids}-title`} noValidate onSubmit={submit}>
+      <TriangleAlert aria-hidden />
+      <div className="export-note-body">
+        <span className="export-blocker-text" id={`${ids}-why`}>
+          <strong id={`${ids}-title`}>{contentOn ? 'The website has no Public URL yet.' : 'What is this website’s address?'}</strong>
+          <span>{why} Search engines, social previews, the sitemap and RSS need it.</span>
+        </span>
+        {!contentOn && (
+          <div className="field">
+            <label htmlFor={`${ids}-url`}>Public URL</label>
+            <input id={`${ids}-url`} className="input" type="url" autoComplete="off" spellCheck={false} placeholder="https://www.yourbusiness.com" value={value} readOnly={off || !settable} aria-invalid={!!problem || undefined} aria-describedby={problem ? `${ids}-problem` : `${ids}-why`} onChange={(e) => (setValue(e.target.value), setProblem(''))} />
+            {problem && (
+              <span className="field-error" id={`${ids}-problem`} role="alert">
+                {problem}
+              </span>
+            )}
+          </div>
+        )}
+        <span className="export-blocker-actions">
+          {!contentOn && (
+            <button type="submit" className="btn btn-sm btn-primary" disabled={off || !settable}>
+              Save and publish
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" disabled={off} aria-describedby={`${ids}-why`} onClick={publishWithout}>
+            {!saved ? 'Publish without it' : settable ? `Remove ${saved} and publish` : `Publish with ${saved}`}
+          </button>
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The Public URL's notes among the dialog's readiness checks. `editable` while the project can be changed (Content mode
+ * aside, which is said); `publishing` on Publish to web, where the address is asked for; `onPublish` publishes once it
+ * is answered.
+ */
+export function PublicUrlNotes({ address, editable, disabled, publishing, onPublish }: { address: PublicAddress; editable: boolean; disabled: boolean; publishing: boolean; onPublish: (resume: PublishResume) => void }) {
+  const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
+  const kept = useStore((s) => s.keptPublicUrl);
+  const contentOn = useStore((s) => contentMode(s.snapshot));
+  const ids = useId();
+  const { live, ask, told, host, key } = address;
+  if (!key) return null;
+  const asking = !!ask && publicUrlUnset(saved);
+  const other = !asking && !!live && publicUrlStanding(saved, live) === 'other';
+  const isKept = other && kept?.url === saved && kept.live === live;
+  // Said while it is still the Public URL: an Undo takes it back.
+  const said = !asking && !other && !!told && told === saved;
+  const folder = other ? folderOf(saved) : '';
+  return (
+    <>
+      {asking && publishing && <AskPublicUrl key={ask.key} address={address} ask={ask} saved={saved} editable={editable} disabled={disabled} onPublish={onPublish} />}
+      {isKept && (
+        <p className="export-health" data-testid="publish-url-kept">
+          <span id={`${ids}-kept`}>
+            The Public URL stays <bdi dir="ltr">{saved}</bdi>, as you chose. {host} serves the website at <bdi dir="ltr">{live}</bdi>.
+          </span>
+          <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={`${ids}-kept`} onClick={() => (keepPublicUrl(null), focusSoon('publish-url-mismatch'))}>
+            Review it again
+          </button>
+        </p>
+      )}
+      {other && !isKept && live && (
+        <div className="scope-note info export-blocker" data-testid="publish-url-mismatch">
+          <TriangleAlert aria-hidden />
+          <div className="export-note-body">
+            <span className="export-blocker-text" id={`${ids}-mismatch`}>
+              <strong>The Public URL isn’t the website’s live address.</strong>
+              <span>
+                The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>. Canonical links, social previews, the sitemap and RSS use the Public URL.
+                {folder && folder !== folderOf(live) && ` Switching also takes the website out of its ${folder} folder.`}
+                {contentOn && ' Content mode is on, so the Public URL can’t be changed here.'}
+              </span>
+            </span>
+            <span className="export-blocker-actions">
+              <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live)}>
+                Use the live address
+              </button>
+              <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
+                Keep my Public URL
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
+      {/* Always there, so what it says is announced: the address just set, or (heard only) that the two differ. */}
+      <p className={said ? 'export-url-set' : 'sr-only'} role="status" data-testid={said ? 'publish-url-set' : undefined}>
+        {said ? (
+          <>
+            <CircleCheck aria-hidden />
+            <span>
+              Public URL set to <bdi dir="ltr">{told}</bdi>. Undo takes it back.
+            </span>
+          </>
+        ) : other && !isKept ? (
+          'The Public URL isn’t the website’s live address.'
+        ) : null}
+      </p>
+    </>
+  );
+}
