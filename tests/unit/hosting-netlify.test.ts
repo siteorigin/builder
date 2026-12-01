@@ -373,17 +373,31 @@ describe('Netlify: sites', () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ', kind: 'site' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', kind: 'site', url: 'https://my-shop.netlify.app/' });
-    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites', json: { name: 'my-shop' } });
+    // Open to visitors whatever the team's default visibility (#2815): a new team's makes production private.
+    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites' });
+    expect(net.requests.at(-1)!.json).toEqual({ name: 'my-shop', sso_login: false });
     expect(await a.createSite(TOKEN, { accountId: 'acc_empty', kind: 'site' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
-    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites', json: {} });
+    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites' });
+    expect(net.requests.at(-1)!.json).toEqual({ sso_login: false });
+  });
+
+  it('makes a site’s address of a plain-language name (#2815)', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: 'M&M Villas', kind: 'site' })).toMatchObject({ name: 'm-m-villas', url: 'https://m-m-villas.netlify.app/' });
+    expect(net.requests.at(-1)!.json).toEqual({ name: 'm-m-villas', sso_login: false });
+    // A letter that decomposes into a plain one is that letter: the Kelvin sign is k, and an accent is dropped.
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk Café', kind: 'site' })).toMatchObject({ name: 'kiosk-cafe' });
+    // Cut to the 63 characters an address's label may have, never ending in a hyphen.
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: `${'a'.repeat(62)} b`, kind: 'site' })).toMatchObject({ name: 'a'.repeat(62) });
   });
 
   it('refuses a name that is no address, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'My Shop!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/lowercase letters, numbers and hyphens/) });
-    // A letter that lower-cases into a plain one is no plain letter: the Kelvin sign is not k.
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk', kind: 'site' }))).toMatchObject({ code: 'invalid' });
+    // Only a name with nothing left of it once made an address is refused.
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '&& !!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs letters or numbers/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '日本', kind: 'site' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toHaveLength(0);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
     net.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined);

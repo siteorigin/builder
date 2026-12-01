@@ -20,6 +20,10 @@
  * each must be refused: the protection can be off, or leave the production address open. The hosts don't document what
  * their refusal looks like, so only HTTP 401, or Vercel's redirect to its own sign-in,
  * counts as one. Not a 403: a firewall rule can turn this check away while visitors get in.
+ *
+ * A static site on Netlify (#2815) has its page asked for alone (`pageOnly`), as a visitor would: a team's default
+ * Project visibility can make the site private to the team, and the host then asks every visitor to sign in. Its other
+ * answers (a missing address, an old one) are the host's own, and are not asked.
  */
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
@@ -45,6 +49,8 @@ export interface SmokeOptions {
   locked?: boolean;
   /** The host whose own protection is to refuse a Password protected site's visitors (#2620). */
   hostProtected?: PasswordHost;
+  /** Only the page is asked for (#2815): a static site whose host answers everything else itself. */
+  pageOnly?: boolean;
   /** Ends the check: what has not finished is `interrupted`. */
   signal: AbortSignal;
   fetch?: typeof fetch;
@@ -161,15 +167,17 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       if (behindHost) return refused(res, asked);
       if (unavailable) return maintenance(res);
       if (locked) return lock(res);
+      if (signInAsked(res, asked)) return { ok: false, answer: SIGN_IN };
       if (res.status !== 200) return { ok: false, answer: status(res) };
       if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return { ok: false, answer: 'HTTP 200 without a page' };
       if (held && !new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(await res.text())) return { ok: false, answer: NOT_HOLDING };
       return { ok: true };
     });
   else checks.push({ kind: 'page', result: 'skipped' });
+  if (opts.pageOnly) return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
-  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) => (behindHost ? refused(res, asked) : unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
+  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) => (behindHost ? refused(res, asked) : unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: signInAsked(res, asked) ? SIGN_IN : status(res) }));
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
   // Behind the password, an old address answers with the lock page like any other: there is no redirect to see.
@@ -222,6 +230,27 @@ function hostRefused(res: Response, asked: string, host: PasswordHost): boolean 
   }
 }
 
+/**
+ * Whether `res` asks a visitor to sign in to the host before anything of the site's (#2815): HTTP 401, or a redirect to
+ * Netlify's or Vercel's own sign-in. A Netlify site private to its team answers so.
+ */
+function signInAsked(res: Response, asked: string): boolean {
+  if (res.status === 401) return true;
+  const to = res.headers.get('location');
+  if (res.status < 300 || res.status >= 400 || !to) return false;
+  try {
+    const url = new URL(to, asked);
+    if (url.protocol !== 'https:') return false;
+    if (url.hostname === 'app.netlify.com') return /^\/(edge-access|login|authorize)(\/|$)/.test(url.pathname);
+    return url.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** What a check answered that asked for a sign-in to the host (#2815). */
+const SIGN_IN = 'a sign-in to the host';
+
 /** What a held site's Home answered when it was a page, but not the holding page (#2616). */
 const NOT_HOLDING = 'another page';
 
@@ -232,9 +261,9 @@ const LOCK_ANSWER = 'HTTP 401 and the lock page';
 
 /**
  * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` and
- * `locked` as the check was given them (SmokeOptions).
+ * `locked` as the check was given them (SmokeOptions), and `host` the host's name.
  */
-export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost): string {
+export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost, host = 'the host'): string {
   if (smoke.status === 'interrupted') return `The new version is live at the host, but the project was closed before it could be checked there. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Check the site at the host.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   if (hostProtected) {
@@ -245,6 +274,11 @@ export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = 
       ? `The new version is live, and it may be open to anyone. Asked without a password, ${open.map((c) => `${c.path ?? 'an address'} answered ${c.answer}`).join('; ')}. Turn on ${label}’s protection for the live address now, then publish again to check it.`
       : `The new version is live, but it didn’t answer when checked, so whether ${label} asks for a password there isn’t known. Open it in a private window and check that it does.`;
   }
+  // Asked to sign in to the host (#2815): the site is private to the host's team, or behind its protection.
+  if (!unavailable && !locked && failed.some((c) => c.answer === SIGN_IN))
+    return host === 'Netlify'
+      ? 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in (HTTP 401) instead of showing the website. The site is most likely private to your Netlify team. Make it public with Make it public beside Publish, or at Netlify in the site’s Who can see it settings (Project visibility), then publish again.'
+      : `The new version went to ${host}, but visitors can’t see it: ${host} asks them to sign in (HTTP 401) instead of showing the website. Turn off ${host}’s protection for the live address in the site’s settings there, then publish again.`;
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':

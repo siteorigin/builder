@@ -23,7 +23,7 @@
  * short of that is `outcome-unknown`.
  */
 import { Resolver } from 'node:dns/promises';
-import { hostingDomainName, type HostingAccount, type HostingDomain, type HostingSite } from '@shared/hosting';
+import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
@@ -195,6 +195,7 @@ const MESSAGES = {
   rateLimited: 'Netlify is limiting requests just now: it takes a few deployments a minute and up to 100 a day. Wait a few minutes, then try again.',
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
+  notOpened: 'Netlify did not let this account make the site public. A team Owner can, at Netlify: open the site, then Who can see it, and set Project visibility to public.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
   noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.',
@@ -269,6 +270,19 @@ function ownAddress(site: Record<string, unknown>): string | null {
   const given = hostName(site.default_domain);
   if (given?.endsWith('.netlify.app')) return given;
   return typeof site.name === 'string' && NETLIFY_SITE_NAME_RE.test(site.name) ? `${site.name}.netlify.app` : null;
+}
+
+/**
+ * Who a site's live address is open to, as Netlify says it (#2815): its Project visibility asks for a team sign-in on
+ * production (`sso_login` for `all` contexts) on a new team by default. One behind its own password is the author's
+ * choice (#2620), and not said here; one asking for the sign-in on its previews alone is open.
+ */
+export function netlifyVisitorAccess(site: unknown): HostingVisitorAccess {
+  if (!isRecord(site) || typeof site.sso_login !== 'boolean') return 'unknown';
+  if (!site.sso_login) return 'public';
+  if (typeof site.sso_login_context !== 'string') return 'unknown';
+  if (site.sso_login_context !== 'all') return 'public';
+  return site.has_password === true ? 'unknown' : 'team';
 }
 
 /** States in which Netlify has said which contents it needs. */
@@ -549,18 +563,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     },
 
     async createSite(token, opts, signal) {
-      // Lower-cased only once it is plain letters, so no other character lower-cases into one.
+      // The name as an address takes it (#2815): “M&M Villas” is m-m-villas. Refused only when nothing of it is left.
       const given = typeof opts.name === 'string' ? opts.name.trim() : '';
-      const typed = /^[A-Za-z0-9-]+$/.test(given) ? given.toLowerCase() : given;
-      if (typed && !NETLIFY_SITE_NAME_RE.test(typed))
-        throw new HostingError('invalid', 'A Netlify site’s name is the start of its address: up to 63 lowercase letters, numbers and hyphens, such as my-bookshop. Leave it empty for Netlify to choose one.');
+      const typed = netlifySiteName(given);
+      if (given && !NETLIFY_SITE_NAME_RE.test(typed))
+        throw new HostingError('invalid', 'A Netlify site’s name is the start of its address, so it needs letters or numbers, such as my-bookshop. Leave it empty for Netlify to choose one.');
       try {
         const team = (await accounts(token, signal)).find((a) => a.id === opts.accountId);
         if (!team) throw new HostingError('not-found', 'This Netlify token cannot reach that team. Choose another team, or connect with a token that can.');
         let made: unknown;
         try {
           // Not tried again once sent: a lost answer may mean the site was made.
-          made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: typed ? { name: typed } : {}, attempts: 1, once429: true });
+          // Open to visitors (#2815): a team's default visibility can otherwise make it private to the team's members.
+          made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: { ...(typed ? { name: typed } : {}), sso_login: false }, attempts: 1, once429: true });
         } catch (e) {
           if (e instanceof NetlifyHttpError && e.status === 422) {
             const said = fieldErrors(e.body);
@@ -607,6 +622,27 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       // Another site than the one asked for is not the target. Its team is not compared: a deployment goes to the site
       // whatever team it is in, and the sites list joins some to their team by its slug alone.
       if (isRecord(site) && str(site.id) && site.id !== target.siteId) throw new HostingError('not-found', MESSAGES.siteGone);
+    },
+
+    async visitorAccess(token, target, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      try {
+        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal));
+      } catch (e) {
+        throw failure(e);
+      }
+    },
+
+    async openToVisitors(token, target, signal) {
+      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      try {
+        // The same field a site is made with (createSite): asking again sets it again, so a lost answer is asked again.
+        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal, { method: 'PATCH', json: { sso_login: false } }));
+      } catch (e) {
+        // Refused for this token alone (a team member who may not change it, or a plan that keeps it): the dashboard can.
+        if (e instanceof NetlifyHttpError && (e.status === 403 || e.status === 422)) throw new HostingError('failed', MESSAGES.notOpened);
+        throw failure(e);
+      }
     },
 
     deployFiles(token, request) {

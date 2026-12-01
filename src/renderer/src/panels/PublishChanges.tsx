@@ -10,7 +10,7 @@ import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, Upload, X 
 import { getState, setState, useStore, type State } from '../store';
 import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
-import { hostingStageText, LiveReceipt } from './PublishPanel';
+import { hostingStageText, LiveReceipt, liveTitle } from './PublishPanel';
 import { listedPages } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
@@ -159,7 +159,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
         )}
         {live && (
           <div role="status" className="publish-popover-outcome">
-            <LiveReceipt receipt={live.receipt} title={live.upToDate ? `The live site on ${live.host} is already up to date.` : `Your website is live on ${live.host}.`} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
+            <LiveReceipt receipt={live.receipt} title={live.upToDate ? `The live site on ${live.host} is already up to date.` : liveTitle(live)} line={`${live.siteName} · published ${liveWhen(live.receipt.publishedAt)}`} />
             {/* Nothing sent (#2651): Publish anyway is in the dialog, behind Open details. */}
             {live.upToDate && (
               <span className="export-note-line" data-testid="publish-up-to-date">

@@ -6,7 +6,7 @@
  * account, with the token beside it (#2636).
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, netlifySiteName, netlifySiteNameTyped, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostSignUp } from '../components/HostPlan';
@@ -80,7 +80,11 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const [tokenProblem, setTokenProblem] = useState('');
   const [, setChosen] = useState('');
   const [team, setTeam] = useState('');
-  const [name, setName] = useState('');
+  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own.
+  const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
+  const [name, setName] = useState<string | null>(null);
+  const typed = name ?? netlifySiteNameTyped(siteName);
+  const address = netlifySiteName(typed);
   const [createProblem, setCreateProblem] = useState('');
   const [useProblem, setUseProblem] = useState('');
   const [working, setWorking] = useState<'connect' | 'disconnect' | 'create' | 'use' | null>(null);
@@ -328,7 +332,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     // Publish waits from the moment the site is asked for until it is chosen: it would go to the site being replaced.
     const release = hold();
     try {
-      const r = await api.project.hostingCreateSite('netlify', teamId, name.trim() || undefined, undefined, connectionId);
+      const r = await api.project.hostingCreateSite('netlify', teamId, address || undefined, undefined, connectionId);
       if (!mounted.current) return;
       if (!r.ok) {
         setCreateProblem(r.message);
@@ -510,7 +514,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 </label>
                 <div className="host-panel-row">
                   <span className="host-panel-affix">
-                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} placeholder="Optional name" readOnly={off || readOnly} value={name} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(e.target.value), setCreateProblem(''))} />
+                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} placeholder="Optional name" readOnly={off || readOnly} value={typed} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(netlifySiteNameTyped(e.target.value)), setCreateProblem(''))} />
                     <span className="host-panel-suffix" aria-hidden>
                       .netlify.app
                     </span>
@@ -520,7 +524,15 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                   </button>
                 </div>
                 <span className="field-hint" id={`${ids}-name-hint`}>
-                  {readOnly ? 'This project is open read-only, so no site can be chosen for it.' : 'Leave the name empty for Netlify to choose one.'}
+                  {readOnly ? (
+                    'This project is open read-only, so no site can be chosen for it.'
+                  ) : address ? (
+                    <>
+                      Its address will be <strong data-testid="netlify-new-address">{address}.netlify.app</strong>. Leave the name empty for Netlify to choose one.
+                    </>
+                  ) : (
+                    'Leave the name empty for Netlify to choose one.'
+                  )}
                 </span>
               </div>
               {createProblem && <HostProblem id={`${ids}-create-problem`}>{createProblem}</HostProblem>}

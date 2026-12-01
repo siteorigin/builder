@@ -31,6 +31,7 @@ import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
+import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
@@ -547,6 +548,12 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
   );
 }
 
+/**
+ * What a publish that went to the host is titled (#2815): live, unless the check at the host saw visitors not get the
+ * website as they should, when it is only said to have gone there.
+ */
+export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but visitors don’t get the website as they should.` : `Your website is live on ${live.host}.`);
+
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
 export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string }) {
   const urlId = useId();
@@ -886,7 +893,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : outcome.kind === 'live' ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={`Your website is live on ${outcome.host}.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`} />
+                <LiveReceipt receipt={outcome.receipt} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`} />
                 {outcome.unverified && (
                   <span className="export-note-line warn" data-testid="publish-unverified">
                     <TriangleAlert aria-hidden />
@@ -1052,6 +1059,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </label>
             </div>
           )}
+          <PublishVisitorAccess binding={binding} disabled={locked || hosting.busy} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} />}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
