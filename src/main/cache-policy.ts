@@ -128,7 +128,8 @@ export async function exportCachePolicy(out: string, host: RedirectHost, base: s
   const name = host === 'vercel' ? 'vercel.json' : '_headers';
   const path = file ? `${base}/${file}` : null;
   const none: CachePolicy = { host, file: null, path, value: null, status: 'none' };
-  if (!file || !path) return none;
+  // Apache and LiteSpeed read neither file, and the .htaccess SiteOrigin Builder writes sets no caching.
+  if (!file || !path || host === 'apache') return none;
   const text = await readPlain(join(out, name));
   if (text === null) return none;
   const paths = [...new Set([path, `/${file}`])];

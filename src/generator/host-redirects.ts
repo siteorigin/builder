@@ -26,6 +26,14 @@
  * that changes gets a new address. Nothing else is: `static/assets/` keeps an author's own file at the name they gave
  * it, and a responsive copy shares its original's hash, so those addresses keep the host's own caching.
  *
+ * Apache and LiteSpeed, the usual cPanel hosting, read neither: with the host set to Apache, `.htaccess` (in static/, so
+ * a build puts it at the root of the website) gives them the same rules (#2643), each a `RedirectMatch` anchored to the
+ * old address so it never catches the addresses under it, and the site's not-found page as its `ErrorDocument 404`.
+ * It is written for no other host, since Cloudflare Pages, Netlify and Vercel would serve it as a public file, and no
+ * `_redirects` or `_headers` beside it, which Apache would serve as public files and never read. Apache matches an address decoded and writes where it leads escaped again, so both are
+ * written decoded; a rule that cannot be written that way (an escaped slash, a quote) is left out, and the export and
+ * Project health name it (unwrittenApacheRules).
+ *
  * A website built as a Node.js server (SiteDoc.deployTarget) is not served by these hosts' own static serving, so it
  * gets neither redirect file: the server answers each old address with the same HTTP 301 or 302 itself, from a route module
  * beside the old address's page (generateRedirectModule), and a file's from the site's server hook
@@ -34,6 +42,7 @@
 import { isFileAddress, routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
 import { siteNoindex } from '@shared/seo';
+import { notFoundPath } from '@shared/not-found';
 import { encodedSuffix, isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
@@ -43,6 +52,8 @@ import { derived } from './cache';
 export const HOST_REDIRECTS_FILE = 'static/_redirects';
 /** Where it keeps Vercel's, beside package.json; an exported website has it at its root. */
 export const VERCEL_CONFIG_FILE = 'vercel.json';
+/** Where it keeps the rules Apache and LiteSpeed read (#2643); a build puts the file at the root of the website. */
+export const HTACCESS_FILE = 'static/.htaccess';
 /** Where it keeps the caching rules Cloudflare Pages and Netlify read. */
 export const HOST_HEADERS_FILE = 'static/_headers';
 /**
@@ -73,7 +84,7 @@ function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [s
 
 /** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
 export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
-  return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' ? site.redirectHost : 'cloudflare';
+  return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' || site.redirectHost === 'apache' ? site.redirectHost : 'cloudflare';
 }
 
 /**
@@ -128,8 +139,9 @@ export const overlongRuleMessage = (from: string) => `The rule for the old addre
  * Rules keep the order the old addresses were kept in.
  */
 export function generateHostRedirects(state: ProjectState): string | null {
-  // A Node.js server reads no host's rules: it answers its old addresses itself (generateRedirectModule).
-  if (runsOnNode(state.site)) return null;
+  // A Node.js server reads no host's rules: it answers its old addresses itself (generateRedirectModule). Apache reads
+  // its own, in .htaccess (generateHtaccess).
+  if (runsOnNode(state.site) || redirectHost(state.site) === 'apache') return null;
   const rules = redirectRules(state);
   if (!rules.length) return null;
   const mount = siteMount(state.site);
@@ -139,12 +151,110 @@ export function generateHostRedirects(state: ProjectState): string | null {
     const target = destinationOf(mount, r);
     return netlify ? [`${source} ${target} ${r.status}!`] : spellings(r.from, source).map((s) => `${s} ${target} ${r.status}`);
   });
-  const kinds = rules.some((r) => r.status === 302) ? 'a permanent (HTTP 301) or temporary (HTTP 302) redirect' : 'a permanent redirect (HTTP 301)';
   const header = [
-    `# Old addresses of this website, each sent on to where it is now with ${kinds}.`,
+    `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`,
     `# Written for ${netlify ? 'Netlify' : 'Cloudflare Pages'} by SiteOrigin Builder from siteorigin/site.json.`
   ];
   return [...header, ...lines].join('\n') + '\n';
+}
+
+/** How the header of a host's rules names the redirects they give. */
+const redirectKinds = (rules: Rule[]) => (rules.some((r) => r.status === 302) ? 'a permanent (HTTP 301) or temporary (HTTP 302) redirect' : 'a permanent redirect (HTTP 301)');
+
+/** The characters Apache's mod_alias leaves as they are in where a redirect leads; it escapes every other one. */
+const APACHE_URL_SAFE = /^[A-Za-z0-9$\-_.+!*'(),:;@&=/~]*$/;
+/** What a quoted argument of an Apache directive cannot hold as itself: a quote, a backslash or a control character. */
+const APACHE_UNQUOTABLE = /["\\\u0000-\u001f\u007f]/;
+
+/**
+ * An escaped path as Apache has it, decoded, or null when decoding would change what it names (an escaped slash, or an
+ * escaped ? or # Apache would read as the start of a query or section), it is not valid UTF-8, or it holds what a
+ * quoted argument cannot.
+ */
+function apachePath(path: string): string | null {
+  if (/%(2f|3f|23)/i.test(path)) return null;
+  try {
+    const decoded = decodeURIComponent(path);
+    return APACHE_UNQUOTABLE.test(decoded) ? null : decoded;
+  } catch {
+    return null;
+  }
+}
+
+/** Text matched as it is by a regular expression: each special character in a class of its own, none needing a backslash but ^ and ]. */
+const regexLiteral = (text: string) => text.replace(/[.*+?^${}()|[\]]/g, (c) => (c === '^' || c === ']' ? `\\${c}` : `[${c}]`));
+
+/**
+ * The pattern an old address is matched with: the whole decoded path, a route's with or without its trailing slash, a
+ * file's exactly. Anchored, so it never sends on the addresses under it as `Redirect` would. Null when Apache can't
+ * have it (apachePath).
+ */
+function apacheSource(mount: string, r: Rule): string | null {
+  const path = apachePath(publicPath(mount, r.from));
+  if (path === null) return null;
+  return isFileAddress(r.from) ? `^${regexLiteral(path)}$` : `^${regexLiteral(path.replace(/\/$/, ''))}/?$`;
+}
+
+/**
+ * Where a rule leads as `RedirectMatch` writes it: its path decoded, since Apache escapes it again, and its query and
+ * section as they are. Apache adds the visitor's query to a destination without one of its own, after any section, so
+ * one that names a section gets an empty query ahead of it. Another site's address is sent as the Node.js server sends
+ * it (nodeRedirectLocation): without the visitor's query, and with a section, an empty one when it names none, so the
+ * old link's never carries across. `$` stands for part of the match there, and `&` for all of it on some servers, so
+ * both are escaped. Null when Apache would send visitors somewhere else (see apachePath), the address holds a password,
+ * or it holds `${`, which Apache reads as a variable of its own configuration before anything else.
+ */
+function apacheDestination(mount: string, r: Rule): string | null {
+  const url = new URL(destinationOf(mount, r), 'https://site.invalid');
+  if (url.username || url.password) return null;
+  const path = apachePath(url.pathname);
+  const site = isExternalRedirect(r.to) ? `${url.protocol}//${url.host}` : '';
+  if (path === null || !APACHE_URL_SAFE.test(site)) return null;
+  const external = site !== '';
+  const text = site + path + (url.search || (external || url.hash ? '?' : '')) + (url.hash || (external ? '#' : ''));
+  return APACHE_UNQUOTABLE.test(text) || text.includes('${') ? null : text.replace(/[$&]/g, '\\$&');
+}
+
+/** A rule as Apache reads it, or null when Apache can't have it. */
+function apacheRule(mount: string, r: Rule): string | null {
+  const source = apacheSource(mount, r);
+  const target = apacheDestination(mount, r);
+  return source === null || target === null ? null : `RedirectMatch ${r.status} "${source}" "${target}"`;
+}
+
+/**
+ * The old addresses whose rule `.htaccess` leaves out, since Apache would match them or send visitors on differently
+ * (see apacheRule). Empty for another host, and for a Node.js server.
+ */
+export function unwrittenApacheRules(state: ProjectState): string[] {
+  if (runsOnNode(state.site) || redirectHost(state.site) !== 'apache') return [];
+  const mount = siteMount(state.site);
+  return redirectRules(state).flatMap((r) => (apacheRule(mount, r) === null ? [r.from] : []));
+}
+
+/** What Project health and the export say about one of them. */
+export const apacheRuleMessage = (from: string) => `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash, question mark or quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
+
+/** What the export says of the rules the site's host leaves out: too long for Cloudflare Pages, or ones Apache can't have. */
+export const hostRuleMessages = (state: ProjectState): string[] => [...overlongHostRules(state).map(overlongRuleMessage), ...unwrittenApacheRules(state).map(apacheRuleMessage)];
+
+/**
+ * The site's `.htaccess` while its host is Apache (see the top of this file), null otherwise: its not-found page as
+ * the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their order.
+ */
+export function generateHtaccess(state: ProjectState): string | null {
+  if (runsOnNode(state.site) || redirectHost(state.site) !== 'apache') return null;
+  const mount = siteMount(state.site);
+  const lines = [
+    '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
+    '',
+    '# Addresses the website does not have show its not-found page, with HTTP 404.',
+    `ErrorDocument 404 ${notFoundPath(mount)}`
+  ];
+  const rules = redirectRules(state);
+  const written = rules.flatMap((r) => apacheRule(mount, r) ?? []);
+  if (written.length) lines.push('', `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`, '<IfModule mod_alias.c>', ...written.map((line) => `  ${line}`), '</IfModule>');
+  return lines.join('\n') + '\n';
 }
 
 /**

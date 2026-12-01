@@ -7,7 +7,7 @@ import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
 import { serviceOf } from '@engine/website-forms';
-import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
+import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
 import { findEntry, hasArchivePages } from '@shared/collections';
 import { liveRedirects, publishedState } from '@generator/index';
@@ -296,8 +296,8 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     if (dest.field === 'notFound') return 'open';
     if (dest.field === 'redirects') {
       const live = publishedState(state);
-      // A rule too long for its host (overlongRuleMessage), else an old address nothing answers at.
-      if (dest.from === undefined) return overlongHostRules(live).some((from) => overlongRuleMessage(from) === note.message) ? 'open' : 'fixed';
+      // A rule its host leaves out (too long for Cloudflare Pages, or one Apache can't have), else an old address nothing answers at.
+      if (dest.from === undefined) return hostRuleMessages(live).includes(note.message) ? 'open' : 'fixed';
       const at = (route: string) => route.toLowerCase() === dest.from!.toLowerCase();
       const answered = Object.values(live.pages).some((p) => at(p.route)) || liveRedirects(live).some((r) => at(r.from)) || !!collectionRouteOwner(live, dest.from);
       return answered ? 'fixed' : 'open';

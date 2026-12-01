@@ -1476,7 +1476,7 @@ export type SiteRedirect = { from: string; custom?: true; temporary?: true; arch
 );
 
 /** Where the website is published, as its redirect rules are written for it (see SiteDoc.redirectHost). */
-export type RedirectHost = 'cloudflare' | 'netlify' | 'vercel';
+export type RedirectHost = 'cloudflare' | 'netlify' | 'vercel' | 'apache';
 
 /** How the website is built and deployed (see SiteDoc.deployTarget). */
 export type DeployTarget = 'static' | 'node';

@@ -12,6 +12,7 @@ const adapter = (id: HostingProviderAdapter['id']): HostingProviderAdapter => ({
   verifyToken: async () => ({ accounts: [] }),
   listSites: async () => ({ accounts: [], sites: [] }),
   createSite: async () => ({ id: 's', name: 's', accountId: 'a', kind: 'site', url: null }),
+  liveDeployment: async () => null,
   deployFiles: async () => ({ deployId: 'd', url: 'https://s.example' })
 });
 
@@ -58,6 +59,7 @@ describe('the hosting test hook', () => {
       async verifyToken() { return { accounts: [{ id: 'a', name: 'A' }] }; }
       async listSites() { return { accounts: [], sites: [] }; }
       async createSite() { return { id: 's', name: 's', accountId: 'a', kind: 'site' as const, url: null }; }
+      async liveDeployment() { return null; }
       async deployFiles() { return { deployId: 'd', url: 'https://s.example' }; }
     }
     const providers: HostingProviders = { vercel: adapter('vercel') };

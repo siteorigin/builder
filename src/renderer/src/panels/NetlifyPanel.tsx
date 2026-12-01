@@ -264,7 +264,8 @@ export function NetlifyPanel({ connection, binding, mode, disabled, refresh, set
     try {
       const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode, ...(teams.find((t) => t.id === picked.accountId)?.name ? { accountName: teams.find((t) => t.id === picked.accountId)!.name } : {}) });
       if (!mounted.current) return;
-      if (!r.ok) setUseProblem(r.message);
+      // A site serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+      if (!r.ok) setUseProblem(r.code === 'live-elsewhere' ? '' : r.message);
       else setNote(`This project now publishes to ${picked.name}.`);
     } catch {
       if (mounted.current) setUseProblem('The site could not be chosen. Try again.');

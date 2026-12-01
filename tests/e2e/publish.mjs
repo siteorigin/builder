@@ -29,7 +29,7 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [] });
+    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [], live: {} });
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
@@ -45,6 +45,8 @@ try {
         sites.push(made);
         return made;
       },
+      // What each site serves: nothing until a publish, then the last one (#2656).
+      liveDeployment: async (_token, { siteId }) => host.live[siteId] ?? null,
       // Each upload is held until the test lets it finish or it is called off, which the host answers definitely.
       deployFiles: async (_token, { siteId, files, signal, onProgress }) => {
         host.files = files.length;
@@ -56,12 +58,14 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
+        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       },
       // A full site: the build of Netlify's own SvelteKit adapter, its server code among it.
       deployServer: async (_token, { siteId, kind, artifact }) => {
         host.server = { kind, provider: artifact.provider, entries: artifact.server.entries.length, serverFiles: artifact.server.files.length, assets: artifact.assets.files.map((f) => f.path) };
         host.deploys++;
+        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       }
     });
@@ -71,6 +75,7 @@ try {
       verifyToken: async () => ({ accounts: [account] }),
       listSites: async () => ({ accounts: [account], sites: [] }),
       createSite: async () => ({ ...sites[0], kind: 'pages' }),
+      liveDeployment: async () => null,
       deployFiles: async () => {
         throw new hook.HostingError('failed', 'Not in this test.');
       }

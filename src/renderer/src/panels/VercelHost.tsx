@@ -140,7 +140,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     // Gone since it was asked for: the project open now is not the one it was chosen for.
     if (!mounted.current) return null;
     const r = await setTarget({ provider: 'vercel', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode, ...(listed?.accounts.find((a) => a.id === site.accountId)?.name ? { accountName: listed.accounts.find((a) => a.id === site.accountId)!.name } : {}) });
-    return r.ok ? null : r.message;
+    // A project serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+    return r.ok || r.code === 'live-elsewhere' ? null : r.message;
   };
 
   // Where the handover note says the project was published (#2655): its account is shown, and it leads the projects.
