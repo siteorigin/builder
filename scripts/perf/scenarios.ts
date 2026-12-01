@@ -1355,7 +1355,7 @@ const SHOWN_VIEW = '#editor-sidebar .side-panel-view:not([hidden])';
  * guidance rather than the page, and leaving it is work of its own.
  */
 export const FIRST_SHOW = [
-  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty` },
+  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start` },
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
   { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },

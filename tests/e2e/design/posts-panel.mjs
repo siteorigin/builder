@@ -97,7 +97,7 @@ await pause(1200);
 // The empty blog first: Content with no collection yet.
 await win.locator('.rail [aria-label="Content"]').click();
 await pause(400);
-await shot('no-collection', '.posts-panel [data-starter="posts"]', LIGHT);
+await shot('no-collection', '.post-writer [data-starter="posts"]', LIGHT, { full: true });
 
 const posts = [
   ['Choosing paint for a north-facing room', '2026-10-02', false, 'Mere Tane', 'Cool light flattens warm whites; here is what we reach for instead.'],

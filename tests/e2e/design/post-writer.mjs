@@ -82,7 +82,7 @@ await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
 await win.locator('.rail [aria-label="Content"]').click();
-await win.locator('.posts-panel [data-starter="posts"]').click();
+await win.locator('.post-writer [data-starter="posts"]').click();
 await until(async () => !!(await snapshot()).state.collections.posts, 'the blog');
 
 const CATEGORIES = ['Workshops', 'Studio news', 'Glazes', 'Firing', 'Wheel throwing', 'Hand building', 'Kiln diaries', 'Events', 'Open studio', 'Materials', 'Tools', 'Students', 'Exhibitions', 'Commissions', 'Behind the scenes', 'Raku', 'Stoneware', 'Porcelain', 'Earthenware', 'Surface decoration', 'Sgraffito', 'Slip casting', 'Community', 'Guest makers', 'Holiday courses', 'Kids classes'];
