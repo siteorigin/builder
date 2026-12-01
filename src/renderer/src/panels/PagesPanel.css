@@ -73,10 +73,10 @@
   .pages-list .page-row.selected .page-meta { color: var(--text-2); }
   .page-route { display: flex; flex: 0 10000 auto; min-width: min(5ch, calc(var(--route-ch, 5) * 1ch)); overflow: hidden; white-space: nowrap; }
   /* Right-to-left so the folders shorten from their start; any slack then falls before them, never between the two. */
-  .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch)); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+  .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
   /* The page's own segment ends in an ellipsis when it is too long: its start is the words it was made from. */
   .page-route-leaf { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .page-route-dir + .page-route-leaf { max-width: calc(100% - min(2.4em, calc(var(--dir-ch, 3) * 1ch))); }
+  .page-route-dir + .page-route-leaf { max-width: calc(100% - min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%)); }
   /* Found pages are few, so they show their whole title and address, wrapped: what matched is always in view. */
   .pages-list.finding .page-head { height: auto; align-items: flex-start; }
   .pages-list.finding .page-title { white-space: normal; overflow-wrap: anywhere; }
@@ -87,7 +87,8 @@
   .page-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .page-date::before { content: '·'; margin-right: 5px; }
   /* Listed apart from the section its address belongs to: the icon of Move under, which puts it back. */
-  .page-aside { flex: none; display: grid; place-items: center; width: 14px; height: 16px; }
+  .page-aside { flex: none; display: grid; place-items: center; width: 14px; height: 20px; color: var(--text-3); }
+  .pages-list .page-row.selected .page-aside { color: var(--text-2); }
   .pages-list .page-aside svg { width: 12px; height: 12px; color: inherit; }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
@@ -136,7 +137,7 @@
   .pages-list .page-row.renaming { box-shadow: none; }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
   .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
+  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .page-aside, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
   .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */

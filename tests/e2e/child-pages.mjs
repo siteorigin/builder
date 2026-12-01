@@ -145,12 +145,14 @@ try {
   assert.equal(await pageRow('Kitchens').locator('.page-aside').getAttribute('title'), 'Listed apart from Work');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '1');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/, listed apart from Work');
+  assert.ok(await pageRow('Kitchens').locator('.page-aside svg').isVisible(), 'the row shows that it is listed apart');
   await pageRow('Kitchens').hover();
   await pageRow('Kitchens').getByRole('button', { name: 'Kitchens options' }).click();
   await win.getByRole('menuitem', { name: 'Move under Work' }).click();
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
+  assert.equal(await pageRow('Kitchens').locator('.page-aside').count(), 0, 'and no longer says it is listed apart');
 
   step('a page titled in Japanese gets its natural address, and another one typed in Page address');
   const menuBefore = (await menuRows()).map((r) => r.row);

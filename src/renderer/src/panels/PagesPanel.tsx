@@ -89,9 +89,9 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
 }
 
 const levels = (route: string) => route.split('/').filter(Boolean).length;
-/** Whether a row cuts its title or its address short. */
+/** Whether a row cuts its title, its address or its date short. */
 const rowClipped = (row: HTMLElement) =>
-  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-date')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
 
 /** What Add page can start a page with, in the order it offers them. */
 const PAGE_STARTERS: Array<[PageStarter, string]> = [
@@ -470,6 +470,17 @@ export function PagesPanel() {
   }
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
+  /** What a page's row says in an icon or may cut short, for its card: an article's date, and where it is listed. */
+  const peekNote = (id: string) => {
+    const article = pageArticle(st.pages[id]);
+    const away = apartFrom(id);
+    return [article && shortDate(article.date, st.pages[id].language ?? st.site.language, { withYear: true }), away && `Listed apart from ${st.pages[away].title}`].filter(Boolean).join(' · ');
+  };
+  /** The section a page's address belongs under, when it is listed away from it (Move under puts it back). */
+  const apartFrom = (id: string) => {
+    const section = finding ? undefined : sectionFor(st, order, id);
+    return section && section !== place.get(id)?.parent ? section : undefined;
+  };
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
@@ -1156,9 +1167,8 @@ export function PagesPanel() {
               const behind = p.translationReview ? translationsToReview(st, p) : [];
               const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${fullDate}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
-              // A page listed away from the section its address belongs to says so (Move under puts it back).
-              const homeSection = finding ? undefined : sectionFor(st, order, id);
-              const away = homeSection && homeSection !== place.get(id)?.parent ? homeSection : undefined;
+              // A page listed away from the section its address belongs to says so.
+              const away = apartFrom(id);
               const apart = away ? `Listed apart from ${st.pages[away].title}` : null;
               // Beside another mark or a date, "Needs review" is an icon, so the address keeps its room on the one line.
               const crowded = draft || !!date || !!away;
@@ -1294,6 +1304,12 @@ export function PagesPanel() {
                       <span className="page-title">
                         <Marked text={p.title} words={words} />
                       </span>
+                      {/* On the title line, which cuts the title for it: the line below can run out of room. */}
+                      {apart && (
+                        <span className="page-aside" title={apart}>
+                          <CornerDownRight aria-hidden="true" />
+                        </span>
+                      )}
                       {/* How many pages are folded away under this one. */}
                       {closed && (
                         <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} title={`${countOf(kids)} folded away`} aria-hidden="true">
@@ -1327,11 +1343,6 @@ export function PagesPanel() {
                         </span>
                       )}
                       <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
-                      {apart && (
-                        <span className="page-aside" title={apart}>
-                          <CornerDownRight aria-hidden="true" />
-                        </span>
-                      )}
                       {date && (
                         <span className="page-date" title={fullDate!}>
                           {date}
@@ -1362,7 +1373,7 @@ export function PagesPanel() {
             </div>
           )}
           {peek && st.pages[peek.id] && !menu.isOpen && !renaming && !dragId && (
-            <ListPeek key={peek.id} row={() => rowEl(peek.id)} cut={rowClipped} title={st.pages[peek.id].title} route={st.pages[peek.id].route} />
+            <ListPeek key={peek.id} row={() => rowEl(peek.id)} cut={rowClipped} title={st.pages[peek.id].title} route={st.pages[peek.id].route} note={peekNote(peek.id)} />
           )}
           {renaming && st.pages[renaming] && (
             <input
