@@ -71,7 +71,7 @@
      first, down to a few characters of its own, and only then the date. */
   .page-meta { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .pages-list .page-row.selected .page-meta { color: var(--text-2); }
-  .page-route { display: flex; flex: 0 10000 auto; min-width: min(5ch, calc(var(--route-ch, 5) * 1ch)); overflow: hidden; white-space: nowrap; }
+  .page-route { display: flex; flex: 0 10000 auto; min-width: min(32px, calc(var(--route-ch, 4) * 1ch)); overflow: hidden; white-space: nowrap; }
   /* Right-to-left so the folders shorten from their start; any slack then falls before them, never between the two. */
   .page-route-dir { flex: 0 1 auto; min-width: min(2.4em, calc(var(--dir-ch, 3) * 1ch), 40%); overflow: hidden; text-overflow: ellipsis; direction: rtl; }
   /* The page's own segment ends in an ellipsis when it is too long: its start is the words it was made from. */
