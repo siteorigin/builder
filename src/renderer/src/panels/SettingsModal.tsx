@@ -5,6 +5,7 @@ import type { AppSettings, GitRuntimeInfo, SettingsPatch, ProviderId } from '@sh
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
 import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
@@ -64,9 +65,9 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
   return (
     <InlineRow id="settings-code-editor" label="Code editor" hint={app ? `The code workspace opens files and the project’s folder in ${app.name}.` : 'The code workspace opens each file in the app your computer uses for it. Choose an editor, such as Visual Studio Code or Cursor, to open files and the project’s folder there.'} error={problem}>
       <div className="settings-code-editor">
-        <span className="settings-code-editor-name" title={app?.path}>
-          {app ? app.name : 'System default'}
-        </span>
+        <Tooltip label={app?.path}>
+          <span className="settings-code-editor-name">{app ? app.name : 'System default'}</span>
+        </Tooltip>
         <button type="button" className="btn btn-sm" disabled={choosing} onClick={() => void choose()}>
           {app ? 'Change…' : 'Choose…'}
         </button>
@@ -540,20 +541,21 @@ export function SettingsModal() {
             the second answer goes: the keyboard keeps its place on the status's next step. */}
         {action && (
           <div className="settings-status-actions">
-            <button
-              id="settings-status-action"
-              className={`btn${primary ? ' btn-primary' : ''}`}
-              aria-disabled={busy || undefined}
-              title={action.external ? 'Opens in your browser' : action === testAction && unsavedKey ? 'Tests the key you typed. Press Save key to keep it.' : undefined}
-              // A two-answer question: each answer is read with the question it answers.
-              aria-describedby={keep ? 'settings-connection' : undefined}
-              // An Enter still held from the address field must not answer the question it just moved to.
-              onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
-              onClick={busy ? undefined : action.run}
-            >
-              {testingNow && action === testAction ? 'Testing…' : action.label}
-              {action.external && <ExternalLink aria-hidden="true" />}
-            </button>
+            <Tooltip state={action.external ? 'Opens in your browser' : action === testAction && unsavedKey ? 'Tests the key you typed, not the saved one' : undefined}>
+              <button
+                id="settings-status-action"
+                className={`btn${primary ? ' btn-primary' : ''}`}
+                aria-disabled={busy || undefined}
+                // A two-answer question: each answer is read with the question it answers.
+                aria-describedby={keep ? 'settings-connection' : undefined}
+                // An Enter still held from the address field must not answer the question it just moved to.
+                onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+                onClick={busy ? undefined : action.run}
+              >
+                {testingNow && action === testAction ? 'Testing…' : action.label}
+                {action.external && <ExternalLink aria-hidden="true" />}
+              </button>
+            </Tooltip>
             {keep && (
               <button className="btn" aria-describedby="settings-connection" onClick={keep.run}>
                 {keep.label}
@@ -576,9 +578,11 @@ export function SettingsModal() {
       label={isLocal ? 'API key (optional)' : 'API key'}
       side={
         !isLocal && enteringKey && (keySaved || unsavedKey) ? (
-          <button className="link-btn settings-row-link" title="Opens in your browser" onClick={() => void api.app.openExternal(keyUrl)}>
-            Get {withArticle(status.label)} key <ExternalLink aria-hidden="true" />
-          </button>
+          <Tooltip state="Opens in your browser">
+            <button className="link-btn settings-row-link" onClick={() => void api.app.openExternal(keyUrl)}>
+              Get {withArticle(status.label)} key <ExternalLink aria-hidden="true" />
+            </button>
+          </Tooltip>
         ) : undefined
       }
       error={keyProblem}
@@ -617,9 +621,11 @@ export function SettingsModal() {
             }}
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && void saveKey()}
           />
-          <button type="button" className="icon-btn" aria-pressed={showKey} aria-label="Show key" title="Show key" onClick={() => setShowKey((v) => !v)}>
-            <Eye aria-hidden="true" />
-          </button>
+          <Tooltip label="Show key">
+            <button type="button" className="icon-btn" aria-pressed={showKey} aria-label="Show key" onClick={() => setShowKey((v) => !v)}>
+              <Eye aria-hidden="true" />
+            </button>
+          </Tooltip>
           {replacing[provider] && (
             <button
               className="btn"
@@ -728,9 +734,11 @@ export function SettingsModal() {
         </button>
       )}
       {chosen && (
-        <button type="button" className="btn btn-sm" title={offNote} aria-description={offNote} aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
-          Turn off AI
-        </button>
+        <Tooltip state={offNote}>
+          <button type="button" className="btn btn-sm" aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
+            Turn off AI
+          </button>
+        </Tooltip>
       )}
     </div>
   );

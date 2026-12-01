@@ -6,6 +6,7 @@ import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@sha
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { Spinner } from '../components/ui';
+import { quietFocus, Tooltip } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { settleEdits } from '../lib/leave';
 import { formatBytes, plural } from '../lib/storage';
@@ -188,9 +189,12 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     toast(said, done.notice ? 'info' : 'success', done.entryId ? undoAction({ entryId: done.entryId, revision: done.revision ?? 0, workspaceKey: key }) : undefined);
   };
 
-  /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). */
+  /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). Back where the person was: its tooltip has nothing new to say. */
   const focusRow = (id: string, which: 'rename' | 'restore' | 'pin') =>
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`)?.focus());
+    requestAnimationFrame(() => {
+      const control = listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`);
+      if (control) quietFocus(control);
+    });
 
   /** Back from a review to the list, scrolled where it was, with focus on the Restore… that opened it. */
   const back = (id: string) => {
@@ -323,17 +327,16 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   ) : (
     <>
       {list.length > 0 ? (
-        <span
-          className="history-foot-note"
-          title={`Saved versions share the images and fonts they have in common, so each is stored once.${info?.historyBytes ? ' Snapshots stay in the project’s version history when a version is deleted.' : ''}`}
-        >
-          {plural(list.length, 'saved version uses', 'saved versions use')} {formatBytes(info?.bytes ?? 0)}
-        </span>
+        <Tooltip state={`Saved versions share the images and fonts they have in common, so each is stored once.${info?.historyBytes ? ' Snapshots stay in the project’s version history when a version is deleted.' : ''}`} side="top">
+          <span className="history-foot-note">
+            {plural(list.length, 'saved version uses', 'saved versions use')} {formatBytes(info?.bytes ?? 0)}
+          </span>
+        </Tooltip>
       ) : (
         !!info?.historyBytes && (
-          <span className="history-foot-note" title="Snapshots stay in the project’s version history when a version is deleted.">
-            Version history uses {formatBytes(info.historyBytes)}
-          </span>
+          <Tooltip state="Snapshots stay in the project’s version history when a version is deleted." side="top">
+            <span className="history-foot-note">Version history uses {formatBytes(info.historyBytes)}</span>
+          </Tooltip>
         )
       )}
       <span className="spacer" />
@@ -356,11 +359,13 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
             {open.version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
             <span>{open.version.name}</span>
           </h3>
-          <p id="version-review-when" className="muted version-review-when" title={fullWhen(open.version.time)}>
-            {open.version.restored ? 'Saved automatically after a restore, ' : open.version.auto ? 'Saved automatically, ' : 'Saved '}
-            {lowerDay(savedAt(open.version.time))}
-            {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
-          </p>
+          <Tooltip label={fullWhen(open.version.time)}>
+            <p id="version-review-when" className="muted version-review-when">
+              {open.version.restored ? 'Saved automatically after a restore, ' : open.version.auto ? 'Saved automatically, ' : 'Saved '}
+              {lowerDay(savedAt(open.version.time))}
+              {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
+            </p>
+          </Tooltip>
           {note}
           {contentMode && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
           {!r ? (
@@ -463,22 +468,24 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                             onBlur={() => !renameSettled.current && ((renameSettled.current = true), void rename(v, renaming.name, false))}
                           />
                         ) : (
-                          <span className="ellipsis version-name" title={v.name}>
-                            {v.name}
-                          </span>
+                          <Tooltip label={v.name}>
+                            <span className="ellipsis version-name">{v.name}</span>
+                          </Tooltip>
                         )}
-                        <small title={fullWhen(v.time)}>
-                          {v.pinned && (
-                            <span className="version-pinned">
-                              <Pin aria-hidden="true" /> Pinned ·{' '}
-                            </span>
-                          )}
-                          {v.auto ? 'Saved automatically · ' : ''}
-                          {savedAt(v.time)}
-                          {twin ? ` (${twin.precise})` : ''} · {plural(v.pages, 'page', 'pages')}
-                          {twin ? ` · ${twin.place}` : ''}
-                          {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
-                        </small>
+                        <Tooltip label={fullWhen(v.time)}>
+                          <small>
+                            {v.pinned && (
+                              <span className="version-pinned">
+                                <Pin aria-hidden="true" /> Pinned ·{' '}
+                              </span>
+                            )}
+                            {v.auto ? 'Saved automatically · ' : ''}
+                            {savedAt(v.time)}
+                            {twin ? ` (${twin.precise})` : ''} · {plural(v.pages, 'page', 'pages')}
+                            {twin ? ` · ${twin.place}` : ''}
+                            {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
+                          </small>
+                        </Tooltip>
                       </span>
                       {/* While restoring is held, what the button opens is a review: it says so. */}
                       <button className="btn btn-sm" data-row-action="restore" aria-label={`${blocked ? 'Review' : 'Restore'} ${who}…`} onClick={() => void review(v)} disabled={busy}>
@@ -486,51 +493,55 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                       </button>
                       <span className="version-tools">
                         {editing ? (
-                          <button
-                            className="icon-btn version-rename-save"
-                            aria-label="Save name"
-                            title="Save name (Enter)"
-                            // Pressed, not clicked: the field keeps focus, so its blur doesn't save first.
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => ((renameSettled.current = true), void rename(v, renaming.name, true))}
-                            disabled={busy || savingName}
-                          >
-                            <Check />
-                          </button>
+                          <Tooltip label="Save name">
+                            <button
+                              className="icon-btn version-rename-save"
+                              aria-label="Save name"
+                              // Pressed, not clicked: the field keeps focus, so its blur doesn't save first.
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => ((renameSettled.current = true), void rename(v, renaming.name, true))}
+                              disabled={busy || savingName}
+                            >
+                              <Check />
+                            </button>
+                          </Tooltip>
                         ) : (
+                          <Tooltip label="Rename" state={listBlocked ? `Can’t rename: ${listBlocked}` : undefined}>
+                            <button
+                              className="icon-btn"
+                              data-row-action="rename"
+                              aria-label={`Rename ${who}`}
+                              aria-disabled={!!listBlocked || undefined}
+                              onClick={() => !listBlocked && !busy && ((renameSettled.current = false), setError(null), setRenaming({ id: v.id, name: v.name }))}
+                              disabled={busy}
+                            >
+                              <Pencil />
+                            </button>
+                          </Tooltip>
+                        )}
+                        <Tooltip label={v.pinned ? 'Unpin' : 'Pin'} state={listBlocked ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}` : v.pinned ? undefined : 'Protects it from deletion'}>
                           <button
                             className="icon-btn"
-                            data-row-action="rename"
-                            aria-label={`Rename ${who}`}
-                            title={listBlocked ? `Can’t rename: ${listBlocked}` : 'Rename'}
+                            data-row-action="pin"
+                            aria-label={`${v.pinned ? 'Unpin' : 'Pin'} ${who}`}
                             aria-disabled={!!listBlocked || undefined}
-                            onClick={() => !listBlocked && !busy && ((renameSettled.current = false), setError(null), setRenaming({ id: v.id, name: v.name }))}
+                            onClick={() => !listBlocked && void pin(v)}
                             disabled={busy}
                           >
-                            <Pencil />
+                            {v.pinned ? <PinOff /> : <Pin />}
                           </button>
-                        )}
-                        <button
-                          className="icon-btn"
-                          data-row-action="pin"
-                          aria-label={`${v.pinned ? 'Unpin' : 'Pin'} ${who}`}
-                          title={listBlocked ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}` : v.pinned ? 'Unpin' : 'Pin to protect from deletion'}
-                          aria-disabled={!!listBlocked || undefined}
-                          onClick={() => !listBlocked && void pin(v)}
-                          disabled={busy}
-                        >
-                          {v.pinned ? <PinOff /> : <Pin />}
-                        </button>
-                        <button
-                          className="icon-btn"
-                          aria-label={`Delete ${who}`}
-                          title={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Pinned: unpin it to delete it' : 'Delete'}
-                          aria-disabled={!!listBlocked || !!v.pinned || undefined}
-                          onClick={() => !listBlocked && !v.pinned && void remove(v)}
-                          disabled={busy}
-                        >
-                          <Trash2 />
-                        </button>
+                        </Tooltip>
+                        <Tooltip label="Delete" state={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Unpin it to delete it' : undefined}>
+                          <button
+                            className="icon-btn"
+                            aria-label={`Delete ${who}`}
+                            aria-disabled={!!listBlocked || !!v.pinned || undefined}
+                            onClick={() => !listBlocked && !v.pinned && void remove(v)}
+                            disabled={busy}
+                          >
+                            <Trash2 />
+                          </button>
+                        </Tooltip>
                       </span>
                     </li>
                   );

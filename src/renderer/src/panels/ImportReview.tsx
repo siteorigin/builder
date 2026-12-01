@@ -3,6 +3,7 @@ import { ArrowRight, ImagePlus, TriangleAlert } from 'lucide-react';
 import type { ImportReviewRow } from '@shared/api';
 import { getState, setState } from '../store';
 import { Disclosure, Modal } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { settleImportReview } from '../lib/import-review';
 import { fromFolders } from '../lib/import-folder';
 import './ImportReview.css';
@@ -79,9 +80,11 @@ function Row({ r, folder, copy, onCopy }: { r: ImportReviewRow; folder: string; 
         <b id={`${id}-name`}>{r.name}</b>
         <span className="muted">{describe(r)}</span>
         {folder && (
-          <span className="import-review-from muted" id={`${id}-from`} title={r.path}>
-            From {folder}
-          </span>
+          <Tooltip label={r.path}>
+            <span className="import-review-from muted" id={`${id}-from`}>
+              From {folder}
+            </span>
+          </Tooltip>
         )}
       </div>
       {r.action === 'convert' && r.copy && (

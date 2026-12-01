@@ -14,6 +14,7 @@ import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
@@ -277,15 +278,21 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                         </span>
                       )}
                       <span className="grow" />
-                      <button className="icon-btn sm" aria-label={`Move ${name} up`} title="Move up" disabled={i === 0} data-move={`${rowKey}:up`} onClick={() => move(i, -1)}>
-                        <ArrowUp />
-                      </button>
-                      <button className="icon-btn sm" aria-label={`Move ${name} down`} title="Move down" disabled={i === draft.fields.length - 1} data-move={`${rowKey}:down`} onClick={() => move(i, 1)}>
-                        <ArrowDown />
-                      </button>
-                      <button className="icon-btn sm" aria-label={`Remove ${name}`} title="Remove field" onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}>
-                        <Trash2 />
-                      </button>
+                      <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
+                        <button className="icon-btn sm" aria-label={`Move ${name} up`} disabled={i === 0} data-move={`${rowKey}:up`} onClick={() => move(i, -1)}>
+                          <ArrowUp />
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Move down" state={i === draft.fields.length - 1 ? 'It is the last field' : undefined}>
+                        <button className="icon-btn sm" aria-label={`Move ${name} down`} disabled={i === draft.fields.length - 1} data-move={`${rowKey}:down`} onClick={() => move(i, 1)}>
+                          <ArrowDown />
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Remove field">
+                        <button className="icon-btn sm" aria-label={`Remove ${name}`} onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}>
+                          <Trash2 />
+                        </button>
+                      </Tooltip>
                     </div>
                     <FieldSettings
                       row={f}
@@ -338,18 +345,19 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                       }
                     />
                   </Field>
-                  <button
-                    className="icon-btn sm"
-                    aria-label={`Remove ${t.label || t.id}`}
-                    title="Remove grouping"
-                    onClick={() =>
-                      set({
-                        taxonomies: draft.taxonomies.filter((_, j) => j !== i)
-                      })
-                    }
-                  >
-                    <Trash2 />
-                  </button>
+                  <Tooltip label="Remove grouping">
+                    <button
+                      className="icon-btn sm"
+                      aria-label={`Remove ${t.label || t.id}`}
+                      onClick={() =>
+                        set({
+                          taxonomies: draft.taxonomies.filter((_, j) => j !== i)
+                        })
+                      }
+                    >
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
@@ -586,24 +594,26 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
           <span className="cs-option-default">
             <input type="radio" name={`${uid}-default`} aria-label={`${o.label || `Option ${i + 1}`}${owner ? ` is the default of ${owner}` : ''}`} aria-describedby={`${uid}-default`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
           </span>
-          <button
-            className="icon-btn sm"
-            aria-label={`Remove option ${o.label}${owner ? ` from ${owner}` : ''}`}
-            title="Remove option"
-            disabled={s.options.length <= 1}
-            onClick={() => {
-              const options = s.options.filter((_, j) => j !== i);
-              put({
-                ...s,
-                options,
-                default: s.default === o.value ? options[0].value : s.default
-              });
-            }}
-          >
-            <Trash2 />
-          </button>
+          <Tooltip label="Remove option" state={s.options.length <= 1 ? 'Keep at least one option' : undefined}>
+            <button
+              className="icon-btn sm"
+              aria-label={`Remove option ${o.label}${owner ? ` from ${owner}` : ''}`}
+              disabled={s.options.length <= 1}
+              onClick={() => {
+                const options = s.options.filter((_, j) => j !== i);
+                put({
+                  ...s,
+                  options,
+                  default: s.default === o.value ? options[0].value : s.default
+                });
+              }}
+            >
+              <Trash2 />
+            </button>
+          </Tooltip>
         </div>
       ))}
+      {s.options.length <= 1 && <p className="cs-fact">A list needs at least one option.</p>}
       <button
         className="btn btn-sm btn-ghost cs-add-inline"
         onClick={() => {
@@ -727,15 +737,21 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                   </span>
                 )}
                 <span className="cs-cell-tools">
-                  <button type="button" className="icon-btn sm" aria-label={`Move ${name} up in ${listName}`} title="Move up" disabled={i === 0} data-cell-move={`${uid}:${key}:up`} onClick={() => move(i, -1)}>
-                    <ArrowUp />
-                  </button>
-                  <button type="button" className="icon-btn sm" aria-label={`Move ${name} down in ${listName}`} title="Move down" disabled={i === cells.length - 1} data-cell-move={`${uid}:${key}:down`} onClick={() => move(i, 1)}>
-                    <ArrowDown />
-                  </button>
-                  <button type="button" className="icon-btn sm" aria-label={`Remove ${name} from ${listName}`} title="Remove field" disabled={cells.length <= 1} onClick={() => remove(i)}>
-                    <Trash2 />
-                  </button>
+                  <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
+                    <button type="button" className="icon-btn sm" aria-label={`Move ${name} up in ${listName}`} disabled={i === 0} data-cell-move={`${uid}:${key}:up`} onClick={() => move(i, -1)}>
+                      <ArrowUp />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Move down" state={i === cells.length - 1 ? 'It is the last field' : undefined}>
+                    <button type="button" className="icon-btn sm" aria-label={`Move ${name} down in ${listName}`} disabled={i === cells.length - 1} data-cell-move={`${uid}:${key}:down`} onClick={() => move(i, 1)}>
+                      <ArrowDown />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Remove field" state={cells.length <= 1 ? 'Keep at least one field' : undefined}>
+                    <button type="button" className="icon-btn sm" aria-label={`Remove ${name} from ${listName}`} disabled={cells.length <= 1} onClick={() => remove(i)}>
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                 </span>
               </div>
               {cell.type === 'string' && (
@@ -748,6 +764,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
           );
         })}
       </ol>
+      {cells.length <= 1 && <p className="cs-fact">A list needs at least one field.</p>}
       {cells.length < MAX_LIST_FIELD_CELLS && (
         <button type="button" className="btn btn-sm cs-add" onClick={add}>
           <Plus aria-hidden="true" /> Add a field to {listName}

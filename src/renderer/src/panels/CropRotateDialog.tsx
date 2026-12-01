@@ -4,6 +4,7 @@ import type { AssetRecord } from '@shared/types';
 import { CROP_SHAPES, cropHandles, dragRect, editSourceOf, nextTurn, roundRect, sameEdit, settleEdit, shapeCrop, turnRect, turnedSize, wholeRect, type CropHandle, type CropRect, type ImageEdit, type QuarterTurn } from '@shared/image-edit';
 import { assetUrl } from '../lib/model';
 import { Modal, Segmented, Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import './CropRotateDialog.css';
 
 const HANDLE_NAMES: Record<Exclude<CropHandle, 'move'>, string> = {
@@ -191,9 +192,11 @@ export function CropRotateDialog({
       footer={
         <>
           {was && (
-            <button className="btn" disabled={busy} onClick={() => (finish(), onApply(null))} title="Show the picture as it was added, everywhere it is used">
-              <Undo2 /> Restore original
-            </button>
+            <Tooltip state="Shows the picture as it was added, everywhere it is used" side="top">
+              <button className="btn" disabled={busy} onClick={() => (finish(), onApply(null))}>
+                <Undo2 /> Restore original
+              </button>
+            </Tooltip>
           )}
           <span className="spacer" />
           <button className="btn" disabled={busy} onClick={onClose}>
@@ -207,12 +210,16 @@ export function CropRotateDialog({
     >
       <div className="crop-dialog">
         <div className="crop-dialog-tools" role="group" aria-label="Turn and shape">
-          <button className="btn btn-sm" disabled={busy} onClick={() => turn(-1)} title="Turn a quarter turn anticlockwise">
-            <RotateCcw /> Rotate left
-          </button>
-          <button className="btn btn-sm" disabled={busy} onClick={() => turn(1)} title="Turn a quarter turn clockwise">
-            <RotateCw /> Rotate right
-          </button>
+          <Tooltip state="A quarter turn anticlockwise">
+            <button className="btn btn-sm" disabled={busy} onClick={() => turn(-1)}>
+              <RotateCcw /> Rotate left
+            </button>
+          </Tooltip>
+          <Tooltip state="A quarter turn clockwise">
+            <button className="btn btn-sm" disabled={busy} onClick={() => turn(1)}>
+              <RotateCw /> Rotate right
+            </button>
+          </Tooltip>
           <span className="crop-dialog-sep" aria-hidden="true" />
           <Segmented
             label="Crop shape"
@@ -232,9 +239,11 @@ export function CropRotateDialog({
             />
           )}
           <span className="grow" />
-          <button className="btn btn-sm btn-ghost" disabled={busy || (rotate === 0 && shape === 'free' && !settleEdit({ rotate: 0, crop: roundRect(crop, turned) }, source))} onClick={reset} title="Start again from the whole picture, unturned">
-            Reset
-          </button>
+          <Tooltip state="Starts again from the whole picture, unturned">
+            <button className="btn btn-sm btn-ghost" disabled={busy || (rotate === 0 && shape === 'free' && !settleEdit({ rotate: 0, crop: roundRect(crop, turned) }, source))} onClick={reset}>
+              Reset
+            </button>
+          </Tooltip>
         </div>
         <div ref={frame} className="crop-dialog-frame">
           {!src ? (

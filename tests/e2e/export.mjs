@@ -980,7 +980,12 @@ for (let open = 0; open < 2; open++) {
     assert.equal(text.includes('(ZIP file)'), e.format === 'zip', `row ${i} says whether it is a ZIP file`);
     const preview = item.getByRole('button', { name: 'Preview in browser' });
     assert.equal(await preview.count(), e.previewUrl ? 1 : 0, `row ${i} offers a preview only for a website folder`);
-    if (e.previewUrl) assert.equal(await preview.getAttribute('title'), e.previewUrl, `row ${i} previews its own proof`);
+    if (e.previewUrl) {
+      // The app's tooltip names the address the preview opens, never a native title (#2973).
+      assert.equal(await preview.getAttribute('title'), null, `row ${i}'s preview has no native title`);
+      await preview.hover();
+      await eventually(async () => assert.equal(await win.locator('.tip').innerText(), e.previewUrl, `row ${i} previews its own proof`));
+    }
     if (open) continue;
     await item.getByRole('button', { name: 'Show in folder' }).click();
     const shown = await eventually(async () => {

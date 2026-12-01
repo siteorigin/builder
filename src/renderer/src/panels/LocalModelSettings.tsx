@@ -4,6 +4,7 @@ import type { AppSettings, SettingsPatch } from '@shared/api';
 import { checkLocalBaseURL, LOCAL_CONTEXT_MAX, LOCAL_CONTEXT_MIN, LOCAL_PRESETS, localServerKey, parseContextSize, type LocalToolMode } from '@shared/local';
 import { api, refreshProviders } from '../store';
 import { Disclosure, SwitchRow } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 
 /**
  * The server in use, for the connection status. `url` is the saved address (empty when it cannot be used),
@@ -390,18 +391,17 @@ export function LocalModelSettings({
             </span>
             <div className="settings-presets-track" role="group" aria-labelledby="settings-presets-label">
             {LOCAL_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={fieldURL === p.baseURL}
-                aria-description={p.baseURL}
-                title={p.baseURL}
-                // Keeps a half-typed address from being applied by the blur on the way to the preset.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choosePreset(p.baseURL)}
-              >
-                {p.label}
-              </button>
+              <Tooltip key={p.id} state={p.baseURL}>
+                <button
+                  type="button"
+                  aria-pressed={fieldURL === p.baseURL}
+                  // Keeps a half-typed address from being applied by the blur on the way to the preset.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choosePreset(p.baseURL)}
+                >
+                  {p.label}
+                </button>
+              </Tooltip>
             ))}
             </div>
           </div>

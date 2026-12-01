@@ -1,9 +1,10 @@
 import './SourceModal.css';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type MutableRefObject, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { insert } from '../lib/actions';
 import { prepareCodeForSave } from '../lib/code';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
@@ -116,9 +117,9 @@ export function CodeTitle({ name, file, state }: { name: string; file?: string; 
         )}
       </span>
       {file && (
-        <span className="code-title-file" title={file}>
-          {file}
-        </span>
+        <Tooltip label={file}>
+          <span className="code-title-file">{file}</span>
+        </Tooltip>
       )}
     </span>
   );
@@ -147,10 +148,12 @@ function SaveProblems({ problems, onGoTo, focusRef, heading = 'Not saved' }: { p
             return (
               <li key={i}>
                 {at ? (
-                  <button type="button" className="code-problem" onClick={() => onGoTo(Number(at[1]))} title={`Go to line ${at[1]}`}>
-                    <span className="code-problem-line">Line {at[1]}</span>
-                    <span className="code-problem-text">{at[2]}</span>
-                  </button>
+                  <Tooltip label={`Go to line ${at[1]}`}>
+                    <button type="button" className="code-problem" onClick={() => onGoTo(Number(at[1]))}>
+                      <span className="code-problem-line">Line {at[1]}</span>
+                      <span className="code-problem-text">{at[2]}</span>
+                    </button>
+                  </Tooltip>
                 ) : (
                   <span className="code-problem">
                     <span className="code-problem-text">{p}</span>
@@ -180,6 +183,14 @@ const busyLabel = (status: string | null, writing = 'Saving…') => (status?.inc
 /** Progress said with a real ellipsis, whatever the checker wrote. */
 const tidy = (status: string | null) => status?.replace(/\.{3}$/, '…') ?? null;
 export const SAVE_KEYS = 'Meta+S Control+S';
+/**
+ * Save as the tooltip's control. A component, not a bare `button`, so the tooltip leaves its native `disabled` alone:
+ * the focus keeper reads it, and the busy face (aria-disabled, while a save runs) must not show for a save with nothing to
+ * save. The keys show while it can be pressed.
+ */
+function SaveButton(props: ComponentProps<'button'>) {
+  return <button {...props} />;
+}
 export const saveTitle = (label: string) => `${label} (${api.platform === 'darwin' ? '⌘S' : 'Ctrl+S'})`;
 const count = (n: number, one: string) => (n === 1 ? `the ${one}` : `the ${n} ${one}s`);
 
@@ -672,9 +683,11 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
               Close
             </button>
             {/* While a save runs the button keeps focus (aria-disabled), so the keyboard is never dropped mid-save. */}
-            <button className="btn btn-primary code-save" disabled={!dirty || blocked} aria-disabled={saving || undefined} onClick={requestSave} title={saveTitle(blocked ? 'Save' : action)} aria-keyshortcuts={SAVE_KEYS}>
-              {saving ? busyLabel(status) : blocked ? 'Save' : action}
-            </button>
+            <Tooltip shortcut="save" side="top">
+              <SaveButton className="btn btn-primary code-save" disabled={!dirty || blocked} aria-disabled={saving || undefined} onClick={requestSave}>
+                {saving ? busyLabel(status) : blocked ? 'Save' : action}
+              </SaveButton>
+            </Tooltip>
           </>
         ) : (
           <>
@@ -1115,9 +1128,11 @@ export function NewCodeComponentModal() {
           <button className="btn" disabled={writing} onClick={requestClose}>
             Cancel
           </button>
-          <button className="btn btn-primary code-save" disabled={!name.trim() || blocked} aria-disabled={saving || undefined} onClick={requestCreate} title={saveTitle(blocked ? 'Create and insert' : action)} aria-keyshortcuts={SAVE_KEYS}>
-            {saving ? busyLabel(status, 'Creating…') : blocked ? 'Create and insert' : action}
-          </button>
+          <Tooltip shortcut="save" side="top">
+            <SaveButton className="btn btn-primary code-save" disabled={!name.trim() || blocked} aria-disabled={saving || undefined} onClick={requestCreate}>
+              {saving ? busyLabel(status, 'Creating…') : blocked ? 'Create and insert' : action}
+            </SaveButton>
+          </Tooltip>
         </>
       }
     >

@@ -126,6 +126,22 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     return { stage, crop, scale: stage.width };
   };
 
+  it('names what Rotate left and Rotate right do with the app tooltip, not a native title (#2973)', async () => {
+    await open(photo());
+    // The dialog's own first focus (on Rotate left) names nothing, so the first Escape is the dialog's.
+    expect(await page.locator('.tip').count()).toBe(0);
+    const left = page.getByRole('button', { name: 'Rotate left' });
+    expect(await left.getAttribute('title')).toBeNull();
+    await left.hover();
+    await expect.poll(() => page.locator('.tip').innerText()).toBe('A quarter turn anticlockwise');
+    await page.getByRole('button', { name: 'Rotate right' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => page.locator('.tip').innerText()).toBe('A quarter turn clockwise');
+    // The reason is also the button's description for a screen reader, and the tooltip itself is hidden from one.
+    expect(await page.getByRole('button', { name: 'Rotate right' }).getAttribute('aria-description')).toBe('A quarter turn clockwise');
+  });
+
   it('opens on the whole picture, and sends a turn as the engine takes it', async () => {
     await open(photo());
     // The picture as it was added, from the preview.

@@ -17,6 +17,7 @@ import { shellPageLinks, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@generator/index';
 import { applyOps, api, commitOps, errorText, getState, projectHistory, revertAiTurn, saveLocal, setState, shownAt, stepHistory, toast, useStore } from '../store';
 import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
@@ -2532,25 +2533,32 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   }
   const footer = (
     <>
-      <button className="btn" disabled={!snap?.history.canUndo || locked} title={snap?.history.undoLabel ? `Undo “${snap.history.undoLabel}”` : undefined} onClick={() => (setSaid(null), projectHistory('undo'))}>
-        <Undo2 /> Undo
-      </button>
-      <button className="btn" disabled={!snap?.history.canRedo || locked} title={snap?.history.redoLabel ? `Redo “${snap.history.redoLabel}”` : undefined} onClick={() => (setSaid(null), projectHistory('redo'))}>
-        <Redo2 /> Redo
-      </button>
+      {/* The button says Undo or Redo; the tooltip says which change that takes back or brings back, or why it can't. */}
+      <Tooltip side="top" state={!snap?.history.canUndo ? 'Nothing to undo' : snap.history.undoLabel ? `Takes back “${snap.history.undoLabel}”` : 'Takes back the last change'}>
+        <button className="btn" disabled={!snap?.history.canUndo || locked} onClick={() => (setSaid(null), projectHistory('undo'))}>
+          <Undo2 /> Undo
+        </button>
+      </Tooltip>
+      <Tooltip side="top" state={!snap?.history.canRedo ? 'Nothing to redo' : snap.history.redoLabel ? `Brings back “${snap.history.redoLabel}”` : 'Brings back the last change'}>
+        <button className="btn" disabled={!snap?.history.canRedo || locked} onClick={() => (setSaid(null), projectHistory('redo'))}>
+          <Redo2 /> Redo
+        </button>
+      </Tooltip>
       {/* What a step chosen in the list did, said politely, or why it could not, said as an error: in sight however far
           the list is scrolled. */}
-      <span className="history-said" title={said?.text}>
-        <span className="ellipsis" role="status">
-          {said && !said.failed ? said.text : ''}
-        </span>
-        {said?.failed && (
-          <span className="history-said-failed" role="alert">
-            <CircleAlert aria-hidden="true" />
-            <span className="ellipsis">{said.text}</span>
+      <Tooltip label={said?.text} side="top">
+        <span className="history-said">
+          <span className="ellipsis" role="status">
+            {said && !said.failed ? said.text : ''}
           </span>
-        )}
-      </span>
+          {said?.failed && (
+            <span className="history-said-failed" role="alert">
+              <CircleAlert aria-hidden="true" />
+              <span className="ellipsis">{said.text}</span>
+            </span>
+          )}
+        </span>
+      </Tooltip>
       <button className="btn" disabled={holding} onClick={() => setState({ modal: null })}>
         Close
       </button>
@@ -2571,15 +2579,17 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
               {!lock && ' Choosing one undoes or redoes every change up to it.'}
             </p>
             {/* Where History stands, told apart from a change with the same name by when it was made and what is after it. */}
-            <p className="history-now" title={nowText}>
-              <span className="history-now-what">
-                Now at <strong>{cursor === 0 ? 'before these changes' : all[cursor - 1].label}</strong>
-              </span>
-              <span className="history-now-where">{nowWhere}</span>
-              <button type="button" className="link" hidden={nowSeen} onClick={showNow}>
-                Show it
-              </button>
-            </p>
+            <Tooltip label={nowText}>
+              <p className="history-now">
+                <span className="history-now-what">
+                  Now at <strong>{cursor === 0 ? 'before these changes' : all[cursor - 1].label}</strong>
+                </span>
+                <span className="history-now-where">{nowWhere}</span>
+                <button type="button" className="link" hidden={nowSeen} onClick={showNow}>
+                  Show it
+                </button>
+              </p>
+            </Tooltip>
           </>
         )}
       </div>
@@ -2631,17 +2641,17 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                         >
                           <ChangeGlyph e={e} />
                           <span className="history-step-text">
-                            <span className="grow ellipsis" title={e.label}>
-                              {e.label}
-                            </span>
+                            <Tooltip label={e.label}>
+                              <span className="grow ellipsis">{e.label}</span>
+                            </Tooltip>
                             <span className="history-step-meta" aria-hidden="true">
                               {current && <span className="badge accent">Current</span>}
                               {!e.applied && <span className="badge">Undone</span>}
                               <span className="ellipsis">
                                 {by} ·{' '}
-                                <time dateTime={e.time} title={fullWhen(e.time)}>
-                                  {clock(e.time)}
-                                </time>
+                                <Tooltip label={fullWhen(e.time)}>
+                                  <time dateTime={e.time}>{clock(e.time)}</time>
+                                </Tooltip>
                               </span>
                             </span>
                           </span>

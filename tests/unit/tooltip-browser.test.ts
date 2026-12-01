@@ -58,6 +58,8 @@ const ENTRY = [
   '      h(Tooltip, { label: "Silent", silent: true }, button("silent", "Silent")),',
   '      h(Flip),',
   '      h(Seam),',
+  // A row that acts when pressed, with a tooltip over some of its text (History's rows).
+  '      h("div", { id: "row", onClick: () => window.clicks.push("row") }, h(Tooltip, { label: "Full name of the row" }, h("span", { id: "row-text" }, "Full na…"))),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   '    h("div", { style: { position: "absolute", top: "40px", left: "20px", display: "flex", gap: "6px", alignItems: "flex-start" } },',
   '      h(Tooltip, { label: "W".repeat(200) }, button("wide", "Wide")),',
@@ -236,6 +238,17 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('alpha');
     await wait(2000);
     expect(await tipText()).toBe('Alpha');
+  });
+
+  it('does not press what holds its control when the tooltip itself is clicked', async () => {
+    await hover('row-text');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Full name of the row');
+    await tip().click();
+    expect(await win('clicks')).toEqual([]);
+    // The control's own text still presses the row.
+    await page.locator('#row-text').click();
+    expect(await win('clicks')).toEqual(['row']);
   });
 
   it('shows on keyboard focus at once, and never on a click or a tap', async () => {

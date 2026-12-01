@@ -44,6 +44,7 @@ import type { PublishPress } from './PublishPanel';
 import { publicUrlUnset } from '@shared/public-url';
 import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
+import { Tooltip } from '../components/Tooltip';
 import './ExportModal.css';
 
 type ExportKind = 'static' | 'source';
@@ -213,14 +214,16 @@ function ExportPath({ path, id, compact }: { path: string; id?: string; compact?
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
   if (compact)
     return (
-      <span className="export-path is-compact" id={id} title={path} style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}>
-        {cut > 0 && (
-          <span className="export-path-dir">
-            <bdi dir="ltr">{path.slice(0, cut)}</bdi>
-          </span>
-        )}
-        <strong>{path.slice(cut)}</strong>
-      </span>
+      <Tooltip label={path}>
+        <span className="export-path is-compact" id={id} style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}>
+          {cut > 0 && (
+            <span className="export-path-dir">
+              <bdi dir="ltr">{path.slice(0, cut)}</bdi>
+            </span>
+          )}
+          <strong>{path.slice(cut)}</strong>
+        </span>
+      </Tooltip>
     );
   return (
     <span className="export-path" id={id}>
@@ -1483,9 +1486,11 @@ export function ExportModal() {
                 </button>
                 {e.previewUrl && (
                   <>
-                    <button className="btn btn-sm" aria-describedby={`export-history-path-${i} export-history-preview-${i}`} title={e.previewUrl} onClick={() => void api.app.openExternal(e.previewUrl!)}>
-                      Preview in browser
-                    </button>
+                    <Tooltip state={e.previewUrl}>
+                      <button className="btn btn-sm" aria-describedby={`export-history-path-${i} export-history-preview-${i}`} onClick={() => void api.app.openExternal(e.previewUrl!)}>
+                        Preview in browser
+                      </button>
+                    </Tooltip>
                     <span className="export-history-hint" id={`export-history-preview-${i}`}>
                       Runs until you close this project.
                       {e.netlifyForms && ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
@@ -1833,13 +1838,17 @@ export function ExportModal() {
           {/* In Close's place while the website is exported or published, and still there (unavailable) as it is called
               off or saved, so the focus on it stays put. Escape does the same. */}
           {busy === 'static' ? (
-            <button className="btn export-cancel" aria-disabled={stopping || stage?.phase === 'save' || undefined} title="Cancel export (Esc)" onClick={cancel}>
-              Cancel export
-            </button>
+            <Tooltip side="top" state={stopping ? 'Stopping…' : stage?.phase === 'save' ? 'Too late to cancel: it is saving' : undefined}>
+              <button className="btn export-cancel" aria-disabled={stopping || stage?.phase === 'save' || undefined} onClick={cancel}>
+                Cancel export
+              </button>
+            </Tooltip>
           ) : hosting.busy ? (
-            <button className="btn export-cancel" aria-disabled={hosting.stopping || hosting.finalizing || undefined} title="Cancel publish (Esc)" onClick={hosting.cancel}>
-              Cancel publish
-            </button>
+            <Tooltip side="top" state={hosting.stopping ? 'Stopping…' : hosting.finalizing ? 'Too late to cancel: it is finishing' : undefined}>
+              <button className="btn export-cancel" aria-disabled={hosting.stopping || hosting.finalizing || undefined} onClick={hosting.cancel}>
+                Cancel publish
+              </button>
+            </Tooltip>
           ) : (
             <button ref={closeButtonRef} className="btn" onClick={close} disabled={locked}>
               Close
