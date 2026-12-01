@@ -620,11 +620,12 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
   return out;
 }
 
-// A marker is followed by spaces, never by a line break: a block that starts with a break keeps it.
+// A marker is followed by spaces, never by a line break: a block that starts with a break keeps it. A quote marker
+// needs something after it: a ">" alone is text, as "-" and "###" alone are.
 const LINE_MARKERS: Array<{ re: RegExp; type: RichTextBlockType | RichListType }> = [
   { re: /^####[^\S\n]+/, type: 'h4' },
   { re: /^###[^\S\n]+/, type: 'h3' },
-  { re: /^>[^\S\n]?/, type: 'blockquote' },
+  { re: /^>(?![^\S\n]*$)[^\S\n]?/, type: 'blockquote' },
   { re: /^[-*+][^\S\n]+\[[ xX]\][^\S\n]+/, type: 'check' },
   { re: /^[-*+][^\S\n]+/, type: 'ul' },
   { re: /^\d+[.)][^\S\n]+/, type: 'ol' }

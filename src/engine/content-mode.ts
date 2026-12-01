@@ -17,7 +17,10 @@ import { isBinding } from '@shared/types';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { carriesBinding } from '@shared/live/copy-editor';
 import { toRichText } from '@shared/richtext';
+import { sameValue } from '@shared/same';
+import { walkOperations } from './apply';
 import { formDestinationLookup } from './form-destinations';
+import { imageUses } from './image-uses';
 import { placedItemIndex } from './install';
 import { getTree } from './tree';
 
@@ -141,6 +144,18 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;
       if (!node || node.kind !== 'instance' || !def || !schema) return STRUCTURE;
+      // A list item's fields sent together (a row patch, as Find and Replace sends it): each field is checked as it would
+      // be sent alone, and one sent back as the item shows it (a link carried along with its words) changes nothing.
+      if (op.itemId !== undefined && op.field === undefined && schema.type === 'list' && op.value && typeof op.value === 'object' && !Array.isArray(op.value) && !isBinding(op.value)) {
+        const fields = Object.entries(op.value);
+        for (const [field, value] of fields) {
+          const one = { ...op, field, value };
+          if (!isBinding(own(node.props, op.prop)) && sameValue(value, shownValue(node, schema, one))) continue;
+          const problem = operationProblem(state, one, formDestination);
+          if (problem) return problem;
+        }
+        if (fields.length) return null;
+      }
       // One field of a list's item or of an object, or the whole value of a plain property: never a whole list or object.
       const target: PropSchema | undefined =
         op.itemId !== undefined
@@ -181,22 +196,62 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined ? 'Fonts are part of the site’s design.' : null;
     case 'asset.update':
       return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
+    case 'asset.replace':
+      return replaceProblem(state, op, formDestination);
     default:
       return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' ? DESIGN : STRUCTURE;
   }
 }
 
 /**
+ * Why Content mode refuses replacing a library image everywhere it is used (Assets › Replace), or null when it is the
+ * one change the Inspector allows: an image used in one place only, a picture of a page or the shared header and footer
+ * a client may change there (or a post's, or a page's sharing image). A picture used more than once, or one of a
+ * design, a style or the site's own settings, is the site's design; each place a client may change is changed there.
+ */
+function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 'asset.replace' }>, formDestination: (definitionId: string, prop: string) => boolean): string | null {
+  if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
+  const uses = imageUses(state, op.assetId);
+  if (uses.length > 1) return 'This picture is used in more than one place: choose another picture in each place instead.';
+  const [use] = uses;
+  if (!use) return null;
+  // A post's own picture is its content; a picture field's default is the collection's setup.
+  if (use.entry) return use.entry.field === 'default' ? STRUCTURE : null;
+  if (use.target?.kind === 'pageSharing') return operationProblem(state, { type: 'page.update', pageId: use.target.pageId, socialImage: op.withAssetId }, formDestination);
+  if (!use.place || !('owner' in use.place) || !use.value || use.background) return DESIGN;
+  // The same change made in the Inspector: the image of a picture element, or a placement's picture property, the field
+  // of one of its objects or the field of one of its list's items.
+  const { owner, nodeId, path } = use.place;
+  const value = { ...use.value, assetId: op.withAssetId };
+  const str = (x: string | number | undefined): x is string => typeof x === 'string';
+  const same: EditOperation | null =
+    path.length === 1 && path[0] === 'image'
+      ? { type: 'node.setContent', owner, nodeId, field: 'image', value }
+      : path[0] !== 'props' || !str(path[1])
+        ? null
+        : path.length === 2
+          ? { type: 'instance.setProp', owner, nodeId, prop: path[1], value }
+          : path.length === 3 && str(path[2])
+            ? { type: 'instance.setProp', owner, nodeId, prop: path[1], field: path[2], value }
+            : path.length === 4 && str(path[2]) && str(path[3])
+              ? { type: 'instance.setProp', owner, nodeId, prop: path[1], itemId: path[2], field: path[3], value }
+              : null;
+  return same ? operationProblem(state, same, formDestination) : DESIGN;
+}
+
+/**
  * Why Content mode refuses a batch, naming the first operation refused, or null when the project is not in Content
- * mode or every operation is content. Pure: checked against the project the batch starts from, since nothing it lets
- * through adds an element or a design another operation of the batch could then reach.
+ * mode or every operation is content. Each operation is checked against the project as the ones before it leave it,
+ * as the engine applies them: an image added to a post earlier in the batch is a second use of it.
  */
 export function contentModeRefusal(state: ProjectState, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
   if (!contentModeOn(state)) return null;
   const formDestination = formDestinationLookup(state);
-  for (const [operationIndex, op] of operations.entries()) {
-    const problem = operationProblem(state, op, formDestination);
-    if (problem) return { message: `${problem} ${CONTENT_MODE_UNLOCK}`, operationIndex };
-  }
+  let operationIndex = -1;
+  const problem = walkOperations(state, [...operations], (now, op) => {
+    operationIndex++;
+    return operationProblem(now, op, formDestination);
+  });
+  if (problem) return { message: `${problem} ${CONTENT_MODE_UNLOCK}`, operationIndex };
   return null;
 }
