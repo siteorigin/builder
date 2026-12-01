@@ -1,0 +1,413 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { Response as SimulatedResponse, type Request as SimulatedRequest } from 'miniflare';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { unstable_startWorker } from 'wrangler';
+import { MAX_SIGNIN_BODY_BYTES, SIGNIN_EXCHANGE_PATH, SIGNIN_START_PATH, type SignInStartResponse } from '../../src/shared/signin/protocol';
+
+/**
+ * The sign-in Worker (signin/) run in Cloudflare's local simulator, offline, as the relay's tests run the relay. Its
+ * outbound fetches go to a fake Netlify in this process, which issues codes from a fake authorize step and exchanges
+ * them like the real token endpoint; any other address the Worker tries is recorded and refused.
+ */
+
+const CLIENT_ID = 'test-client-id';
+const CLIENT_SECRET = 'test-client-secret-0123456789';
+const STATS_TOKEN = 'signin-test-stats-token-0123456789abcdef';
+const TOKEN_URL = 'https://api.netlify.com/oauth/token';
+
+type Worker = Awaited<ReturnType<typeof unstable_startWorker>>;
+
+/** Netlify as the Worker sees it: the codes its authorize step issued, and every token request it received. */
+class FakeNetlify {
+  readonly codes = new Map<string, { redirectUri: string; challenge: string }>();
+  readonly tokenRequests: Array<Record<string, string>> = [];
+  readonly unexpected: string[] = [];
+  /** When set, the token endpoint refuses every exchange, as Netlify does a code it no longer honours. */
+  refuse = false;
+
+  /** The user approves on Netlify's authorize page: a code for that request, as the redirect back would carry it. */
+  authorize(authorizeUrl: string): { code: string; state: string; redirectUri: string } {
+    const url = new URL(authorizeUrl);
+    expect(url.origin + url.pathname).toBe('https://app.netlify.com/authorize');
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('client_id')).toBe(CLIENT_ID);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    const code = `code-${randomBytes(12).toString('hex')}`;
+    const redirectUri = url.searchParams.get('redirect_uri')!;
+    this.codes.set(code, { redirectUri, challenge: url.searchParams.get('code_challenge')! });
+    return { code, state: url.searchParams.get('state')!, redirectUri };
+  }
+
+  readonly outbound = async (request: SimulatedRequest): Promise<SimulatedResponse> => {
+    if (request.url !== TOKEN_URL || request.method !== 'POST') {
+      this.unexpected.push(`${request.method} ${request.url}`);
+      return new SimulatedResponse('no', { status: 599 });
+    }
+    const form = Object.fromEntries(new URLSearchParams(await request.text()));
+    this.tokenRequests.push(form);
+    const issued = this.codes.get(form.code);
+    this.codes.delete(form.code);
+    const valid =
+      !this.refuse &&
+      issued &&
+      form.grant_type === 'authorization_code' &&
+      form.client_id === CLIENT_ID &&
+      form.client_secret === CLIENT_SECRET &&
+      form.redirect_uri === issued.redirectUri &&
+      pkce(form.code_verifier) === issued.challenge;
+    if (!valid) return SimulatedResponse.json({ error: 'invalid_grant', error_description: 'The provided authorization grant is invalid.' }, { status: 401 });
+    return SimulatedResponse.json({ access_token: `token-for-${form.code}`, token_type: 'Bearer', created_at: 1 });
+  };
+}
+
+const pkce = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
+const newVerifier = () => randomBytes(32).toString('base64url');
+
+/** A client address no other request uses, so the per-address limits only bite when a test means them to. */
+const randomAddress = () => `10.${[...randomBytes(3)].join('.')}`;
+
+class SignIn {
+  constructor(
+    readonly worker: Worker,
+    readonly netlify: FakeNetlify
+  ) {}
+
+  /** An app-facing call, as the app's main process makes it (no browser headers). */
+  async post(path: string, body: unknown, headers: Record<string, string> = {}) {
+    const response = await this.worker.fetch(`http://signin.test${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress(), ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body)
+    });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, body: text ? (JSON.parse(text) as Record<string, unknown>) : null };
+  }
+
+  /** The browser arriving at the callback. Over a real connection with redirects not followed, as a browser sees the 302. */
+  async callback(path: string): Promise<Response> {
+    return fetch(new URL(path, await this.worker.url), { redirect: 'manual' });
+  }
+
+  async start(port = 49152, verifier = newVerifier(), provider = 'netlify') {
+    const started = await this.post(SIGNIN_START_PATH, { provider, port, codeChallenge: pkce(verifier), codeChallengeMethod: 'S256' });
+    return { ...started, verifier, start: started.body as unknown as SignInStartResponse };
+  }
+
+  /** Start, approve on the fake Netlify, and follow the browser through the callback; the app's listener gets `location`. */
+  async throughCallback(port = 49152) {
+    const started = await this.start(port);
+    expect(started.status).toBe(200);
+    const approved = this.netlify.authorize(started.start.authorizeUrl);
+    const response = await this.callback(`/callback/netlify?code=${encodeURIComponent(approved.code)}&state=${approved.state}`);
+    await response.arrayBuffer();
+    return { ...started, ...approved, response };
+  }
+
+  exchange(body: Record<string, unknown>, headers: Record<string, string> = {}) {
+    return this.post(SIGNIN_EXCHANGE_PATH, { provider: 'netlify', ...body }, headers);
+  }
+
+  async outcomes(): Promise<Record<string, number>> {
+    // Counts are written after the answer goes out; give them a moment.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const response = await this.worker.fetch('http://signin.test/v1/outcomes', { headers: { authorization: `Bearer ${STATS_TOKEN}` } });
+    const { counts } = (await response.json()) as { counts: Array<{ outcome: string; count: number }> };
+    const totals: Record<string, number> = {};
+    for (const row of counts) totals[row.outcome] = (totals[row.outcome] ?? 0) + row.count;
+    return totals;
+  }
+}
+
+async function startSignIn(vars: Record<string, string> = {}): Promise<SignIn> {
+  const netlify = new FakeNetlify();
+  const bindings: Record<string, { type: 'plain_text' | 'secret_text'; value: string }> = {
+    NETLIFY_CLIENT_ID: { type: 'secret_text', value: CLIENT_ID },
+    NETLIFY_CLIENT_SECRET: { type: 'secret_text', value: CLIENT_SECRET },
+    STATS_TOKEN: { type: 'secret_text', value: STATS_TOKEN }
+  };
+  for (const [name, value] of Object.entries(vars)) bindings[name] = { type: 'plain_text', value };
+  const worker = await unstable_startWorker({
+    config: 'signin/wrangler.toml',
+    bindings,
+    dev: { server: { hostname: '127.0.0.1', port: 0 }, inspector: false, watch: false, persist: false, logLevel: 'none', outboundService: netlify.outbound as never }
+  });
+  await worker.ready;
+  return new SignIn(worker, netlify);
+}
+
+let signIn: SignIn;
+beforeAll(async () => {
+  signIn = await startSignIn();
+}, 60_000);
+afterAll(() => signIn?.worker.dispose());
+
+function expectPrivate(headers: Headers) {
+  expect(headers.get('cache-control')).toBe('no-store');
+  expect(headers.get('referrer-policy')).toBe('no-referrer');
+}
+
+describe('a sign-in', () => {
+  it('starts, sends the browser to the app’s loopback listener, and exchanges the code for the token once', async () => {
+    const before = await signIn.outcomes();
+    const flow = await signIn.throughCallback(51234);
+    expectPrivate(flow.headers);
+    expect(flow.start.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(flow.state).toBe(flow.start.state);
+    expect(flow.start.expiresAt).toBeGreaterThan(Date.now());
+    // Unpinned (no SIGNIN_ORIGIN), the callback URI is on the origin the app called.
+    expect(flow.redirectUri).toBe('http://signin.test/callback/netlify');
+
+    expect(flow.response.status).toBe(302);
+    expectPrivate(flow.response.headers);
+    const location = new URL(flow.response.headers.get('location')!);
+    expect(location.origin).toBe('http://127.0.0.1:51234');
+    expect(location.pathname).toBe('/oauth/netlify/callback');
+    expect(Object.fromEntries(location.searchParams)).toEqual({ code: flow.code, state: flow.state });
+
+    const requestsBefore = signIn.netlify.tokenRequests.length;
+    const exchanged = await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
+    expect(exchanged.status).toBe(200);
+    expectPrivate(exchanged.headers);
+    expect(exchanged.body).toEqual({ provider: 'netlify', accessToken: `token-for-${flow.code}`, tokenType: 'Bearer' });
+    expect(signIn.netlify.tokenRequests.slice(requestsBefore)).toEqual([
+      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code_verifier: flow.verifier }
+    ]);
+
+    // The attempt is gone: the same exchange again never reaches Netlify.
+    const again = await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
+    expect(again).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+    expect(signIn.netlify.tokenRequests.length).toBe(requestsBefore + 1);
+    expect(signIn.netlify.unexpected).toEqual([]);
+
+    const after = await signIn.outcomes();
+    expect((after['start:ok'] ?? 0) - (before['start:ok'] ?? 0)).toBe(1);
+    expect((after['callback:redirected'] ?? 0) - (before['callback:redirected'] ?? 0)).toBe(1);
+    expect((after['exchange:ok'] ?? 0) - (before['exchange:ok'] ?? 0)).toBe(1);
+    expect((after['exchange:invalid_state'] ?? 0) - (before['exchange:invalid_state'] ?? 0)).toBe(1);
+  });
+
+  it('passes a denial on to the app as a fixed value and ends the attempt', async () => {
+    const started = await signIn.start(50000);
+    const response = await signIn.callback(`/callback/netlify?error=access_denied&error_description=${encodeURIComponent('<script>')}&state=${started.start.state}`);
+    expect(response.status).toBe(302);
+    expect(Object.fromEntries(new URL(response.headers.get('location')!).searchParams)).toEqual({ error: 'access_denied', state: started.start.state });
+    const odd = await signIn.start(50000);
+    const other = await signIn.callback(`/callback/netlify?error=${encodeURIComponent('https://evil.test')}&state=${odd.start.state}`);
+    expect(new URL(other.headers.get('location')!).searchParams.get('error')).toBe('server_error');
+    expect((await signIn.callback(`/callback/netlify?code=late&state=${started.start.state}`)).status).toBe(400);
+  });
+});
+
+describe('the callback', () => {
+  it('refuses a replayed callback, and the original exchange still works', async () => {
+    const flow = await signIn.throughCallback();
+    expect(flow.response.status).toBe(302);
+    const replay = await signIn.callback(`/callback/netlify?code=${encodeURIComponent(flow.code)}&state=${flow.state}`);
+    expect(replay.status).toBe(400);
+    expect(replay.headers.get('location')).toBeNull();
+    expectPrivate(replay.headers);
+    // Another code under the same state is refused too: the first callback pinned its code.
+    const swapped = await signIn.callback(`/callback/netlify?code=other-code&state=${flow.state}`);
+    expect(swapped.status).toBe(400);
+    const exchanged = await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
+    expect(exchanged.status).toBe(200);
+  });
+
+  it('refuses an unknown or malformed state, a duplicated parameter, and a missing code', async () => {
+    const unknown = randomBytes(32).toString('base64url');
+    expect((await signIn.callback(`/callback/netlify?code=abc&state=${unknown}`)).status).toBe(400);
+    expect((await signIn.callback('/callback/netlify?code=abc&state=short')).status).toBe(400);
+    const started = await signIn.start();
+    expect((await signIn.callback(`/callback/netlify?code=a&code=b&state=${started.start.state}`)).status).toBe(400);
+    expect((await signIn.callback(`/callback/netlify?state=${started.start.state}`)).status).toBe(400);
+  });
+
+  it('serves a self-contained page when it refuses, loading nothing from anywhere', async () => {
+    const response = await signIn.callback(`/callback/netlify?code=abc&state=${randomBytes(32).toString('base64url')}`);
+    const html = await response.text();
+    expect(response.headers.get('content-type')).toMatch(/^text\/html/);
+    expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
+    expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\(/i);
+  });
+
+  it('refuses a callback at another provider’s path and keeps the attempt for its own', async () => {
+    // Only Netlify exists so far; any other provider path is not a callback at all.
+    const flow = await signIn.start();
+    const approved = signIn.netlify.authorize(flow.start.authorizeUrl);
+    const wrong = await signIn.callback(`/callback/github?code=${approved.code}&state=${approved.state}`);
+    expect(wrong.status).toBe(404);
+    expect(wrong.headers.get('location')).toBeNull();
+    const right = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`);
+    expect(right.status).toBe(302);
+  });
+
+  it('never redirects anywhere a request names', async () => {
+    const flow = await signIn.start(40000);
+    const approved = signIn.netlify.authorize(flow.start.authorizeUrl);
+    const response = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}&next=https://evil.test/&redirect_uri=https://evil.test/`);
+    expect(new URL(response.headers.get('location')!).origin).toBe('http://127.0.0.1:40000');
+    expect(response.headers.get('location')).not.toContain('evil');
+  });
+});
+
+describe('the exchange', () => {
+  it('refuses a wrong verifier without burning the attempt or calling Netlify', async () => {
+    const flow = await signIn.throughCallback();
+    const requests = signIn.netlify.tokenRequests.length;
+    const wrong = await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: newVerifier() });
+    expect(wrong).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    const wrongCode = await signIn.exchange({ state: flow.state, code: 'another-code', codeVerifier: flow.verifier });
+    expect(wrongCode).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    expect(signIn.netlify.tokenRequests.length).toBe(requests);
+    expect((await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier })).status).toBe(200);
+  });
+
+  it('refuses an exchange before the callback, and for another provider', async () => {
+    const started = await signIn.start();
+    const approved = signIn.netlify.authorize(started.start.authorizeUrl);
+    expect(await signIn.exchange({ state: started.start.state, code: approved.code, codeVerifier: started.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    expect(await signIn.exchange({ provider: 'github', state: started.start.state, code: approved.code, codeVerifier: started.verifier })).toMatchObject({ status: 400, body: { error: 'unsupported_provider' } });
+  });
+
+  it('answers a refused exchange with a failure and no detail, and the attempt is spent', async () => {
+    const flow = await signIn.throughCallback();
+    signIn.netlify.refuse = true;
+    try {
+      const refused = await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
+      expect(refused).toMatchObject({ status: 502, body: { error: 'exchange_failed' } });
+      expect(JSON.stringify(refused.body)).not.toContain('grant');
+    } finally {
+      signIn.netlify.refuse = false;
+    }
+    expect(await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+  });
+
+  it('exchanges a code once when two exchanges race', async () => {
+    const flow = await signIn.throughCallback();
+    const requests = signIn.netlify.tokenRequests.length;
+    const both = await Promise.all([0, 1].map(() => signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(signIn.netlify.tokenRequests.length).toBe(requests + 1);
+  });
+});
+
+describe('starting', () => {
+  it('takes only ports from 1024 to 65535', async () => {
+    for (const port of [0, 80, 1023, 65536, 70000, -1, 1.5, '50000', null]) expect((await signIn.start(port as number)).status, String(port)).toBe(400);
+    for (const port of [1024, 65535]) expect((await signIn.start(port)).status, String(port)).toBe(200);
+  });
+
+  it('takes only an S256 challenge and a provider it knows', async () => {
+    const base = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
+    expect((await signIn.post(SIGNIN_START_PATH, { ...base, codeChallengeMethod: 'plain' })).status).toBe(400);
+    expect((await signIn.post(SIGNIN_START_PATH, { ...base, codeChallenge: 'short' })).status).toBe(400);
+    expect(await signIn.post(SIGNIN_START_PATH, { ...base, provider: 'github' })).toMatchObject({ status: 400, body: { error: 'unsupported_provider' } });
+  });
+
+  it('refuses browser requests, other content types and bodies over the cap', async () => {
+    const body = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
+    for (const path of [SIGNIN_START_PATH, SIGNIN_EXCHANGE_PATH]) {
+      for (const headers of [{ origin: 'https://evil.test' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }]) {
+        const refused = await signIn.post(path, body, headers);
+        expect(refused, `${path} ${JSON.stringify(headers)}`).toMatchObject({ status: 403, body: { error: 'browser_request' } });
+        expectPrivate(refused.headers);
+      }
+      expect((await signIn.post(path, body, { 'content-type': 'text/plain' })).status).toBe(415);
+      expect((await signIn.post(path, JSON.stringify({ ...body, pad: 'x'.repeat(MAX_SIGNIN_BODY_BYTES) }))).status).toBe(413);
+      expect((await signIn.post(path, '{not json')).status).toBe(400);
+    }
+    const get = await signIn.worker.fetch(`http://signin.test${SIGNIN_START_PATH}`);
+    expect(get.status).toBe(405);
+    await get.arrayBuffer();
+  });
+
+  it('limits starts and exchanges per client address', async () => {
+    const address = randomAddress();
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await signIn.post(SIGNIN_START_PATH, { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' }, { 'cf-connecting-ip': address })).status);
+    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
+    expect(statuses.slice(10)).toEqual([429, 429]);
+    // Exchanges have their own count.
+    const exchanges: number[] = [];
+    for (let i = 0; i < 11; i++) exchanges.push((await signIn.exchange({ state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() }, { 'cf-connecting-ip': address })).status);
+    expect(exchanges.slice(0, 10).every((status) => status === 400)).toBe(true);
+    expect(exchanges[10]).toBe(429);
+  });
+
+  it('answers 503 for a provider whose secrets aren’t set', async () => {
+    const bare = await startSignIn({ NETLIFY_CLIENT_SECRET: '' });
+    try {
+      expect(await bare.start()).toMatchObject({ status: 503, body: { error: 'provider_unavailable' } });
+    } finally {
+      await bare.worker.dispose();
+    }
+  }, 60_000);
+});
+
+describe('the public origin', () => {
+  it('builds callback URIs on SIGNIN_ORIGIN and serves no other host', async () => {
+    const pinned = await startSignIn({ SIGNIN_ORIGIN: 'http://signin.localhost' });
+    try {
+      const body = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
+      const call = (origin: string) => pinned.worker.fetch(`${origin}${SIGNIN_START_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() }, body: JSON.stringify(body) });
+      // The simulator hands the Worker every request as http:, so the pinned origin is a local one here.
+      const started = await call('http://signin.localhost');
+      expect(started.status).toBe(200);
+      const { authorizeUrl } = (await started.json()) as SignInStartResponse;
+      expect(new URL(authorizeUrl).searchParams.get('redirect_uri')).toBe('http://signin.localhost/callback/netlify');
+      const elsewhere = await call('http://attacker.example');
+      expect(elsewhere.status).toBe(404);
+      await elsewhere.arrayBuffer();
+    } finally {
+      await pinned.worker.dispose();
+    }
+  }, 60_000);
+});
+
+describe('expiry', () => {
+  it('refuses the callback and the exchange once an attempt has expired', async () => {
+    const quick = await startSignIn({ ATTEMPT_TTL_MS: '400' });
+    try {
+      const started = await quick.start();
+      const approved = quick.netlify.authorize(started.start.authorizeUrl);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect((await quick.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`)).status).toBe(400);
+
+      const late = await quick.throughCallback();
+      expect(late.response.status).toBe(302);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(await quick.exchange({ state: late.state, code: late.code, codeVerifier: late.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+      expect(quick.netlify.tokenRequests).toEqual([]);
+    } finally {
+      await quick.worker.dispose();
+    }
+  }, 60_000);
+});
+
+describe('what the Worker keeps', () => {
+  it('counts outcomes by fixed label only, and shows them only to the stats token', async () => {
+    const flow = await signIn.throughCallback();
+    await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
+    const counts = await signIn.outcomes();
+    for (const label of Object.keys(counts)) expect(label).toMatch(/^(start|callback|exchange|outcomes|request):[a-z_]+$/);
+    const raw = JSON.stringify(counts);
+    expect(raw).not.toContain(flow.state);
+    expect(raw).not.toContain(flow.code);
+    const refused = await signIn.worker.fetch('http://signin.test/v1/outcomes', { headers: { authorization: 'Bearer wrong' } });
+    expect(refused.status).toBe(404);
+    await refused.arrayBuffer();
+  });
+
+  it('logs nothing and keeps observability off', () => {
+    const dir = 'signin/src';
+    for (const file of readdirSync(dir)) expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/\bconsole\./);
+    const toml = readFileSync('signin/wrangler.toml', 'utf8');
+    expect(toml).toMatch(/^\[observability\]\nenabled = false$/m);
+    expect(toml).toMatch(/^\[env\.production\.observability\]\nenabled = false$/m);
+    // Secrets are never in the config; the repository holds only the example vars file.
+    expect(toml).not.toMatch(/^\s*(NETLIFY_CLIENT_SECRET|NETLIFY_CLIENT_ID|STATS_TOKEN)\s*=/m);
+    expect(readFileSync('signin/.dev.vars.example', 'utf8')).toMatch(/^NETLIFY_CLIENT_SECRET=$/m);
+  });
+});
