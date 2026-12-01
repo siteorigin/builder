@@ -206,8 +206,8 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
 /**
  * Why Content mode refuses replacing a library image everywhere it is used (Assets › Replace), or null when it is the
  * one change the Inspector allows: an image used in one place only, a picture of a page or the shared header and footer
- * a client may change there (or a post's, or a page's sharing image). A picture used more than once, or one of a
- * design, a style or the site's own settings, is the site's design; each place a client may change is changed there.
+ * a client may change there. A picture used more than once, or one of a design, a style or the site's own settings, is
+ * the site's design; each place a client may change is changed there.
  */
 function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 'asset.replace' }>, formDestination: (definitionId: string, prop: string) => boolean): string | null {
   if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
@@ -215,9 +215,7 @@ function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 
   if (uses.length > 1) return 'This picture is used in more than one place: choose another picture in each place instead.';
   const [use] = uses;
   if (!use) return null;
-  // A post's own picture is its content; a picture field's default is the collection's setup.
-  if (use.entry) return use.entry.field === 'default' ? STRUCTURE : null;
-  if (use.target?.kind === 'pageSharing') return operationProblem(state, { type: 'page.update', pageId: use.target.pageId, socialImage: op.withAssetId }, formDestination);
+  // A post's picture is changed in its writer, and a page's or the site's sharing image in its settings.
   if (!use.place || !('owner' in use.place) || !use.value || use.background) return DESIGN;
   // The same change made in the Inspector: the image of a picture element, or a placement's picture property, the field
   // of one of its objects or the field of one of its list's items.
