@@ -5244,7 +5244,11 @@ export const GLOBAL_CSS_FILE = 'global.css';
 
 /** The site's own stylesheet as a file: a line that says where it comes from, then the author's CSS as typed. */
 export function generateGlobalCss(state: ProjectState): string {
-  const css = siteGlobalCss(state.site);
+  return globalCssFile(siteGlobalCss(state.site));
+}
+
+/** The site's stylesheet file holding `css`, the Custom CSS as siteGlobalCss gives it (see generateGlobalCss). */
+export function globalCssFile(css: string): string {
   return `/* The site's own CSS, from Site settings > Custom code (siteorigin/site.json). Loaded after every other stylesheet. */\n${css}${css && !css.endsWith('\n') ? '\n' : ''}`;
 }
 

@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions,
 import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
 import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
-import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
+import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@engine/sample-content';
 import { SiteFolderChanged, applySiteFolderUpdate, enclosingSiteFolder, exportFolderName, folderIdentity, hashSiteFiles, keptSiteFilesNote, namesList, planSiteFolderUpdate, prepareSiteFolderUpdate, recordSiteFolder, recordedFolder, recordedSiteFolder } from './site-folder-update';
@@ -1146,17 +1146,18 @@ export class Controller {
       if (!s || s.readOnly || s.dir !== root) return;
       await s.whileOwner(() => writeThumbReads(root, base, reads));
     },
-    // A token or base stylesheet edited outside the app is what the preview shows, and no key says what is in it; nor
-    // does one for the private copy a project this app may not write to is previewed from.
+    // A token, base or Custom CSS stylesheet edited outside the app is what the preview shows, and no key says what is
+    // in it; nor does one for the private copy a project this app may not write to is previewed from.
     ownStyles: () => {
       const s = this.session;
-      return !!s && !s.readOnly && !this.stage && !s.conflicts.some((c) => (PREVIEW_PROJECT_STYLES as readonly string[]).includes(c.path));
+      const styles: readonly string[] = [...PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES];
+      return !!s && !s.readOnly && !this.stage && !s.conflicts.some((c) => styles.includes(c.path));
     },
-    showsStyles: async (tokens, baseCss) => {
+    showsStyles: async ({ tokens, baseCss, globalCss }) => {
       const s = this.session;
       if (!s || s.readOnly || this.stage) return false;
       // The preview server shows the project's file, or the editor's copy of it in the dev cache: both must be these.
-      for (const [rel, want] of [[PREVIEW_PROJECT_STYLES[0], tokens], [PREVIEW_PROJECT_STYLES[1], baseCss]] as const) {
+      for (const [rel, want] of [[PREVIEW_PROJECT_STYLES[0], tokens], [PREVIEW_PROJECT_STYLES[1], baseCss], [PREVIEW_SITE_STYLES, globalCss]] as const) {
         for (const root of [s.dir, join(s.dir, '.siteorigin', 'cache', 'dev')]) {
           const got = await fs.readFile(safeJoin(root, rel), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' && root !== s.dir ? undefined : null));
           if (got !== undefined && got !== want) return false;
