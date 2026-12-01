@@ -45,6 +45,7 @@ import { siteNoindex } from '@shared/seo';
 import { notFoundPath } from '@shared/not-found';
 import { encodedSuffix, isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
+import type { HostingProviderId } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived } from './cache';
 
@@ -85,6 +86,11 @@ function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [s
 /** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
 export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
   return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' || site.redirectHost === 'apache' ? site.redirectHost : 'cloudflare';
+}
+
+/** The host a site published straight to `provider` has its rules written for: a web server's are Apache's (#2659). */
+export function redirectHostOf(provider: HostingProviderId): RedirectHost {
+  return provider === 'web-server' ? 'apache' : provider;
 }
 
 /**
@@ -239,14 +245,19 @@ export const apacheRuleMessage = (from: string) => `The redirect from the old ad
 export const hostRuleMessages = (state: ProjectState): string[] => [...overlongHostRules(state).map(overlongRuleMessage), ...unwrittenApacheRules(state).map(apacheRuleMessage)];
 
 /**
- * The site's `.htaccess` while its host is Apache (see the top of this file), null otherwise: its not-found page as
- * the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their order.
+ * The site's `.htaccess` while its host is Apache (see the top of this file), null otherwise: its home page ahead of
+ * an `index.php` left in the folder (an old WordPress site's, which Builder never deletes, #2659), its not-found page
+ * as the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their
+ * order. `index.php` stays in the list, so another app's folder below it with only an index.php still opens.
  */
 export function generateHtaccess(state: ProjectState): string | null {
   if (runsOnNode(state.site) || redirectHost(state.site) !== 'apache') return null;
   const mount = siteMount(state.site);
   const lines = [
     '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
+    '',
+    '# Each folder opens at its index.html, ahead of an index.php left there by an earlier site.',
+    'DirectoryIndex index.html index.php',
     '',
     '# Addresses the website does not have show its not-found page, with HTTP 404.',
     `ErrorDocument 404 ${notFoundPath(mount)}`

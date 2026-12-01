@@ -19,7 +19,7 @@ import { openContentMatch } from './FindReplace';
 import { websiteFormProblems, websiteTrees } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
-import { holdingStatus, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
@@ -36,8 +36,9 @@ import { contentFacts, publishStops, websiteReadiness, type PublishFocus, type R
 import { PublishPanel, hostingStageText, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
+import type { PublishPress } from './PublishPanel';
 import { publicUrlUnset } from '@shared/public-url';
-import { connectedAccount, type HostingPublishMode } from '@shared/hosting';
+import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import './ExportModal.css';
 
@@ -58,6 +59,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   search: '[data-testid="export-search-note"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
+  'host-password': '[data-testid="publish-host-password"] input',
   // The first variable the host doesn't have, once they are read; or why they couldn't be.
   env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
 };
@@ -768,7 +770,7 @@ export function ExportModal() {
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
-  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && !!connectedAccount(boundConnection, hosting.binding?.connectionId) && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
+  const publicAddress = usePublicAddress(workspaceKey, hosting.binding, !!boundConnection?.available && (!!hosting.binding?.server || !!connectedAccount(boundConnection, hosting.binding?.connectionId)) && !hosting.refused.includes(boundConnection.provider), hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined);
   // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
   const envRead = env.refresh;
   const envActive = env.active;
@@ -903,7 +905,7 @@ export function ExportModal() {
     focusAsked.current = askedNow;
     // What sits on Publish to web (its target, variables and outcome) is shown there, whichever tab was open; so are
     // the forms that can't work on its host (#2657), which only that tab names.
-    if (askedNow === 'env' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
+    if (askedNow === 'env' || askedNow === 'host-password' || askedNow === 'target' || askedNow === 'public-url' || askedNow === 'outcome' || askedNow === 'forms') setTab('publish');
   }, [askedNow]);
   useEffect(() => {
     const review = reviewFirst.current;
@@ -1112,7 +1114,7 @@ export function ExportModal() {
     if (!item || item.offsetParent === null) return;
     focusAsked.current = null;
     const control = item.matches('button') ? item : (item.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]):not([hidden] *)') ?? item);
-    if (control === item && !item.matches('button, [tabindex]')) item.tabIndex = -1;
+    if (control === item && !item.matches('button, input, [tabindex]')) item.tabIndex = -1;
     control.focus();
     control.scrollIntoView({ block: 'nearest' });
   });
@@ -1141,19 +1143,39 @@ export function ExportModal() {
       setModeSaving(false);
     }
   };
+  // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
+  // this project's opening, target and way of publishing. Kept through an attempt that put nothing live; asked again
+  // once one did, or once any of those changed.
+  const passwordHost = passwordProtected(state?.site) && isPasswordHost(hosting.binding?.provider) ? hosting.binding.provider : null;
+  const confirmKey = passwordHost ? `${workspaceKey}\n${hosting.binding!.id}\n${mode}` : null;
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  useEffect(() => setConfirmedFor(null), [confirmKey]);
+  const wentLive = hosting.outcome?.kind === 'live' || (hosting.outcome?.kind === 'checked' && hosting.outcome.status === 'recorded') ? hosting.outcome.report : null;
+  useEffect(() => {
+    if (wentLive) setConfirmedFor(null);
+  }, [wentLive]);
+  const hostPassword = passwordHost ? { provider: passwordHost, confirmed: confirmedFor === confirmKey, onConfirm: (on: boolean) => setConfirmedFor(on ? confirmKey : null) } : null;
+  // A full site published to such a host has no check of its own there: the line doesn't promise one.
+  const statusLine = passwordHost && tab === 'publish' && mode === 'full' ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.` : holdingStatus(state?.site);
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
-  const lastPress = useRef<{ replaceLive?: string; force?: boolean }>({});
+  const lastPress = useRef<PublishPress>({});
   /**
-   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), or with `force` Publish anyway,
-   * sent even when the host already serves the website as it builds (#2651). `resume`: from the Public URL asked for
-   * (#2641), for the target it was asked about and no other, the way Publish was pressed then.
+   * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), with `force` Publish anyway,
+   * sent even when the host already serves the website as it builds (#2651), or with `replaceSite` over the website
+   * already in a web server folder, backed up first (#2659). `resume`: from the Public URL asked for (#2641), for the
+   * target it was asked about and no other, the way Publish was pressed then.
    */
-  const publishNow = (replaceLive?: string, force?: boolean, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
+  const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
     // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
     if (confirmed && confirmed.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
+    if (hostPassword && !hostPassword.confirmed) {
+      // Unticked while the Public URL was asked about: to the box, so nothing seems to have been published.
+      rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-host-password"] input')?.focus();
+      return;
+    }
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
@@ -1161,10 +1183,12 @@ export function ExportModal() {
     const urlAsked = publicAddress.asked(resume?.without ?? null);
     // The author has just confirmed that address as the Public URL: it is what they saw, whatever the host names first.
     if (confirmed) urlAsked.seen = confirmed.url;
-    const how = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}) };
+    const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}) };
     lastPress.current = how;
     void hosting.publish({
-      // The deployment live at the site that the author confirmed replacing (#2656), or Publish anyway (#2651).
+      ...(hostPassword ? { hostProtected: true } : {}),
+      // The deployment live at the site that the author confirmed replacing (#2656), Publish anyway (#2651), or the
+      // website already in the web server folder that the author confirmed replacing, backed up first (#2659).
       ...how,
       published: () => (plan ? publicationIds(plan) : undefined),
       // Checked again once the edits are saved, as an export does (#2141): a static site goes nowhere while any endpoint
@@ -1224,7 +1248,7 @@ export function ExportModal() {
     // As the dialog stands once answered: another target shown meanwhile, or publishing stopped, asks nothing more.
     const now = addressNow.current;
     if (answer !== true || now.key !== at || blockedNow.current) return;
-    if ((await now.save(url)) && addressNow.current.key === at) publishLatest.current(undefined, undefined, undefined, { key: at, url });
+    if ((await now.save(url)) && addressNow.current.key === at) publishLatest.current({}, undefined, { key: at, url });
   };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1601,9 +1625,9 @@ export function ExportModal() {
         {!(tab === 'files' && succeeded) && (
           <div className="publish-readiness" data-testid="publish-readiness">
           {/* Who can see the site, while it is anything but Public (#2616, #2618): one line, leading back to Site visibility. */}
-          {holdingStatus(state?.site) && (
+          {statusLine && (
             <p className="export-health" data-testid="export-site-visibility">
-              <span id="export-site-visibility-line">{holdingStatus(state?.site)}</span>
+              <span id="export-site-visibility-line">{statusLine}</span>
               <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-site-visibility-line" onClick={() => openEditorDestination(SITE_VISIBILITY)}>
                 Change
                 <ChevronRight size={13} aria-hidden />
@@ -1706,7 +1730,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current(undefined, undefined, resume)} />
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
           {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
           <EndedNotices notes={noticeNotes} disabled={locked} />
           {openTasks > 0 && (
@@ -1738,7 +1762,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={(replaceLive, force) => publishNow(replaceLive, force)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} env={env} envDisabled={readOnly || modeSaving} domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} hostPassword={hostPassword} onPublish={(press) => publishNow(press)} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )

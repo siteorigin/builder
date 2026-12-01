@@ -317,7 +317,7 @@ describe('Netlify: connecting', () => {
   it('checks the token with the user it belongs to and names every team it reaches', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
+    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', userId: 'user_1', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /user', 'GET /accounts']);
     expect(net.requests.every((r) => r.auth === `Bearer ${TOKEN}`)).toBe(true);
   });
@@ -431,6 +431,39 @@ describe('Netlify: what a site serves (#2656)', () => {
     expect(await failing(a.liveDeployment(TOKEN, target))).toMatchObject({ code: 'auth-rejected' });
     net.intercept = () => ({ status: 200, json: { id: 'site_1', published_deploy: { state: 'ready' } } });
     expect(await failing(a.liveDeployment(TOKEN, target))).toMatchObject({ code: 'failed' });
+  });
+
+  it('asks again before it sends a limited request that can go live a second time, and sends none once it may not (#2620)', async () => {
+    const { files } = filesOf(website);
+    const stop = new HostingError('failed', 'Password protected is on.');
+    const beforeRetry = () => {
+      throw stop;
+    };
+    const limitedOnce = { status: 429, headers: { 'Retry-After': '1' } };
+    // The request for the deployment itself.
+    const net = fakeNetlify();
+    net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? limitedOnce : undefined);
+    expect(await failing(adapter(net).a.deployFiles(TOKEN, request(files, { beforeRetry })))).toBe(stop);
+    expect(net.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+    // The held-back upload that would put it live, once the second look let it go.
+    const later = fakeNetlify();
+    let looks = 0;
+    let limited = 0;
+    later.intercept = (r) => (looks === 2 && r.method === 'PUT' && limited++ === 0 ? limitedOnce : undefined);
+    const resent = () => {
+      if (limited) beforeRetry();
+    };
+    const e = await failing(adapter(later).a.deployFiles(TOKEN, request(files, { beforeRetry: resent, beforeLive: async () => void looks++ })));
+    expect(e).toMatchObject({ code: 'failed', message: 'Password protected is on.' });
+    expect(limited).toBe(1);
+    expect([...later.deploys.values()].every((d) => !d.published_at)).toBe(true);
+    // Nor sent a first time, when it may no longer be once its file has been read.
+    const slow = fakeNetlify();
+    let seen = 0;
+    const held = await failing(adapter(slow).a.deployFiles(TOKEN, request(files, { beforeLive: async () => void seen++, beforeRetry: () => (seen === 2 ? beforeRetry() : undefined) })));
+    expect(held).toMatchObject({ code: 'failed', message: 'Password protected is on.' });
+    expect(slow.uploads).toHaveLength(new Set(Object.values(website).map((c) => sha1(c))).size - 1);
+    expect([...slow.deploys.values()].every((d) => !d.published_at)).toBe(true);
   });
 
   it('asks before the deployment is made whether the site is still what it was, and makes none when it is not', async () => {

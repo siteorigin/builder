@@ -5,16 +5,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, sameConnection, withConnection, type HostingAccount, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
-
-/** Where Netlify makes personal access tokens. */
-export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
 
 interface Problem {
   code: HostingErrorCode;

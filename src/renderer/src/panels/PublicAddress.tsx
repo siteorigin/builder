@@ -54,6 +54,11 @@ export interface PublicAddress {
   /** The open project and its target, which everything below was read or asked for; null when there is none to read. */
   key: string | null;
   host: string;
+  /**
+   * The website is published there only at this address: a folder on the author's own web server, reached at the
+   * Public URL its author gave (#2659). Keeping another Public URL is not offered.
+   */
+  fixed: boolean;
   /** The target's address as last read, or null until then and when the host has none to give. */
   live: string | null;
   ask: Ask | null;
@@ -175,6 +180,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
   return {
     key,
     host: binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '',
+    fixed: !!binding?.server,
     live: read && read.key === key ? read.url : null,
     ask: ask && ask.key === key ? ask : null,
     told: told && told.key === key ? told.url : null,
@@ -272,11 +278,12 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
   const kept = useStore((s) => s.keptPublicUrl);
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const ids = useId();
-  const { live, ask, told, host, key } = address;
+  const { live, ask, told, host, key, fixed } = address;
   if (!key) return null;
   const asking = !!ask && publicUrlUnset(saved);
   const other = !asking && !!live && publicUrlStanding(saved, live) === 'other';
-  const isKept = other && kept?.url === saved && kept.live === live;
+  // A web server folder publishes only at its own address (#2659): another Public URL is never kept for it.
+  const isKept = other && !fixed && kept?.url === saved && kept.live === live;
   // Said while it is still the Public URL: an Undo takes it back.
   const said = !asking && !other && !!told && told === saved;
   const folder = other ? folderOf(saved) : '';
@@ -302,6 +309,7 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               <span>
                 The Public URL is <bdi dir="ltr">{saved}</bdi>, and {host} serves the website at <bdi dir="ltr">{live}</bdi>. Canonical links, social previews, the sitemap and RSS use the Public URL.
                 {folder && folder !== folderOf(live) && ` Switching also takes the website out of its ${folder} folder.`}
+                {fixed && ' This web server folder is published only with the Public URL it is reached at: use it, or change the folder’s address under Web server.'}
                 {contentOn && ' Content mode is on, so the Public URL can’t be changed here.'}
               </span>
             </span>
@@ -309,9 +317,11 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live)}>
                 Use the live address
               </button>
-              <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
-                Keep my Public URL
-              </button>
+              {!fixed && (
+                <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
+                  Keep my Public URL
+                </button>
+              )}
             </span>
           </div>
         </div>

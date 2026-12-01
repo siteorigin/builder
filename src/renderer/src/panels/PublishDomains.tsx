@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, Clock, ExternalLink, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode } from '@shared/hosting';
+import { HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
 import { api, useStore } from '../store';
@@ -427,7 +427,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
-  if (!binding || !reachable) return null;
+  // A folder on the author's own web server (#2659) has no host to attach a domain at: its DNS points at the server.
+  if (!binding || !reachable || !isCloudHostingProvider(binding.provider)) return null;
   const host = HOSTING_PROVIDER_LABELS[binding.provider];
   const settings = HOSTING_DOMAIN_SETTINGS[binding.provider];
   if (!supported)

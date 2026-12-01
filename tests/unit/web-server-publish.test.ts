@@ -1,0 +1,309 @@
+/**
+ * Publishing a project to a folder on the author's own web server through the controller (#2659), against a local
+ * SFTP server: the folder is chosen with its password, which is kept for that target alone in the user's own file and
+ * never reaches the project, the editor or a log; the first publish asks the author to accept the server's host key;
+ * the website goes up with its Apache .htaccess; the receipt names the Public URL the author gave, and the next publish
+ * needs nothing typed again. A folder holding an old WordPress site stops the first publish until the author confirms
+ * replacing it, which backs up what it replaces first; a subfolder beside it asks nothing.
+ */
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startSftpHost, type SftpHost } from './sftp-test-server';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+  utilityProcess: { fork: () => undefined }
+}));
+
+const filesIn = (dir: string): string[] =>
+  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+
+// The website build without SvelteKit, as in hosting-publish.test.ts: each page module becomes the HTML file a static
+// host serves at its address, and static/ is copied as it is.
+vi.mock('../../src/main/runtime/manager', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/manager')>()),
+  dependenciesReady: async () => true,
+  buildProject: async (dir: string) => {
+    const out = join(dir, 'build');
+    if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
+    for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
+      const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
+      mkdirSync(dirname(html), { recursive: true });
+      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p></main></body></html>`);
+    }
+    return { ok: true, logs: [], exited: true };
+  }
+}));
+vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+
+const { Controller } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
+const { canonicalDir } = await import('../../src/runtime/policy');
+const { WEB_SERVER_CREDENTIALS_FILE } = await import('../../src/main/hosting/web-server-credentials');
+type WebServerBindingRequest = import('@shared/hosting').WebServerBindingRequest;
+
+const PASSWORD = 'sftp-password-for-tests';
+const dirs: string[] = [];
+const controllers: Array<InstanceType<typeof Controller>> = [];
+let hosts: SftpHost[] = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-web-server-publish-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+beforeEach(() => {
+  env.userData = temp('userdata');
+});
+afterEach(async () => {
+  for (const c of controllers.splice(0)) await c.close();
+  await Promise.all(hosts.map((h) => h.close()));
+  hosts = [];
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+/** Every file under `dir` holding `needle`. */
+const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFileSync(join(dir, f)).includes(needle));
+
+/** A business site whose Public URL is `url`, open in a controller, with a local SFTP server to publish to. */
+async function site(opts: { url?: string; name?: string } = {}) {
+  const dir = temp('project');
+  const state = createStarterState('business', opts.name ?? 'Bookshop', false);
+  state.site.baseUrl = opts.url ?? 'https://books.example';
+  await (await ProjectSession.create(dir, state)).close();
+  const c = new Controller(() => null);
+  const sent: unknown[] = [];
+  c.send = (channel: string, payload?: unknown) => void sent.push([channel, payload]);
+  c.startRuntime = async () => undefined;
+  c.pageCheck = async () => ({ status: 'working' });
+  controllers.push(c);
+  expect((await c.trustAndOpen(dir)).ok).toBe(true);
+  await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+  const host = await startSftpHost({ password: PASSWORD });
+  hosts.push(host);
+  const request = (extra: Partial<WebServerBindingRequest> = {}): WebServerBindingRequest => ({ protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: PASSWORD, ...extra });
+  const served = (folder = 'public_html') => join(host.root, folder);
+  return { c, dir, host, sent, request, served };
+}
+
+type Opened = Awaited<ReturnType<typeof site>>;
+
+/** Publish to the static site's target as the editor confirms it. */
+async function publish(c: Opened['c'], extra: { replaceSite?: true } = {}) {
+  const now = await c.hostingBinding('static');
+  if (!now.ok || !now.binding) throw new Error('not bound');
+  return c.hostingPublish({ bindingId: now.binding.id, mode: 'static', id: `pub-${Math.random()}`, ...extra });
+}
+
+/** Bound to the server, with its host key accepted. */
+async function trusted(at: Opened) {
+  const set = await at.c.hostingSetWebServer(at.request());
+  if (!set.ok || !set.binding) throw new Error('not bound');
+  const asked = await publish(at.c);
+  if (asked.ok || asked.code !== 'untrusted-server' || !('identity' in asked)) throw new Error(`expected a host key to accept, got ${JSON.stringify(asked)}`);
+  expect(await at.c.hostingTrustServer(set.binding.id, asked.identity.fingerprint)).toMatchObject({ ok: true });
+  return set.binding;
+}
+
+describe('publishing to the author’s own web server', () => {
+  it('binds a folder with its password kept apart, asks to accept the host key, publishes with .htaccess, and publishes again in one step', async () => {
+    const at = await site();
+    const { c, dir, host, sent, served } = at;
+    // Refused: plain FTP, a key over FTPS, a folder out of the home folder, an http address, no password.
+    expect(await c.hostingSetWebServer({ ...at.request(), protocol: 'ftp' as never })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', auth: 'key', privateKey: 'KEY' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.request({ folder: 'public_html/../etc' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.request({ publicUrl: 'http://books.example' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.request({ password: '' }))).toMatchObject({ ok: false, code: 'invalid' });
+    // A cloud host's way of choosing a target never takes a web server folder.
+    expect(await c.hostingSetBinding({ provider: 'web-server', accountId: 'x', kind: 'folder', siteId: 'public_html', siteName: 'x', mode: 'static' })).toMatchObject({ ok: false, code: 'invalid' });
+
+    const set = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.example/' }));
+    expect(set).toMatchObject({
+      ok: true,
+      binding: { provider: 'web-server', kind: 'folder', mode: 'static', siteId: 'public_html', siteName: 'books.example', receipt: null, server: { protocol: 'sftp', host: '127.0.0.1', port: host.port, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null } }
+    });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    // Nothing is sent to the server until the first publish.
+    expect(host.signIns).toEqual([]);
+
+    // The host key is new: shown to accept, and nothing uploaded meanwhile.
+    const asked = await publish(c);
+    expect(asked).toMatchObject({ ok: false, code: 'untrusted-server', identity: { kind: 'host-key', fingerprint: host.fingerprint, changed: false } });
+    expect(existsSync(served())).toBe(false);
+    // Only the fingerprint shown is accepted.
+    expect(await c.hostingTrustServer(set.binding.id, 'SHA256:' + 'A'.repeat(43))).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingTrustServer(set.binding.id, host.fingerprint)).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: host.fingerprint } } });
+    // Once: a second yes to the same question has nothing to accept.
+    expect(await c.hostingTrustServer(set.binding.id, host.fingerprint)).toMatchObject({ ok: false });
+
+    const first = await publish(c);
+    expect(first).toMatchObject({ ok: true, firstPublish: true, receipt: { url: 'https://books.example/', kind: 'folder', mode: 'static' } });
+    if (!first.ok) throw new Error(first.message);
+    expect(first.backup).toBeUndefined();
+    const up = filesIn(served());
+    expect(up).toEqual(expect.arrayContaining(['index.html', 'about/index.html', '404.html', '.htaccess', '.siteorigin-publish.json']));
+    // The Apache build: its .htaccess, and no file only other hosts read.
+    expect(readFileSync(join(served(), '.htaccess'), 'utf8')).toContain('DirectoryIndex index.html index.php');
+    expect(readFileSync(join(served(), '.htaccess'), 'utf8')).toContain('ErrorDocument 404 /404.html');
+    expect(up).not.toContain('_headers');
+    expect(up).not.toContain('_redirects');
+    // The receipt is kept with the target, and the address is the Public URL the author gave.
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: set.binding.id, receipt: { url: 'https://books.example/', deployId: first.receipt.deployId } } });
+    expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: 'https://books.example/' });
+    // A web server has no deployments to look at.
+    expect(await c.hostingCheckLive(set.binding.id)).toMatchObject({ ok: false, code: 'unavailable' });
+
+    // One click: nothing typed again, only what changed sent, recorded as a publish of its own.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Bookshop, again' }] }, { label: 'Rename' })) as unknown).toMatchObject({ ok: true });
+    const again = await publish(c);
+    expect(again).toMatchObject({ ok: true, firstPublish: false, receipt: { url: 'https://books.example/' } });
+    if (!again.ok) throw new Error(again.message);
+    expect(again.receipt.deployId).not.toBe(first.receipt.deployId);
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { receipt: { deployId: again.receipt.deployId } } });
+
+    // The password is in the user's own file alone, readable by them alone: never the project, the editor or a log.
+    expect(holds(dir, PASSWORD)).toEqual([]);
+    expect(holds(env.userData, PASSWORD)).toEqual([WEB_SERVER_CREDENTIALS_FILE]);
+    if (process.platform !== 'win32') expect(statSync(join(env.userData, WEB_SERVER_CREDENTIALS_FILE)).mode & 0o777).toBe(0o600);
+    expect(JSON.stringify([set, asked, first, again, sent, await c.hostingStatus(), await c.hostingBinding('static')])).not.toContain(PASSWORD);
+    expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(PASSWORD);
+  });
+
+  it('stops before the first publish over an old WordPress site, and replaces it at the author’s word with a backup', async () => {
+    const at = await site();
+    const { c, served } = at;
+    mkdirSync(served(), { recursive: true });
+    writeFileSync(join(served(), 'index.php'), '<?php // WordPress');
+    writeFileSync(join(served(), 'wp-config.php'), '<?php // secrets');
+    writeFileSync(join(served(), '.htaccess'), '# BEGIN WordPress\n');
+    writeFileSync(join(served(), 'index.html'), '<h1>Old home</h1>');
+    await trusted(at);
+
+    const stopped = await publish(c);
+    expect(stopped).toMatchObject({ ok: false, code: 'existing-site', found: expect.arrayContaining(['index.php', 'wp-config.php', 'index.html']) });
+    expect(readFileSync(join(served(), 'index.html'), 'utf8')).toBe('<h1>Old home</h1>');
+    expect(existsSync(join(served(), '.siteorigin-publish.json'))).toBe(false);
+
+    const replaced = await publish(c, { replaceSite: true });
+    expect(replaced).toMatchObject({ ok: true, backup: { files: 2 } });
+    if (!replaced.ok || !replaced.backup) throw new Error('no backup');
+    // The backup is in the app's data folder, outside the project, with the old home page and .htaccess at their paths.
+    expect(replaced.backup.path.startsWith(join(env.userData, 'web-server-backups'))).toBe(true);
+    expect(filesIn(replaced.backup.path)).toEqual(['.htaccess', 'index.html']);
+    expect(readFileSync(join(replaced.backup.path, 'index.html'), 'utf8')).toBe('<h1>Old home</h1>');
+    expect(readFileSync(join(served(), 'index.html'), 'utf8')).toContain('Built');
+    // What it didn't replace stays.
+    expect(readFileSync(join(served(), 'wp-config.php'), 'utf8')).toBe('<?php // secrets');
+    // Builder's folder now: the next publish asks nothing, and backs up nothing.
+    expect(await publish(c)).toMatchObject({ ok: true });
+  });
+
+  it('publishes into a subfolder beside the old site without asking, keeping the password and the accepted host key', async () => {
+    const at = await site();
+    const { c, host, served } = at;
+    mkdirSync(served(), { recursive: true });
+    writeFileSync(join(served(), 'index.php'), '<?php // WordPress');
+    const was = await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: false, code: 'existing-site' });
+
+    // The Public URL follows the subfolder, as Site details says it.
+    expect(await c.apply({ operations: [{ type: 'site.update', baseUrl: 'https://books.example/new' }] }, { label: 'Public URL' })).toMatchObject({ ok: true });
+    const sub = await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new' }), password: undefined });
+    expect(sub).toMatchObject({ ok: true, binding: { siteId: 'public_html/new', siteName: 'books.example/new', server: { trustedFingerprint: host.fingerprint } } });
+    if (!sub.ok || !sub.binding) throw new Error('not bound');
+    expect(sub.binding.id).not.toBe(was.id);
+    expect(await publish(c)).toMatchObject({ ok: true, receipt: { url: 'https://books.example/new' } });
+    expect(filesIn(served('public_html/new'))).toEqual(expect.arrayContaining(['index.html', '.htaccess']));
+    expect(readFileSync(join(served('public_html/new'), '.htaccess'), 'utf8')).toContain('ErrorDocument 404 /new/404.html');
+    expect(readFileSync(join(served(), 'index.php'), 'utf8')).toBe('<?php // WordPress');
+    // The old target's password went with it; the new one's is kept.
+    expect((await c.webServerCredentials.values()).filter((v) => v === PASSWORD)).toHaveLength(1);
+  });
+
+  it('stops before connecting when the site’s Public URL is not where the folder is reached, or the site has none', async () => {
+    for (const url of ['https://elsewhere.example', '']) {
+      const at = await site({ url });
+      const { c, host } = at;
+      expect(await c.hostingSetWebServer(at.request())).toMatchObject({ ok: true });
+      const r = await publish(c);
+      expect(r).toMatchObject({ ok: false, code: 'invalid' });
+      if (r.ok) throw new Error('published');
+      if (url) expect(r.message).toContain(url);
+      expect(r.message).toContain('https://books.example');
+      expect(host.signIns).toEqual([]);
+    }
+  });
+
+  it('accepts a server identity only for the server it was shown for, and asks again on another one', async () => {
+    const at = await site();
+    const { c, dir, host } = at;
+    const set = await c.hostingSetWebServer(at.request());
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    const asked = await publish(c);
+    expect(asked).toMatchObject({ code: 'untrusted-server', identity: { fingerprint: host.fingerprint } });
+    // The target's server changed on disk under the same ID before the author said yes: nothing is pinned to it.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+    const moved = { ...set.binding, accountId: `sftp://${host.username}@127.0.0.1:${host.port + 1}`, server: { ...set.binding.server!, port: host.port + 1 } };
+    await writeDeployBinding(dir, owner, moved);
+    expect(await c.hostingTrustServer(set.binding.id, host.fingerprint)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect((await readDeployBinding(dir, owner, 'static'))?.server?.trustedFingerprint).toBeNull();
+    // Accepted for one server, then moved to another server: its identity is asked for again.
+    await writeDeployBinding(dir, owner, set.binding);
+    expect(await publish(c)).toMatchObject({ code: 'untrusted-server' });
+    expect(await c.hostingTrustServer(set.binding.id, host.fingerprint)).toMatchObject({ ok: true });
+    const other = await startSftpHost({ password: PASSWORD });
+    hosts.push(other);
+    const rebound = await c.hostingSetWebServer(at.request({ port: other.port }));
+    expect(rebound).toMatchObject({ ok: true, binding: { server: { port: other.port, trustedFingerprint: null } } });
+    expect(await publish(c)).toMatchObject({ code: 'untrusted-server', identity: { fingerprint: other.fingerprint } });
+  });
+
+  it('never publishes a website holding the password, nor the password of another web server target', async () => {
+    const at = await site({ name: `Bookshop ${PASSWORD}` });
+    const { c, served } = at;
+    await trusted(at);
+    const r = await publish(c);
+    expect(r).toMatchObject({ ok: false, code: 'secret' });
+    expect(JSON.stringify(r)).not.toContain(PASSWORD);
+    expect(filesIn(served())).toEqual([]);
+    // Another project's web server password, kept for its own target alone, is searched for too.
+    const elsewhere = 'another-projects-ftp-password';
+    await c.webServerCredentials.set(`hb_${'c'.repeat(24)}`, { projectId: 'another', dir: '/projects/another', account: 'ftps://shop@ftp.example.com:21', folder: 'public_html' }, { password: elsewhere });
+    expect(await c.apply({ operations: [{ type: 'site.update', name: `Bookshop ${elsewhere}` }] }, { label: 'Rename' })).toMatchObject({ ok: true });
+    const again = await publish(c);
+    expect(again).toMatchObject({ ok: false, code: 'secret' });
+    expect(JSON.stringify(again)).not.toContain(elsewhere);
+    expect(filesIn(served())).toEqual([]);
+  });
+
+  it('asks for the password again in a copy of the project made outside the app', async () => {
+    const at = await site();
+    await trusted(at);
+    expect(await publish(at.c)).toMatchObject({ ok: true });
+    // The credential is kept for this folder alone.
+    const copy = temp('copy');
+    cpSync(at.dir, copy, { recursive: true });
+    await at.c.close();
+    const c = new Controller(() => null);
+    c.send = () => undefined;
+    c.startRuntime = async () => undefined;
+    c.pageCheck = async () => ({ status: 'working' });
+    controllers.push(c);
+    expect((await c.trustAndOpen(copy)).ok).toBe(true);
+    await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+    const former = await c.publishingFormer();
+    expect(former).toMatchObject({ ok: true, former: { copy: true, host: { provider: 'web-server' } } });
+    if (!former.ok || !former.former?.host) throw new Error('no former target');
+    expect(await c.publishingAdopt({ opening: c.snapshot()!.workspaceKey!, copy: true, host: former.former.host.bindingId, git: null })).toMatchObject({ ok: true, host: true });
+    expect(await publish(c)).toMatchObject({ ok: false, code: 'not-connected' });
+  });
+});
