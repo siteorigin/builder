@@ -10,6 +10,8 @@ export interface ModelCapabilities {
   maxOutputTokens: number;
   /** The window was reported by the server or set by the author, rather than assumed from the model's profile. */
   contextWindowKnown?: boolean;
+  /** Tool schemas go out with their repeated shapes written once (wire-schema.ts), so they are measured that way. */
+  sharedSchemas?: boolean;
 }
 
 export interface ToolDefinition {
@@ -41,6 +43,18 @@ export interface CanonicalModelRequest {
   items: CanonicalItem[];
   tools: ToolDefinition[];
   maxOutputTokens: number;
+  /**
+   * How many of `tools`, from the first, are the run's own and stay as they are while it works: the rest are made from
+   * the project as it is now and may change, or come and go, from one turn to the next. A provider's cache can then
+   * keep the first ones apart, so a change to the others leaves them cached. Unset: all of them may change.
+   */
+  stableTools?: number;
+  /**
+   * How much of `system`, in characters from its start, stays as it is while the run works: the rest says what the
+   * project has now (its fonts, its collections, the brief and to-do list) and may change from one turn to the next.
+   * Unset: all of it may change.
+   */
+  stableSystem?: number;
   /**
    * No later request sends this one's conversation again (the code fixer's, each with its own copy of the source): a
    * provider's cache keeps only the instructions, not the rest at a price no request reads back.
@@ -162,4 +176,22 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
   }
   if (/fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|terminated|timed out/i.test(msg)) return { code: 'network', message: 'Could not reach the provider. Check your network connection.' };
   return { code: 'unknown', message: msg };
+}
+
+/**
+ * A request's instructions as a provider is sent them: the part that stays as it is while the run works, then the part
+ * that says what the project has now, when there is one (see `stableSystem`). Neither is empty.
+ */
+export function systemParts(req: Pick<CanonicalModelRequest, 'system' | 'stableSystem'>): string[] {
+  const at = req.stableSystem ?? 0;
+  if (!req.system) return [];
+  if (at <= 0 || at >= req.system.length) return [req.system];
+  const [stable, live] = [req.system.slice(0, at), req.system.slice(at)];
+  return stable.trim() && live.trim() ? [stable, live] : [req.system];
+}
+
+/** How many of a request's tools stay as they are while the run works, when some do and some may not; 0 otherwise. */
+export function stableToolCount(req: Pick<CanonicalModelRequest, 'tools' | 'stableTools'>): number {
+  const n = req.stableTools ?? 0;
+  return n > 0 && n < req.tools.length ? n : 0;
 }
