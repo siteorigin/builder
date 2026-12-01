@@ -168,7 +168,7 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const entryId = String(body?.entryId ?? args.entryId ?? '');
     // One custom field read a part at a time is its own read too, never one of the text.
     const field = body?.field ?? args.field;
-    return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field] : [])])}`, collectionId, entryId } : null;
+    return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field, Number(body?.limit ?? args.limit ?? 0)] : [])])}`, collectionId, entryId } : null;
   }
   if (readsBriefNotes(item.name, args)) {
     // Each page of the notes is its own read; a later read of the same page, or a change to the notes, replaces it.
