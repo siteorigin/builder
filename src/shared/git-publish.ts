@@ -109,7 +109,8 @@ export function authorNameProblem(name: unknown): string | null {
 export function authorEmailProblem(email: unknown): string | null {
   if (typeof email !== 'string' || !email.trim()) return 'Give the email address to publish as.';
   if (email.length > MAX_AUTHOR_EMAIL) return `An email address is at most ${MAX_AUTHOR_EMAIL} characters.`;
-  if (IDENTITY_BREAKERS.test(email) || !/^[^\s@]+@[^\s@]+$/u.test(email.trim())) return 'Give one email address, such as name@example.com.';
+  // One address: no list separators, quotes or brackets, and a host that neither starts nor ends with a dot.
+  if (IDENTITY_BREAKERS.test(email) || !/^[^\s@,;"()[\]\\]+@(?!\.)[^\s@,;"()[\]\\]+(?<!\.)$/u.test(email.trim())) return 'Give one email address, such as name@example.com.';
   return null;
 }
 

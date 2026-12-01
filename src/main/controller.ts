@@ -966,7 +966,15 @@ function decodeURIComponentSafe(v: string): string {
   try {
     return decodeURIComponent(v);
   } catch {
-    return v;
+    // A malformed escape anywhere stops the whole decode: each well-formed one is read on its own, so one bad escape
+    // never hides a token spelled with the others.
+    return v.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+      }
+    });
   }
 }
 
@@ -8009,12 +8017,13 @@ export class Controller {
       if (holdsToken([url, opts.branch ?? '', site ?? ''])) return { ok: false, code: 'invalid', message: tokenMessage };
       let branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
       if (opts.branch === null) {
-        const credential = { username: opts.username, token: opts.token };
+        // The credential as it is kept (trimmed, as the credential store keeps it), so the host is asked with what publishes.
+        const credential = { username: typeof opts.username === 'string' ? opts.username.trim() : '', token };
         try {
           const head = await this.remoteTransport.head({ endpoint: url, binding: '', credentials: async (u) => (u === url ? credential : null) });
           branch = head.empty ? (head.head ?? EMPTY_REPOSITORY_BRANCH) : DEFAULT_PUBLISH_BRANCH;
         } catch (e) {
-          return remoteFailed(e, [opts.token]);
+          return remoteFailed(e, [token, opts.token]);
         }
         // The project closed or was taken over while the host was asked: nothing is connected.
         const after = await this.remoteBlocked(s);

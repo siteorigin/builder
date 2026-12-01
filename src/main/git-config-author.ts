@@ -23,7 +23,8 @@ function configValue(raw: string): string {
     const c = raw[i];
     if (c === '\\') {
       const n = raw[++i];
-      out += pending + (n === 'n' ? '\n' : n === 't' ? '\t' : n === 'b' ? '' : (n ?? ''));
+      // \b is a backspace, as Git reads it: kept, so the name is refused rather than read as another.
+      out += pending + (n === 'n' ? '\n' : n === 't' ? '\t' : n === 'b' ? '\b' : (n ?? ''));
       pending = '';
     } else if (c === '"') {
       out += pending;
@@ -43,7 +44,8 @@ function configValue(raw: string): string {
 export function userFromConfig(text: string): Partial<GitPublicationAuthor> {
   const found: Partial<GitPublicationAuthor> = {};
   let inUser = false;
-  for (const line of text.split(/\r?\n/)) {
+  // A backslash at a line's end continues it on the next, as Git reads it.
+  for (const line of text.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#') || t.startsWith(';')) continue;
     const section = /^\[([^\]]*)\](.*)$/.exec(t);

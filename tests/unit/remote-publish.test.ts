@@ -539,10 +539,32 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: `${TOKEN}-wrong` })).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(existsSync(join(dir, REMOTE_STATE_FILE))).toBe(false);
     expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN })).toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    const auto = await c.gitRemoteConnect({ url: h.url, username: USER, token: ` ${TOKEN} ` });
+    expect(auto, 'the token is asked with as it is kept, trimmed').toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    if (!auto.ok || !auto.remote) throw new Error('not connected');
+    const main = h.git(['rev-parse', 'refs/heads/main']).trim();
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: auto.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['rev-parse', 'refs/heads/siteorigin-publish']).trim()).toBe(published.commit);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim(), 'the repository’s own branch is left as it is').toBe(main);
     // A branch named is taken as it is, without asking the host.
     const asked = h.requests.length;
-    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'siteorigin-publish' })).toMatchObject({ ok: true, remote: { branch: 'siteorigin-publish' } });
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'manual/deploy' })).toMatchObject({ ok: true, remote: { branch: 'manual/deploy' } });
     expect(h.requests).toHaveLength(asked);
+  });
+
+  it('connected with no branch named to an empty repository whose host names no default, publishes to main (#2662)', async () => {
+    const h = await startGitHost({ username: USER, password: TOKEN, protocolV0: true, ...(hosts[0] ? { certs: hosts[0].certs } : {}) });
+    hosts.push(h);
+    h.git(['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN });
+    expect(connected).toMatchObject({ ok: true, remote: { branch: 'main' } });
+    if (!connected.ok || !connected.remote) throw new Error('not connected');
+    const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId });
+    if (!published.ok) throw new Error(published.message);
+    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
   });
 
   it('publishes nothing until the person publishing has said who they are (#2662)', async () => {

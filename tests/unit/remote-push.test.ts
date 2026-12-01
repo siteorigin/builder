@@ -281,11 +281,21 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
     const third = await publish({ 'index.html': 'three' }, next, PERSON);
     expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
+    // The whole mixed history, old and new, goes to a host that has none of it in one push.
+    const fresh = await host();
+    expect(await git.push(root, target(fresh), third)).toEqual({ previous: null, uploaded: true });
+    // A secret saved by the user, however short, never goes out in an author's name.
+    const named = await publish({ 'index.html': 'secret' }, third, { ...PERSON, name: 'Jane pw4x9q' });
+    await expect(git.push(root, target(h), named, ['pw4x9q'])).rejects.toMatchObject({ code: 'invalid' });
+    await openRepo(root).advanceRef(PUBLISH_BRANCH, third, named);
     // A commit the app did not commit as a publication is refused whoever it names as its author: a saved version's,
     // with the marker given as its author, sends nothing.
     const forged = await publish({ 'index.html': 'four' }, third, APP, SAVED);
     const posts = pushes(h).length;
     await expect(git.push(root, target(h), forged)).rejects.toMatchObject({ code: 'invalid' });
+    // Nor anything built on it: the whole history is checked, not only its newest commit.
+    const above = await publish({ 'index.html': 'five' }, forged, PERSON);
+    await expect(git.push(root, target(h), above)).rejects.toMatchObject({ code: 'invalid' });
     expect(pushes(h)).toHaveLength(posts);
     expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(third);
   });

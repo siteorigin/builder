@@ -1519,7 +1519,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate('window.__calls.at(-1)')).toEqual(['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }]);
     await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
     expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
-    // Who publishes is asked once before publishing, from the user's Git settings (#2662).
+    // Who publishes is asked once before publishing, from the user's Git settings (#2662): nothing is published until then.
+    expect(await section.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await section.getByRole('button', { name: 'Publish', exact: true }).click({ force: true });
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Say who you publish as first');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
@@ -1593,9 +1597,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const email = section.getByLabel('Email');
     await expect.poll(() => email.inputValue()).toBe('jane@example.com');
     expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
-    await email.fill('jane');
-    await section.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => section.getByRole('alert').innerText()).toContain('Give one email address');
+    for (const bad of ['jane', 'jane@example.com,']) {
+      await email.fill(bad);
+      await section.getByRole('button', { name: 'Save author' }).click();
+      await expect.poll(() => section.getByRole('alert').innerText()).toContain('Give one email address');
+    }
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'set-author'), 'nothing refused is saved').toEqual([]);
     await email.fill('jane@studio.example');
     await section.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
@@ -1604,6 +1611,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await section.getByLabel('Email').fill('other@example.com');
     await section.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('jane@studio.example');
+    // Folded and opened again, Change starts from what is saved.
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
+    await section.getByRole('button', { name: 'Change' }).click();
+    await expect.poll(() => section.getByLabel('Email').inputValue()).toBe('jane@studio.example');
+    await section.getByRole('button', { name: 'Cancel' }).click();
     // No branch named: none is sent, and the one the main process chose is shown.
     await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
     await section.getByLabel('Username').fill('publisher');

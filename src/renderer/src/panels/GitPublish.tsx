@@ -97,8 +97,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       if (r?.ok === false && typeof r.message === 'string') setOutcome({ tone: 'danger', message: r.message });
     }
   };
+  // Read once for the card: a fold and reopen keeps what is being typed, and a save made meanwhile wins over the read.
+  const authorAsked = useRef(0);
   const loadAuthor = async () => {
+    const n = ++authorAsked.current;
     const r = await api.project.gitPublicationAuthor().catch(() => null);
+    if (n !== authorAsked.current) return;
     if (!r?.ok) return setAuthor(null);
     setAuthor(r.saved);
     // The form starts from what is saved, or else from the user's own Git settings.
@@ -111,7 +115,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     if (open) void load();
   }, [open, workspaceKey]);
   useEffect(() => {
-    if (open) void loadAuthor();
+    if (open && author === undefined) void loadAuthor();
   }, [open]);
   const anyBusy = otherBusy || !!busy;
   // Where focus goes once the work ends: the outcome to read.
@@ -133,6 +137,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     e.preventDefault();
     setAuthorTried(true);
     if (anyBusy || authorProblem) return;
+    authorAsked.current++;
     onBusy('author');
     try {
       const r = await api.project.gitSetPublicationAuthor({ name: authorName.trim(), email: authorEmail.trim() });
@@ -193,8 +198,8 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
 
   const publish = async () => {
     if (anyBusy || blocked || !remote) return;
-    if (!author) {
-      say({ tone: 'danger', message: 'Say who you publish as first: your name and the email address your Git host knows you by.' });
+    if (!author || editingAuthor) {
+      say({ tone: 'danger', message: author ? 'Save or cancel the change to who you publish as first.' : 'Say who you publish as first: your name and the email address your Git host knows you by.' });
       return;
     }
     const opening = workspaceKey;
@@ -301,7 +306,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
           Sends the website as a SvelteKit project to a branch of a Git repository over HTTPS, for a host that builds from it, such as Cloudflare Pages, GitLab Pages, Forgejo or your own server. A branch is only ever moved forward: one with history of its own is never overwritten.
         </p>
         <p className="git-publish-intro git-publish-hosts" data-testid="git-publish-hosts">
-          Cloudflare, Netlify and Vercel can each build the site from this repository and publish it on every push: import the repository there, with the branch shown here as its production branch.{' '}
+          Cloudflare, Netlify and Vercel can each build the site from this repository and publish it on every push, when it is on a Git host they connect to, such as GitHub or GitLab: import the repository there, and choose the branch shown here as its production branch.{' '}
           {GIT_HOSTS.map((h, i) => (
             <span key={h.name}>
               <button type="button" className="link-btn" title="Opens in your browser" onClick={() => void api.app.openExternal(h.url)}>
@@ -314,19 +319,21 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         {author === undefined ? null : askingAuthor ? (
           <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
             <fieldset disabled={anyBusy}>
-              <span className="field-hint">Publications name you as their author. Use the name and email address your Git host knows you by: Vercel, for one, builds a private repository’s commits only from its owner.</span>
+              <span className="field-hint" id={`${formId}-author-hint`}>
+                Publications name you as their author. Use the name and the email address of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
+              </span>
               <div className="git-publish-pair">
                 <div className="field">
                   <label htmlFor={`${formId}-author-name`}>Your name</label>
-                  <input id={`${formId}-author-name`} className="input" autoComplete="name" value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
+                  <input id={`${formId}-author-name`} className="input" autoComplete="name" autoFocus={editingAuthor} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-author-email`}>Email</label>
-                  <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
+                  <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
                 </div>
               </div>
               {shownAuthorProblem && (
-                <p className="git-publish-problem" role="alert">
+                <p className="git-publish-problem" id={`${formId}-author-problem`} role="alert">
                   <CircleAlert size={12} aria-hidden /> {shownAuthorProblem}
                 </p>
               )}
@@ -376,7 +383,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
               <dd>{remote.acknowledged ? `${shortCommit(remote.acknowledged.commit)}, ${takenAt(remote.acknowledged.at)}` : 'Not yet'}</dd>
             </dl>
             <div className="git-publish-actions">
-              <button type="button" className="btn btn-sm btn-primary" aria-disabled={anyBusy || blocked || !author || undefined} onClick={() => void publish()}>
+              <button type="button" className="btn btn-sm btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
                 Publish
               </button>
               <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
@@ -398,7 +405,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
                 <label htmlFor={`${formId}-branch`}>Branch</label>
                 <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
                 <span className="field-hint" id={`${formId}-branch-hint`}>
-                  Left empty, an empty repository gets its default branch (usually main), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as pages or gh-pages, must be empty or hold only this project’s publications.
+                  Left empty, the repository is asked on connecting: an empty one gets the default branch its host names (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as pages or gh-pages, must be empty or hold only this project’s publications.
                 </span>
               </div>
               <div className="git-publish-pair">

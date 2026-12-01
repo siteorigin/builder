@@ -311,7 +311,8 @@ async function carriesSecret(fs: PromiseFsClient, gitdir: string, commits: reado
   for (const oid of commits) {
     const { commit } = await git.readCommit({ fs, gitdir, oid, cache });
     // Its author is the person publishing (#2662), as they typed it: a token pasted there is never sent either.
-    if (holdsSecretValue(commit.message, long) || holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, long) || (await walk(commit.tree, false))) return true;
+    // Every saved secret, however short: the author is typed, never the app's own words.
+    if (holdsSecretValue(commit.message, long) || holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values) || (await walk(commit.tree, false))) return true;
   }
   return false;
 }
@@ -359,13 +360,18 @@ function pktLines(buf: Buffer): Array<string | null> {
     const head = buf.subarray(i, i + 4).toString('latin1');
     if (!/^[0-9a-f]{4}$/i.test(head)) throw bad();
     const n = parseInt(head, 16);
+    // 0000 flush, 0001 delimiter, 0002 end of response; 0003 is no line at all.
+    if (n === 3) throw bad();
     if (n < 4) {
       out.push(null);
       i += 4;
       continue;
     }
     if (i + n > buf.byteLength) throw bad();
-    out.push(buf.subarray(i + 4, i + n).toString('utf8').replace(/\n$/, ''));
+    const line = buf.subarray(i + 4, i + n).toString('utf8').replace(/\n$/, '');
+    // The host's own error: what it says is never passed on.
+    if (line.startsWith('ERR ')) throw bad();
+    out.push(line);
     i += n;
   }
   return out;
@@ -382,7 +388,8 @@ const holdsHistory = (refs: ReadonlyArray<{ ref: string; oid: string }>) => refs
  * RemoteHead): first its branches and tags, as a push lists them; then, for an empty one, the branch its HEAD names,
  * asked of the host through Git's protocol version 2 (`ls-refs` with `unborn`, which stock Git and the large hosts
  * answer), or from a version 0 listing's `symref` when the host speaks no other. Nothing is sent but these looks, and
- * nothing is written anywhere. A host that does not say leaves `head` null.
+ * nothing is written anywhere. A host that does not say leaves `head` null, and so does one that lists its branches
+ * for a push but will not be read (upload-pack turned off, or refused): its branches were already seen to be none.
  */
 export async function remoteHead(target: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<RemoteHead> {
   const t = checkRepository(target);
@@ -403,6 +410,7 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
     return Buffer.concat(chunks);
   };
   const failed = (status: number) => Object.assign(new Error('HTTP'), { code: 'HttpError', data: { statusCode: status } });
+  const unsaid: RemoteHead = { empty: true, head: null };
   try {
     const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'Git-Protocol': 'version=2', 'User-Agent': agent } };
     let signed: Record<string, string> = {};
@@ -421,14 +429,28 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
       const first = (lines[0] === 'version 1' ? lines[1] : lines[0]) ?? '';
       const [ref, caps = ''] = first.split('\0');
       const [oid, name] = ref.split(' ');
-      if (oid && oid !== NONE && name !== 'capabilities^{}') return { empty: false, head: null };
+      if (!OID_RE.test(oid ?? '')) return unsaid;
+      if (oid !== NONE && name !== 'capabilities^{}') return { empty: false, head: null };
       const symref = caps.split(' ').find((c) => c.startsWith('symref=HEAD:'));
       return { empty: true, head: shortBranch(symref?.slice('symref=HEAD:'.length)) };
     }
     const lsRefs = lines.find((l) => l === 'ls-refs' || l.startsWith('ls-refs='));
-    if (!lsRefs) return { empty: true, head: null };
+    if (!lsRefs) return unsaid;
     const unborn = lsRefs.slice('ls-refs='.length).split(' ').includes('unborn');
-    const body = Buffer.concat([pkt('command=ls-refs\n'), pkt(`agent=${agent}\n`), Buffer.from('0001'), pkt('symrefs\n'), ...(unborn ? [pkt('unborn\n')] : []), pkt('ref-prefix HEAD\n'), Buffer.from('0000')]);
+    // `agent` only when the host offers it, as the protocol asks. Branches and tags are asked for too, so one hidden from
+    // a push's listing still counts as history.
+    const offersAgent = lines.some((l) => l === 'agent' || l.startsWith('agent='));
+    const body = Buffer.concat([
+      pkt('command=ls-refs\n'),
+      ...(offersAgent ? [pkt(`agent=${agent}\n`)] : []),
+      Buffer.from('0001'),
+      pkt('symrefs\n'),
+      ...(unborn ? [pkt('unborn\n')] : []),
+      pkt('ref-prefix HEAD\n'),
+      pkt('ref-prefix refs/heads/\n'),
+      pkt('ref-prefix refs/tags/\n'),
+      Buffer.from('0000')
+    ]);
     const answer = await http.request({
       url: `${t.url}/git-upload-pack`,
       method: 'POST',
@@ -436,16 +458,24 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
       body: [new Uint8Array(body)]
     });
     if (answer.statusCode !== 200) throw failed(answer.statusCode);
+    let head: string | null = null;
     for (const line of pktLines(await read(answer))) {
-      const [obj, name, ...attrs] = (line ?? '').split(' ');
-      if (name !== 'HEAD') continue;
-      // History made since its branches were listed: a repository that is not empty any more.
-      if (obj !== 'unborn') return OID_RE.test(obj) ? { empty: false, head: null } : { empty: true, head: null };
-      return { empty: true, head: shortBranch(attrs.find((a) => a.startsWith('symref-target:'))?.slice('symref-target:'.length)) };
+      if (line === null) continue;
+      const [obj, name, ...attrs] = line.split(' ');
+      // A branch or tag, or a HEAD with a commit: history (made since the push's listing, or hidden from it).
+      if (obj !== 'unborn') {
+        if (!OID_RE.test(obj)) return unsaid;
+        if (obj !== NONE) return { empty: false, head: null };
+        continue;
+      }
+      if (name === 'HEAD') head = shortBranch(attrs.find((a) => a.startsWith('symref-target:'))?.slice('symref-target:'.length));
     }
-    return { empty: true, head: null };
-  } catch (e) {
-    throw remoteFailure(e, { posted: false, signal });
+    return { empty: true, head };
+  } catch {
+    // Stopped by the caller: said as stopped. Anything else of this second look (upload-pack refused or turned off, an
+    // answer that cannot be read, the host's own error) leaves the default unsaid: the branches were already seen.
+    if (signal.aborted) throw new GitError('cancelled', 'Connecting was stopped.');
+    return unsaid;
   } finally {
     http.close();
   }
