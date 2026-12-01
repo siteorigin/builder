@@ -255,6 +255,8 @@ export interface HostingSmoke {
 export interface HostingTarget {
   provider: HostingProviderId;
   accountId: string;
+  /** The account's name as the host calls it (#2655), for the handover note; never an identifier. */
+  accountName?: string;
   kind: HostingTargetKind;
   siteId: string;
   siteName: string;

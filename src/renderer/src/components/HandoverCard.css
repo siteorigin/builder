@@ -3,6 +3,8 @@
   .handover-card { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
   .handover-lead { margin: 0; font-size: 12px; color: var(--text-2); }
   .handover-note { max-height: 40vh; overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .handover-published { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+  .handover-published > span:last-child { font-size: 12px; color: var(--text-2); }
   .handover-later { margin: 0; font-size: 12px; color: var(--text-2); }
   .handover-actions { display: grid; gap: 8px; margin-top: 4px; }
   .handover-actions .action-card { padding: 10px 12px; }

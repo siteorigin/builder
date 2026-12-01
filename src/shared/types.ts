@@ -1614,8 +1614,23 @@ export interface ProjectBriefDoc {
  */
 export interface ProjectHandoverDoc {
   schemaVersion: number;
-  /** As typed, line breaks kept. */
+  /** As typed, line breaks kept. Empty when the document only says where the site is published. */
   note: string;
+  /** Where the site is published (#2655), written by an editable export from the project's deployment target. */
+  published?: HandoverPublication;
+}
+
+/**
+ * Where the site was published when the project was handed over (#2655): the host, the account's and the site's names
+ * as the host calls them, and the live address. Never a token or an account or site ID, so the next owner finds the same
+ * site by its name rather than making a second one.
+ */
+export interface HandoverPublication {
+  provider: 'vercel' | 'netlify' | 'cloudflare';
+  kind: 'site' | 'pages' | 'worker';
+  siteName: string;
+  accountName?: string;
+  url?: string;
 }
 
 /** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */

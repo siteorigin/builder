@@ -8,7 +8,7 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import type { AssetRecord, ComponentDefinition, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
+import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectState, type RedirectHost, type SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
@@ -41,7 +41,7 @@ import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnF
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
-import { HANDOVER_FILE } from '@shared/handover-note';
+import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
@@ -142,6 +142,39 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
+}
+
+/**
+ * Say in the handover note of the exported project at `dest` where the site is published (#2655): the note copied
+ * there kept as it is, or a note of nothing else when the project had none. Nothing changes without `published`.
+ */
+export async function writeHandoverPublication(dest: string, published: HandoverPublication | null): Promise<void> {
+  if (!published) return;
+  const file = join(dest, HANDOVER_FILE);
+  const text = await readIfExists(file);
+  let doc: Record<string, unknown> = { schemaVersion: SCHEMA_VERSION, note: '' };
+  if (text !== null) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) doc = parsed as Record<string, unknown>;
+    } catch {
+      // A note that is not JSON is the project's to repair: nothing is written over it.
+      return;
+    }
+  }
+  await fs.mkdir(dirname(file), { recursive: true });
+  await fs.writeFile(file, toJson({ ...doc, published }));
+}
+
+/** Where the handover note of the project at `dir` says the site is published, or null. */
+async function readHandoverPublication(dir: string): Promise<HandoverPublication | null> {
+  const text = await readIfExists(join(dir, HANDOVER_FILE));
+  if (text === null) return null;
+  try {
+    return handoverPublicationOf((JSON.parse(text) as { published?: unknown } | null)?.published);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -2082,7 +2115,8 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))])));
+  const published = await readHandoverPublication(dest);
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], published)));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.

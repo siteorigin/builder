@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
 import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
+import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { HostMark } from '../components/HostMark';
 import { Spinner } from '../components/ui';
@@ -216,9 +217,14 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     }
   };
 
+  // Where the handover note says the project was published (#2655): shown first among the sites, or said to be missing.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'netlify' ? published : null;
+  const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
   const teamId = teams.some((t) => t.id === team) ? team : (teams[0]?.id ?? '');
   const bound = binding?.mode === 'static' ? binding.siteId : '';
-  const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? null;
+  const picked = sites?.find((s) => s.id === chosen) ?? sites?.find((s) => s.id === bound) ?? wasPublished ?? null;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -254,7 +260,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
-      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static' });
+      const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static', ...(teams.find((t) => t.id === picked.accountId)?.name ? { accountName: teams.find((t) => t.id === picked.accountId)!.name } : {}) });
       if (!mounted.current) return;
       if (!r.ok) setUseProblem(r.message);
       else setNote(`This project now publishes to ${picked.name}.`);
@@ -267,12 +273,18 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
 
   const off = disabled || !!working;
   const teamNames = teams.map((t) => t.name).join(', ');
-  const groups = teams.map((t) => ({ ...t, sites: (sites ?? []).filter((s) => s.accountId === t.id) })).filter((g) => g.sites.length);
+  // The site the handover names leads its list, and its team leads the teams.
+  const lead = (a: HostingSite, b: HostingSite) => Number(b.id === wasPublished?.id) - Number(a.id === wasPublished?.id);
+  const groups = teams
+    .map((t) => ({ ...t, sites: (sites ?? []).filter((s) => s.accountId === t.id).sort(lead) }))
+    .filter((g) => g.sites.length)
+    .sort((a, b) => Number(b.sites.some((s) => s.id === wasPublished?.id)) - Number(a.sites.some((s) => s.id === wasPublished?.id)));
   const grouped = new Set(groups.flatMap((g) => g.sites.map((s) => s.id)));
   const option = (s: HostingSite) => (
     <option key={s.id} value={s.id}>
       {s.name}
       {s.id === bound ? ' (publishing here)' : ''}
+      {s.id === wasPublished?.id ? ' (where this project was published)' : ''}
     </option>
   );
 
@@ -354,7 +366,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
                           </optgroup>
                         ))
                       : null}
-                    {sites.filter((s) => teams.length <= 1 || !grouped.has(s.id)).map(option)}
+                    {[...sites].sort(lead).filter((s) => teams.length <= 1 || !grouped.has(s.id)).map(option)}
                   </select>
                   <button type="button" className="btn btn-sm" aria-disabled={off || readOnly || !picked || picked.id === bound || undefined} onClick={() => void choose()}>
                     Use this site
@@ -377,6 +389,11 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
                 </span>
               </div>
               {useProblem && <Alert>{useProblem}</Alert>}
+              {publishedHere && !wasPublished && (
+                <p className="field-hint publish-netlify-missing" data-testid="netlify-published-missing">
+                  This project was published to {publishedHere.siteName} on Netlify{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the sites this token reaches. You may need to be invited to the account that holds it.
+                </p>
+              )}
               {bound && !sites.some((s) => s.id === bound) && (
                 <p className="field-hint publish-netlify-missing">
                   Netlify no longer lists {binding!.siteName} for this token. Choose another site.

@@ -3,7 +3,8 @@
  * its folder, so a successor sees the accounts and services to take over. It names services and where they are set
  * up, never a key, token or secret value.
  */
-import type { NodeTree, ProjectState } from '@shared/types';
+import type { HandoverPublication, NodeTree, ProjectState } from '@shared/types';
+import { publicationSummary } from '@shared/handover-note';
 import { walkRendered } from '@generator/checks';
 import { redirectHost } from '@generator/host-redirects';
 import { publicUrl } from '@shared/public-url';
@@ -135,7 +136,7 @@ function grouped(uses: readonly Use[]): string[] {
  * The section for `state`, ending with a blank line, or an empty string when there is nothing to hand over but how to
  * reopen the project. `trees` are the pages and shared header and footer the site shows, each with its name.
  */
-export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>): string {
+export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, published: HandoverPublication | null = state.handover?.published ?? null): string {
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
@@ -146,6 +147,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   lines.push(`- Public URL: ${url ? code(url) : 'not set yet (Site styles › Site details)'}`);
   lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
   if (!runsOnNode(site)) lines.push(`- Redirect and caching rules are written for ${HOSTS[redirectHost(site)]}`);
+  if (published) lines.push(`- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`);
   lines.push('');
 
   const { forms, embeds, maps, videos } = reaches(state, trees);

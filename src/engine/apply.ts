@@ -3980,8 +3980,10 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
 
 /** The client handover note (#2406), kept as typed. A note of nothing but spaces is no document at all. */
 function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): OpResult {
-  if (!op.note.trim()) delete state.handover;
-  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note };
+  const published = state.handover?.published;
+  // The note cleared leaves no document, unless it still says where the site is published (#2655).
+  if (!op.note.trim() && !published) delete state.handover;
+  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note.trim() ? op.note : '', ...(published ? { published } : {}) };
   return {};
 }
 

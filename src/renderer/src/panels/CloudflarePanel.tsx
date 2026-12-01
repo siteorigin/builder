@@ -10,7 +10,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
 import { PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite } from '@shared/hosting';
-import { api, getState } from '../store';
+import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
+import { api, getState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
@@ -105,10 +106,15 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     }
   }, [connected, list]);
 
-  // The account shown: the one chosen here, else the target's, else the only (or first) one the token reaches.
+  // Where the handover note says the project was published (#2655): shown first, or said to be missing.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'cloudflare' ? published : null;
+  const wasPublished = publishedHere && sites && accounts ? publishedSiteIn(publishedHere, 'cloudflare', sites, new Map(accounts.map((a) => [a.id, a.name]))) : null;
+  // The account shown: the one chosen here, else the target's, else the one that holds the published site, else the first.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
-  const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : (accounts?.[0]?.id ?? '');
-  const shownSites = (sites ?? []).filter((s) => s.accountId === account);
+  const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : wasPublished ? wasPublished.accountId : (accounts?.[0]?.id ?? '');
+  const shownSites = (sites ?? []).filter((s) => s.accountId === account).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished));
   const bound = (s: HostingSite) => !!binding && binding.kind === 'pages' && binding.accountId === s.accountId && binding.siteId === s.id;
   const slug = pagesProjectName(name);
   const anyBusy = disabled || !!busy;
@@ -186,7 +192,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
     setProblem('');
     setMade('');
     try {
-      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static' });
+      const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: 'pages', siteId: site.id, siteName: site.name, mode: 'static', ...(accounts?.find((a) => a.id === site.accountId)?.name ? { accountName: accounts.find((a) => a.id === site.accountId)!.name } : {}) });
       if (n === acts.current && workspace() === at && !r.ok) setProblem(said(r, 'The Pages project could not be chosen.'));
     } catch {
       if (n === acts.current) setProblem('The Pages project could not be chosen.');
@@ -295,6 +301,11 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
               <RefreshCw size={13} aria-hidden /> Refresh
             </button>
           </div>
+          {publishedHere && sites && !wasPublished && (
+            <p className="host-panel-text faint" data-testid="cloudflare-published-missing">
+              This project was published to {publishedHere.siteName} on Cloudflare{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the Pages projects this token reaches. You may need to be invited to the account that holds it.
+            </p>
+          )}
           {sites === null ? (
             busy === 'list' && <p className="host-panel-text faint">Reading the Pages projects…</p>
           ) : shownSites.length === 0 ? (
@@ -307,6 +318,7 @@ export function CloudflarePanel({ connection, binding, disabled, refresh, setTar
                 <li key={s.id} className={bound(s) ? 'is-bound' : undefined}>
                   <span className="host-panel-site">
                     <strong>{s.name}</strong>
+                    {s === wasPublished && <span className="faint" data-testid="cloudflare-was-published">Where this project was published</span>}
                     {s.url && (
                       <span className="faint">
                         <bdi dir="ltr">{s.url}</bdi>

@@ -5,9 +5,10 @@
  */
 import { useEffect, useRef } from 'react';
 import { Bot, Download, Handshake, PencilLine } from 'lucide-react';
-import { handoverNote } from '@shared/handover-note';
+import { handoverNote, handoverPublication } from '@shared/handover-note';
+import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { getState, setState, useStore } from '../store';
-import { handoverCardOnOpen, markHandoverSeen } from '../lib/handover-seen';
+import { handoverCardOnOpen, markHandoverDocSeen } from '../lib/handover-seen';
 import { isRemoteOpening } from '../lib/remote-snapshot';
 import { Modal } from './ui';
 import './HandoverCard.css';
@@ -31,7 +32,10 @@ export function useHandoverWelcome(): void {
 }
 
 export function HandoverCard() {
-  const note = useStore((s) => handoverNote(s.snapshot?.state.handover));
+  const doc = useStore((s) => s.snapshot?.state.handover);
+  const note = handoverNote(doc);
+  const published = handoverPublication(doc);
+  const present = !!note || !!published;
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const providers = useStore((s) => s.providers);
   const chosen = useStore((s) => s.settings?.ai.provider);
@@ -41,25 +45,25 @@ export function HandoverCard() {
   // Seen once it is on screen, never before: a project left before its card showed (the window minimised meanwhile,
   // say) still greets its owner next time.
   useEffect(() => {
-    if (!note) return;
+    if (!present) return;
     if (document.visibilityState !== 'hidden') {
-      markHandoverSeen(note);
+      markHandoverDocSeen(doc);
       return;
     }
     const shown = () => {
       if (document.visibilityState === 'hidden') return;
-      markHandoverSeen(note);
+      markHandoverDocSeen(doc);
       document.removeEventListener('visibilitychange', shown);
     };
     document.addEventListener('visibilitychange', shown);
     return () => document.removeEventListener('visibilitychange', shown);
-  }, [note]);
+  }, [doc, present]);
   const close = () => setState({ modal: null });
   // The note was cleared while the card was up (History, another window): nothing is left to show.
   useEffect(() => {
-    if (!note) close();
-  }, [note]);
-  if (!note) return null;
+    if (!present) close();
+  }, [present]);
+  if (!present) return null;
   return (
     <Modal
       title={siteName ? `Welcome to ${siteName}` : 'Welcome to your website'}
@@ -76,10 +80,34 @@ export function HandoverCard() {
       }
     >
       <div className="handover-card">
-        <p className="handover-lead">A note left with this project:</p>
-        <div id="handover-note" className="handover-note">
-          {note}
-        </div>
+        {note ? (
+          <>
+            <p className="handover-lead">A note left with this project:</p>
+            <div id="handover-note" className="handover-note">
+              {note}
+            </div>
+          </>
+        ) : (
+          <p className="handover-lead" id="handover-note">
+            This project was handed over to you.
+          </p>
+        )}
+        {published && (
+          <div className="handover-published" data-testid="handover-published">
+            <strong>Where the site is published</strong>
+            <span>
+              {HOSTING_PROVIDER_LABELS[published.provider]}
+              {published.accountName ? `, account ${published.accountName}` : ''}, {HOSTING_KIND_LABELS[published.kind].toLowerCase()} {published.siteName}
+              {published.url ? (
+                <>
+                  {' · '}
+                  <bdi dir="ltr">{published.url}</bdi>
+                </>
+              ) : null}
+            </span>
+            <span>To publish there rather than make a second site, connect {HOSTING_PROVIDER_LABELS[published.provider]} under Export › Publish and choose it.</span>
+          </div>
+        )}
         <p className="handover-later">You’ll find it again under Project, in the panel on the right.</p>
         <div className="handover-actions" role="group" aria-label="Get started">
           <button
