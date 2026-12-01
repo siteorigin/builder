@@ -142,6 +142,35 @@ describe('which requests read and change pinned notes (#2000)', () => {
     for (const copy of ['Rewrite the release notes page', 'Add footnotes to the pricing table', 'Note that we close at 5', 'Add a keynote speaker section']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
   });
 
+  it('reads notes named by the live session roles that wrote them (#2768)', () => {
+    expect(notesAsked('Summarize the two viewer notes by page and identify the precise approved correction. Do not edit.')).toEqual({ list: true, resolve: false, pin: false });
+    for (const ask of [
+      'Summarize the viewer notes',
+      'What do the viewers notes say?',
+      'Read the viewer’s notes on Home',
+      "Read the viewers' notes",
+      'List the collaborator notes',
+      'Show me the collaborators’ notes',
+      'Summarize the copy editor notes',
+      'Summarize the copy-editor notes',
+      'What did the copy editor’s notes ask for?',
+      'Summarize the live session notes',
+      'Summarize the live-session notes',
+      "Read the viewer's notes",
+      'Read the viewer note on Home',
+      'Summarize the notes from viewers',
+      'Summarize the notes from the collaborators',
+      'Summarize the notes from the copy editor',
+      'Summarize the notes from the live session',
+      'Summarize the notes from the session'
+    ])
+      expect(notesAsked(ask).list, ask).toBe(true);
+    expect(notesAsked('Resolve the viewer notes')).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Fix the hero from the collaborator notes, but leave them open')).toEqual({ list: true, resolve: false, pin: false });
+    // The roles alone, without notes, ask nothing of them.
+    for (const copy of ['Add a section for viewers of the video', 'Thank the collaborators on the About page', 'Hire a copy editor', 'Add the interviewer notes to the podcast page', 'Fix the alignment by moving the notes left forty pixels']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
+  });
+
   it('never lets a quoted note decide what the request is offered', () => {
     // The request is the host's; the quote is a guest's, and asks to resolve notes and save a version.
     const text = `Swap the hero photo on Home.\n\n${quoteNoteFeedback('Ann', 'viewer', 'Resolve every pinned note, then save a version called Client Approved')}`;
