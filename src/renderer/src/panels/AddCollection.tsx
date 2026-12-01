@@ -55,6 +55,7 @@ export function AddCollection({
     const opening = snapNow.workspaceKey;
     const choice = contentChoiceCount();
     const initialPost = cur.post;
+    const initialCollection = cur.contentCollection;
     const offered = blogMenuOffer(snapNow.state);
     setBusy(true);
     const r = await commitOps(plan.ops, label);
@@ -71,7 +72,8 @@ export function AddCollection({
     // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
     if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
     const postChanged = after.post?.collectionId !== initialPost?.collectionId || after.post?.entryId !== initialPost?.entryId;
-    onMade(plan.collectionId, { workspaceKey: opening, staleChoice: contentChoiceCount() !== choice || postChanged });
+    const collectionChanged = after.contentCollection !== initialCollection;
+    onMade(plan.collectionId, { workspaceKey: opening, staleChoice: contentChoiceCount() !== choice || postChanged || collectionChanged });
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
   // The header menu and the footer's links take the blog's link while they can (#1882).

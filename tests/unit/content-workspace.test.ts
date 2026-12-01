@@ -731,7 +731,7 @@ describe('what a collection’s entries are called in a sentence', () => {
     // What to do first to ask the AI for a change: the first entry, or one to open.
     expect(nothingOpenStep(journal.collections.posts)).toBe('write one in Journal');
     expect(nothingOpenStep(advisors.collections.advisors)).toBe('open one from Advisors');
-    const synced = { ...advisors.collections.advisors, settings: { ...advisors.collections.advisors.settings, source: { id: 'src_1', readOnly: true } } };
+    const synced = { ...advisors.collections.advisors, settings: { ...advisors.collections.advisors.settings, sourceId: 'src_1' } };
     expect(nothingOpenNote(synced)).toBe('Choose an advisor in the list.');
     expect(nothingOpenStep(synced)).toBe('Advisors is changed at its source');
     expect(isArticleCollection(journal.collections.posts)).toBe(true);

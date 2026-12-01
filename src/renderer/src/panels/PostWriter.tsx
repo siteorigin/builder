@@ -189,18 +189,19 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   shown.current = keep ? key : null;
   // After creating the first collection from the centre chooser, hand focus to the sidebar's first-entry action once
   // the new collection renders, if focus dropped to body and we are still in the same opening and workspace.
-  const createdHandoff = useRef<string | null>(null);
+  const [handoff, setHandoff] = useState<{ workspaceKey: string | undefined; seq: number } | null>(null);
   useEffect(() => {
-    if (!createdHandoff.current) return;
-    if (createdHandoff.current !== workspaceKey || hidden) {
-      createdHandoff.current = null;
+    if (!handoff) return;
+    if (handoff.workspaceKey !== workspaceKey || hidden) {
+      setHandoff(null);
       return;
     }
     if (!listed) return;
-    createdHandoff.current = null;
+    setHandoff(null);
     if (getState().leftTab !== 'posts' || document.activeElement !== document.body) return;
-    document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary, .posts-panel .posts-head-add')?.focus();
-  }, [listed?.settings.id, workspaceKey, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+    const target = document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? document.querySelector<HTMLElement>('.posts-panel .posts-head-add');
+    target?.focus();
+  }, [handoff, listed?.settings.id, workspaceKey, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // An entry the Content panel is making or copying (#1394): until it opens, the one shown takes nothing typed, and the
   // writer says what it is waiting for. A new entry's text can be typed meanwhile, in a field of its own (lib/typed-ahead),
   // focused at once and where a click on the writer goes.
@@ -225,7 +226,7 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
     const cur = getState();
     if (ctx.staleChoice || cur.snapshot?.workspaceKey !== ctx.workspaceKey) return;
     if (!cur.post) {
-      createdHandoff.current = ctx.workspaceKey ?? null;
+      setHandoff((prev) => ({ workspaceKey: ctx.workspaceKey, seq: (prev?.seq ?? 0) + 1 }));
       setState({ contentCollection: id });
     }
   };

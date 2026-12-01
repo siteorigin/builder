@@ -363,14 +363,12 @@ function SeoOverview({
   const excluded = all.filter((r) => !r.listed).length;
   const fixes = all.filter((r) => r.level === 'warning').length;
   const notes = all.filter((r) => r.level === 'note').length;
-  const [restored, setRestored] = useState(false);
-  const wasNarrowed = useRef(narrowed);
-  useEffect(() => {
-    setRestored(wasNarrowed.current && !narrowed);
-    wasNarrowed.current = narrowed;
-  }, [narrowed]);
-  // Said for that moment only: a site count change is not a filter clearing.
-  useEffect(() => setRestored(false), [all.length]);
+  const [narrowState, setNarrowState] = useState({ narrowed, total: all.length, restored: false });
+  if (narrowState.narrowed !== narrowed || narrowState.total !== all.length) {
+    const cleared = narrowState.total === all.length && narrowState.narrowed && !narrowed;
+    setNarrowState({ narrowed, total: all.length, restored: cleared });
+  }
+  const restored = narrowState.restored;
   const countText = narrowed
     ? rows.length
       ? `${rows.length} of ${all.length} listed`
