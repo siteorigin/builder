@@ -41,12 +41,18 @@ describe('a changed index layout in the preview check', () => {
     expect([...visibleReach([restyle('studies')], s).unreachable]).toEqual(['index:studies']);
     expect([...visibleReach([design('posts')], s).unreachable]).toEqual(['index:posts']);
     expect([...visibleReach([preset('studies')], s).unreachable]).toEqual(['index:studies']);
+    // A collection made with a ready-made layout chosen for its index.
+    const made = { type: 'collection.create', collectionId: 'cases', name: 'Cases', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/cases/', archivePreset: { layout: 'grid', columns: 3 } } as EditOperation;
+    expect([...visibleReach([made], s).unreachable]).toEqual(['index:cases']);
+    expect(planned(s, [made]).pages).toEqual(['/cases/']);
   });
 
   it('measures the changed index by its address instead of leaving it unchecked', () => {
     const s = site();
     const r = planned(s, [design('studies')], [restyle('studies')]);
     expect(r.pages).toEqual(['/studies/']);
+    // Once per width, however often it changed.
+    expect(r.widths).toEqual(['desktop']);
     expect(r.unchecked).toEqual([]);
     // A ready-made layout chosen for the blog's index is measured at /blog/, once however often it changed.
     const blog = planned(s, [preset('posts')], [preset('posts')]);

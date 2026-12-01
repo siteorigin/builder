@@ -2645,7 +2645,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A page, by its ID or address, a published collection entry's page, by its address (#2738), or a collection's
       // index, by its address (#2850): the check of an entry's page or an index is how its collection's shared entry or
       // index layout is measured.
-      const resolved = pageIdFor(state, a.pageId) ?? publishedEntryAt(state, a.pageId)?.route ?? collectionIndexAt(state, a.pageId)?.route ?? null;
+      // An index takes the address of a draft page there (archivePages), so an address names the index the website shows.
+      const index = collectionIndexAt(state, a.pageId);
+      const page = pageIdFor(state, a.pageId);
+      const resolved = (page && !(index && state.pages[page].route.toLowerCase() === index.route.toLowerCase()) ? page : null) ?? publishedEntryAt(state, a.pageId)?.route ?? index?.route ?? null;
       const dual = hasDarkPalette(state.tokens);
       // No page to file it under: the card names the address asked for, in the palette asked for.
       if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport, ...(a.scheme && dual ? { scheme: a.scheme } : {}) } });

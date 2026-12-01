@@ -55,7 +55,10 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
     const index = collectionIndexAt(state, key);
     if (!index) return null;
     const settings = index.collection.settings;
-    const tree = hasArchiveLayout(settings) ? (settings.archiveTemplate as MeasuredTree['tree']) : { rootIds: [], nodes: {} };
+    const layout = hasArchiveLayout(settings) ? (settings.archiveTemplate as MeasuredTree['tree']) : { rootIds: [], nodes: {} };
+    // A loop at the top of the layout renders its rows, with no element of its own to mark it: its rows say nothing of
+    // whether the load is current, since an index can list no entries.
+    const tree = { ...layout, rootIds: layout.rootIds.filter((id) => layout.nodes[id]?.kind !== 'repeat') };
     return { route: index.route, ctx: `archive:${index.collectionId}`, tree, parts: [...SHELL_PARTS] };
   }
   const { collection, entry, route } = found;

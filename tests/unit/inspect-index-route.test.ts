@@ -82,6 +82,19 @@ describe("a collection's index", () => {
     expect(activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: '/studies/', viewport: 'phone' }) }, { state: s })).toBe('Checking the Studies index at phone width');
   });
 
+  it('is measured at its address where a draft page has the same address, and the draft by its ID', async () => {
+    const s = structuredClone(site());
+    const home = s.pages[s.site.homePageId];
+    s.pages.pg_draft = { ...structuredClone(home), id: 'pg_draft', title: 'Old studies', route: '/studies/', draft: true };
+    s.site.pageOrder.push('pg_draft');
+    // The website shows the index there, not the draft (archivePages).
+    expect(indexRoute(s, 'studies')).toBe('/studies/');
+    const { host, asked } = hostFor(s);
+    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone' }), host, 'c1')).toMatchObject({ ok: true, content: { pageId: '/studies/' } });
+    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: 'pg_draft', viewport: 'phone' }), host, 'c2')).toMatchObject({ ok: true, content: { pageId: 'pg_draft' } });
+    expect(asked.map((a) => a.pageId)).toEqual(['/studies/', 'pg_draft']);
+  });
+
   it("takes refs to the collection's index layout, and refuses another collection's", async () => {
     const s = designed(site());
     const { host, asked } = hostFor(s);
@@ -112,5 +125,12 @@ describe("a collection's index", () => {
     // A page is never second-guessed by it.
     expect(notIndex(cards, cards.site.homePageId, { archive: false })).toBe(false);
     expect(measuredTree(s, '/team/')).toBeNull();
+    // A loop at the top of the layout has no element of its own: only the sections around it are looked for.
+    const looped = structuredClone(s);
+    const t = looped.collections.studies.settings.archiveTemplate!;
+    t.nodes.n_loop = { id: 'n_loop', kind: 'repeat', source: { $archive: true }, children: [] } as never;
+    t.rootIds.push('n_loop');
+    expect(measuredTree(looped, '/studies/')!.tree.rootIds).toEqual(['n_arch1']);
+    expect(missingSections(looped, '/studies/', rendered)).toEqual([]);
   });
 });

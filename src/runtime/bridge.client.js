@@ -5386,7 +5386,7 @@ async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
     path: shownPath(),
     // Whether the page is a collection's index (its heading shows with its own layout or the ready-made cards), so the
     // editor can tell an index from the not-found page at the same address.
-    archive: !!document.querySelector('.so-archive__heading'),
+    archive: !!document.querySelector('section.so-archive > .so-archive__inner > header.so-archive__header > h1.so-archive__heading'),
     sections: [...sections].slice(0, 500),
     viewportWidth: vw,
     documentWidth: docWidth,
