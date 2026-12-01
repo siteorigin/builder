@@ -31,11 +31,10 @@ export function activeWorkspace(s: { workspace: string | null; postView: 'write'
 export const canvasCovered = (w: Workspace): boolean => w === 'seo' || w === 'write';
 
 /**
- * Whether the rail's Site styles button, pressed now, puts Site styles away: only while they show beside the page.
- * Beside a workspace over the canvas, it brings the page back instead (see openSiteStyles).
+ * Whether a view's rail item is selected (#2893): a workspace's while the centre holds it, whether or not its list
+ * shows; a page tool's while its list is open.
  */
-export const stylesShortcutCloses = (s: Parameters<typeof activeWorkspace>[0] & { dockOpen: boolean; rightTab: string }): boolean =>
-  s.dockOpen && s.rightTab === 'styles' && !canvasCovered(activeWorkspace(s));
+export const railSelected = (id: string, s: { leftTab: string | null; workspace: string | null }): boolean => (workspaceFor(id) ? s.workspace : s.leftTab) === id;
 
 /** The sidebar panel showing before the SEO view opened, which leaving it brings back. */
 let panelBeforeSeo: string = 'pages';

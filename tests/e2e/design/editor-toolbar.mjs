@@ -225,13 +225,12 @@ await shot('tb-panels-closed', '.toolbar', { themes: ['light'], area: 'toolbar' 
 await win.locator('.toolbar [aria-label="Right panel"]').click();
 await pause(400);
 
-// Rail: Layers open, then the Site styles shortcut active.
+// Rail: a page tool selected, then a workspace.
 await openRail('Layers');
 await shot('rail-layers', '.rail [aria-pressed="true"]', { area: 'rail' });
-await win.locator('.rail [aria-label="Site styles"]').click();
-await pause(600);
-await shot('rail-styles', '.rail [aria-label="Site styles"][aria-pressed="true"]', { themes: ['light'], area: 'rail' });
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await openRail('Content');
+await shot('rail-content', '.rail [aria-label="Content"][aria-pressed="true"]', { themes: ['light'], area: 'rail' });
+await openRail('Pages');
 await pause(300);
 
 // Editing a component everywhere: the mode band, the plum breadcrumb, Done editing.

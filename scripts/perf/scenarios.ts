@@ -1182,7 +1182,7 @@ export const panels: Scenario = {
     // Not timed: every panel shown once, so each is built; then every sidebar view hidden (the open one's rail button
     // pressed again), the dock open on Project.
     await showEveryPanel(ctx);
-    const pressed = win.locator('.rail button[aria-pressed="true"]:not([data-rail="styles"])');
+    const pressed = win.locator('.rail button[aria-pressed="true"]');
     if (await pressed.count()) await pressed.first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
     if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();

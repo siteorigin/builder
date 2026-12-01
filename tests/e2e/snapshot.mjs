@@ -173,7 +173,7 @@ try {
   assert.equal(selected.element?.owner?.kind, 'page', 'the selection as the editor holds it');
   assert.equal(typeof selected.element.nodeId, 'string');
   // With Site styles open the canvas draws no outline, though the selection stays and still has its place.
-  await press((await locate({ role: 'button', name: 'Site styles', region: 'Panels' })).node.ref);
+  await press((await locate({ role: 'tab', name: 'Site styles', region: 'Right panel' })).node.ref);
   await eventually(async () => {
     const s = (await snapshot({ maxNodes: 20 })).context.selection;
     assert.equal(s.shown, true);
