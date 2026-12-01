@@ -212,15 +212,21 @@ describe('read_project redirects with collection entries and drafts', () => {
           { type: 'collection.create', collectionId: 'posts' },
           { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
           { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
-          { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }
+          { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
+          { type: 'redirect.add', from: '/older/', to: '/category/internal/' }
         ],
         expectedRevision: session.revision
       },
       { label: 'Add posts' }
     );
-    const row = redirectsRead(session.state).redirects.find((r) => r.from === '/category/internal/')!;
-    expect(row).toMatchObject({ to: '/blog/category/internal/', archiveOf: 'posts', inactive: expect.stringMatching(/^it leads to \/blog\/category\/internal\/, the archive of a term no published entry is filed under yet/) });
-    expect(row.problem).toBeUndefined();
+    expect(session.state.collections.posts.entries.en_soon).toMatchObject({ draft: true, terms: { categories: ['internal'] } });
+    const waits = 'it leads to /blog/category/internal/, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published';
+    const rows = redirectsRead(session.state).redirects;
+    // One leading there through another old address says where it ends, not where it goes next.
+    expect(rows).toEqual([
+      { from: '/category/internal/', to: '/blog/category/internal/', source: 'author', archiveOf: 'posts', inactive: waits },
+      { from: '/older/', to: '/category/internal/', source: 'author', inactive: waits }
+    ]);
   });
 
   it('never calls live a redirect the exported website leaves out', async () => {

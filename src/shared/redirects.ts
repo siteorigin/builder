@@ -14,7 +14,7 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, awaitedTermArchive } from './archives';
+import { archivePages, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, validateRoute, validateSegment } from './routes';
 import type { AssetRecord, PageDoc, ProjectState, SiteRedirect } from './types';
@@ -270,6 +270,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     archives ??= new Map(archivePages(state).map((p) => [p.route.toLowerCase(), { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route }]));
     return archives.get(key);
   };
+  // A term's archive that waits for a published post, worked out only when a redirect leads nowhere else.
+  let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
   const rules = new Map<string, SiteRedirect>();
   for (const r of list) {
@@ -310,7 +312,7 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     const draft = draftAt.get(at);
     if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
-    return r.archiveOf !== undefined && awaitedTermArchive(state, r.archiveOf, at) ? { ok: false, kind: 'pending', to } : { ok: false, kind: 'missing', to };
+    return r.archiveOf !== undefined && (awaited ??= termArchiveAwaiter(state))(r.archiveOf, at) ? { ok: false, kind: 'pending', to } : { ok: false, kind: 'missing', to };
   };
   const outcomes = new Map<string, Outcome>();
   const from = (key: string) => rules.get(key)!.from;

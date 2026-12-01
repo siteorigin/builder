@@ -1271,6 +1271,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ['/category/soil-science/', '/blog/category/soil-science/'],
       ['/category/page/', '/blog/category/page/']
     ]);
+    // The category only a draft is filed under waits for its archive, with no warning (#2784).
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/category/clay/', to: '/blog/category/clay/' });
+    expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     const own = (state: ProjectState) => runSeoAudit(state).filter((f) => f.code === 'SEO_LINK_OWN_MISSING');
     // While the site's address is elsewhere, the old site may still be up there.
@@ -1393,6 +1396,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(generateHostRedirects(publishedState(after))).toContain('/tag/nitrogen/ /blog/tag/nitrogen/ 301');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's tag address waits for its archive, as the draft's own does: no warning, and not on the website (#2784).
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/blog/tag/legumes/' });
     expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     expect(generateHostRedirects(publishedState(after))).not.toContain('/tag/legumes/');
     // Published, the draft's tag has its archive, and its old address leads there.
@@ -1442,6 +1446,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
     // Moved before its draft is published, the old address goes with the collection, and works once it is.
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    expect(resolveRedirects(moved, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/journal/tag/legumes/' });
     expect(validateState(moved).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     const later = Object.values(moved.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(moved, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
