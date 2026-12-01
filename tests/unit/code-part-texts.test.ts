@@ -450,3 +450,56 @@ describe('a selected part of a code component', () => {
     expect(selectionTools(state, { owner, nodeId, partId: 'actions' })?.some((t) => t.name === 'update_selected_props') ?? false).toBe(false);
   });
 });
+
+/** A hero whose container part holds its heading and picture parts, with a note part outside it (#2739). */
+const NESTED = `${script(`heading = 'Rooms', note = ''`)}
+<section class={so_o?.root}>
+\t<div class={so_o?.container}>
+\t\t<h2 class={so_o?.heading} data-so-text={so_text?.('heading')}>{heading}</h2>
+\t\t<figure><img class={so_o?.media} src="/a.jpg" alt="" /></figure>
+\t</div>
+\t<p class={so_o?.note}>{note}</p>
+</section>
+`;
+
+describe('a selected container part of a code component (#2739)', () => {
+  async function nested() {
+    let s: ProjectState = createStarterState('business', 'Nested Parts', false);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const names = (await codeContractNames(NESTED))!;
+    const made = applyOperations(s, [{ type: 'component.createCode', name: 'Hero', source: NESTED, properties: { heading: { type: 'string', label: 'Heading', default: 'Rooms' }, note: { type: 'string', label: 'Note', default: '' } } } as EditOperation], { codeNames: () => names });
+    const defId = made.results[0].definitionId as string;
+    s = made.state;
+    const ins = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId } as EditOperation]);
+    const nodeId = ins.results[0].nodeId as string;
+    const state = ins.state;
+    const read = (await codePartTexts(NESTED))!;
+    const part = (partId: string): Extract<Authority, { kind: 'selection' }> => {
+      const a = authorityFor({ owner, instancePath: [nodeId], nodeId: state.components[defId].parts[partId].nodeId, partId }, 'Hero', null, state);
+      if (a.kind !== 'selection' || !a.part) throw new Error('not a part');
+      const own = read[partId];
+      return { ...a, part: { ...a.part, texts: { sourceHash: sourceHash(NESTED), paths: own?.paths ?? [], keep: own?.keep ?? [], perItem: own?.perItem ?? [], parts: own?.parts ?? [] } } };
+    };
+    const style = (partId: string, type: 'node.setStyle' | 'node.resetStyles' = 'node.setStyle'): EditOperation =>
+      (type === 'node.setStyle' ? { type, owner, nodeId, partId, scope: 'base', property: 'objectFit', value: 'contain' } : { type, owner, nodeId, partId }) as EditOperation;
+    return { state, part, style, read };
+  }
+
+  it('reads the parts the code shows inside each part', async () => {
+    const read = (await codePartTexts(NESTED))!;
+    expect(read.container.parts).toEqual(['heading', 'media']);
+    expect(read.root.parts).toEqual(['container', 'heading', 'media', 'note']);
+    expect(read.media.parts).toEqual([]);
+  });
+
+  it('may style a part its code shows inside the selected one, and no part outside it', async () => {
+    const { state, part, style } = await nested();
+    expect(checkAuthority(state, [style('media')], part('container'))).toBeNull();
+    expect(checkAuthority(state, [style('media', 'node.resetStyles')], part('container'))).toBeNull();
+    expect(checkAuthority(state, [style('heading')], part('container'))).toBeNull();
+    expect(checkAuthority(state, [style('note')], part('container'))).toMatch(/other than the selected one/);
+    expect(checkAuthority(state, [style('root')], part('container'))).toMatch(/other than the selected one/);
+    // The inner part never reaches the one around it.
+    expect(checkAuthority(state, [style('container')], part('media'))).toMatch(/other than the selected one/);
+  });
+});
