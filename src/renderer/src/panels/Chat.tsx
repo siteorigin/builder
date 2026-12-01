@@ -6,7 +6,7 @@ import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
 import { selectsWholePlacement } from '@shared/part-selection';
-import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
+import { api, canvasTarget, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
@@ -392,7 +392,7 @@ function checkCounts(r: NonNullable<ChatMessage['result']>): string[] {
  * (#1412). A live-session guest's turn widens that turn alone: the host's own requests keep their scope.
  */
 const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, messageId: string) =>
-  conversation?.messages.find((m) => m.id === messageId)?.guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site.';
+  conversation?.messages.find((m) => m.id === messageId)?.guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site until you choose something narrower.';
 /** What allowing a guest's widening question does: that request alone reaches the whole site. */
 export const GUEST_WIDEN_NOTE = 'Allowing it lets this request change the whole site.';
 
@@ -484,6 +484,7 @@ export function Chat() {
   const ctxChosen = useStore((s) => s.chatContextEnabled);
   const siteGrants = useStore((s) => s.chatSiteGrants);
   const targetSite = useStore((s) => s.chatTargetSite);
+  const setAside = useStore((s) => s.chatSetAside);
   const chatMode = useStore((s) => s.chatMode);
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
   const askMode = chatMode === 'ask';
@@ -849,7 +850,8 @@ export function Chat() {
   const order = useRef(0);
   const widenedHere = useRef<string | null>(null);
   const widenedTo = useRef<object | null>(null);
-  const setScope = (to: ChatEditScope) => setState({ chatContextEnabled: { ...getState().chatContextEnabled, scope: to } });
+  // A starter's widening, and putting it back, are not the author choosing: they leave a set-aside selection so (#2787).
+  const setScope = (to: ChatEditScope) => setState({ chatContextEnabled: { ...getState().chatContextEnabled, scope: to }, chatSetAside: getState().chatSetAside });
   const widen = () => {
     setScope('site');
     widenedTo.current = getState().chatContextEnabled;
@@ -942,7 +944,7 @@ export function Chat() {
   // This page chosen from the menu in another conversation, or here before the Yes, gives way to the grant.
   const pick = pagePick.current;
   const pickYields = granted && !!conversation && !!pick && pick.setting === ctxChosen && ctxChosen.scope === 'page' && (pick.conversationId !== conversation.id || (grantedAt.current.get(conversation.id) ?? -1) > pick.order);
-  const grantScope = grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, granted);
+  const grantScope = grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, granted, !!conversation && Object.hasOwn(setAside, conversation.id));
   const ctxOn = grantScope === ctxChosen.scope ? ctxChosen : { ...ctxChosen, scope: grantScope };
   /** How far the next message goes, as the composer sends it: the selection only while something is selected. */
   const chosen = editScope(scope, ctxOn.scope);
@@ -1215,7 +1217,8 @@ export function Chat() {
           const narrowed = narrows ? withoutKey(grants, here.id) : grants;
           const setting = { ...now.chatContextEnabled, scope: o.value };
           pagePick.current = narrows ? { setting, conversationId: here.id, order: ++order.current } : null;
-          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}) });
+          // The grant's end takes what it set aside with it, so a later one starts from what stands then (#2787).
+          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}), ...(narrows ? { chatSetAside: withoutKey(now.chatSetAside, here.id) } : {}) });
           focusComposer();
         } }))
       ],
@@ -1384,6 +1387,14 @@ export function Chat() {
       asked && grantsWider(q.question, typeof value === 'string' ? value.trim() : null) && !asked.messages.find((m) => m.id === q.messageId)?.guest
         ? { workspaceKey: getState().snapshot?.workspaceKey, conversationId: asked.id, at: narrowings.current.get(asked.id) ?? 0 }
         : null;
+    // What is selected as it is allowed does not narrow the next edits (#2787). Noted before the answer goes, so
+    // anything the author selects or chooses while it is on its way ends it.
+    // Previewing, what stands is what Edit will select again.
+    const { selection: picked, layerSet: pickedLayers, mode, previewReturn } = getState();
+    const back = mode === 'preview' ? previewReturn : null;
+    const standing = !grant ? null : picked ? canvasTarget(picked, pickedLayers) : back ? canvasTarget(back.ref, back.layers ?? null) : null;
+    const noted = grant && Object.hasOwn(getState().chatSetAside, grant.conversationId) ? getState().chatSetAside[grant.conversationId] : null;
+    if (grant && standing) setState({ chatSetAside: { ...getState().chatSetAside, [grant.conversationId]: standing } });
     const ok = await api.ai.answer(q.runId, q.question.id, typeof value === 'string' ? value.trim() : { assetId: value.assetId }).catch(() => false);
     if (ok && grant && grant.at === (narrowings.current.get(grant.conversationId) ?? 0) && getState().snapshot?.workspaceKey === grant.workspaceKey) {
       // Later than This page chosen before it in the same conversation, so that choice gives way (see pagePick).
@@ -1391,6 +1402,9 @@ export function Chat() {
       setState({ chatSiteGrants: { ...getState().chatSiteGrants, [grant.conversationId]: true } });
     }
     if (!ok) {
+      // A refused answer puts back what an earlier Yes noted, unless the author has chosen again meanwhile.
+      const aside = getState().chatSetAside;
+      if (grant && standing && aside[grant.conversationId] === standing) setState({ chatSetAside: noted === null ? withoutKey(aside, grant.conversationId) : { ...aside, [grant.conversationId]: noted } });
       if (answering.current === key) {
         answering.current = null;
         answeredAt.current = 0;
@@ -1696,7 +1710,12 @@ export function Chat() {
 
   /** Carry on with an unfinished request, with that request's own page and selection, leaving the draft alone. */
   const continueRequest = (user: ChatMessage | undefined, turn?: ChatMessage) => {
-    const c = continueContext(user, st, viewport);
+    // A page or selection request that was allowed the whole site part way through goes on from it, while its
+    // conversation still allows it (#1412, #2787); one kept as it was goes on as it was. Widened before it is checked,
+    // so an element the allowed work took away never stops it.
+    const widenedTurn = !!turn && !turn.guest && turnQuestions(turn).some((q) => grantsWider(q, q?.answered));
+    const allowed = widenedTurn && !!conversation && Object.hasOwn(getState().chatSiteGrants, conversation.id);
+    const c = continueContext(user?.context ? { ...user, context: withGrant(user.context, allowed) } : user, st, viewport);
     if ('error' in c) {
       // The user picks the target in the editor and sends "Continue" from the composer, never over a draft.
       toast(c.error, 'info');
@@ -1709,10 +1728,7 @@ export function Chat() {
       focusComposer();
       return;
     }
-    // A page request that was allowed the whole site part way through goes on from it, while its conversation still
-    // allows it (#1412); one kept to its page goes on as it was.
-    const widenedTurn = !!turn && !turn.guest && turnQuestions(turn).some((q) => grantsWider(q, q?.answered));
-    void send('Continue', withGrant(c.ctx, widenedTurn && !!conversation && Object.hasOwn(getState().chatSiteGrants, conversation.id)));
+    void send('Continue', c.ctx);
   };
 
   /** Send a request that failed on the AI setup again, as it was: same words, page, selection and images. */

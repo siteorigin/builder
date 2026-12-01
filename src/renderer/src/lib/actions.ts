@@ -12,7 +12,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -1575,6 +1575,13 @@ export function leaveStudioToEdit() {
 }
 
 /**
+ * What a Yes set aside (#2787), once the editor has put back the selection it let go (`left`) as `restored`: no new
+ * choice of the author's, so each stays set aside, `left` under the name it came back by (layers once selected together
+ * come back as one). One set aside for anything else keeps its name: selecting what was put back anew still narrows it.
+ */
+const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).map(([id, target]) => [id, target === left ? restored : target]));
+
+/**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview
  * selects nothing; back in Edit, what was selected is selected again when the visitor stayed where they were (the
  * page and the place on it the author left; Canvas lets it go when the visitor moves on). It is not scrolled to: the
@@ -1590,7 +1597,7 @@ export function setMode(mode: 'edit' | 'preview') {
   if (mode === 'preview') {
     // What is selected is what Edit returns to: also one made while previewing (in Layers, a change shown from the
     // chat), which choosing Preview again lets go of on the page, as entering it does.
-    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing } : s.mode === 'preview' ? s.previewReturn : null;
+    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing, ...(s.layerSet ? { layers: s.layerSet } : {}) } : s.mode === 'preview' ? s.previewReturn : null;
     endArrival();
     setState({ mode, selection: null, previewReturn: back });
     return;
@@ -1611,7 +1618,7 @@ export function setMode(mode: 'edit' | 'preview') {
         : selectionBack(st, back.pageId, back.ref, back.revision === s.snapshot?.revision)
       : null;
   unscrolled = ref;
-  setState({ mode, previewReturn: null, ...(ref ? { selection: ref } : {}) });
+  setState({ mode, previewReturn: null, ...(ref && back ? { selection: ref, chatSetAside: putBack(s.chatSetAside, canvasTarget(back.ref, back.layers ?? null), canvasTarget(ref, null)) } : {}) });
   // The page Edit returns on (one a visitor's link opened, say) is the page being worked on, and reopens.
   if (s.pageId) saveLocal({ pageId: s.pageId });
 }
