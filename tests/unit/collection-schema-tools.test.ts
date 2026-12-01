@@ -1353,7 +1353,9 @@ describe('define_collection archivePreset (#2621)', () => {
 
   it('is offered to a request that names only the index layout', async () => {
     const state = (await made()).now();
-    for (const text of ['Set the index layout to Masonry', 'Change the layout of the index to a grid']) expect(asksForCollection(text, state), text).toBe(true);
-    expect(asksForCollection('Change the layout of this section', state)).toBe(false);
+    for (const text of ['Set the index layout to Masonry', 'Change the layout of the index to a grid', 'Change the layout on the index to a grid', 'Use Masonry on the index', 'Make the index text only']) expect(asksForCollection(text, state), text).toBe(true);
+    for (const text of ['Change the layout of this section', 'Give the grid a higher z-index', 'Make these cards a grid']) expect(asksForCollection(text, state), text).toBe(false);
+    // Nothing to lay out in a project with no collection.
+    expect(asksForCollection('Use Masonry on the index', studio())).toBe(false);
   });
 });
