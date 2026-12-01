@@ -42,6 +42,8 @@ const ZONE_ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const DNS_MS = 3_000;
 /** The most custom domains Cloudflare lists of a Pages project in a page. */
 const DOMAINS_PER_PAGE = 25;
+/** How many listed domains' DNS is looked at a time. */
+const PLACE_AT_ONCE = 4;
 
 /** A Pages custom domain, as Cloudflare reports it. */
 interface PagesDomain {
@@ -138,7 +140,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   }
 
   /** Whether `r` sends its name to the project: to its address, or to one of its branches' (`staging.<project>.pages.dev`). */
-  const routes = (r: { type: string; content: string }, pagesHost: string) => r.type === 'CNAME' && (r.content === pagesHost || r.content.endsWith(`.${pagesHost}`));
+  const routes = (r: { type: string; content: string }, pagesHost: string) =>
+    r.type === 'CNAME' && (r.content === pagesHost || (r.content.endsWith(`.${pagesHost}`) && !r.content.slice(0, -pagesHost.length - 1).includes('.')));
 
   /** The address and name records of `zone` at exactly `name`. */
   const recordsAt = async (token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal) =>
@@ -296,6 +299,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
                 () => null
               )
             : null;
+        if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
         if (made !== true) {
           const detached =
             attached && made === false
@@ -338,8 +342,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const domains = raw.map(domainOf).filter((d): d is PagesDomain => !!d && !!hostingDomainName(d.name) && !seen.has(d.name) && !!seen.add(d.name));
     if (!domains.length) return [];
     const pagesHost = await pagesDev(token, path, signal);
-    // Each placed at once: one slow answer about a domain's DNS does not hold the others.
-    return Promise.all(domains.map(async (d) => report(token, d, d.status === 'active' ? { zone: null, apex: false } : await placed(token, target.accountId, d.name, pagesHost, signal), pagesHost)));
+    // A few placed at a time: one slow answer about a domain's DNS does not hold the others, and a long list does not
+    // spend the token's requests all at once.
+    const out: HostingDomain[] = new Array(domains.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < domains.length) {
+        const i = next++;
+        const d = domains[i];
+        out[i] = report(token, d, d.status === 'active' ? { zone: null, apex: false } : await placed(token, target.accountId, d.name, pagesHost, signal), pagesHost);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PLACE_AT_ONCE, domains.length) }, worker));
+    return out;
   }
 
   async function getDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain> {

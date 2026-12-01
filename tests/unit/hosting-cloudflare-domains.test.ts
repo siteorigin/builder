@@ -107,6 +107,9 @@ describe('Cloudflare Pages custom domains', () => {
     cf.zones[0].records.push({ id: 'rec-staging', type: 'CNAME', name: 'staging.example.com', content: `staging.${PAGES_DEV}`, proxied: true });
     expect(await adapter.addDomain(TOKEN, TARGET, 'staging.example.com')).toMatchObject({ records: [] });
     expect(cf.zones[0].records.filter((r) => r.name === 'staging.example.com')).toHaveLength(1);
+    // A name further below the project's address is no branch of it.
+    cf.zones[0].records.push({ id: 'rec-deep', type: 'CNAME', name: 'deep.example.com', content: `old.staging.${PAGES_DEV}`, proxied: true });
+    expect((await failure(adapter.addDomain(TOKEN, TARGET, 'deep.example.com'))).message).toMatch(/deep\.example\.com already has a CNAME record/);
 
     // An A record at the name is left alone, and nothing is attached; nor is the token, were Cloudflare to echo it.
     cf.zones[0].records.push({ id: 'rec-token', type: 'CNAME', name: 'echo.example.com', content: `${TOKEN}.example`, proxied: false });
