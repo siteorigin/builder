@@ -88,6 +88,18 @@ describe('inspect_layout and inspect_component on a site with a dark palette', (
     expect(JSON.stringify(asked.content)).toContain('"scheme":"light"');
   });
 
+  it('keeps each palette asked for apart on the card for an address that is no page (#2697)', async () => {
+    const state = dual(createStarterState('blank', 'Dark', false));
+    const { h } = host(state);
+    const log = new InspectionLog();
+    for (const scheme of ['light', 'dark']) {
+      const args = JSON.stringify({ pageId: '/team/ada/', viewport: 'phone', scheme });
+      const out = await executeTool('inspect_layout', args, h, scheme);
+      log.record(`?${args}`, 'phone', out.ok, (out.content as unknown as { error: { details: unknown } }).error.details);
+    }
+    expect(log.checks(state).map((c) => c.text)).toEqual(["Couldn't check the layout at phone width on /team/ada/ in light mode.", "Couldn't check the layout at phone width on /team/ada/ in dark mode."]);
+  });
+
   it('leaves the palette to the editor when none is asked for, and says the one the editor measured', async () => {
     const state = dual(createStarterState('blank', 'Dark', false));
     // The canvas previews dark colors: the editor measures in them and says so.
