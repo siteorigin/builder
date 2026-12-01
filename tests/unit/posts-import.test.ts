@@ -18,7 +18,7 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import type { EditOperation } from '@shared/ops';
 import { siteHref } from '../../src/generator/llms';
-import { pageIds } from '../../src/generator/checks';
+import { pageHeadings, pageIds } from '../../src/generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { constants as fsConstants, promises as fsp, realpathSync } from 'node:fs';
 import { vi } from 'vitest';
@@ -2739,6 +2739,32 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // The website links the post to the page's new address.
     const link = spring.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link?.type === 'page')!.link;
     expect(resolveLink(link, { state: publishedState(after) } as Parameters<typeof resolveLink>[1])?.href).toBe('/membership/');
+  });
+
+  it('heads a text section with each of a page’s section headings, so its outline goes Heading 1, 2, 3 with no level skipped (#2773)', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        page(30, live('Classes', 'classes', 'https://old.example/classes/'), '<p>Our classes.</p><h2>Wheel <em>basics</em></h2><p>Centring the clay.</p><h3>Tools</h3><p>A sponge.</p><h2>Glazing</h2><p>Colours.</p><h3>Firing</h3><p>The kiln.</p>')
+      ]),
+      s
+    );
+    const { after } = commit(s, source);
+    expect(sectionsOf(after, '/classes/')).toEqual([
+      ['intro.page', 'Classes', null],
+      ['content.text', '', ['Our classes.']],
+      ['content.text', 'Wheel basics', ['Centring the clay.', 'Tools', 'A sponge.']],
+      ['content.text', 'Glazing', ['Colours.', 'Firing', 'The kiln.']]
+    ]);
+    const { outline, review } = pageHeadings(after, at(after, '/classes/')!.id);
+    expect(outline.map((h) => [h.level, h.text])).toEqual([
+      [1, 'Classes'],
+      [2, 'Wheel basics'],
+      [3, 'Tools'],
+      [2, 'Glazing'],
+      [3, 'Firing']
+    ]);
+    expect(review.skips).toEqual([]);
   });
 
   it('gives a page whose old address is taken one beside it, keeps the old one working where it can, and says why where it can’t', async () => {
