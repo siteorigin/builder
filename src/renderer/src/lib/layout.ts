@@ -152,7 +152,7 @@ export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN to say the live site's state in words (#2649); with less, and
  * in the narrower tiers, the state is its icon, with the words on hover.
  */
-export const TOOLBAR_PUBLISH_STATE_ROOM = 48;
+export const TOOLBAR_PUBLISH_STATE_ROOM = 56;
 export const MAC_TRAFFIC_LIGHTS = 70;
 /** The part of the traffic lights' room the full toolbar pays for on macOS (the thresholds above are macOS's; elsewhere the window's chrome is counted instead, ToolbarChrome). */
 export const MAC_FULL_START_EXTRA = 30;

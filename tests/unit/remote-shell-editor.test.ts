@@ -322,10 +322,43 @@ describe('pinned notes in the remote shell (#770)', () => {
     expect(store.getState().notes).toEqual({ ...NOTES, opening: 'remote:join-1' });
     emit('remote:notes', { joinId: 'join-1', notes: later });
     expect(store.getState().notes).toEqual({ ...later, opening: 'remote:join-1' });
-    // Leaving the session leaves no notes of the host's shown.
+    // Leaving the session leaves no notes of the host's shown, and closes any open popover or pending focus request.
+    store.setState({ notesOpen: true, notesFocusRequest: { opening: 'remote:join-1', target: 'notes' } });
     session.applyRemoteState({ phase: 'idle', ended: null });
     store.setState({ snapshot: null });
     expect(store.getState().notes).toBeNull();
+    expect(store.getState().notesOpen).toBe(false);
+    expect(store.getState().notesFocusRequest).toBeNull();
+  });
+
+  it('closes the Notes & tasks popover and clears focus requests when switching openings, ignoring late replies', async () => {
+    const notesApi = (window as unknown as { builder: { notes: { list: () => Promise<unknown> } } }).builder.notes;
+    const origList = notesApi.list;
+    let settleFirst!: (v: typeof NOTES) => void;
+    let listCalls = 0;
+    notesApi.list = () => {
+      listCalls++;
+      if (listCalls === 1) return new Promise((resolve) => (settleFirst = resolve));
+      return Promise.resolve({ notes: [], guestNotes: true });
+    };
+    try {
+      const snap = (workspaceKey: string) => ({ dir: '/p', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'stopped' }, workspaceKey }) as never;
+      store.setState({ snapshot: snap('open-a'), notesOpen: true, notesFocusRequest: { opening: 'open-a', target: 'tasks' } });
+      offs.push(notesFeed.followNotes());
+      // Switching to another opening closes the popover and clears any pending focus request.
+      store.setState({ snapshot: snap('open-b') });
+      expect(store.getState().notesOpen).toBe(false);
+      expect(store.getState().notesFocusRequest).toBeNull();
+      await flush();
+      expect(store.getState().notes).toEqual({ notes: [], guestNotes: true, opening: 'open-b' });
+      // A late notes.list reply from the first opening is ignored and does not reopen the popover.
+      settleFirst(NOTES);
+      await flush();
+      expect(store.getState().notes).toEqual({ notes: [], guestNotes: true, opening: 'open-b' });
+      expect(store.getState().notesOpen).toBe(false);
+    } finally {
+      notesApi.list = origList;
+    }
   });
 });
 

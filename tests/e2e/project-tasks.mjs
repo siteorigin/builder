@@ -1,0 +1,79 @@
+// Project tasks in the toolbar's Notes & tasks popover (#2890): host toolbar shows Notes & tasks with both sections,
+// Cmd/Ctrl+K's Add a project task… and Project tasks open the popover at the composer or heading without switching
+// the right panel, and Publish -> Before you publish -> View tasks closes Publish and opens the popover at Project
+// tasks with focus on its heading.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
+
+const { WORK, cleanup } = scratch('project-tasks');
+const { app, win, errors } = await launch(WORK);
+await createProject(win, { name: 'Task Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
+
+const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
+const notesBtn = win.locator('.toolbar .notes-btn');
+const popover = win.locator('.notes-popover');
+const modal = win.locator('.modal');
+const composer = popover.locator('[data-task-composer]');
+const tasksHeading = popover.locator('[data-tasks-heading]');
+
+step('toolbar Notes & tasks opens with both Pinned notes and Project tasks sections');
+assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open');
+await notesBtn.click();
+await popover.waitFor();
+assert.equal(await popover.getByRole('heading', { name: 'Pinned notes', level: 3 }).count(), 1);
+assert.equal(await popover.getByRole('heading', { name: 'Project tasks', level: 3 }).count(), 1);
+await win.keyboard.press('Escape');
+await popover.waitFor({ state: 'detached' });
+
+step('Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel');
+await win.locator('#dock-tab-inspect').click();
+await eventually(async () => assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector is active'));
+
+// Cmd/Ctrl+K -> Add a project task… focuses the new-task composer and keeps Inspector active.
+await win.keyboard.press(`${MOD}+k`);
+const cmdSearch = win.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+await cmdSearch.waitFor();
+await cmdSearch.fill('add a project task');
+await eventually(async () => assert.match(await win.locator('[role="option"][aria-selected="true"]').innerText(), /Add a project task/));
+await win.keyboard.press('Enter');
+await composer.waitFor();
+await eventually(async () => assert.equal(await isFocused(composer), true, 'Add a project task focuses the composer'));
+assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+await composer.fill('Double-check the launch checklist');
+await composer.press('Enter');
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 open'));
+await win.keyboard.press('Escape');
+await popover.waitFor({ state: 'detached' });
+
+// Cmd/Ctrl+K -> Project tasks focuses the Project tasks heading and keeps Inspector active.
+await win.keyboard.press(`${MOD}+k`);
+await cmdSearch.waitFor();
+await cmdSearch.fill('project tasks');
+await eventually(async () => assert.match(await win.locator('[role="option"][aria-selected="true"]').innerText(), /Project tasks/));
+await win.keyboard.press('Enter');
+await tasksHeading.waitFor();
+await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Project tasks focuses the tasks heading'));
+assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+await win.keyboard.press('Escape');
+await popover.waitFor({ state: 'detached' });
+
+// Publish -> Before you publish -> View tasks closes Publish and opens the popover at Project tasks.
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await modal.waitFor();
+const checksToggle = modal.getByTestId('publish-checks').locator('.publish-checks-toggle');
+if ((await checksToggle.getAttribute('aria-expanded')) !== 'true') await checksToggle.click();
+const tasksLine = modal.getByTestId('export-tasks-summary');
+await tasksLine.waitFor();
+await tasksLine.getByRole('button', { name: 'View tasks' }).click();
+await modal.waitFor({ state: 'detached' });
+await tasksHeading.waitFor();
+await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Publish View tasks focuses the tasks heading'));
+assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+await win.keyboard.press('Escape');
+await popover.waitFor({ state: 'detached' });
+
+assert.deepEqual(errors, [], 'no page errors');
+await app.close();
+cleanup();
+console.log('\nproject-tasks: all checks passed');

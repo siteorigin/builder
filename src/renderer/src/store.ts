@@ -85,6 +85,12 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
 });
 /** The Publish dialog's tabs (#2497): publishing straight to a host, or saving the website's files. */
 export type PublishTab = 'publish' | 'files';
+/** Which part of the Notes & tasks popover should take focus when opened or targeted (#2890). */
+export type NotesFocusTarget = 'notes' | 'tasks' | 'new-task';
+export interface NotesFocusRequest {
+  opening: string;
+  target: NotesFocusTarget;
+}
 export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
@@ -433,8 +439,10 @@ export interface State {
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
    */
   notes: (LiveNotes & { opening: string }) | null;
-  /** The Notes popover is open. */
+  /** The Notes & tasks popover is open. */
   notesOpen: boolean;
+  /** Where focus (and scroll) should land inside the Notes & tasks popover once it is shown (#2890). */
+  notesFocusRequest: NotesFocusRequest | null;
   /**
    * This app as a guest in another computer's live session (lib/remote-session.ts), as the main process last said.
    * While it is admitted the editor shows the host's project, and `snapshot` is that project's.
@@ -691,6 +699,7 @@ const live = create<State>((set) => ({
   publishOpen: false,
   notes: null,
   notesOpen: false,
+  notesFocusRequest: null,
   remote: { phase: 'idle', ended: null },
   remotePresence: null,
   remoteAi: null,

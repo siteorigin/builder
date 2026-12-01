@@ -21,10 +21,16 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
+  `import { openMenus } from ${renderer('components/ui')};`,
+  `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
+  `import { openChangeView } from ${renderer('lib/open-destination')};`,
   `import { useStore } from ${renderer('store')};`,
   'window.__store = useStore;',
+  'window.__openMenus = openMenus;',
+  'window.__showProjectTasks = showProjectTasks;',
+  'window.__openChangeView = openChangeView;',
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: { ...window.__notes, opening: 'w1' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', rightTab: 'inspect', dockOpen: true, pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: window.__notes ? { ...window.__notes, opening: 'w1' } : null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('header', { className: 'toolbar' }, h(NotesControl))));"
 ].join('\n');
 
@@ -125,10 +131,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('shows how many notes are open, lists them, and pins a new one where the editor is', async () => {
     await open();
-    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes: 1 open');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 1 open');
+    expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes & tasks');
     expect(await page.textContent('.notes-badge')).toBe('1');
     await page.click('.notes-btn');
     await page.locator('.notes-popover').waitFor();
+    expect(await page.getByRole('heading', { name: 'Pinned notes', level: 3 }).count()).toBe(1);
+    expect(await page.getByRole('heading', { name: 'Project tasks', level: 3 }).count()).toBe(1);
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^Ann · 5 min ago · .+ on .+ · Phone, 390 px$/);
@@ -251,5 +260,78 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-form button[type="submit"]');
     await page.waitForFunction('window.__calls.length === 1');
     expect(((await page.evaluate<unknown[][]>('window.__calls'))[0][2] as { text: string }).text).toBe('Swap the banner');
+  });
+
+  it('combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)', async () => {
+    await open();
+    const withTasks = applyOperations(state, [
+      { type: 'task.add', taskId: 'task_open1111', title: 'Write legal copy' },
+      { type: 'task.add', taskId: 'task_open2222', title: 'Check footer links' },
+      { type: 'task.add', taskId: 'task_done3333', title: 'Set logo' },
+      { type: 'task.setDone', taskId: 'task_done3333', done: true }
+    ]).state;
+    // 1 open note (2 resolved ignored) + 2 open tasks (1 completed ignored) = 3 open.
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`);
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: 3 open');
+    expect(await page.textContent('.notes-badge')).toBe('3');
+    // Host button stays available even when notes have not loaded yet and no tasks exist.
+    await page.evaluate(`window.__store.setState((s) => ({ notes: null, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')} } }))`);
+    expect(await page.locator('.notes-btn').count()).toBe(1);
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks: none open');
+    expect(await page.locator('.notes-badge').count()).toBe(0);
+    // Opening for a new task focuses the composer even while notes are still loading, without switching the right tab.
+    await page.evaluate('window.__showProjectTasks(true)');
+    await page.locator('.notes-popover').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+    // Late notes arriving update the count and notes list without stealing focus from the task composer.
+    await page.evaluate(`window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })`);
+    expect(await page.textContent('.notes-badge')).toBe('1');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
+    // Escape closes the popover and restores openMenus.count to 0.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
+    expect(await page.evaluate('window.__openMenus.count')).toBe(0);
+    // AI result card destination opens the popover at Project tasks heading for the matching opening, ignoring another opening.
+    await page.evaluate(`window.__openChangeView({ kind: 'tasks' }, 'w-other')`);
+    expect(await page.locator('.notes-popover').count()).toBe(0);
+    await page.evaluate(`window.__openChangeView({ kind: 'tasks' }, 'w1')`);
+    await page.locator('.notes-popover').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+    // Outside click dismisses and resets openMenus.count.
+    await page.mouse.click(800, 400);
+    await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
+    expect(await page.evaluate('window.__openMenus.count')).toBe(0);
+  });
+
+  it('shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)', async () => {
+    await open();
+    const polluted = applyOperations(state, [
+      { type: 'task.add', taskId: 'task_priv1111', title: 'Private host task' }
+    ]).state;
+    for (const role of ['viewer', 'collaborator'] as const) {
+      await page.evaluate(`window.__store.setState({
+        notesOpen: false,
+        notesFocusRequest: null,
+        remote: { phase: 'admitted', joinId: 'j1', role: ${JSON.stringify(role)} },
+        snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(polluted).replace(/</g, '\\u003c')}, workspaceKey: 'remote:j1' },
+        notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
+      })`);
+      expect(await page.textContent('.notes-btn .notes-text')).toBe('Notes');
+      expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes: 1 open');
+      expect(await page.textContent('.notes-badge')).toBe('1');
+      // showProjectTasks is a no-op for guests.
+      await page.evaluate('window.__showProjectTasks(true)');
+      expect(await page.locator('.notes-popover').count()).toBe(0);
+      await page.click('.notes-btn');
+      await page.locator('.notes-popover').waitFor();
+      expect(await page.locator('.notes-popover h2').textContent()).toBe('Notes');
+      expect(await page.locator('[data-tasks]').count()).toBe(0);
+      expect(await page.locator('[data-task-composer]').count()).toBe(0);
+      expect(await page.locator('.notes-popover').innerText()).not.toContain('Private host task');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
+    }
   });
 });

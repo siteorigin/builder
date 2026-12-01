@@ -429,14 +429,16 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    routes: ['command:tasks', 'command:add-task', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
     outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'unit fixtures · browser harness',
+    scenario: 'Business starter · toolbar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
-    ],
-    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)' },
+      { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel' }
+    ]
   },
   // ---- pages ----
   {
