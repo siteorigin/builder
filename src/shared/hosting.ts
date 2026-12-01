@@ -35,7 +35,7 @@ export const HOSTING_FREE_PLANS: Record<HostingProviderId, { line: string; plans
     signUpUrl: 'https://dash.cloudflare.com/sign-up'
   },
   netlify: {
-    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next month.',
+    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
     plansUrl: 'https://www.netlify.com/pricing/',
     signUpUrl: 'https://app.netlify.com/signup'
   },

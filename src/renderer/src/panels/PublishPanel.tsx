@@ -673,8 +673,9 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
         </div>
         {/* A host whose controls are used stays shown, though disconnecting it would leave another to show by default. */}
         <div className="publish-host" data-testid="publish-host" data-host={shown} onFocusCapture={() => setChosen(shown)}>
-          {/* Above the host's controls, so it is said while the connections are still unread, or couldn't be. */}
-          <HostPlan provider={shown} />
+          {/* Above the host's controls, so it is said when the connections couldn't be read. Not before which host is shown
+              is settled: the line would change under its reader, and focus on its link would keep the wrong host shown. */}
+          {(chosen || connections || problem) && <HostPlan provider={shown} />}
           {Panel && shownConnection ? (
             <Panel
               connection={shownConnection}
