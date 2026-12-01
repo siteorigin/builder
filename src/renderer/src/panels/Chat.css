@@ -58,7 +58,7 @@
   .md hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border-strong); }
   /* A wide table scrolls inside its own box; its words wrap, but never in the middle of one. */
   .md-table { overflow-x: auto; }
-  .md table { border-collapse: collapse; font-size: 12px; line-height: 18px; overflow-wrap: normal; }
+  .md table { border-collapse: collapse; font-size: 12px; line-height: 18px; overflow-wrap: normal; white-space: normal; }
   .md :is(th, td) { padding: 3px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
   .md th { font-weight: 600; background: var(--panel-2); }
   /* A turn that changed nothing is its answer: the words, with no card around them, then one quiet line that says the

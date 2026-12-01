@@ -4,7 +4,7 @@
  * Chat panel and store run in a real browser, counting message renders with the editor's own counter
  * (`chat.messageRenders`, which counts only while marks are on: the page offers the perf bridge, as the preload does).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -228,14 +228,16 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   });
 
   it('renders <br> tags in Markdown tables as line breaks without enabling raw HTML (#2849)', async () => {
-    // Match Chat.css where replies preserve newlines with pre-wrap.
-    await page.addStyleTag({ content: '.msg-ai .text, .reply-text { white-space: pre-wrap; }' });
+    // Load the real Chat stylesheet so table white-space and pre-wrap rules match production.
+    await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/Chat.css'), 'utf8') });
     const reply = [
       '| Page<br>Name | Details |',
       '| --- | --- |',
       '| Visits | Le samedi, uniquement sur rendez-vous.<br>Les visites scolaires nécessitent un rendez-vous. |',
       '| Banner | en-hero.png<br/>“Studio banner.”<br />Ready |',
-      '| Literal | `<br>` and \\<br> and <b>plain</b> |',
+      '| Aligned | First <br> Second |',
+      '| Unspaced | First<br>Second |',
+      '| Literal | `<br>` and \\<br> and <b>plain</b> and <br title="A<br>B"> |',
       '',
       'First line<br>',
       'Second line'
@@ -250,26 +252,53 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await cells.nth(1).innerText()).toBe('Le samedi, uniquement sur rendez-vous.\nLes visites scolaires nécessitent un rendez-vous.');
     expect(await cells.nth(3).locator('br').count()).toBe(2);
     expect(await cells.nth(3).innerText()).toBe('en-hero.png\n“Studio banner.”\nReady');
-    expect(await cells.nth(5).locator('br').count()).toBe(0);
-    expect(await cells.nth(5).locator('code').innerText()).toBe('<br>');
-    expect(await cells.nth(5).locator('b').count()).toBe(0);
-    expect(await cells.nth(5).innerText()).toBe('<br> and <br> and <b>plain</b>');
+    // Spaces around `<br>` in a table cell do not indent the second line under the shipped stylesheet.
+    const aligned = await page.evaluate<{ leftDiff: number; lineDrop: number }>(`(() => {
+      const td = document.querySelectorAll('[data-message-id="m_live"] tbody td')[5];
+      const [first, , second] = Array.from(td.childNodes);
+      const rect = (node) => {
+        const range = document.createRange();
+        const text = node.textContent ?? '';
+        const start = text.search(/\\S/);
+        range.setStart(node, start);
+        range.setEnd(node, start + 1);
+        return range.getBoundingClientRect();
+      };
+      const a = rect(first);
+      const b = rect(second);
+      return { leftDiff: Math.abs(a.left - b.left), lineDrop: b.top - a.top };
+    })()`);
+    expect(aligned.leftDiff).toBeLessThan(0.5);
+    expect(aligned.lineDrop).toBeGreaterThan(0);
+    expect(await cells.nth(5).innerText()).toBe('First\nSecond');
+    expect(await cells.nth(7).innerText()).toBe('First\nSecond');
+    expect(await cells.nth(9).locator('br').count()).toBe(0);
+    expect(await cells.nth(9).locator('code').innerText()).toBe('<br>');
+    expect(await cells.nth(9).locator('b').count()).toBe(0);
+    expect(await cells.nth(9).innerText()).toBe('<br> and <br> and <b>plain</b> and <br title="A<br>B">');
     // Under white-space: pre-wrap, <br>\n breaks once, not twice.
     expect(await turn.locator('.reply-text p').locator('br').count()).toBe(1);
     expect(await turn.locator('.reply-text p').innerText()).toBe('First line\nSecond line');
   });
 
   it('keeps streamed backtick-wrapped <br> as literal code once its closing backtick arrives (#2849)', async () => {
-    const chunks = ['| Tag |\n| --- |\n| `<br', '>', '` |'];
-    let at = 0;
-    for (const piece of chunks) {
-      await page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
-      at += piece.length;
-    }
+    const stream = (piece: string, at: number) =>
+      page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
     const cell = page.locator('[data-message-id="m_live"] tbody td').first();
+    // Chunk 1: unclosed tag inside an open backtick stays literal with no break.
+    const c1 = '| Tag |\n| --- |\n| `<br';
+    await stream(c1, 0);
     await cell.waitFor();
-    expect(await cell.locator('code').innerText()).toBe('<br>');
     expect(await cell.locator('br').count()).toBe(0);
+    expect(await cell.textContent()).toBe('`<br');
+    // Chunk 2: closing `>` before the closing backtick briefly parses as a break while the backtick is unclosed.
+    const c2 = '>';
+    await stream(c2, c1.length);
+    expect(await cell.locator('br').count()).toBe(1);
+    // Chunk 3: closing backtick reparses the whole cell into exact inline code with zero breaks and no stray backticks.
+    await stream('` |', c1.length + c2.length);
+    expect(await cell.locator('br').count()).toBe(0);
+    expect(await cell.innerHTML()).toBe('<code>&lt;br&gt;</code>');
   });
 
   it('says Stop stops only the capture while one is captured, and offers the captured edition’s review sheet on the card (#1984)', async () => {
