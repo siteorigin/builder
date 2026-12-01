@@ -158,17 +158,21 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       { type: 'page.create', pageId: 'pg_reading', title: 'Reading', route: '/reading/' },
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_digest', title: 'Monthly digest', publishedAt: '2026-11-02', draft: false },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_count', title: 'Workshop count', publishedAt: '2026-11-01', draft: true }
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_count', title: 'Workshop count', publishedAt: '2026-11-01', draft: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_digest', body: [`[Workshop count](/blog/workshop-count/)`] }
     ]).state;
     const posts = withPosts.collections.posts.settings.name;
-    const draft = 'Workshop count (/posts/workshop-count/), a draft the website leaves out.';
+    // The post's finding as validation words it, so a change to how it names the post is caught here.
+    const entryLink = validateState(withPosts).filter((d) => d.code === 'LINK_TO_DRAFT');
+    expect(entryLink.map((d) => d.owner)).toEqual([{ kind: 'entry', id: 'en_digest' }]);
+    const draft = entryLink[0].message.slice(entryLink[0].message.indexOf(' goes to '));
     const diagnostics = [
-      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Reading: a link in the text goes to ${draft}`, owner: { kind: 'page', id: 'pg_reading' } },
-      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Monthly digest (${posts}): a link in the text goes to ${draft}`, owner: { kind: 'entry', id: 'en_digest' } },
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Reading: a link in the text${draft}`, owner: { kind: 'page', id: 'pg_reading' } },
+      entryLink[0],
       // Collection checks name an entry the other way round; it is the same place.
       { severity: 'error', code: 'ROUTE_INVALID', message: `${posts}: “Monthly digest”: its slug is not one lowercase part of an address.`, owner: { kind: 'entry', id: 'en_digest' } },
-      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Header: a link goes to ${draft}`, owner: { kind: 'shell', id: 'header' } },
-      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Footer: a link goes to ${draft}`, owner: { kind: 'shell', id: 'footer' } }
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Header: a link${draft}`, owner: { kind: 'shell', id: 'header' } },
+      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Footer: a link${draft}`, owner: { kind: 'shell', id: 'footer' } }
     ];
     await page.evaluate(`window.__project = ${json(withPosts)}; window.__send(${json(diagnostics)})`);
     const problems = page.locator('[data-group="problems"] .health-list');
@@ -177,7 +181,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     // Each place holds only its own findings.
     expect(await places.nth(0).locator('.health-row .health-text').allTextContents()).toEqual([expect.stringMatching(/^A link in the text goes to Workshop count/)]);
     expect(await places.nth(1).locator('.health-row .health-text').allTextContents()).toEqual([
-      expect.stringMatching(/^A link in the text goes to Workshop count/),
+      expect.stringMatching(/^“Workshop count” goes to Workshop count \(\/blog\/workshop-count\/\)/),
       expect.stringMatching(/^Its slug is not one lowercase part of an address\./)
     ]);
     // Findings about no one place stay in the list itself, the first below a heavier rule than the rows between them.
