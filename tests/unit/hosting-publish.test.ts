@@ -606,7 +606,12 @@ describe('each host’s own redirect and header files (#2642)', () => {
     const own = '{ "cleanUrls": false }\n';
     const { c, dir, host } = await boundTo('vercel', 'cloudflare', (d) => writeFileSync(join(d, 'vercel.json'), own));
     expect(await publish(c, 'p')).toMatchObject({ ok: true });
-    expect(JSON.parse(delivered(host, 'vercel.json') ?? 'null').redirects).toEqual([
+    const config = JSON.parse(delivered(host, 'vercel.json') ?? 'null');
+    expect(config.headers).toEqual([
+      { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      { source: '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+    ]);
+    expect(config.redirects).toEqual([
       { source: '/old/', destination: '/contact/', statusCode: 301 },
       { source: '/old', destination: '/contact/', statusCode: 301 },
       { source: '/brochure.pdf', destination: '/about/', statusCode: 301 }
