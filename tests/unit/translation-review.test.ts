@@ -61,6 +61,113 @@ describe('translation review (#2127)', () => {
     expect(after.pages[en].translationReview).toBeUndefined();
   });
 
+  it('does not flag linked versions that are edited together in one batch (#2839)', () => {
+    const { s, en, fr, de } = trilingual();
+    const all = apply(s, editText(s, en, 'Prices from €110'), editText(s, fr, 'Prix à partir de 110 €'), editText(s, de, 'Preise ab 110 €'));
+    for (const id of [en, fr, de]) expect(all.pages[id].translationReview).toBeUndefined();
+    expect(validateState(all).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
+
+    // A follow-up synchronized batch leaves no stale "updated" records either.
+    const again = apply(all, editText(all, en, 'Prices from €120'), editText(all, fr, 'Prix à partir de 120 €'), editText(all, de, 'Preise ab 120 €'));
+    for (const id of [en, fr, de]) expect(again.pages[id].translationReview).toBeUndefined();
+    expect(validateState(again).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
+
+    // Editing a subset marks only the untouched sibling against each edited sibling.
+    const subset = apply(s, editText(s, fr, 'Prix à partir de 110 €'), editText(s, de, 'Preise ab 110 €'));
+    expect(subset.pages[fr].translationReview).toBeUndefined();
+    expect(subset.pages[de].translationReview).toBeUndefined();
+    expect(review(subset, en)).toEqual({ [fr]: 'pending', [de]: 'pending' });
+    expect(toReview(subset, en)).toEqual([de, fr]);
+    expect(validateState(subset).filter((d) => d.code === TRANSLATION_REVIEW_CODE).map((d) => d.owner)).toEqual([{ kind: 'page', id: en }]);
+  });
+
+  it('still flags siblings whose only batch changes were reverted, metadata-only, or style-only (#2839)', () => {
+    const { s, en, fr, de } = trilingual();
+    const originalFrHeading = (section(s, fr) as InstanceNode).props.heading as string;
+    const after = apply(
+      s,
+      editText(s, en, 'Prices from €110'),
+      // French changes and reverts back in the same batch: net content is unchanged.
+      editText(s, fr, 'Prix temporaires'),
+      editText(s, fr, originalFrHeading),
+      // German only changes non-content settings and styles.
+      { type: 'page.update', pageId: de, noindex: true },
+      { type: 'node.setStyle', owner: { kind: 'page', id: de }, nodeId: section(s, de).id, scope: 'base', property: 'paddingBlock', value: '2rem' } as EditOperation
+    );
+    expect(after.pages[en].translationReview).toBeUndefined();
+    expect(toReview(after, fr)).toEqual([en]);
+    expect(toReview(after, de)).toEqual([en]);
+  });
+
+  it('handles pre-existing review records and translationUpToDate across co-edited versions (#2839)', () => {
+    const { s, en, fr, de } = trilingual();
+    // English changes first, putting French and German behind it.
+    const behind = apply(s, editText(s, en, 'Prices from €110'));
+    expect(review(behind, fr)).toEqual({ [en]: 'pending' });
+    expect(review(behind, de)).toEqual({ [en]: 'pending' });
+
+    // Co-editing English and French advances French to updated without reopening it, while German gets both.
+    const joint = apply(behind, editText(behind, en, 'Prices from €120'), editText(behind, fr, 'Prix à partir de 120 €'));
+    expect(joint.pages[en].translationReview).toBeUndefined();
+    expect(review(joint, fr)).toEqual({ [en]: 'updated' });
+    expect(toReview(joint, fr)).toEqual([]);
+    expect(review(joint, de)).toEqual({ [en]: 'pending', [fr]: 'pending' });
+
+    // A later English-only edit still reopens French from updated to pending.
+    const reopened = apply(joint, editText(joint, en, 'Prices from €130'));
+    expect(review(reopened, fr)).toEqual({ [en]: 'pending' });
+
+    // Marking French up to date while co-editing English and French leaves French clear, in either order.
+    const markFr: EditOperation = { type: 'page.update', pageId: fr, translationUpToDate: true };
+    for (const ops of [
+      [markFr, editText(behind, en, 'Prices from €120'), editText(behind, fr, 'Prix à partir de 120 €')],
+      [editText(behind, en, 'Prices from €120'), editText(behind, fr, 'Prix à partir de 120 €'), markFr]
+    ]) {
+      const res = applyOperations(behind, ops).state;
+      expect(res.pages[fr].translationReview).toBeUndefined();
+      expect(res.pages[en].translationReview).toBeUndefined();
+      expect(toReview(res, de)).toEqual([en, fr]);
+    }
+  });
+
+  it('handles variant-only and mixed co-edits consistently (#2839)', () => {
+    const { s, en, fr, de } = trilingual();
+    const choice = (st: ProjectState, pageId: string): EditOperation => {
+      for (const n of Object.values(st.pages[pageId].nodes)) {
+        if (n.kind !== 'instance') continue;
+        const axes = Object.entries(st.components[n.definitionId]?.variantAxes ?? {});
+        for (const [axis, def] of axes) {
+          const current = typeof n.variants?.[axis] === 'string' ? n.variants[axis] : def.default;
+          const other = Object.keys(def.options).find((o) => o !== current);
+          if (other) return { type: 'instance.setVariant', owner: { kind: 'page', id: pageId }, nodeId: n.id, axis, variant: other };
+        }
+      }
+      throw new Error('No placement with a design choice on the page.');
+    };
+
+    // Two pages changing only a design choice in one batch do not flag each other, while German gets both.
+    const bothVariants = apply(s, choice(s, en), choice(s, fr));
+    expect(bothVariants.pages[en].translationReview).toBeUndefined();
+    expect(bothVariants.pages[fr].translationReview).toBeUndefined();
+    expect(toReview(bothVariants, de)).toEqual([en, fr]);
+
+    // A rewritten page and a variant-only sibling in one batch do not flag each other, while German gets both.
+    const mixed = apply(s, editText(s, en, 'Prices from €110'), choice(s, fr));
+    expect(mixed.pages[en].translationReview).toBeUndefined();
+    expect(mixed.pages[fr].translationReview).toBeUndefined();
+    expect(toReview(mixed, de)).toEqual([en, fr]);
+
+    // Existing pending/updated records are not promoted by a variant-only edit, nor reopened by a same-batch edit.
+    const pendingFr = apply(s, editText(s, en, 'Prices from €110'));
+    const variantWhilePending = apply(pendingFr, editText(pendingFr, en, 'Prices from €120'), choice(pendingFr, fr));
+    expect(review(variantWhilePending, fr)).toEqual({ [en]: 'pending' });
+
+    const updatedFr = apply(pendingFr, editText(pendingFr, fr, 'Prix à partir de 110 €'));
+    expect(review(updatedFr, fr)).toEqual({ [en]: 'updated' });
+    const variantWhileUpdated = apply(updatedFr, editText(updatedFr, en, 'Prices from €120'), choice(updatedFr, fr));
+    expect(review(variantWhileUpdated, fr)).toEqual({ [en]: 'updated' });
+  });
+
   it('counts the title and search words as content, but not the address, language, draft or styles', () => {
     const { s, en, fr } = trilingual();
     expect(toReview(apply(s, { type: 'page.update', pageId: en, title: 'About us' }), fr)).toEqual([en]);
@@ -382,6 +489,20 @@ describe('translation review in History (#2127)', () => {
     expect(r.ok, JSON.stringify(r)).toBe(true);
     expect(session.state.pages[fr].translationReview).toBeUndefined();
     expect(session.state.pages[en].translationReview).toBeUndefined();
+  });
+
+  it('takes back an AI turn that edited two versions in one batch and clears only the unedited sibling flag (#2839)', async () => {
+    const { session, en, fr, de } = await open();
+    await session.beginRun('run_batch');
+    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110'), editText(session.state, fr, 'Prix à partir de 110 €')] }, { label: 'AI', source: 'ai', runId: 'run_batch', history: false })).ok).toBe(true);
+    expect(await session.completeRun('AI: Sync prices')).toBe(true);
+    expect(session.state.pages[en].translationReview).toBeUndefined();
+    expect(session.state.pages[fr].translationReview).toBeUndefined();
+    expect(toReview(session.state, de)).toEqual([en, fr]);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_batch')!;
+    const r = await session.revertAiEntry(turn.id);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    for (const id of [en, fr, de]) expect(session.state.pages[id].translationReview).toBeUndefined();
   });
 
   it('takes an AI turn back on its own after another version flagged its page', async () => {

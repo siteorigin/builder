@@ -1,11 +1,12 @@
 /**
  * How an edit moves the translation review of a page's versions in other languages (#2127, shared/translation-review.ts).
  *
- * When a batch changes what a linked page says, every other version of it is marked as needing review against that
- * change (`pending`), and the page edited moves the changes it was itself waiting on to `updated`: editing a version
- * is taken as bringing it up to date. A version keeps that `updated` record until the author marks it up to date or the
- * other version changes again, and while it does, its own edits are not passed back to the version it is catching up
- * with: translating German after English changed takes several edits, and none of them flags English as behind German.
+ * When a batch changes what a linked page says, every other version of it not also changed in the same batch is marked
+ * as needing review against that change (`pending`), and the page edited moves the changes it was itself waiting on to
+ * `updated`: editing a version is taken as bringing it up to date. A version keeps that `updated` record until the
+ * author marks it up to date or the other version changes again, and while it does, its own edits are not passed back
+ * to the version it is catching up with: translating German after English changed takes several edits, and none of them
+ * flags English as behind German.
  *
  * Worked out once per batch, from the project before it and after it, so the order of a batch's operations does not
  * matter and a change made and taken back in one batch flags nothing.
@@ -124,11 +125,13 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
       const g = p && translationGroup(p);
       if (g) groups.set(g, [...(groups.get(g) ?? []), p.id]);
     }
-  // Its other versions are behind it: those it was already linked to, and not one it was catching up with itself.
+  // Its other versions are behind it: those it was already linked to, not edited in the same batch, and not one it was
+  // catching up with itself.
+  const editedIds = new Set(edited.map((p) => p.id));
   for (const page of edited) {
     const started = reviewRecords(was(page.id)!);
     for (const id of groups.get(translationGroup(page)!) ?? []) {
-      if (id === page.id || Object.hasOwn(started, id) || !isTranslationOf(before, was(page.id)!, id)) continue;
+      if (editedIds.has(id) || Object.hasOwn(started, id) || !isTranslationOf(before, was(page.id)!, id)) continue;
       next.set(id, { ...records(id), [page.id]: 'pending' });
     }
   }
