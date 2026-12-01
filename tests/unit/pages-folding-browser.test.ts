@@ -690,7 +690,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
           const el = document.querySelector('[data-page="${idOf(title)}"]');
           const text = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
           const dir = el.querySelector('.page-route-dir'), leaf = el.querySelector('.page-route-leaf'), meta = el.querySelector('.page-meta');
-          return { dirEnd: text(dir).right, leafStart: text(leaf).left, dirCut: dir.scrollWidth > dir.clientWidth, leafCut: leaf.scrollWidth > leaf.clientWidth, leafWidth: leaf.getBoundingClientRect().width, dirWidth: dir.getBoundingClientRect().width, overflow: meta.scrollWidth > meta.clientWidth };
+          return { dirEnd: text(dir).right, leafStart: text(leaf).left, dirCut: dir.scrollWidth > dir.clientWidth || text(dir).width > dir.getBoundingClientRect().width + 0.01, leafCut: leaf.scrollWidth > leaf.clientWidth || text(leaf).width > leaf.getBoundingClientRect().width + 0.01, leafWidth: leaf.getBoundingClientRect().width, dirWidth: dir.getBoundingClientRect().width, overflow: meta.scrollWidth > meta.clientWidth };
         })()`);
       await page.evaluate('document.fonts.ready');
       for (const route of ['/en/visit/', '/fr/visite/', '/ar/visit/', '/en/contact/', '/il/fill/']) {
@@ -701,6 +701,12 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         expect(at.leafCut, route).toBe(false);
         expect(Math.abs(at.leafStart - at.dirEnd), route).toBeLessThanOrEqual(0.5);
       }
+      // A long address in a wide sidebar, whose folders still have room to give: the page's own segment loses none.
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '420px'`);
+      await setRoute(page, 'Journal', '/a-very-long-folder-name/and-another-one-below-it/and-a-third/a-page-with-a-longer-own-segment/');
+      await expect.poll(() => parts('Journal').then((p) => p.dirCut)).toBe(true);
+      expect((await parts('Journal')).leafCut).toBe(false);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // A long address still cuts within its line: the folders give way first, down to a few characters of their own,
       // and the page's own segment after them.
       await setRoute(page, 'Journal', '/a-very-long-folder-name/and-another-one-below-it/visit/');
@@ -726,6 +732,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(long.overflow).toBe(false);
       expect(long.leafCut).toBe(true);
       expect(long.dirCut).toBe(false);
+      expect(Math.abs(long.leafStart - long.dirEnd)).toBeLessThanOrEqual(0.5);
       const route = (await journal.locator('.page-route').boundingBox())!;
       const leaf = (await journal.locator('.page-route-leaf').boundingBox())!;
       expect(leaf.x + leaf.width).toBeLessThanOrEqual(route.x + route.width + 0.5);
