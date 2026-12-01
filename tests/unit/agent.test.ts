@@ -789,6 +789,9 @@ describe('opening entries, sections and editor views, and saving versions, from 
     expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { name: 'Before spring launch' } });
     expect(lastResult(adapter, 2)).toMatchObject({ ok: true, opened: { view: 'export' } });
     expect(lastResult(adapter, 2).note).toMatch(/Nothing was exported/);
+    // #2795: the toolbar button is Publish, so the opened view is named that and never a removed Export control.
+    expect(lastResult(adapter, 2).opened).toMatchObject({ label: 'the Publish dialog' });
+    expect(adapter.requests[0].system).not.toMatch(/the Project brief, Export,/);
     expect(openings(events)).toEqual([{ kind: 'view', view: 'export' }]);
     expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Before spring launch']);
     expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, versionsSaved: ['Before spring launch'] });
@@ -1698,6 +1701,8 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     'Select the hero section',
     'go to Versions',
     'Show Site Styles',
+    'Open Publish',
+    'Go to Publish',
     'Select Testimonials',
     'Open en_bastide01',
     'Open the hero section',
@@ -1705,7 +1710,7 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   ])('hears "%s" as opening something in the editor', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(true);
   });
-  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery'])('hears "%s" as no request to open anything', (text) => {
+  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery', 'Write a publish date for the post'])('hears "%s" as no request to open anything', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(false);
   });
   it('hears an entry by its title, and a collection by what one entry is called', () => {

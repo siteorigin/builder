@@ -2094,7 +2094,7 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
   if (o.kind === 'sourceSettings') return 'Connect external source';
   if (o.kind === 'postImport') return 'the import of posts';
-  const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
+  const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }
 
