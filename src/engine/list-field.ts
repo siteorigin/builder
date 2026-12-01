@@ -89,13 +89,15 @@ function cellShapeProblem(f: ListFieldCellSchema, v: unknown): string | null {
       return typeof v === 'string' || Array.isArray(v) ? null : 'expected rich text.';
     case 'image':
       // A picture by its asset ID, or { assetId, alt?, decorative? }.
-      return typeof v === 'string' || (has(v, 'assetId') && (v.assetId === null || typeof v.assetId === 'string')) ? null : 'expected a picture: its asset ID, or { assetId, alt }.';
+      if (typeof v === 'string') return null;
+      if (!has(v, 'assetId') || (v.assetId !== null && typeof v.assetId !== 'string')) return 'expected a picture: its asset ID, or { assetId, alt }.';
+      return (v as { decorative?: unknown }).decorative === undefined || typeof (v as { decorative?: unknown }).decorative === 'boolean' ? null : 'whether a picture is decorative is true or false.';
     case 'link':
       // A link by its address, or { type, target }.
       return typeof v === 'string' || (has(v, 'type') && typeof v.type === 'string' && typeof (v as { target?: unknown }).target === 'string') ? null : 'expected a link: its address, or { type, target }.';
     case 'audio':
-      // A recording by { url } or { assetId }.
-      return has(v, 'url') || has(v, 'assetId') ? null : 'expected a recording: { url } or { assetId }.';
+      // A recording by its address, or { url } or { assetId }.
+      return typeof v === 'string' || has(v, 'url') || has(v, 'assetId') ? null : 'expected a recording: its address, or { url } or { assetId }.';
   }
 }
 

@@ -200,13 +200,19 @@ describe('an entry writing its rows', () => {
     expect(setRows(s, [{ question: 'Q', photo: 'a_gone' }])).toMatch(/a_gone/);
     expect(setRows(s, [{ question: 'Q', photo: 'd_guide' }])).toMatch(/not an image/);
     expect(setRows(s, [{ question: 'Q', photo: { url: 'https://example.com/a.jpg' } }])).toMatch(/Photo: expected a picture/);
-    expect(setRows(s, [{ question: 'Q', clip: 'https://example.com/a.mp3' }])).toMatch(/Clip: expected a recording/);
+    expect(setRows(s, [{ question: 'Q', clip: 7 }])).toMatch(/Clip: expected a recording/);
+    expect(setRows(s, [{ question: 'Q', photo: { assetId: 'a_room', decorative: 'false' } }])).toMatch(/Photo: whether a picture is decorative is true or false/);
     expect(setRows(s, [{ question: 'Q', guide: { href: '/' } }])).toMatch(/Guide: expected a link/);
     expect(setRows(s, [{ question: 'Q', guide: 'document:d_gone' }])).toMatch(/document "d_gone" is not in the library/);
     expect(setRows(s, [{ question: 'Q', answer: { text: 'Not blocks' } }])).toMatch(/Answer: expected rich text/);
     // A required cell left out, or emptied, is refused.
     expect(setRows(s, [{ answer: 'No question' }])).toMatch(/Question 1 → Question/);
     expect(setRows(s, [{ question: '   ' }])).toMatch(/Question 1 → Question/);
+  });
+
+  it('takes a recording by its address, as a converter may send one', () => {
+    const s = run(studio(), { type: 'entry.update', collectionId: 'services', entryId: 'en_plaster', values: { faqs: [{ id: 'i_clip', question: 'Listen', clip: 'https://example.com/a.mp3' }] } });
+    expect(rows(s, 'en_plaster')[0].clip).toEqual({ url: 'https://example.com/a.mp3' });
   });
 
   it('keeps a cell whose picture has since gone from the library while its row is otherwise edited', () => {
