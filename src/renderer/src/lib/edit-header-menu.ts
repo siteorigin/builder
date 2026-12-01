@@ -14,7 +14,9 @@ export function editHeaderMenu(chosen?: ReturnType<typeof headerMenu>) {
   const st = snapshot?.state;
   if (!st) return;
   const on = pageId && Object.hasOwn(st.pages, pageId) ? st.pages[pageId] : undefined;
-  const menu = chosen ?? headerMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? headerMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
+  // A toast keeps its menu for a while: one removed since gives way to the usual choice.
+  const kept = chosen && shellMenus(st, 'header').find((m) => m.node.id === chosen.node.id);
+  const menu = kept ?? headerMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? headerMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
   if (!menu) return;
   // Its menu is edited on a page that shows the header.
   if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');

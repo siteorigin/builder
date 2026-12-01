@@ -39,7 +39,9 @@ const ENTRY = [
   "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Commands)));",
   "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Review)));",
   'window.store = useStore;',
-  'window.selectPage = selectPage;'
+  'window.selectPage = selectPage;',
+  `import { editHeaderMenu } from ${renderer('lib/edit-header-menu')};`,
+  'window.editHeaderMenu = editHeaderMenu;'
 ].join('\n');
 
 /**
@@ -266,6 +268,14 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       expect(await onLinks(page)).toBe(true);
     }));
 
+  it('goes to the menu there is when the one it was asked for has been removed since', () =>
+    withPanel(async (page) => {
+      await elsewhere(page);
+      await page.evaluate("window.editHeaderMenu({ node: { id: 'removed-since' } })");
+      await expect.poll(() => onLinks(page)).toBe(true);
+      expect(await editing(page)).toEqual(EDITING);
+    }));
+
   it('offers it in neither place when no shared header has a menu', () =>
     withPanel(async (page) => {
       await options(page).click();
@@ -279,7 +289,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
 
   it('has only the title, Add page and its options in the header', () =>
     withPanel(async (page) => {
-      expect(await page.locator('.pages-panel .panel-head > *').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Pages', 'Add page', 'Pages options']);
+      expect(await page.evaluate(`[...document.querySelectorAll('.pages-panel .panel-head > *')].map((e) => e.getAttribute('aria-label') ?? e.textContent.trim())`)).toEqual(['Pages', 'Add page', 'Pages options']);
     }));
 
   it('offers no import where the project cannot be imported into, and nothing over a read-only one', () =>
