@@ -162,6 +162,12 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     expect(top[0]).toMatch(/\/api\//);
     expect(top[0]).toMatch(/onMount|event handler/);
     expect(await messages('', `{#await fetch(resolve('/api/items')) then res}<p>{res.status}</p>{/await}`)).toHaveLength(1);
+    // A function called where it is written runs as the page renders too.
+    expect(await messages(`\t(() => fetch('/api/interest'))();`)).toHaveLength(1);
+    expect(await messages(`\tconst items = $derived.by(() => fetch('/api/items'));`)).toHaveLength(1);
+    // A browser guard and an element's event handler are the browser's.
+    expect(await messages(`\timport { browser } from '$app/env';\n\tif (browser) fetch('/api/views', { method: 'POST' });`)).toEqual([]);
+    expect(await messages('', `<button type="button" onclick={() => fetch('/api/views', { method: 'POST' })}>Go</button>`)).toEqual([]);
   });
 
   it('lets a component that calls /api/ be imported by other strict code', async () => {

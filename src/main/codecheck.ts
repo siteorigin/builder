@@ -310,11 +310,21 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
 
 /**
  * The first browser-only object (window, document, localStorage, …) a component's code touches while its page renders
- * on the server, where it is not defined, so the page cannot be prerendered: in its scripts or its markup, outside any
- * function that runs later (an event handler, onMount, $effect), any markup only the browser runs, and any browser-only
- * guard (`typeof window !== 'undefined'`, `browser`). Names the code declares itself are its own. Null when there is none.
+ * on the server, where it is not defined, so the page cannot be prerendered (see renderedAt). Names the code declares
+ * itself are its own. Null when there is none.
  */
-function browserGlobalAt(ast: Node): Node | null {
+const browserGlobalAt = (ast: Node): Node | null =>
+  renderedAt(ast, (n, parent, key, names) => {
+    const name = n.name as string;
+    return BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof');
+  });
+
+/**
+ * The first identifier `hit` picks out that a component's code reaches while its page renders on the server: in its
+ * scripts or its markup, outside any function that runs later (an event handler, onMount, $effect), any markup only the
+ * browser runs, and any browser-only guard (`typeof window !== 'undefined'`, `browser`). Null when there is none.
+ */
+function renderedAt(ast: Node, hit: (n: Node, parent: Node | null, key: string, names: ScriptNames) => boolean): Node | null {
   let found: Node | null = null;
   const moduleNames = scriptNames(ast.module as Node | null);
   const instanceNames = scriptNames(ast.instance as Node | null, moduleNames);
@@ -328,8 +338,7 @@ function browserGlobalAt(ast: Node): Node | null {
     const n = node as Node;
     if (typeof n.type !== 'string') return;
     if (n.type === 'Identifier') {
-      const name = n.name as string;
-      if (deferred === 0 && BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      if (deferred === 0 && hit(n, parent, key, names)) found = n;
       return;
     }
     if (typeOnly(n) || n.declare === true || browserOnlyMarkup(n, parent)) return;
@@ -715,6 +724,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     v.props.forEach((p) => sinks.css.add(p));
     if (v.strs.some((t) => CSS_REMOTE.test(t))) forbid('remote stylesheets or images in CSS', node);
   };
+  /** The fetch calls fetchesSiteApi allowed, each held to running in the browser once the walk is done. */
+  const siteApiCalls = new Set<Node>();
   /**
    * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
    * under /api/ written in place or passed through $app/paths' resolve (see resolvers).
@@ -826,9 +837,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         if (notRef) break;
         if (strict) {
           // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
-          if (name === 'fetch' && fetchesSiteApi(parent, key)) {
-            if (deferred === 0) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', n);
-          } else if (NETWORK.has(name)) forbid('network requests', n);
+          if (name === 'fetch' && fetchesSiteApi(parent, key)) siteApiCalls.add(n);
+          else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);
           // window.innerWidth is fine; passing window itself around (const w = window) hides what it reaches.
@@ -898,6 +908,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
   const browserOnly = browserGlobalAt(ast);
   if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);
+  // On the server a call to /api/ has no page to be relative to, so it may only be made once the page is in the browser.
+  const apiAtRender = siteApiCalls.size ? renderedAt(ast, (n) => siteApiCalls.has(n)) : null;
+  if (apiAtRender) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', apiAtRender);
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
