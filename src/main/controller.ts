@@ -122,6 +122,8 @@ import {
   type HostingBindings,
   type HostingBindingResult,
   type HostingProductionUrlResult,
+  type HostingVisitorAccessResult,
+  type HostingVisitorAccess,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -458,6 +460,8 @@ const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editio
 const CHECKS_END_MS = 10_000;
 /** The longest a host is given to say where a target is served (#2640). */
 const ADDRESS_MS = 20_000;
+/** Who a host says a target is open to (#2815), as the editor is sent it: anything else is not known. */
+const visitorAccessOf = (v: unknown): HostingVisitorAccess => (v === 'public' || v === 'team' ? v : 'unknown');
 /** Whether two bindings name the same target at the same host, published the same way. */
 const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.connectionId === b.connectionId && a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
 /** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
@@ -9182,6 +9186,30 @@ export class Controller {
   }
 
   /**
+   * Who the live address of the open project's target is open to (#2815), for the way `mode` publishes, asked about
+   * the target `bindingId` the editor shows. A host that cannot say is `unknown`.
+   */
+  async hostingVisitorAccess(mode: unknown, bindingId: unknown): Promise<HostingVisitorAccessResult> {
+    if (!isHostingPublishMode(mode) || typeof bindingId !== 'string') return { ok: false, code: 'invalid', message: 'That is not a site this project publishes to.' };
+    const bound = await this.hostingBinding(mode);
+    if (!bound.ok) return bound;
+    const binding = bound.binding;
+    if (!binding || binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    // A web server folder is open to whoever the author's server lets in (#2659).
+    if (binding.server || !this.hostingProviders[binding.provider]?.visitorAccess) return { ok: true, access: 'unknown' };
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+    if ('ok' in access) return access;
+    if (!access.adapter.visitorAccess) return { ok: true, access: 'unknown' };
+    try {
+      // Read only: who can see it is changed at the host (the dialog links to where), never from here. The adapter's
+      // own time limit says it ran out rather than that it was called off.
+      return { ok: true, access: visitorAccessOf(await access.adapter.visitorAccess(access.token, { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId })) };
+    } catch (e) {
+      return this.hostingFailed(e, access.secrets);
+    }
+  }
+
+  /**
    * What `adapter` says `binding`'s target is served at, as a public address holding none of `secrets`, or null when it
    * has none. Throws when the host does not say, within ADDRESS_MS.
    */
@@ -9873,7 +9901,10 @@ export class Controller {
         // Password protected otherwise (#2619): built with the host's password check, which must go live with it, and is
         // checked where it runs, as a full site is, for the lock page.
         const locked = passwordProtected(live.site) && !behindHost;
-        const checkAtHost = !!built || locked || !!behindHost;
+        // A static site on Netlify has its page asked for as a visitor would (#2815): a team's default Project visibility
+        // can make it private to the team, and visitors then get Netlify's sign-in page.
+        const visitorCheck = !built && !locked && !behindHost && bound.provider === 'netlify';
+        const checkAtHost = !!built || locked || !!behindHost || visitorCheck;
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -9916,7 +9947,8 @@ export class Controller {
               const receipt = now && sameTarget(now) ? now.receipt : null;
               // Nor while a publish of its own whose outcome was unknown may yet go live there (#2656): the website is sent.
               // One with no digest (recorded by Check what's live) says nothing of what it was built from.
-              // Nor one checked behind the host's password: that check says nothing of how an open website answers.
+              // Nor one checked behind the host's password: that check says nothing of how an open website answers. A static
+              // site's is, whatever its visitors got: they are asked again without sending it again (#2815).
               const last = receipt?.digest && !receipt.hostProtected && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
               if (!last) return null;
               compared.receipt = last.receipt;
@@ -10002,16 +10034,53 @@ export class Controller {
         // Built the same as what the host serves: nothing was sent, and the last publish's receipt still says what is live.
         // (Only ever found against the receipt compared with, which is kept in `compared`.)
         if ('upToDate' in d) {
-          const kept = compared.receipt!;
+          let kept = compared.receipt!;
+          // What visitors get is asked again (#2815), at the address they use now: the site may have been made private at
+          // the host since, with nothing of the website changed. Asked before the publish settles, so Cancel publish still
+          // calls it off; one called off or closed is not known, and the receipt stays as it was.
+          // Nothing was sent, whatever the check says: marked so first, so a check cut short by a crash leaves no upload
+          // that never happened waiting to be heard of.
+          await (notSent as (() => Promise<void>) | null)?.();
+          notSent = null;
+          let smoke: HostingSmoke | null = null;
+          if (visitorCheck) {
+            say('smoke');
+            const stop = AbortSignal.any([run.closed.signal, signal]);
+            const address = await this.readHostAddress(access.adapter, uploadedWith, bound, secretValues, stop).catch((e: unknown) => {
+              const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
+              return own && !holdsSecretValue(own, secretValues) ? own : null;
+            });
+            const url = address ?? kept.url;
+            const asked = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url, live, endpoints: [], pageOnly: true, signal: stop }), (r) => ({ status: r?.status ?? 'failed' }))();
+            if (asked.status !== 'interrupted') {
+              smoke = asked;
+              kept = { ...kept, url };
+            } else if (signal.aborted) {
+              // Called off while visitors were asked: nothing was sent, and what they get is not known, so nothing is
+              // said to be up to date.
+              outcome.result = fail('cancelled', HOSTING_CANCELLED);
+              return { ok: false, message: '', warnings: [] };
+            }
+            say('finalize');
+          }
           // Settled: nothing is left to call off.
           run.finalizing = true;
-          // Nothing was sent, so the target holds what it did; and that is what this build is, as the record of that
-          // delivery now says. One with no record of it lists no version of its own: it delivered nothing.
-          await (notSent as (() => Promise<void>) | null)?.();
+          // The target holds what it did; and that is what this build is, as the record of that delivery now says. One
+          // with no record of it lists no version of its own: it delivered nothing.
           if (compared.recorded) await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: kept.url, delivery: kept.deployId, publishedAt: kept.publishedAt }, sent, warn);
           await this.refreshPublishing(s);
           const shown = clean(notes);
-          outcome.result = { ok: true, upToDate: true, receipt: kept, receiptSaved: true, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
+          // The receipt keeps what visitors got, whatever it was: one turned away is said, with Publish anyway still
+          // offered, as the website is up to date there.
+          let receiptSaved = true;
+          if (smoke) {
+            kept = { ...kept, smoke };
+            receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, kept);
+          }
+          outcome.result =
+            smoke?.status === 'failed'
+              ? { ok: false, code: 'smoke-failed', upToDate: true, message: smokeMessage(smoke, false, false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+              : { ok: true, upToDate: true, receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
           return { ok: true, message: '', warnings: [] };
         }
         this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
@@ -10053,7 +10122,7 @@ export class Controller {
         let receipt = confirmed;
         if (checkAtHost) {
           const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
@@ -10068,7 +10137,7 @@ export class Controller {
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost, HOSTING_PROVIDER_LABELS[bound.provider]), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state), ...(web?.backup ? { backup: web.backup } : {}) };
         return { ok: true, message: '', warnings: [] };
       };
