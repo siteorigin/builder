@@ -260,14 +260,14 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await canvasControls(), 'the SEO view over the preview').toEqual(none);
   });
 
-  it('keeps only Settings in the narrow window’s More menu while the canvas is covered (#2887)', async () => {
+  it('drops More from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)', async () => {
     await dualPalette();
     await page.setViewportSize({ width: 1000, height: 800 });
     const more = page.getByRole('button', { name: 'More', exact: true });
     const rows = () => page.locator('[role="menu"]').innerText();
-    const items = () => page.locator('[role="menu"]').locator('[role^="menuitem"]').allInnerTexts();
     await more.click();
-    expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Preview colors[\s\S]*Dark colors[\s\S]*Settings/);
+    expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Preview colors[\s\S]*Dark colors/);
+    expect(await rows()).not.toMatch(/Settings/);
     await page.keyboard.press('Escape');
     const post = { collectionId: 'posts', entryId: 'en_one' };
     for (const [cover, patch] of [
@@ -275,11 +275,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       ['the post writer', { leftTab: 'posts', post, postView: 'write', mode: 'edit' }]
     ] as const) {
       await set(patch);
-      expect(await more.getAttribute('title'), cover).toBe('More: settings');
-      await more.click();
-      expect((await items()).map((t) => t.trim()), cover).toEqual(['Settings…']);
-      expect((await rows()).trim(), cover).toBe('Settings…');
-      await page.keyboard.press('Escape');
+      expect(await more.count(), cover).toBe(0);
       await set({ leftTab: 'layers' });
     }
     // An entry previewed in the site shows the canvas, and More has its zoom and colors again.
@@ -288,17 +284,18 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await rows()).toMatch(/Fit to window[\s\S]*Dark colors/);
   });
 
-  it('closes an open Zoom menu and moves focus to Settings when the canvas is covered under it (#2887)', async () => {
+  it('closes an open Zoom menu and moves focus to the crumbs when the canvas is covered under it (#2887)', async () => {
     const zoom = page.locator('.toolbar .zoom-btn');
     await zoom.click();
     await page.locator('[role="menu"]').waitFor();
     await set({ leftTab: 'seo' });
     await page.locator('[role="menu"]').waitFor({ state: 'detached' });
     await set({ leftTab: 'layers' });
-    // A keyboard user in the width field lands on Settings when the field goes, not on the page's body.
+    // A keyboard user in the width field lands on the Project menu when the field goes (the SEO view's name is text),
+    // not on the page's body.
     await page.getByLabel('Preview width in pixels').focus();
     await set({ leftTab: 'seo' });
-    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Settings');
+    expect(await page.evaluate('document.activeElement?.className')).toContain('toolbar-project');
   });
 
   it('follows the collection being renamed, and goes back to the page when the collection is gone', async () => {

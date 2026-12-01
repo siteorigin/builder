@@ -199,11 +199,11 @@ export function Toolbar() {
     return () => observer.disconnect();
   }, [hasSnapshot]);
   // More, or once it has gone, the first of Zoom and Preview colors that takes focus, else (the canvas covered, which
-  // takes all of them away) the App menu.
+  // takes all of them away) the crumbs.
   const replacement = () => {
-    const bar = header.current;
+    const bar = header.current ?? null;
     if (tier === 'overflow' && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
-    return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.toolbar-mark');
+    return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? crumbTarget(bar);
   };
   useLayoutEffect(() => {
     const was = focused.current;
