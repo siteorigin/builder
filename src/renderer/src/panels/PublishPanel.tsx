@@ -30,6 +30,7 @@ import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
+import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -661,7 +662,7 @@ export interface HostPasswordConfirmation {
   onConfirm(confirmed: boolean): void;
 }
 
-export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, hostPassword, onPublish, publishRef, outcomeRef }: { hostPassword?: HostPasswordConfirmation | null; hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+export function PublishPanel({ hosting, env, envDisabled, domains, choice, unavailable, describedBy, locked, hostPassword, onPublish, publishRef, outcomeRef }: { hostPassword?: HostPasswordConfirmation | null; hosting: HostingState; env: HostingEnvState; envDisabled: boolean; /** The author's own domain on the target (#2645). */ domains: PublishDomainsProps; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
@@ -1000,6 +1001,7 @@ export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, d
             </p>
           )}
           <PublishEnvSection env={env} disabled={locked || envDisabled} />
+          <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} />
         </section>
       )}
       {other && (

@@ -548,6 +548,19 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.header-menu',
+    area: 'pages',
+    intent: 'Add a page to the header menu, or take it out, from the page’s options',
+    start: 'Business site with a page in the header menu and one outside it',
+    routes: ['item:Pages:Add to header menu', 'item:Pages:Remove from header menu'],
+    outcome: 'A page outside the menu offers Add to header menu and one in it Remove from header menu; either is one operation that puts the link where a new page’s goes or takes it out, keeping the links under it, the footer and other languages’ menus; a draft, a full, locked or minimum menu, or one filled from elsewhere is refused with the reason',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'adds a page to the header menu from its options, and offers to take out one that is in it (#2720)' },
+      { test: 'tests/unit/page-header-menu.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'pages.home',
     area: 'pages',
     intent: 'Make another page the home page',
@@ -2178,6 +2191,23 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'File > Publish… is never chosen by a test (menu.mjs checks its shortcut)', owner: 'export' }]
+  },
+  {
+    id: 'export.publish-domain',
+    area: 'export',
+    intent: 'Put the website at my own domain',
+    start: 'Business site, a host that takes domains connected and the site it publishes to chosen',
+    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'dialog:Publish › Your own domain › Use as Public URL and publish'],
+    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as registrars name them (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for DNS, securing HTTPS, live), checked again on its own and on demand; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, and no nameserver is changed; a live domain is offered as the Public URL, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
+    scenario: 'Business starter · fake Netlify that takes domains (hosting test hook)',
+    proof: [
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'www is added at the host, its CNAME record shown to copy' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'waiting, the section checks again on its own, and Check now asks at once' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'live, it is offered as the Public URL, asked first, then the website is published with it' },
+      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
+    ]
   },
   {
     id: 'export.publish-changes',
