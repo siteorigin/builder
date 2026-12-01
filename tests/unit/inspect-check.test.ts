@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
 import { projectDesign } from './fixtures/packs';
 import { contentSection } from './fixtures/inspector-workflows-designs';
 import { failedImages, missingImages, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
@@ -47,6 +48,41 @@ describe('measured preview loads', () => {
     const r = applyOperations(state, [{ type: 'node.insert', owner: header, primitive: 'image' }]);
     state = applyOperations(r.state, [{ type: 'node.setContent', owner: header, nodeId: (r.results[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_a' }]).state;
     expect(staleImages(state, home, { images: { failed: 0, sources: ['/assets/a-11111111.jpg'] } })).toEqual([]);
+  });
+
+  it('counts library images a collection entry shows as current, and still flags one nothing uses (#2738)', () => {
+    let { state, home } = page();
+    const asset = (id: string, file: string) => ({ type: 'asset.add' as const, asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' } });
+    state = applyOperations(state, [
+      asset('as_c', 'static/assets/c-33333333.jpg'),
+      asset('as_d', 'static/assets/d-44444444.jpg'),
+      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/about/team/', pages: { detail: true, archive: false } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Wells', publishedAt: '2026-01-02', draft: false, featuredImage: 'as_a' }
+    ] as EditOperation[]).state;
+    const shown = (...paths: string[]) => ({ images: { failed: 0, sources: paths } });
+    // Photo A only as an entry's featured image, as a team list on the page shows it.
+    expect(staleImages(state, home, shown('/assets/a-11111111.jpg', '/assets/b-22222222.jpg'))).toEqual([]);
+    // An image field's value and a picture in an entry's text count the same way.
+    const entry = state.collections.team.entries.en_hannah;
+    const withFields = structuredClone(state);
+    withFields.collections.team.entries.en_hannah = { ...entry, values: { ...entry.values, portrait: { assetId: 'as_c' } }, body: [{ type: 'image', assetId: 'as_d', alt: '' }] } as typeof entry;
+    expect(staleImages(withFields, home, shown('/assets/c-33333333.jpg', '/assets/d-44444444.jpg'))).toEqual([]);
+    // A library image nothing in the pages, shell, components or collections uses is still stale.
+    expect(staleImages(state, home, shown('/assets/c-33333333.jpg'))).toEqual(['/assets/c-33333333.jpg']);
+  });
+
+  it("still expects a page's image inside a repeat, so a stale load of a populated list is caught", () => {
+    const { state, home } = page();
+    const shown = { images: { failed: 0, sources: [] as string[] } };
+    expect(missingImages(state, home, shown)).toEqual(['/assets/b-22222222.jpg']);
+    // The same image inside a repeat on a page (an entry's page, whose lists may have no rows, is in inspect-entry-route).
+    const looped = structuredClone(state);
+    const pg = looped.pages[home];
+    const i = pg.rootIds.findIndex((id) => pg.nodes[id].kind === 'image');
+    const image = pg.rootIds[i];
+    pg.nodes.r_list = { id: 'r_list', kind: 'repeat', children: [image] } as never;
+    pg.rootIds[i] = 'r_list';
+    expect(missingImages(looped, home, shown)).toEqual(['/assets/b-22222222.jpg']);
   });
 
   it('expects only images the page renders for certain, so an up-to-date load is never called stale', () => {

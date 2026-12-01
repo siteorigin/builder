@@ -38,10 +38,10 @@ afterAll(async () => {
 });
 
 /**
- * Inspect the document `html` at `width`, as the editor asks: with the page's ID and its sections (`page`), or as a
+ * Inspect the document `html` at `width`, as the editor asks: with the tree its sections belong to and their IDs (`page`), or as a
  * caller that names none.
  */
-async function inspect(html: string, page: { pageId: string; rootIds: string[] } | null, width = 1280): Promise<Report> {
+async function inspect(html: string, page: { ctx: string; rootIds: string[] } | null, width = 1280): Promise<Report> {
   const tab = await browser.newPage();
   try {
     await tab.route(`${ORIGIN}/**`, (route) => {
@@ -126,7 +126,7 @@ function cards(id: string, { tone, columns = 3, phone, button = 'filled', headin
 const closing = (id: string) => `<section ${at(id, 'root')} class="muted"><h2 ${at(id, 'heading')} style="text-align:center">Questions?</h2><p style="text-align:center">Write to us any time.</p></section>`;
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i + 1}`);
-const PAGE = (rootIds: string[]) => ({ pageId: 'p', rootIds });
+const PAGE = (rootIds: string[]) => ({ ctx: 'page:p', rootIds });
 
 /** Hero, three alike card sections with a filled button each (the middle one's heading as large as the h1), a closing band. */
 const monotonous = (middle: CardsOptions = { headingStyle: 'font-size:48px' }) => doc(hero() + cards('s2') + cards('s3', middle) + cards('s4') + closing('s5'));
@@ -149,6 +149,16 @@ describe.skipIf(!browserInstalled)('rhythm notes on a page', () => {
     expect(note(r, 'heading-scale')!.message).toMatch(/as large as the page's h1 \(48px\)/);
     // Advice only: nothing joins the findings.
     expect(r.issues.filter((i) => ['repeated-layout', 'crowded-actions', 'heading-scale'].includes(i.kind))).toEqual([]);
+  }, 30000);
+
+  it("measures a collection entry's page by its entry layout's sections (#2738)", async () => {
+    // An entry's page marks its entry layout's nodes as the collection's template, as the generator writes them.
+    const html = monotonous().replaceAll('data-so-ctx="page:p', 'data-so-ctx="template:team');
+    const r = (await inspect(html, { ctx: 'template:team', rootIds: ids(5) })) as Report & { sections?: string[] };
+    expect(r.sections).toEqual(expect.arrayContaining(ids(5).map((id) => `template:team|${id}`)));
+    expect(note(r, 'repeated-layout')).toMatchObject({ sections: { first: 2, last: 4 }, desc: { ctx: 'template:team', node: 's2' } });
+    // The same load asked about a page's sections finds none of them.
+    expect((await inspect(html, PAGE(ids(5)))).rhythm ?? []).toEqual([]);
   }, 30000);
 
   it('goes quiet on each rule once one section in the run changes', async () => {
@@ -451,7 +461,7 @@ describe.skipIf(!browserInstalled)('rhythm notes on generated pages', () => {
     expect(pages.map((p) => p.page.route).sort()).toEqual(['/', '/about/', '/contact/']);
     for (const { page, html } of pages)
       for (const width of [390, 834, 1280]) {
-        const r = await inspect(html, { pageId: page.id, rootIds: page.rootIds }, width);
+        const r = await inspect(html, { ctx: `page:${page.id}`, rootIds: page.rootIds }, width);
         // An empty list, not a missing one: the rules ran and found the page well paced.
         expect(r.rhythm, `${page.route} at ${width}px: ${JSON.stringify(r.rhythm)}`).toBeInstanceOf(Array);
         expect(r.rhythm!.filter((n) => !ctaScale(state, page)(n)), `${page.route} at ${width}px: ${JSON.stringify(r.rhythm)}`).toEqual([]);
@@ -464,7 +474,7 @@ describe.skipIf(!browserInstalled)('rhythm notes on generated pages', () => {
     expect(pages).toHaveLength(5);
     for (const { page, html } of pages)
       for (const width of [390, 1280]) {
-        const r = await inspect(html, { pageId: page.id, rootIds: page.rootIds }, width);
+        const r = await inspect(html, { ctx: `page:${page.id}`, rootIds: page.rootIds }, width);
         expect(r.rhythm, `${page.route} at ${width}px: ${JSON.stringify(r.rhythm)}`).toBeInstanceOf(Array);
         expect(r.rhythm!.filter((n) => !ctaScale(state, page)(n)), `${page.route} at ${width}px: ${JSON.stringify(r.rhythm)}`).toEqual([]);
       }
@@ -475,7 +485,7 @@ describe.skipIf(!browserInstalled)('rhythm notes on generated pages', () => {
     for (const state of [createStarterState('business', 'Test Studio', false), fivePageSite()])
       for (const { page, html } of await renderPages(state))
         for (const width of [390, 1280]) {
-          const r = await inspect(html, { pageId: page.id, rootIds: page.rootIds }, width);
+          const r = await inspect(html, { ctx: `page:${page.id}`, rootIds: page.rootIds }, width);
           expect(r.rhythm!.filter(ctaScale(state, page)), `${page.route} at ${width}px`).toEqual([]);
         }
   }, 120000);
@@ -486,7 +496,7 @@ describe.skipIf(!browserInstalled)('rhythm notes on generated pages', () => {
     const sections = [place(s, 'hero.split', { heading: 'One studio, many rooms' }), grid('Planning'), grid('Materials'), grid('Delivery'), place(s, 'cta.banner', { heading: 'Ready?' })];
     const page = addPage(s, s.site.homePageId, 'Home', '/', sections);
     const [{ html }] = await renderPages(s);
-    const r = await inspect(html, { pageId: page.id, rootIds: page.rootIds });
+    const r = await inspect(html, { ctx: `page:${page.id}`, rootIds: page.rootIds });
     // Beside the call to action's heading size (the Release gap test above), the grids are all it notes.
     expect(kinds({ ...r, rhythm: r.rhythm!.filter((n) => !ctaScale(s, page)(n)) })).toEqual(['repeated-layout']);
     expect(note(r, 'repeated-layout')).toMatchObject({ sections: { first: 2, last: 4 }, layout: 'three card columns', desc: { ctx: `page:${page.id}`, node: sections[1].id }, with: { desc: { node: sections[3].id } } });

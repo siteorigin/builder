@@ -2728,6 +2728,98 @@ describe('completeness check', () => {
     expect(findStubPages(existing, after, 'Fix the typo on the Services page')).toEqual([]);
     expect(findStubPages(existing, after, 'Finish the Services page').map((p) => p.pageId)).toEqual([id]);
   });
+
+  /** Home down to its hero and About down to its page introduction: deliberately minimal pages. */
+  const openingOnly = (s: ProjectState) => {
+    for (const route of ['/', '/about/', '/contact/']) {
+      const page = pageAt(s, route)!;
+      for (const dropped of page.rootIds.splice(1)) delete page.nodes[dropped];
+    }
+  };
+
+  it('does not take filling in fields for building a page out (#2749)', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    for (const request of [
+      'Fill missing search titles, meta descriptions, and sharing images on Home, About, and Contact from their own actual content.',
+      'Fill missing metadata on Home and About',
+      'Complete alt text on Home',
+      'Generate meta descriptions for Home and About',
+      'Fill in the missing SEO on the About page',
+      "Complete About's SEO title",
+      'Fill Home and About meta descriptions',
+      'Fill in all of the sharing images for Home and About',
+      'On Home and About, fill the meta descriptions so each page is complete.',
+      'Fill missing search titles and generate meta descriptions on Home',
+      'On Home, complete the missing alt text.',
+      'Generate a meta description for About that explains how we build custom kitchens.',
+      'Fill in: SEO title, meta description and sharing image on Home.',
+      'Generate social preview images for Home and About.',
+      'Generate an SEO page title for About',
+      'Fill in the alt text and image credits on Home',
+      'Fill the metadata using the Home page copy',
+      'Fill the canonical URLs on About',
+      'Complete the structured data on About',
+      'Fill the captions on Home',
+      'Generate Open Graph images for About',
+      'Generate a meta description for About explaining what they build here.',
+      'Fill missing search titles on About so each page is complete.'
+    ])
+      expect(findStubPages(state, state, request), request).toEqual([]);
+    for (const request of [
+      'Finish the About page',
+      'Fill out About',
+      'Fill the About page with content',
+      'Complete the About page and add its meta description',
+      'Complete About and its meta description',
+      'Fill in the About page and add meta descriptions',
+      'Build out About, including its search title',
+      'Build the About page from its description',
+      'Generate an SEO-friendly About page',
+      "Complete About's SEO title and finish the About page",
+      'Complete the SEO title and main body of the About page.',
+      'Fill in the missing SEO title on About, then build out the rest of the page.',
+      'On About, fill the metadata after you finish the FAQs',
+      'Finish meta descriptions plus About and image credits',
+      'Finish meta descriptions, About, and image credits',
+      'Can we build out About, then fill in the SEO title?',
+      'About is still just a hero. Please flesh out. Then fill its SEO title'
+    ])
+      expect(findStubPages(state, state, request).map((p) => p.route), request).toEqual(['/about/']);
+    // With page work asked for too, every named page is checked.
+    expect(findStubPages(state, state, 'Fill missing metadata on Home, then build out About').map((p) => p.route)).toEqual(['/', '/about/']);
+    expect(findStubPages(state, state, "Finish About, then complete Home's SEO title").map((p) => p.route)).toEqual(['/', '/about/']);
+  });
+
+  it('does not read a build verb in a page name as an instruction (#2749)', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    Object.assign(pageAt(state, '/about/')!, { title: 'Design and Build', route: '/design-and-build/' });
+    expect(findStubPages(state, state, 'Fill metadata for the Design and Build page')).toEqual([]);
+    expect(findStubPages(state, state, 'Finish the Design and Build page').map((p) => p.title)).toEqual(['Design and Build']);
+  });
+
+  it('finishes a metadata-only request on single-section pages as completed (#2749)', async () => {
+    let pages: string[] = [];
+    const { session, adapter, run } = await setup(
+      [() => [call('a', 'apply_operations', { expectedRevision: 0, summary: 'Search metadata', operations: pages.map((pageId) => ({ type: 'page.update', pageId, seoTitle: 'Our studio', description: 'What the studio does.' })) })], () => finish('Filled the metadata.')],
+      {},
+      'business',
+      (s) => {
+        openingOnly(s);
+        pages = ['/', '/about/'].map((route) => {
+          const page = pageAt(s, route)!;
+          delete page.seo.description;
+          return page.id;
+        });
+      }
+    );
+    const { result } = await run('Fill missing search titles and meta descriptions on Home and About');
+    expect(adapter.requests).toHaveLength(2);
+    expect(result?.status).toBe('completed');
+    expect(result?.incomplete).toBeUndefined();
+    for (const route of ['/', '/about/']) expect(pageAt(session.state, route)!.seo).toMatchObject({ title: 'Our studio', description: 'What the studio does.' });
+  });
 });
 
 describe('review regressions', () => {

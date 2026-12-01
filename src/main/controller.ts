@@ -50,9 +50,10 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck, PageCheckCookie } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answersUnavailable, holdingMode, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
+import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from './password-gate-worker';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -111,6 +112,7 @@ import {
   HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
   hostingDomainName,
+  isCloudHostingProvider,
   hostingTokenOk,
   isHostingProvider,
   type HostingAccount,
@@ -7581,7 +7583,7 @@ export class Controller {
       if (snap.unsaved) warn(snap.unsaved);
       // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
       // as a Node.js server does.
-      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export the website as a Node.js server from SiteOrigin Builder to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
+      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Builder for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
       // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -9665,8 +9667,8 @@ export class Controller {
       }
       if (!binding) return fail('not-bound', `Choose the site this project publishes its ${mode === 'full' ? 'full' : 'static'} site to first.`);
       if (binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then publish again.');
-      // Password protected (#2618): nothing is built or sent but to a host whose own protection the author confirmed
-      // is on (#2620).
+      // Password protected (#2618): nothing is built or sent but to Cloudflare, which checks the password built into the
+      // website (#2619), or to a host whose own protection the author confirmed is on (#2620).
       const provider = binding.provider;
       const passwordStop = (site: ProjectState['site']) => passwordPublishStop(site, provider, HOSTING_PROVIDER_LABELS[provider], hostProtected);
       const locked = passwordStop(s.state.site);
@@ -9748,6 +9750,10 @@ export class Controller {
         const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider));
         // Password protected, left to the host's own protection (#2620): checked there once it is live, static or full.
         const behindHost = passwordProtected(live.site) && isPasswordHost(bound.provider) ? bound.provider : undefined;
+        // Password protected otherwise (#2619): built with the host's password check, which must go live with it, and is
+        // checked where it runs, as a full site is, for the lock page.
+        const locked = passwordProtected(live.site) && !behindHost;
+        const checkAtHost = !!built || locked || !!behindHost;
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -9780,6 +9786,7 @@ export class Controller {
           // same build on a later day may run with others, so it is compared only within the day.
           packaging: bound.kind === 'worker' ? `${app.getVersion()}\0${new Date().toISOString().slice(0, 10)}` : app.getVersion(),
           force,
+          ...(locked ? { passwordGate: true } : {}),
           unchanged: {
             kind: bound.kind,
             last: async () => {
@@ -9841,6 +9848,10 @@ export class Controller {
             // Looked at after that wait, as the last thing before the request that can put it live.
             const unconfirmed = passwordStop(s.state.site);
             if (unconfirmed) throw new HostingError('failed', unconfirmed);
+            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
+            // say) never goes live with the one it replaced. Read last, once nothing else is awaited before the deployment.
+            if (!changed && locked && (this.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
+              throw new HostingError('failed', 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.');
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
@@ -9899,9 +9910,8 @@ export class Controller {
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
         const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
-        const checkedThere = !!built || !!behindHost;
-        say(checkedThere ? 'smoke' : 'finalize');
-        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkedThere ? { ...confirmed, smoke: interrupted } : confirmed);
+        say(checkAtHost ? 'smoke' : 'finalize');
+        receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkAtHost ? { ...confirmed, smoke: interrupted } : confirmed);
         // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
         // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
         // closed meanwhile, keeps the address the deployment was confirmed at, kept above; one that cannot check a custom
@@ -9914,16 +9924,16 @@ export class Controller {
         // Kept before the check, so a project closed during it keeps this address too.
         if (address && address !== confirmed.url && !run.closed.signal.aborted) {
           confirmed = { ...confirmed, url: address };
-          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkedThere ? { ...confirmed, smoke: interrupted } : confirmed);
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkAtHost ? { ...confirmed, smoke: interrupted } : confirmed);
         }
         // The host has it from here on, whatever its check says: what was sent is recorded, with a version of it and the
         // address visitors use (#2649).
         await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: confirmed.url, delivery: confirmed.deployId, publishedAt: confirmed.publishedAt }, sent, warn, publishSlot('host', bound.mode));
         await this.refreshPublishing(s);
         let receipt = confirmed;
-        if (checkedThere) {
+        if (checkAtHost) {
           const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, ...(behindHost ? { hostProtected: behindHost } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           receipt = { ...confirmed, smoke };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
@@ -9938,7 +9948,7 @@ export class Controller {
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, false, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state), ...(web?.backup ? { backup: web.backup } : {}) };
         return { ok: true, message: '', warnings: [] };
       };
@@ -10118,7 +10128,8 @@ export class Controller {
       // One left to the host's own protection (#2620) was never checked there: its receipt says so, and so does this.
       // So does one built while the site was open, when it has been protected since: what went live may be open.
       const behindHost = (passwordProtected(unknown.live.site) || passwordProtected(s.state.site)) && isPasswordHost(bound.provider);
-      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(behindHost ? { hostProtected: true as const } : {}), ...(behindHost || bound.mode === 'full' ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
+      // One behind the check built for Cloudflare (#2619) is checked there too, for its lock page.
+      const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(behindHost ? { hostProtected: true as const } : {}), ...(behindHost || bound.mode === 'full' || passwordProtected(unknown.live.site) ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
       if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
       this.hostingUnknown.delete(`${owner.projectId}:${Controller.targetKey(bound)}`);
@@ -10320,12 +10331,14 @@ export class Controller {
     const binding = bound.binding;
     if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    // A web server of the author's own has no host to add a domain at: it is reached at their domain already.
+    if (!isCloudHostingProvider(binding.provider)) return { ok: false, code: 'unsupported-target', message: 'A web server of your own is reached at your domain already: there is no host to add it at.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     const label = HOSTING_PROVIDER_LABELS[binding.provider];
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.domains) return { ok: false, code: 'unsupported-target', message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.` };
     if (this.session !== s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
-    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: access.secrets };
+    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: [...new Set([...access.secrets, ...(await this.hostingSecretValues())])] };
   }
 
   /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */
@@ -10779,10 +10792,11 @@ export class Controller {
     // What visitors get: those, or the holding website.
     const live = holding ? holdingState(published) : published;
     // Password protected, delivered for the host to check (#2620): a host's own protection the author confirmed, or a
-    // static website exported for another host. Its files hold no gate.
+    // static website exported for another host than Cloudflare. Its files hold no gate.
     const hostChecks = opts.deploy ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider) : passwordLeftToHost(live.site);
-    // Password protected (#2618): otherwise the whole website, delivered only where its password is checked, a Node.js server so
-    // far, and only once a password is set; a static website or a host would put it live open.
+    // Password protected (#2618, #2619): otherwise the whole website, delivered only where its password is checked (a
+    // Node.js server, Cloudflare Pages or a Cloudflare Worker), and only once a password is set; anywhere else would put
+    // it live open.
     const locked = !opts.review && passwordProtected(state.site) && !hostChecks;
     const lockStop = !locked ? null : opts.deploy ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false) : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
@@ -10893,9 +10907,12 @@ export class Controller {
     // Password protected (#2618): the password is checked in front of everything the Node.js server sends, set up in
     // the build before anything in it is listed or checked. Its session key lets the checks below open its pages.
     let sessionKey: string | undefined;
-    if (locked && node && !host) {
+    if (locked && (node || host)) {
       try {
-        ({ key: sessionKey } = await protectNodeServer(join(project, 'build'), basePath(state), live, sitePassword(state.site)!));
+        // A full site on a Cloudflare Worker (#2619): the check runs first, in front of its static assets too.
+        if (host === 'cloudflare') await protectWorkerSite(join(project, '.svelte-kit', 'cloudflare', 'worker'), join(project, '.svelte-kit', 'cloudflare', 'client'), basePath(state), live, sitePassword(state.site)!);
+        else if (!host) ({ key: sessionKey } = await protectNodeServer(join(project, 'build'), basePath(state), live, sitePassword(state.site)!));
+        else return { ok: false, message: passwordDeliveryStop(state.site, 'host', host) ?? 'Password protected is on, but this host can’t check a password, so nothing was published.', warnings: [] };
       } catch (e) {
         if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: [] };
         throw e;
@@ -11154,6 +11171,20 @@ export class Controller {
       if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
     }
+    // Password protected on Cloudflare Pages (#2619): the check Pages runs in front of the static website, written once
+    // its pages have been checked as they are, before anything is handed over or put in place.
+    if (locked && !node && !hostBuild) {
+      try {
+        await protectPagesSite(out, basePath(state), live, sitePassword(state.site)!);
+      } catch (e) {
+        if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: warnings() };
+        throw e;
+      }
+      if (!opts.deploy)
+        notes.push({
+          message: `Password protected is on: the website’s _worker.js asks for the password on Cloudflare Pages, and nowhere else. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so it stays locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
+        });
+    }
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
@@ -11194,7 +11225,15 @@ export class Controller {
     // A folder that held a static website may still be sent as it is by a web server, and a Node.js server already
     // running from one that asked no password keeps sending its files until it restarts: either way the new pages would
     // go out with no password asked. Only a folder that already holds a Password protected server is updated in place.
-    if (locked && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.', warnings: warnings() };
+    // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, which an
+    // update in place would keep (#2619).
+    const strayServerFile = locked && !node && opts.update ? PAGES_SERVER_FILES.find((name) => name !== PAGES_GATE_FILE && existsSync(join(dest, name))) : undefined;
+    if (strayServerFile) return { ok: false, message: `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`, warnings: warnings() };
+    // Nor a _redirects of the folder's own that the website has none to replace, with a rule that would show another
+    // address's content at one the lock page loads before the password.
+    const keptRewrite = locked && !node && opts.update && !existsSync(join(out, '_redirects')) ? rewriteRule(await fs.readFile(join(dest, '_redirects'), 'utf8').catch(() => '')) : undefined;
+    if (keptRewrite) return { ok: false, message: `Password protected is on, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`, warnings: warnings() };
+    if (locked && node && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.', warnings: warnings() };
     if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
     const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();

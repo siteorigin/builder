@@ -238,9 +238,9 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     // Put away under the SEO view, the post goes back to being a draft (an Undo, the AI).
     await so('set', { leftTab: 'seo' });
     await so('change', sent(run(start, { type: 'entry.update', collectionId: 'posts', entryId: POST, draft: true })));
-    // Shown and pressed in one go, its bar already offers Publish.
+    // Shown and pressed in one go, its bar already offers Publish post.
     const bar = await so<string[]>('barAsShown', { leftTab: 'posts' });
-    expect(bar).toContain('Publish');
+    expect(bar).toContain('Publish post');
     expect(bar).not.toContain('Move to drafts');
   });
 });

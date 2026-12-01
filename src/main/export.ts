@@ -3506,7 +3506,7 @@ function cpanelNote(base: string): string {
 }
 
 /** The files at the top of a built website that are read only at the root of what the host publishes, or of the domain (#2291). */
-const ROOT_ONLY_FILES = ['_headers', '_redirects', VERCEL_CONFIG_FILE, 'robots.txt'];
+const ROOT_ONLY_FILES = ['_headers', '_redirects', '_worker.js', VERCEL_CONFIG_FILE, 'robots.txt'];
 
 /** Which of the files read only at a root (ROOT_ONLY_FILES) the website built in `out` has, for notFoundHostNote. */
 export function rootOnlyFiles(out: string): string[] {
@@ -3529,6 +3529,10 @@ function rootPlacementNote(base: string, host: RedirectHost, files: string[]): s
     const one = rules.length === 1;
     parts.push(`${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
   }
+  // A password-protected website's check (#2619) runs only from the root of what Cloudflare Pages publishes, and a
+  // project runs one: it can't be merged with another.
+  if (host === 'cloudflare' && files.includes('_worker.js'))
+    parts.push(`Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`);
   if (files.includes('robots.txt'))
     parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`);
   return parts.join(' ');

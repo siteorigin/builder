@@ -138,6 +138,26 @@ describe('undo and redo routing', () => {
     expect(focusedSurface(el('IFRAME', { closest: () => null }))).toBe('frame');
     expect(focusedSurface(el('IFRAME'))).toBe('frame');
   });
+
+  it('undoes the project from the empty AI chat composer, and the draft while it holds one (#2758)', () => {
+    const composer = (value: string) => ({ tagName: 'TEXTAREA', value, dataset: { emptyHistory: 'project' } });
+    // Sent with Enter, the composer clears and keeps focus: Undo and Redo, by key or from the Edit menu, are the project's.
+    expect(focusedSurface(composer(''))).toBe('other');
+    const empty = ctx({ focus: focusedSurface(composer('')) });
+    expect(historyOwner(empty)).toBe('project');
+    // The menu's copy of the key is dropped: the editor's keydown handler has already undone the project once.
+    expect(menu(empty)).toEqual({ click: 'project', key: 'none' });
+    // A draft keeps its own history, by key and from the menu.
+    for (const value of ['a', ' ', 'Make the hero blue']) {
+      expect(focusedSurface(composer(value))).toBe('text');
+      expect(menu(ctx({ focus: focusedSurface(composer(value)) }))).toEqual({ click: 'text', key: 'text' });
+    }
+    // Any other empty field keeps its own history: only the composer opts in.
+    expect(focusedSurface({ tagName: 'TEXTAREA', value: '', dataset: {} })).toBe('text');
+    expect(focusedSurface({ tagName: 'INPUT', type: 'text', value: '' })).toBe('text');
+    // The mark means nothing on a control that takes no typing.
+    expect(focusedSurface({ tagName: 'DIV', isContentEditable: true, value: '', dataset: { emptyHistory: 'project' } })).toBe('text');
+  });
 });
 
 describe('telling the Edit menu’s key from a choice in the menu', () => {
