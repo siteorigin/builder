@@ -624,7 +624,8 @@ const newComponentAsk = (code: boolean): string =>
  */
 const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
 /** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
-const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a term's archive: its description (a term's also whether search engines may list it) and the name its search title shows" : '');
+/** What the instructions say about update_archive_seo, offered once the site has a collection (with what it has now). */
+const ARCHIVE_SEO_NOTE = "\n- update_archive_seo sets a collection index's or a term's archive: its description (a term's also whether search engines may list it) and the name its search title shows.";
 const noCodeNote = (code: boolean): string => (code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.');
 
 /** `component`: the run has upsert_managed_component, which a small site run is given for a component request. */
@@ -672,7 +673,7 @@ ${rules} The result card lists each layout and image check with its latest resul
 ${themeGuidance(theme)}`;
     return `You build and edit websites made of ready-made section components.
 - Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home; manage_redirects keeps an old address working, or stops one.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
@@ -731,7 +732,7 @@ ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
 - update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
@@ -1002,7 +1003,8 @@ function systemSplit(state: ProjectState, run: RunTools, constrained = false, br
 function projectNow(state: ProjectState, run: RunTools): string {
   if (run.mode === 'ask' || run.mode === 'source' || run.mode === 'entry') return '';
   const fonts = run.focused ? '' : `\n\n${fontGuidance(state)}`;
-  return fonts + (run.mode === 'layout' ? '' : postsGuidance(state, run));
+  const archives = run.tools.some((t) => t.name === 'update_archive_seo') ? ARCHIVE_SEO_NOTE : '';
+  return fonts + archives + (run.mode === 'layout' ? '' : postsGuidance(state, run));
 }
 
 /** The fonts the site can use now: the theme's, those imported into Assets, and the font library's to add. */

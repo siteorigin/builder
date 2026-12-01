@@ -1102,7 +1102,10 @@ describe('update_site_brand', () => {
       expect(session.state.assets.assets.font_cormorant_garamond).toBeUndefined();
     });
 
-    it('keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font (#2072)', async () => {
+    it.each([
+      ['a large model', {}],
+      ['a small model', { contextWindowTokens: 64_000 }]
+    ])('keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font, on %s (#2072)', async (_model, caps) => {
       const promo = { name: 'Promo band', properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Visit' }], nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] };
       const { session, adapter, run } = await setup(
         [
@@ -1111,7 +1114,7 @@ describe('update_site_brand', () => {
           () => [call('b1', 'update_site_brand', { headingFont: 'Work Sans' })],
           () => finish()
         ],
-        {},
+        caps,
         'business',
         undefined,
         withLibrary([])
@@ -1125,9 +1128,9 @@ describe('update_site_brand', () => {
       // The page tool, which types each component and collection the site has, and the brand tool, which lists its
       // fonts, come after the tools that stay as they are.
       const names = first.tools.map((t) => t.name);
-      expect(first.stableTools).toBeGreaterThan(10);
+      expect(first.stableTools).toBeGreaterThan(5);
       expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
-      expect(names.slice(0, first.stableTools)).toEqual(expect.arrayContaining(['apply_operations', 'upsert_managed_component', 'define_collection']));
+      expect(names.slice(0, first.stableTools)).toEqual(expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry']));
       for (const r of requests.slice(1)) {
         expect(r.stableTools).toBe(first.stableTools);
         expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
@@ -1139,9 +1142,12 @@ describe('update_site_brand', () => {
       const id = Object.values(session.state.components).find((d) => d.name === 'Promo band')!.id;
       expect(page(first)).not.toContain(id);
       expect(page(requests[3])).toContain(id);
-      expect(first.system.slice(first.stableSystem)).not.toContain('Work Sans imported into Assets');
-      expect(requests[3].system.slice(requests[3].stableSystem)).toMatch(/these font families are installed: [^.]*Work Sans \(Work Sans imported into Assets/);
-      expect(first.system.slice(0, first.stableSystem)).not.toMatch(/these font families are installed/);
+      // A large model's instructions name the fonts, after their own part; a small model's name none.
+      if (!caps.contextWindowTokens) {
+        expect(first.system.slice(first.stableSystem)).not.toContain('Work Sans imported into Assets');
+        expect(requests[3].system.slice(requests[3].stableSystem)).toMatch(/these font families are installed: [^.]*Work Sans \(Work Sans imported into Assets/);
+        expect(first.system.slice(0, first.stableSystem)).not.toMatch(/these font families are installed/);
+      }
     });
 
     it('adds nothing when anything else in the call is refused', async () => {

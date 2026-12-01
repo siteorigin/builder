@@ -779,29 +779,13 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 }
 
 /**
- * Tools made from the project as it is now, which a step of the run can change, add or take away (#2072): the page tool
- * types each component and collection the site has, the brand tool its fonts, and the collection, source and theme
- * update tools come with what they act on. Every other tool stays as it is for the whole run (a new scope aside).
+ * Tools made from the project as it is now that a step of the run can change, add or take away (#2072): the page tool
+ * types each component and collection the site has, the brand tool its fonts; a collection's index and terms tools
+ * come with the first collection, the source tools with a source, and the theme update tool while an update applies.
+ * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
+ * collection ID, and a run offered none of them cannot make a collection.
  */
-const LIVE_TOOLS = new Set<string>([
-  'upsert_page_with_sections',
-  'update_site_brand',
-  'update_archive_seo',
-  'connect_collection_list',
-  'read_layout',
-  'edit_collection_layout',
-  'upsert_collection_entry',
-  'list_collection_entries',
-  'read_collection_entry',
-  'reorder_collection_entries',
-  'update_collection_term',
-  'inspect_source_sample',
-  'write_source_converter',
-  'connect_external_source',
-  'sync_external_source',
-  'remove_external_source',
-  'update_theme_component'
-]);
+const LIVE_TOOLS = new Set<string>(['upsert_page_with_sections', 'update_site_brand', 'update_archive_seo', 'reorder_collection_entries', 'update_collection_term', 'inspect_source_sample', 'write_source_converter', 'connect_external_source', 'sync_external_source', 'remove_external_source', 'update_theme_component']);
 
 /**
  * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the

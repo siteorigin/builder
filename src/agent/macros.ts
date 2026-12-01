@@ -178,9 +178,35 @@ export interface FieldIssue {
   message: string;
 }
 
+/**
+ * A list of choices a field problem names ("must be one of …", "Use one of: …", "Fields: …"), long enough to be worth
+ * naming once. A token ID has a dot in it, so the list ends only at a full stop that ends a sentence, a bracket or ";".
+ */
+const CHOICE_LIST = /((?:one of:?|Use one of:|Fields:|Items:) )([^;()]{60,}?)(?=\.(?:\s|$)|\)|;|$)/g;
+
+/**
+ * The problems with each list of choices written out once (#2072): a later problem with the same list names the field
+ * that has it. A batch of sections with the same wrong option on each, say, says the options once, not once per section.
+ */
+export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
+  const first = new Map<string, string>();
+  return issues.map((i) => {
+    const message = i.message.replace(CHOICE_LIST, (whole, lead: string, list: string) => {
+      const at = first.get(list);
+      if (at === undefined) {
+        first.set(list, i.field);
+        return whole;
+      }
+      return `${lead}the choices listed for ${at}`;
+    });
+    return message === i.message ? i : { ...i, message };
+  });
+}
+
 /** A call refused for problems in its fields, each named by its path (in details.fields) and in the message. */
 export function fieldError(issues: FieldIssue[], note: string): ToolOutcome {
-  return toolError('VALIDATION_FAILED', `${issues.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, { details: { fields: issues } });
+  const shared = shareChoiceLists(issues);
+  return toolError('VALIDATION_FAILED', `${shared.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, { details: { fields: shared } });
 }
 
 /**
