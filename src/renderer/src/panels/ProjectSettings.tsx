@@ -98,7 +98,7 @@ function ProjectFields() {
       <HandoverField locked={locked} held={held} />
       <Recovery />
       {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
-      <div className="brief-content-mode">
+      <div className="brief-content-mode" id="project-content-mode-row" tabIndex={-1}>
         <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
       </div>
     </div>

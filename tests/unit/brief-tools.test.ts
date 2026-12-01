@@ -148,6 +148,8 @@ describe('what the author asks of the brief (#1407)', () => {
     // Rewriting the notes edits the notes already there (#1981): only exact passages of them, as saved.
     expect(briefWriteIntent('Rewrite my working notes as a short list', described)).toEqual({ actions: ['add_note', ...BRIEF_EDIT_ACTIONS] });
     expect(briefWriteIntent('Clear the project description', described)).toEqual({ actions: ['add_note', 'set_description'] });
+    // By the name Site settings gives it (#2897), over a summary already written.
+    expect(briefWriteIntent('Set the Project summary to “A pottery studio in Hobart.”', described)).toEqual({ actions: ['add_note', 'set_description'] });
     // A description named in another sentence is a page's, not the brief's.
     expect(briefWriteIntent('Remember that this hero is a one-off draft. Rewrite the homepage description.', described)).toEqual({ actions: ['add_note'] });
   });

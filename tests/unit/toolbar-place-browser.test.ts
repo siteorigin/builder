@@ -321,7 +321,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
   // ---- App › Project › Page (#2888) ----
   // Each row's label, without the line under it that says what it means.
-  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] .grow').evaluateAll((rows) => rows.map((r) => (r.classList.contains('menu-text') ? r.firstElementChild : r)?.textContent ?? ''))).map((t) => t.trim());
+  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] :is(.grow:not(.menu-text), .menu-text > :first-child)').allInnerTexts()).map((t) => t.trim());
   const openMenu = async (trigger: ReturnType<Page['locator']>) => {
     await trigger.click();
     await page.locator('[role="menu"]').waitFor();

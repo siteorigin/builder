@@ -34,12 +34,15 @@ export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   sameAs: '#site-identity-profiles'
 };
 
-/** The control each of the Project group's fields is reached by (see ProjectSettingsFields). */
-export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string> = {
+/**
+ * The control each of the Project group's fields is reached by (see ProjectSettingsFields), the first that can take
+ * focus: the design lock's switch waits while the project can't save it, and its row, which says why, is reached then.
+ */
+export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | string[]> = {
   description: '#project-summary',
   notes: '#project-notes',
   handover: '#project-handover',
-  contentMode: '#project-content-mode'
+  contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row']
 };
 
 /**
@@ -83,7 +86,7 @@ useStore.subscribe((s, prev) => {
  * the group asked for (Site details for a field of its own) is not offered, or where Site settings is not at all (see
  * siteSettingsGroups): that is said instead. False then.
  */
-export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; control?: string } = {}): boolean {
+export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; control?: string | string[] } = {}): boolean {
   const s = getState();
   if (!s.snapshot) return false;
   const group = opts.group ?? (field ? 'details' : null);
@@ -102,7 +105,7 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
     const now = getState();
     // Left, another project open, a newer request, or the group no longer offered: this one is let go.
     if (asked !== request || now.workspace !== 'site' || now.snapshot?.workspaceKey !== opening || (group && !siteSettingsGroups(now).includes(group))) return;
-    const el = document.querySelector<HTMLElement>(`.site-settings-view ${control}`);
+    const el = (typeof control === 'string' ? [control] : control).map((c) => document.querySelector<HTMLElement>(`.site-settings-view ${c}`)).find((e) => e && e.getClientRects().length) ?? null;
     if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });

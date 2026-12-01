@@ -19,4 +19,5 @@
   .brief-recovery svg { width: 14px; height: 14px; flex: none; }
   /* The design lock (Content mode, #2403): how the project opens for editing. */
   .brief-content-mode { padding-top: 16px; border-top: 1px solid var(--border); }
+  .brief-content-mode:focus:not(:focus-visible) { outline: none; }
 }

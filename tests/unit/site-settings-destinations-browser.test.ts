@@ -45,6 +45,7 @@ const ENTRY = [
   'window.open = (field) => openSiteSettings(field);',
   'window.sharing = (field) => openSiteSharing(field);',
   'window.project = (field) => openProjectSettings(field);',
+  'window.__store = useStore;',
   // The AI's open_in_editor, asked with no dialog up (Chat says to close one first).
   "window.chat = (view) => { useStore.setState({ modal: null }); openFromChat({ kind: 'view', view }, () => true); };",
   "window.groups = () => [...document.querySelectorAll('.site-settings-view .ssv-group')].map((g) => g.dataset.group);",
@@ -208,6 +209,13 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       expect(await page.evaluate('window.groups()')).toEqual(['details', 'project']);
     });
   }
+
+  it('lands the way to the design lock on its row, which says why, while the project can’t save it (#2897)', async () => {
+    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate("window.project('contentMode')");
+    await landed('project-content-mode-row');
+    expect(await page.locator('#project-content-mode').isDisabled()).toBe(true);
+  });
 
   it('opens the AI’s open_in_editor project_brief, and its result cards for the brief and the handover note, at their field (#2897)', async () => {
     await page.evaluate("window.chat('project_brief')");

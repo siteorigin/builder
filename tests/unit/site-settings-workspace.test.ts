@@ -34,6 +34,7 @@ let leaveSeoView: () => void;
 let leaveSiteSettings: () => void;
 let activeWorkspace: (s: Shown) => string | null;
 let canvasCovered: (w: string | null) => boolean;
+let railSelection: (s: Shown) => string | null;
 let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: Role | null) => boolean;
 let guestReaches: (dest: { kind: 'site'; field: string }, role: Role, state: unknown) => boolean;
 let guestCommand: (id: string, role: Role, writable: boolean) => boolean;
@@ -51,7 +52,7 @@ beforeAll(async () => {
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState, leaveSeoView, leaveSiteSettings } = await import(/* @vite-ignore */ STORE));
-  ({ activeWorkspace, canvasCovered } = await import(/* @vite-ignore */ WORKSPACE));
+  ({ activeWorkspace, canvasCovered, railSelection } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
   ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings } = await import(/* @vite-ignore */ SITE_SETTINGS));
   ({ openSiteStyles } = await import(/* @vite-ignore */ ACTIONS));
@@ -152,6 +153,14 @@ describe('entering and leaving Site settings', () => {
     setState({ leftTab: 'site' });
     // Run in node, a request still waiting would look for its field in a document there is none of, and throw.
     expect(() => frames.splice(0).forEach((f) => f())).not.toThrow();
+  });
+
+  it('is the rail’s selected item while it is in front, with its list shown or hidden', () => {
+    setState({ leftTab: 'site' });
+    expect(railSelection(getState())).toBe('site');
+    setState({ leftTab: null });
+    expect(getState()).toMatchObject({ workspace: 'site' });
+    expect(railSelection(getState())).toBe('site');
   });
 
   it('opens at a field from anywhere, closing the dialog that asked, and leaves the page’s selection', () => {

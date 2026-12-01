@@ -1751,7 +1751,11 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     'Select Testimonials',
     'Open en_bastide01',
     'Open the hero section',
-    'Make the button blue, then scroll to the testimonials section'
+    'Make the button blue, then scroll to the testimonials section',
+    // The Project group's fields by their names in Site settings (#2897).
+    'Open the project summary',
+    'Show me my AI working notes',
+    'Open the handover note'
   ])('hears "%s" as opening something in the editor', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(true);
   });
