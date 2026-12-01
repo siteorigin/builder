@@ -89,7 +89,6 @@ import {
   type HostingTargetKind,
   HOSTING_CANCELLED,
   HOSTING_CONNECTION_ID_RE,
-  HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
   hostingTokenOk,
   isHostingProvider,
