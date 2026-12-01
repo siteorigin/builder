@@ -337,7 +337,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
             <label htmlFor={`${ids}-folder`}>Folder</label>
             <div className="web-server-row">
               <input ref={folderRef} id={`${ids}-folder`} className="input web-server-grow" autoComplete="off" spellCheck={false} placeholder="Home folder" value={draft.folder} readOnly={off} onChange={(e) => set('folder', e.target.value)} />
-              <button type="button" className="btn btn-sm" aria-disabled={off || browse?.status === 'loading' || undefined} aria-expanded={!!browse} aria-controls={`${ids}-browser`} onClick={() => (browse ? closeBrowse() : void openFolder('.'))}>
+              <button type="button" className="btn" aria-disabled={off || browse?.status === 'loading' || undefined} aria-expanded={!!browse} aria-controls={`${ids}-browser`} onClick={() => (browse ? closeBrowse() : void openFolder('.'))}>
                 <FolderOpen size={13} aria-hidden /> {browse ? 'Close folders' : 'Browse…'}
               </button>
             </div>

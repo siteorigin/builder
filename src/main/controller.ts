@@ -9157,6 +9157,11 @@ export class Controller {
     if (!s || !binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
     // Asked about a target the editor shows (#2641): one changed under it is not answered for.
     if (bindingId !== undefined && binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    // Never hand back a stale live address while a domain is being added or removed at the host.
+    const owner = this.deployOwner(s);
+    if ([...this.hostingDomainWrites].some((w) => w.owner.projectId === owner.projectId && w.owner.dir === owner.dir)) {
+      return { ok: false, code: 'busy', message: 'A domain is being changed at the host. Try again once it is done.' };
+    }
     // A web server folder is reached at the Public URL the author gave for it (#2659).
     if (binding.server) return { ok: true, url: siteAddress(binding.server.publicUrl) };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });

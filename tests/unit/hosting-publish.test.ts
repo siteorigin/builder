@@ -3271,12 +3271,15 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     };
     const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
     await atHost;
+    host.adapter.readProductionUrl = async () => 'https://bookshop.netlify.app/';
     expect(await publish(c, 'domains-2')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingProductionUrl(undefined, binding.id)).toMatchObject({ ok: false, code: 'busy' });
     const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-two');
     if (!other.ok) throw new Error(other.message);
     expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: false, code: 'busy' });
     answer();
     expect(await adding).toMatchObject({ ok: true, domain: { name: 'www.books.example' } });
+    expect(await c.hostingProductionUrl(undefined, binding.id)).toEqual({ ok: true, url: 'https://bookshop.netlify.app/' });
     host.adapter.addDomain = add;
 
     // A check of a domain the target has holds nothing up: another target can be chosen meanwhile.

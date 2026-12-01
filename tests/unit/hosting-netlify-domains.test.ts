@@ -174,6 +174,13 @@ describe('Netlify: attaching the author’s own domains', () => {
     const a = adapter(net);
     net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { code: 422, message: "We're provisioning a certificate for your site, you cannot change custom domains until that process completes" } } : undefined);
     expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/setting up the site’s certificate/) });
+    // Remove hits the same certificate-provisioning refusal, keeps the domain attached, and succeeds once retried.
+    net.site.custom_domain = 'www.example.com';
+    expect(await failing(a.removeDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/setting up the site’s certificate/) });
+    expect(net.site.custom_domain).toBe('www.example.com');
+    net.intercept = null;
+    await a.removeDomain(TOKEN, TARGET, 'www.example.com');
+    expect(net.site.custom_domain).toBeNull();
     net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { message: `odd ${TOKEN}` } } : undefined);
     expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/did not accept example\.com \(error 422\)/) });
     net.intercept = () => ({ status: 429, json: {} });

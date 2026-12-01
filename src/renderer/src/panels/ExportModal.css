@@ -396,8 +396,9 @@
   .publish-env-place.is-host > svg { color: var(--green); }
   .publish-env-place.is-none { color: var(--red); }
   .publish-env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .publish-env-form { display: flex; flex-wrap: wrap; gap: 6px; }
+  .publish-env-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
+  .publish-env-form-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
   /* The author's own domain on the target (#2645): each with where it is on its way, and the records to add. */
   .publish-domains { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
   .publish-domains h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
@@ -410,6 +411,10 @@
   .publish-domain-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
   .publish-domain-status.is-live { color: var(--green); }
   .publish-domain-status.is-failed { color: var(--red); }
+  .publish-domain-remove { margin-left: auto; }
+  .publish-domain-check { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .publish-domain-checked { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
+  .publish-domain-checked.is-failed { color: var(--red); }
   .publish-domain-text, .publish-domain-hint { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
   .publish-domain-hint { color: var(--text-3); }
   .publish-domain-records { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
