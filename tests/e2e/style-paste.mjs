@@ -2,7 +2,7 @@
 // onto the existing Content with image section without its text, link or photo, then taken back with one Undo.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, scratch, step, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('style-paste');
 const { app, win, errors } = await launch(WORK);
@@ -48,7 +48,7 @@ await win.getByRole('menuitem', { name: 'Copy style' }).click();
 await win.locator('.toast', { hasText: 'Copied the style of Split hero' }).waitFor();
 
 step('the canvas menu of another section offers Copy style and Paste style (#2306)');
-await studio.click({ button: 'right' });
+await clickPreview(win, studio, { button: 'right' });
 await win.getByRole('menuitem', { name: 'Copy style' }).waitFor();
 assert.ok(await win.getByRole('menuitem', { name: /Paste style…/ }).isEnabled(), 'Paste style is available on the canvas while a style is copied');
 await win.keyboard.press('Escape');

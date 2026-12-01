@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { desktopInMain, findMenuNode, invokeMenuInMain, menuTreeInMain } from '../driver/desktop.ts';
 import { launchApp } from '../driver/session.ts';
+import { previewLocatorPoint } from '../driver/act.ts';
 
 /** The primary shortcut modifier: Cmd on macOS, Ctrl on Windows and Linux. */
 export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -129,6 +130,59 @@ export function processCommands() {
 
 /** Each process whose command line names `dir`, as `pid command`. */
 export const processesNaming = async (dir) => [...(await processCommands())].filter(([, c]) => c.includes(dir)).map(([pid, c]) => `${pid} ${c}`);
+
+/** Aim within the scaled preview. Playwright's locator actions omit the canvas scale across the process boundary. */
+export async function previewPoint(win, locator, position = null) {
+  const iframe = win.locator('.frame-box iframe');
+  let attempts = 0;
+  return eventually(async () => {
+    const point = await previewLocatorPoint(iframe, locator, position, !position && attempts++ === 1);
+    assert.ok(point, `Preview target is not under the pointer: ${locator}`);
+    return point;
+  });
+}
+
+/** Send a real click to a preview locator, in the editor window's coordinates. */
+export async function clickPreview(win, locator, { position, ...options } = {}) {
+  const { x, y } = await previewPoint(win, locator, position);
+  await win.mouse.click(x, y, options);
+}
+
+/** Reveal the host controls when a site is already ready to publish. */
+export async function openPublishDestinations(dialog) {
+  const select = dialog.getByTestId('publish-destination').getByRole('combobox');
+  const change = dialog.getByRole('button', { name: 'Change where it publishes' });
+  await select.or(change).filter({ visible: true }).first().waitFor();
+  if (!(await select.isVisible())) await change.click();
+  return select;
+}
+
+/** Choose a destination through its select-only combobox. */
+export async function choosePublishDestination(dialog, name) {
+  const select = await openPublishDestinations(dialog);
+  if ((await select.getAttribute('aria-expanded')) !== 'true') await select.click();
+  await dialog.getByTestId('publish-destination').getByRole('option', { name: new RegExp(`^${RegExp.escape(name)}(?: |$)`) }).click();
+}
+
+/** Reveal the host's existing sites. */
+export async function openExistingSites(list) {
+  const fold = list.locator('xpath=ancestor::details[1]');
+  if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click();
+}
+
+/** Choose a site on the host through its named row. */
+export async function chooseExistingSite(list, name) {
+  await openExistingSites(list);
+  const row = list.getByRole('listitem').filter({ has: list.page().getByText(name, { exact: true }) });
+  await row.getByRole('button', { name: /^(Use this site|Replace this site…)/ }).click();
+}
+
+/** Open the advisory checks in Publish or Export files. */
+export async function openPublishChecks(dialog) {
+  const toggle = dialog.getByTestId('publish-checks').getByRole('button', { name: /^(Before you publish|Worth checking on your website)/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+}
 
 export const step = (m) => console.log(`\n== ${m}`);
 
@@ -257,7 +311,7 @@ export async function chooseMenu(app, ...paths) {
  * window.builder.app.setSettings saves it without the open editor knowing). Asked with no dialog open.
  */
 export async function setDeveloperMode(win, on) {
-  await win.locator('[aria-label="Settings"]').click();
+  await openAppSettings(win);
   const toggle = win.getByRole('switch', { name: 'Developer mode' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
   await eventually(async () => {

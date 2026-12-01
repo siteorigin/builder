@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('smoke');
 const { app, win, errors } = await launch(WORK);
@@ -114,11 +114,11 @@ await eventually(async () => assert.equal(await selectedTab(), 'inspect'));
 step('select the hero, then its heading');
 const h1 = frame.locator('h1').first();
 const chipLabel = () => win.locator('.ov-chip .label').first().innerText();
-await h1.click();
+await clickPreview(win, h1);
 await eventually(async () => assert.equal(await chipLabel(), 'Split hero', 'the first click selects the hero section'));
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'selecting on the canvas leaves the AI closed');
 await win.waitForTimeout(400);
-for (let i = 0; i < 3 && !/heading/i.test(await chipLabel()); i++) await h1.click();
+for (let i = 0; i < 3 && !/heading/i.test(await chipLabel()); i++) await clickPreview(win, h1);
 await eventually(async () => assert.match(await chipLabel(), /heading/i, 'clicking through the code component selects its heading'));
 await win.screenshot({ path: join(OUT, '04-selected-heading.png') });
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and so does selecting inside the selection');

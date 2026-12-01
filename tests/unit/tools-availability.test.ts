@@ -100,7 +100,7 @@ describe('the website tools setup installs', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', dependencies: { 'left-pad': '1.3.0' } }));
     writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: { 'left-pad': '1.3.0' } } } }));
-    await expect(lockedPackages(npmDir, dir, macArm)).rejects.toThrow();
+    await expect(lockedPackages(npmDir, dir, macArm, tempDir())).rejects.toMatchObject({ code: 'ENOTCACHED' });
   });
 });
 

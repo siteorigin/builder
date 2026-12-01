@@ -27,7 +27,7 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, uploads: 0, release: null, fail: null });
+    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, uploads: 0, release: null, fail: null, live: null });
     // A static site on Netlify has its page asked for as a visitor would (#2815): the fake's address answers with a page.
     hook.smokeFetch(async (url) => (new URL(url).pathname === '/' ? new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
     const account = { id: 'acc-1', name: 'Harbour Lane' };
@@ -37,6 +37,7 @@ try {
       verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
       listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
       createSite: async () => sites[0],
+      liveDeployment: async () => host.live,
       // Each upload is held until the test lets it finish or it is called off, which the host answers definitely; one
       // the test set to fail is refused by the host.
       deployFiles: async (_token, { siteId, files, signal, onProgress }) => {
@@ -50,7 +51,8 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
-        return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
+        host.live = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
+        return host.live;
       }
     });
   });

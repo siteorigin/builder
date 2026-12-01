@@ -47,7 +47,12 @@ const BRIDGE = `
         if (archiveTemplate === null) delete settings.archiveTemplate;
         return { snapshot: { ...s.snapshot, revision, state: { ...s.snapshot.state, collections: { ...s.snapshot.state.collections, [collectionId]: { ...c, settings } } } } };
       });
-      return Promise.resolve({ ok: true, revision, results: [] });
+      const result = { ok: true, revision, results: [] };
+      if (window.holdNextApply) {
+        window.holdNextApply = false;
+        return new Promise((resolve) => { window.releaseApply = () => resolve(result); });
+      }
+      return Promise.resolve(result);
     }
   });
   window.builder = any('');
@@ -121,9 +126,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Layout choice in In
       expect(await page.getByLabel('Image shape').count()).toBe(0);
       expect(await page.getByLabel('Author').isChecked()).toBe(false);
       await page.getByLabel('Author').check();
+      await page.evaluate('window.holdNextApply = true');
       await layout(page).selectOption('masonry');
       await expect.poll(() => page.getByLabel('Image shape').count()).toBe(0);
-      await page.getByLabel('Columns').selectOption('4');
+      const columns = page.getByLabel('Columns');
+      expect(await columns.isDisabled()).toBe(true);
+      expect(await layout(page).isDisabled()).toBe(true);
+      expect(await page.getByLabel('Author').isDisabled()).toBe(true);
+      await page.evaluate('window.releaseApply()');
+      await columns.selectOption('4');
       await layout(page).selectOption('full');
       await expect.poll(parts).toEqual(['Date', 'Author', 'Categories']);
 

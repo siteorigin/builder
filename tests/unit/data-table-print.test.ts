@@ -96,7 +96,8 @@ describe.runIf(CAN_PRINT)('printing a wide Data table in chromium', () => {
         await page.evaluate(`${REGION}.scrollLeft = ${scroll}`);
         expect(await scrolled(page)).toBe(scroll);
         const sheets = pdfPages(await page.pdf({ format: 'A4', landscape, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } })).map(squash);
-        const text = sheets.join('');
+        // Chromium can insert typographic hyphens when wrapping words, depending on the system's dictionary.
+        const text = sheets.join('').replaceAll('\u2010', '');
         const missing = [...HEADERS, ...CELLS.flat()].filter((value) => !text.includes(squash(value)));
         expect(missing, `scrolled ${scroll}px`).toEqual([]);
         // Every sheet the rows continue on starts with the column names again.

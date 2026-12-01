@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, scratch, step, clickPreview } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('hot-update');
 const { app, win, errors } = await launch(WORK);
@@ -260,7 +260,7 @@ const before = await selected();
 assert.notEqual(before?.nodeId, ids.heroId, 'the hero is not selected yet');
 let released = 0;
 try {
-  await heroHeading.click();
+  await clickPreview(win, heroHeading);
   await win.waitForTimeout(500);
   assert.deepEqual(await selected(), before, 'the click waits while the page still shows the hero before the save');
 } finally {

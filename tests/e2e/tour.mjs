@@ -1,7 +1,7 @@
 // Visual tour: screenshots of key surfaces, mostly in dark mode. Each surface must appear before its shot.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
+import { MOD, createProject, launch, openInspector, scratch, step, openAppSettings, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('tour');
 const { app, win, errors } = await launch(WORK);
@@ -40,7 +40,7 @@ await win.getByRole('dialog', { name: 'Make unique' }).getByRole('button', { nam
 await win.getByRole('button', { name: 'Edit code' }).click();
 await win.locator('.modal .cm-content').waitFor();
 await shot('33-definition-mode.png');
-await win.keyboard.press('Escape');
+await win.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
 await win.locator('.modal').waitFor({ state: 'detached' });
 
 step('settings, command menu and export');
@@ -70,7 +70,7 @@ await openAppSettings(win);
 if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true') await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
-await frame.locator('h1').first().click();
+await clickPreview(win, frame.locator('h1').first());
 await win.locator('.ov-chip').waitFor();
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
 await win.getByRole('button', { name: 'View source' }).click();

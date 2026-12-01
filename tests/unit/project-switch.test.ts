@@ -621,16 +621,16 @@ describe('the preview started while a project opens (#960)', () => {
   /** What the open project's preview served came from the worker that is running now. */
   const serving = (c: InstanceType<typeof Controller>) => c.dev?.url ?? null;
   /**
-   * Hold each publication of an opening until a preview process has been forked for its folder (or 2 s pass), and
-   * say for each whether one was: a preview that waited for the opening to finish would never be.
+   * Record whether each opening has already forked a preview when it publishes. Where a worker should start early,
+   * hold publication until that worker starts or the deadline passes.
    */
-  function holdPublicationForFork() {
+  function observeForkAtPublication({ waitForFork = true } = {}) {
     const forked: boolean[] = [];
     const proto = ProjectSession.prototype as unknown as { publishGenerated(initial: boolean): Promise<string[]> };
     const real = proto.publishGenerated;
     vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (this: { dir: string }, initial: boolean) {
       const dir = this.dir;
-      for (let i = 0; i < 200 && !workers.some((w) => w.cwd === dir); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; waitForFork && i < 200 && !workers.some((w) => w.cwd === dir); i++) await new Promise((r) => setTimeout(r, 10));
       forked.push(workers.some((w) => w.cwd === dir));
       return real.call(this, initial);
     });
@@ -644,8 +644,8 @@ describe('the preview started while a project opens (#960)', () => {
   it('opens a project in a folder with a “#” for editing, its preview unavailable with the folder to move it out of, forking no server, and previews it once moved (#1366)', async () => {
     const dir = await makeProject('client #47');
     const folder = basename(dir);
-    // The opening waits to publish for a server started early: none is.
-    const forked = holdPublicationForFork();
+    // A forbidden path cannot start a preview, so observe publication without waiting for one.
+    const forked = observeForkAtPublication({ waitForFork: false });
     const { c, sent } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'unavailable', 'the preview to be unavailable');
@@ -698,7 +698,7 @@ describe('the preview started while a project opens (#960)', () => {
 
   it('forks the preview before the opening publishes its files, and takes that same server over', async () => {
     const dir = await makeProject('early');
-    const forked = holdPublicationForFork();
+    const forked = observeForkAtPublication();
     const { c } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
@@ -716,7 +716,7 @@ describe('the preview started while a project opens (#960)', () => {
     const manifest = JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> };
     const gone = Object.keys(manifest.files).find((f) => f.startsWith('src/routes/'))!;
     rmSync(join(dir, gone));
-    const forked = holdPublicationForFork();
+    const forked = observeForkAtPublication();
     const sawFile: boolean[] = [];
     env.onFork = (cwd) => void (cwd === dir && sawFile.push(existsSync(join(dir, gone))));
     const { c } = controller();

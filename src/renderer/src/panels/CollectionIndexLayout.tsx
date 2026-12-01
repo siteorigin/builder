@@ -90,7 +90,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
     <div className="pages-collection-layout" aria-busy={busy || undefined}>
       <div className="pages-collection-size">
         <Field label="Layout" hint={designed ? 'Choosing a ready-made layout replaces the design.' : layoutNote(preset.chosen, preset.layout)}>
-          <select className="select sm" data-testid={`index-layout-${collectionId}`} value={designed ? '' : preset.chosen} onChange={(e) => void choose(e.target.value as ArchiveLayoutId)}>
+          <select className="select sm" data-testid={`index-layout-${collectionId}`} value={designed ? '' : preset.chosen} disabled={busy} onChange={(e) => void choose(e.target.value as ArchiveLayoutId)}>
             {designed && (
               <option value="" disabled>
                 Your own design
@@ -107,7 +107,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
       {!designed && options.columns && (
         <div className="pages-collection-size">
           <Field label="Columns">
-            <select className="select sm" value={String(preset.columns)} onChange={(e) => commit({ columns: Number(e.target.value) as ArchiveColumns }, `Show ${e.target.value} columns on the ${name} index`)}>
+            <select className="select sm" value={String(preset.columns)} disabled={busy} onChange={(e) => commit({ columns: Number(e.target.value) as ArchiveColumns }, `Show ${e.target.value} columns on the ${name} index`)}>
               {ARCHIVE_COLUMNS.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -120,7 +120,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
       {!designed && preset.shape && (
         <div className="pages-collection-size">
           <Field label="Image shape">
-            <select className="select sm" value={preset.shape} onChange={(e) => commit({ imageShape: e.target.value as ArchiveImageShape }, `Change the picture shape on the ${name} index`)}>
+            <select className="select sm" value={preset.shape} disabled={busy} onChange={(e) => commit({ imageShape: e.target.value as ArchiveImageShape }, `Change the picture shape on the ${name} index`)}>
               {ARCHIVE_IMAGE_SHAPES.map((shape) => (
                 <option key={shape} value={shape}>
                   {SHAPE_LABEL[shape]}
@@ -131,7 +131,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
         </div>
       )}
       {!designed && !!parts.length && (
-        <fieldset className="pages-collection-checks">
+        <fieldset className="pages-collection-checks" disabled={busy}>
           <legend>Each entry shows</legend>
           <ul>
             {parts.map((part) => (

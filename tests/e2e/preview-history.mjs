@@ -25,7 +25,7 @@ const revision = async () => (await snapshot()).revision;
 const pill = win.getByRole('group', { name: 'Preview', exact: true });
 const back = pill.getByRole('button', { name: 'Back', exact: true });
 const forward = pill.getByRole('button', { name: 'Forward', exact: true });
-const address = pill.locator('output');
+const address = pill.getByRole('status', { name: 'Page address' });
 const pageShown = win.locator('.toolbar-page .page');
 const frameAt = () => frame.locator('html').evaluate(() => location.pathname + location.hash);
 const scrollY = () => frame.locator('html').evaluate(() => Math.round(window.scrollY));
@@ -50,7 +50,7 @@ async function follow(link) {
 /** The pill, the page in the frame and the toolbar all agree on where the visitor is. */
 async function at(where, page, { canBack, canForward }) {
   await eventually(async () => {
-    assert.equal(await address.innerText(), where, 'the pill shows the address, #fragment included');
+    assert.equal(await address.getAttribute('title'), where, 'the pill gives the full address, #fragment included');
     assert.equal(await frameAt(), where, 'the frame is there');
     assert.match(await pageShown.innerText(), new RegExp(page), 'the toolbar follows the page');
     assert.equal(await back.isEnabled(), canBack, `Back is ${canBack ? 'enabled' : 'disabled'} at ${where}`);

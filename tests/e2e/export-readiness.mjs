@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { answerChoosers, createProject, eventually, launch, scratch, step, openPublishChecks } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('export-readiness');
 const { app, win, errors } = await launch(WORK);
@@ -77,6 +77,7 @@ step('the export dialog names the form before the export, without stopping it');
 await openPage(homeTitle, '/');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 // One line in the dialog's "Visitors can’t reach you yet" box (#1288), with its one action.
 const box = modal.getByTestId('export-visitor-review');
 const review = box.getByTestId('export-form-note').filter({ hasText: 'Lookbook: the contact form is not connected' });

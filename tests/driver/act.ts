@@ -19,7 +19,7 @@
  * Nothing in this module is reachable from a request but the typed actions: no script, selector, IPC or engine
  * operation goes over the wire.
  */
-import type { ElementHandle, Frame, Page } from 'playwright';
+import type { ElementHandle, Frame, Locator, Page } from 'playwright';
 import { DriverError } from './protocol.ts';
 import type { ActionResult, Hit, Modifier, PointTarget, PointerTarget, RefTarget, XY } from './protocol.ts';
 import { PREVIEW_IFRAME, frameSecrets, resolveInto, sealed } from './observe.ts';
@@ -579,6 +579,19 @@ function frameProbe(iframe: Dom, pts: XY[]): FrameProbe {
       return { x, y, inView, frame: h === iframe, blocker: h && h !== iframe ? (desc(h) as Blocker) : null };
     })
   };
+}
+
+/**
+ * A preview target named by a Playwright locator. Used by the Electron scripts to put real input on the canvas
+ * with the same hit tests and scale as the driver uses for observed refs.
+ */
+export async function previewLocatorPoint(iframe: Locator, locator: Locator, position: XY | null, center: boolean): Promise<XY | null> {
+  const local = await locator.evaluate(probeIn, { position, scroll: true, center, surface: 'preview' as const });
+  if (local.disabled || local.inert || !local.points.length) return null;
+  const frame = await iframe.evaluate(frameProbe, local.points);
+  if (frame.inert) return null;
+  const point = frame.mapped.find((p) => p.inView && p.frame);
+  return point ? { x: point.x, y: point.y } : null;
 }
 
 interface PointHit {

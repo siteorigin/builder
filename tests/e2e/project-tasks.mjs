@@ -1,10 +1,10 @@
-// Project tasks in the toolbar's Notes & tasks popover (#2890): host toolbar shows Notes & tasks with both sections,
+// Project tasks in the status bar's Notes & tasks popover (#2890): host toolbar shows Notes & tasks with both sections,
 // Cmd/Ctrl+K's Add a project task… and Project tasks open the popover at the composer or heading without switching
-// the right panel, and Publish -> Before you publish -> View tasks closes Publish and opens the popover at Project
+// the right panel, and Publish -> Export files -> Before you publish -> View tasks closes Publish and opens the popover at Project
 // tasks with focus on its heading.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, MOD, scratch, showRightPanel, step } from './harness.mjs';
+import { createProject, eventually, launch, MOD, scratch, showRightPanel, step, openPublishChecks } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('project-tasks');
 const { app, win, errors } = await launch(WORK);
@@ -17,7 +17,7 @@ const modal = win.locator('.modal');
 const composer = popover.locator('[data-task-composer]');
 const tasksHeading = popover.locator('[data-tasks-heading]');
 
-step('toolbar Notes & tasks opens with both Pinned notes and Project tasks sections');
+step('status bar Notes & tasks opens with both Pinned notes and Project tasks sections');
 assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: none open');
 await notesBtn.click();
 await popover.waitFor();
@@ -26,7 +26,7 @@ assert.equal(await popover.getByRole('heading', { name: 'Project tasks', level: 
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
-step('Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel');
+step('Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel');
 await showRightPanel(win, 'inspect');
 await eventually(async () => assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector is active'));
 
@@ -77,13 +77,13 @@ const homePageId = snap.state.site.homePageId;
 for (let i = 1; i <= 10; i++) {
   await win.evaluate(([key, pid, n]) => window.builder.notes.add(key, { text: `Pinned feedback note ${n}`, pageId: pid, target: null }), [snap.workspaceKey, homePageId, i]);
 }
-await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 11 tasks open'));
+await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 10 notes · 1 task open'));
 
-// Publish -> Before you publish -> View tasks closes Publish and opens the popover scrolled to Project tasks.
+// Publish -> Export files -> Before you publish -> View tasks closes Publish and opens the popover scrolled to Project tasks.
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await modal.waitFor();
-const checksToggle = modal.getByTestId('publish-checks').locator('.publish-checks-toggle');
-if ((await checksToggle.getAttribute('aria-expanded')) !== 'true') await checksToggle.click();
+await modal.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 const tasksLine = modal.getByTestId('export-tasks-summary');
 await tasksLine.waitFor();
 assert.match(await tasksLine.locator('span').first().innerText(), /1 open task is still on your project to-do list\./);

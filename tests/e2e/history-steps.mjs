@@ -4,7 +4,7 @@
 // change, the result said in the dialog; what was undone can be redone until a new change is made.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('history-steps');
 const { app, win, errors } = await launch(WORK);
@@ -30,9 +30,9 @@ const focusedLabel = () => win.evaluate(() => document.activeElement?.closest('.
 step('edits made with the editor’s own controls');
 const start = (await snapshot()).history.entries.length;
 const h1 = frame.locator('h1').first();
-await h1.click();
+await clickPreview(win, h1);
 await settle();
-await h1.dblclick();
+await clickPreview(win, h1, { clickCount: 2 });
 await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'), 'the heading is being edited'));
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Stepped heading');

@@ -46,9 +46,17 @@ export interface FtpsHost {
 function certificate(dir: string): { key: string; cert: string } {
   const key = join(dir, `key-${Date.now()}-${Math.random()}.pem`);
   const cert = `${key}.crt`;
+  // LibreSSL defaults to explicit curve parameters, which Electron's BoringSSL rejects.
   const r = spawnSync(
     'openssl',
-    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'],
+    [
+      'req', '-x509', '-newkey', 'ec',
+      '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+      '-pkeyopt', 'ec_param_enc:named_curve',
+      '-nodes', '-keyout', key, '-out', cert,
+      '-days', '2', '-subj', '/CN=localhost',
+      '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    ],
     { encoding: 'utf8' }
   );
   if (r.status !== 0) throw new Error(`openssl could not make a certificate: ${r.stderr}`);

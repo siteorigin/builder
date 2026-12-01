@@ -408,7 +408,8 @@ step('a Gallery inserted at the end of a tall page is scrolled to as the page mo
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, height: window.innerHeight, y: window.scrollY };
     });
-    assert.ok(v.y > 2000, `the page scrolled down to Gallery (scrollY ${v.y})`);
+    assert.ok(v.top + v.y >= v.height, 'Gallery starts below the frame’s viewport at the top of the page');
+    assert.ok(v.y > 0, `the page scrolled down to Gallery (scrollY ${v.y})`);
     assert.ok(v.top >= 0 && v.top < v.height && v.bottom > 0, `Gallery shows in the frame (top ${v.top} of ${v.height})`);
   });
   // Selected and outlined where it shows, and the outline arrived with the cue there.

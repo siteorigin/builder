@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('header-notice');
 const { app, win, errors } = await launch(WORK);
@@ -160,7 +160,7 @@ await eventually(async () => {
   // The notice scrolls away with the page, so jump links clear the brand row that stays.
   assert.ok(Math.abs(p.offset - (p.header.height - p.notice.height)) <= 1, `jump links clear the brand row (${p.offset} vs ${p.header.height} - ${p.notice.height})`);
 }, 30000);
-await frame.locator('.so-header__toggle').click();
+await clickPreview(win, frame.locator('.so-header__toggle'));
 await eventually(async () => {
   const p = await phone();
   // It hangs from the header's bottom edge (inside the header's 1px border, as it always has).
@@ -169,7 +169,7 @@ await eventually(async () => {
   assert.equal(p.ctaVisible, true, 'the header action is reachable in the open menu');
 }, 15000);
 await win.screenshot({ path: join(SHOTS, 'header-notice-phone.png') });
-await frame.locator('.so-header__toggle').click();
+await clickPreview(win, frame.locator('.so-header__toggle'));
 
 // The longest notice the header takes wraps over several lines; scrolled down the page, it has gone and the brand
 // row, the menu button and the open menu stay on screen.
@@ -190,13 +190,13 @@ await eventually(async () => {
   assert.ok(p.toggle.top >= 0 && p.toggle.bottom <= p.viewHeight, `the menu button is on screen (${p.toggle.top}–${p.toggle.bottom})`);
   assert.equal(p.toggleVisible, true, 'nothing covers the menu button');
 }, 15000);
-await frame.locator('.so-header__toggle').click();
+await clickPreview(win, frame.locator('.so-header__toggle'));
 await eventually(async () => {
   const p = await phone();
   assert.ok(p.nav.top >= p.toggle.bottom && p.nav.bottom <= p.viewHeight + 1, `the open menu hangs below the brand row, on screen (${p.nav.top}–${p.nav.bottom} of ${p.viewHeight})`);
   assert.equal(p.contactVisible, true, 'the Contact link is reachable under a long notice');
 }, 15000);
-await frame.locator('.so-header__toggle').click();
+await clickPreview(win, frame.locator('.so-header__toggle'));
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 assert.ok((await setNotice(REWORDED)).ok);
 await eventually(async () => assert.match(await bar.innerText(), /Back on Saturday\./, 'the notice is back to its wording'), 30000);

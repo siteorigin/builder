@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('flows');
 const { app, win, errors } = await launch(WORK);
@@ -22,9 +22,9 @@ await win.screenshot({ path: join(OUT, '10-images.png') });
 
 step('inline text edit');
 const h1 = frame.locator('h1').first();
-await h1.click();
+await clickPreview(win, h1);
 await win.waitForTimeout(300);
-await h1.dblclick();
+await clickPreview(win, h1, { clickCount: 2 });
 await win.waitForTimeout(300);
 // A double-click starts at the word clicked; Select All takes the whole heading.
 await win.keyboard.press(`${MOD}+a`);
@@ -37,9 +37,9 @@ await shown((await projectSnapshot()).revision);
 
 step('inline rich text: bold, italic and a page link');
 const rich = frame.locator('.so-rich', { hasText: 'That conversation shapes' }).first();
-await rich.click();
+await clickPreview(win, rich);
 await win.waitForTimeout(300);
-await rich.dblclick();
+await clickPreview(win, rich, { clickCount: 2 });
 await eventually(async () => assert.equal(await rich.getAttribute('contenteditable'), 'true', 'the rich text is being edited'));
 await rich.evaluate((el) => {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -125,7 +125,7 @@ const onScreen = async (word) => {
   return { x: box.x + at.x * scale, y: box.y + at.y * scale };
 };
 // Selected first, where the editor scrolls it to, then double-clicked where it then is.
-await rich.click();
+await clickPreview(win, rich);
 await win.waitForTimeout(800);
 const cushion = await onScreen('cushion');
 await win.mouse.dblclick(cushion.x, cushion.y);
@@ -168,7 +168,7 @@ await shown((await projectSnapshot()).revision);
 await eventually(async () => assert.equal(await second.locator('br').count(), 2, 'the lines are back'));
 // Opening the edit again and leaving it changes nothing.
 const settled = (await mediaBody()).revision;
-await rich.click();
+await clickPreview(win, rich);
 await win.waitForTimeout(800);
 const detail = await onScreen('detail');
 await win.mouse.dblclick(detail.x, detail.y);
@@ -185,8 +185,8 @@ const savedRich = await rich.innerHTML();
 // One run of words over the 20,000 characters text may hold, and the same length split across two runs.
 for (const long of ['<p>' + 'x'.repeat(20001) + '</p>', '<p>' + 'x'.repeat(10001) + '<strong>' + 'y'.repeat(10000) + '</strong></p>']) {
   const before = await win.evaluate(async () => (await window.builder.project.snapshot()).revision);
-  await rich.click();
-  await rich.dblclick();
+  await clickPreview(win, rich);
+  await clickPreview(win, rich, { clickCount: 2 });
   await eventually(async () => assert.equal(await rich.getAttribute('contenteditable'), 'true', 'the rich text is being edited'));
   await rich.evaluate((el, html) => {
     el.innerHTML = html;
@@ -314,7 +314,7 @@ const phoneRule = /@media \(max-width: 767\.98px\)[\s\S]*padding-block: var\(--s
 const siteCss = () => read('src/lib/siteorigin/styles/site.css');
 assert.doesNotMatch(siteCss(), phoneRule, 'no phone padding rule before the edit');
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
-await win.waitForTimeout(800);
+await eventually(async () => assert.ok(await frame.locator('body').evaluate(() => innerWidth < 768), 'the phone layout is showing'));
 await win.getByRole('button', { name: 'Style', exact: true }).last().click();
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'Phone', exact: true }).click();
 await win.locator('.style-row', { hasText: 'Vertical padding' }).first().locator('select').selectOption('token:space.lg');
@@ -326,6 +326,7 @@ await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(() => assert.doesNotMatch(siteCss(), /padding-block: var\(--so-space-lg\)/, 'undo removes the padding rule'));
 await win.locator('[aria-label^="Redo"]').first().click();
 await eventually(() => assert.match(siteCss(), phoneRule, 'redo restores the padding rule'));
+await shown((await projectSnapshot()).revision);
 
 step('narrow container padding from the Inspector (#2339)');
 {
@@ -372,7 +373,7 @@ const reach = win.locator('#dock-panel-inspect').getByRole('radiogroup', { name:
 // The preview can swap its elements while it settles after earlier edits: click again until the card is selected.
 const selectPlan = (i) =>
   eventually(async () => {
-    await plans.nth(i).click({ position: { x: 6, y: 6 }, timeout: 3000 });
+    await clickPreview(win, plans.nth(i), { position: { x: 6, y: 6 } });
     await reach.waitFor({ timeout: 3000 });
   });
 await selectPlan(1);
@@ -415,6 +416,8 @@ await eventually(async () => assert.deepEqual(await fills(), [shared, shared, sh
 assert.equal((await pricingNode()).itemOverrides, undefined, 'nothing is left of the plan’s own style');
 
 step('style one card of a code component’s list without restyling the others (#1075)');
+await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
+await eventually(async () => assert.ok(await frame.locator('body').evaluate(() => innerWidth >= 1024), 'the desktop layout shows all three cards'));
 // A code component that repeats its card over a list, giving each card its item's class: saving it declares that.
 const PLAN_SOURCE = `<script>
 	let { plans = [], class: className = '', so_o = undefined, so_oi = undefined } = $props();
@@ -453,7 +456,7 @@ const codeShared = (await codeFills())[0];
 const codeReach = win.locator('#dock-panel-inspect').getByRole('radiogroup', { name: /style which cards/ });
 // Click the card until the Inspector offers this card alone: the preview can still be settling after the insert.
 await eventually(async () => {
-  await codeCards.nth(1).click({ position: { x: 6, y: 6 }, timeout: 3000 });
+  await clickPreview(win, codeCards.nth(1));
   await codeReach.waitFor({ timeout: 3000 });
 }, 30000);
 assert.equal(await codeReach.getByRole('radio', { name: 'All 3 cards' }).getAttribute('aria-checked'), 'true', 'all cards is the default');
@@ -478,7 +481,7 @@ await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(() => onlyPlus(['Basic', 'Plus', 'Pro']));
 // Reset from the card's own style returns it to the shared one.
 await eventually(async () => {
-  await codeCards.nth(1).click({ position: { x: 6, y: 6 }, timeout: 3000 });
+  await clickPreview(win, codeCards.nth(1));
   await codeReach.waitFor({ timeout: 3000 });
 }, 30000);
 await win.locator('#dock-panel-inspect').getByRole('button', { name: /Reset to shared style/ }).first().click();
@@ -509,7 +512,7 @@ await eventually(() => assert.ok(read('src/routes/contact/+page.svelte').include
 assert.equal(await win.locator('.toast.error').count(), 0, 'no paste error is shown');
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.ok(!(await sectionsOn('Contact')).includes('Services grid'), 'undo takes the paste back'));
-await win.keyboard.press(`${MOD}+z`);
+await win.locator('.toolbar').getByRole('button', { name: 'Undo Delete Services grid on Home', exact: true }).click();
 await eventually(async () => assert.ok((await sectionsOn('Home')).includes('Services grid'), 'a second undo restores the original'));
 await pageRow('Home').click();
 
@@ -677,13 +680,23 @@ assert.deepEqual(await order(), ['Split hero', 'Logo strip', 'Services grid']);
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Split hero' }).click();
 await win.waitForTimeout(800);
+const logoStrip = frame.locator('section.logos');
 const gb = await win.locator('.ov-chip .grip').boundingBox();
 assert.ok(gb, 'the selection chip shows a drag grip');
 const wrap = await win.locator('.frame-wrap').boundingBox();
 await win.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
 await win.mouse.down();
-await win.mouse.move(wrap.x + wrap.width / 2, wrap.y + 620, { steps: 8 });
-await win.waitForTimeout(200);
+await win.mouse.move(wrap.x + wrap.width / 2, wrap.y + wrap.height / 2, { steps: 8 });
+// The drag can scroll the preview as it leaves the top edge. Aim at the strip where it is now, at the canvas scale.
+await eventually(async () => {
+  const point = await logoStrip.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height * 0.75, viewport: innerWidth };
+  });
+  const scale = wrap.width / point.viewport;
+  await win.mouse.move(wrap.x + point.x * scale, wrap.y + point.y * scale);
+  assert.equal(await win.getByTestId('insert-drop-label').locator('.what').innerText(), 'Split hero after Logo strip');
+});
 await win.screenshot({ path: join(OUT, '16-drag.png') });
 await win.mouse.up();
 await eventually(async () => assert.deepEqual(await order(), ['Logo strip', 'Split hero', 'Services grid'], 'the canvas drag moves the hero below the logo strip'));
@@ -1085,6 +1098,8 @@ await win.screenshot({ path: join(OUT, '13-styles.png') });
 if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await win.locator('.chat-empty').waitFor(); // No provider is connected in this run.
 await win.screenshot({ path: join(OUT, '14-chat.png') });
+await win.locator('.rail-right [data-rail="ai"]').click();
+await win.locator('#dock-panel-styles').waitFor();
 if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
 await win.waitForTimeout(300);
 await win.screenshot({ path: join(OUT, '15-layers.png') });
@@ -1179,9 +1194,9 @@ await eventually(async () => {
     region.scrollLeft = region.scrollWidth;
     const last = region.querySelector('thead th:last-child').getBoundingClientRect();
     const box = region.getBoundingClientRect();
-    return { page: document.documentElement.scrollWidth, view: document.documentElement.clientWidth, region: region.scrollWidth, shown: region.clientWidth, last: [last.left, last.right], box: [box.left, box.right], focusable: region.tabIndex };
+    return { viewport: innerWidth, page: document.documentElement.scrollWidth, view: document.documentElement.clientWidth, region: region.scrollWidth, shown: region.clientWidth, last: [last.left, last.right], box: [box.left, box.right], focusable: region.tabIndex };
   });
-  assert.equal(fit.view, 320, 'the preview is phone width');
+  assert.equal(fit.viewport, 320, 'the preview is phone width');
   assert.ok(fit.page <= fit.view, `the page does not scroll sideways (${fit.page} > ${fit.view})`);
   assert.ok(fit.region > fit.shown, 'the table is wider than the phone, so its region scrolls');
   assert.ok(fit.last[0] >= fit.box[0] - 1 && fit.last[1] <= fit.box[1] + 1, `the last column can be scrolled into view (${fit.last} within ${fit.box})`);
@@ -1312,11 +1327,12 @@ assert.equal(er.ok, true, `static export succeeds: ${er.message} ${er.warnings?.
 const about = readFileSync(join(exportDir, 'about/index.html'), 'utf8');
 assert.ok(about.includes('A small studio with a long view'), 'the About page is prerendered with its content');
 assert.doesNotMatch(about, /data-so-|siteorigin-bridge/, 'no editor markup in the export');
-assert.deepEqual([...about.matchAll(/<th\b(?=[^>]*\bscope="col")[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]), ['Day', 'Start time', 'Class'], 'each exported column has a header cell');
+// Svelte's rendering markers are comments between the table cells and their text.
+const aboutMarkup = about.replace(/<!--[\s\S]*?-->/g, '');
+assert.deepEqual([...aboutMarkup.matchAll(/<th\b(?=[^>]*\bscope="col")[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]), ['Day', 'Start time', 'Class'], 'each exported column has a header cell');
 assert.match(about, /<caption\b(?=[^>]*\bid="[^"]+")[^>]*>Weekly workshops<\/caption>/, 'the exported table has its caption');
 assert.match(about, /role="region" tabindex="0" aria-labelledby="[^"]+"/, 'the exported table scrolls in a named, focusable region');
-assert.match(about.replace(/<!--[\s\S]*?-->/g, ''), /<td[^>]*>Friday<\/td><td[^>]*>17:00<\/td><td[^>]*>Raku<\/td>/, 'the fourth workshop is exported with each cell under its column');
-const aboutMarkup = about.replace(/<!--[\s\S]*?-->/g, '');
+assert.match(aboutMarkup, /<td[^>]*>Friday<\/td><td[^>]*><bdi>17:00<\/bdi><\/td><td[^>]*>Raku<\/td>/, 'the fourth workshop is exported with each cell under its column');
 assert.match(aboutMarkup, /<ul[^>]*><li>First item<\/li><li>Second item<\/li><li><a[^>]*href="(\.\.)?\/about\/"[^>]*>Third item<\/a><\/li><\/ul>/, 'the bulleted list is exported as a real list, with its link');
 assert.match(aboutMarkup, /<ol[^>]*><li>First step<\/li><li>Second step<\/li><li>Third step<\/li><\/ol>/, 'the numbered list is exported as a real numbered list');
 assert.ok(readFileSync(join(exportDir, 'index.html'), 'utf8').includes('Rooms that work beautifully'), 'the exported home page has the edited heading');

@@ -2692,7 +2692,8 @@ describe('a full site’s variables on its host (#2522)', () => {
     const logged: unknown[] = [];
     for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args));
     const { c, host, binding, sent } = await withVariables();
-    const value = 'abc';
+    // Keep the short-value case without matching fragments of generated project and node IDs.
+    const value = '~!~';
     const HOST_SECRET = 'host-kept-5521';
     host.duringEnv = async (call) => {
       throw new HostingError('failed', call.name ? `Rejected ${call.name}=${call.value} with token ${TOKEN}` : `Listing failed near HOST_ONLY=${HOST_SECRET}`);

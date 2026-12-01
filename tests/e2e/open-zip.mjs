@@ -129,7 +129,9 @@ if (zipTool.status === 0) {
   await answerPickers([siteZip]);
   await openProjectCommand();
   // It says to ask for the editable version, the way the sender's Export dialog names it.
-  await win.locator('.toast.error', { hasText: 'Editable project, saved as a ZIP file' }).waitFor({ timeout: 30000 });
+  const explanation = win.locator('.toast.error', { hasText: 'holds the finished website for visitors' });
+  await explanation.waitFor({ timeout: 30000 });
+  assert.match(await explanation.innerText(), /open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project/);
   assert.deepEqual(readdirSync(recipient).sort(), ['harbour-lane-studio', 'harbour-lane-studio-2'], 'nothing is unpacked');
 } else console.log('(no zip command here: skipping the website ZIP)');
 

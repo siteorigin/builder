@@ -263,7 +263,15 @@ assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canv
 assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
 assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'false');
 // The project's name may give way here, and the App menu then carries its actions.
-for (const action of [button('App'), toolbar.locator('.toolbar-page'), button('Desktop'), button('Publish')]) await action.click({ trial: true });
+const canvasBox = await win.locator('.canvas').boundingBox();
+const tooltip = win.locator('.tip').first();
+for (const action of [button('App'), toolbar.locator('.toolbar-page'), button('Desktop'), button('Publish')]) {
+  // The preceding trial can hover a control and open its tooltip. Approach each one from the canvas.
+  await win.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+  if (await tooltip.isVisible()) await win.keyboard.press('Escape');
+  await tooltip.waitFor({ state: 'hidden' });
+  await action.click({ trial: true });
+}
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
 
 l = await zoomUi(1, 1100);

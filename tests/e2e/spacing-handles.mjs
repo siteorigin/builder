@@ -39,7 +39,7 @@ const hero = frame.locator('section', { has: frame.locator('h1', { hasText: 'Edi
 const padding = () => hero.evaluate((el) => [Number.parseFloat(getComputedStyle(el).paddingTop), Number.parseFloat(getComputedStyle(el).paddingBottom)]);
 const previews = () => frame.locator('style[data-so-spacing]').count();
 const handle = win.getByTestId('spacing-padding-top');
-const hud = win.getByTestId('spacing-hud');
+const hud = win.getByTestId('spacing-hud').and(win.getByRole('status'));
 /** Screen pixels per page pixel: the frame is drawn scaled to fit the canvas. */
 const zoom = async () => {
   const box = await win.locator('.frame-box iframe').boundingBox();
@@ -91,7 +91,7 @@ assert.deepEqual(heroNode(saved).overrides.root, { ...original.root, base: { ...
 // The preview rule goes once the site's own stylesheet shows the same padding.
 await eventually(async () => assert.equal(await previews(), 0, 'the drag preview is handed over to the saved style'), 15000);
 await eventually(async () => assert.deepEqual(await padding(), [24, 24], 'the saved style shows on its own'), 30000);
-await eventually(async () => assert.equal(await hud.count(), 0, 'the HUD goes with the drag'));
+await eventually(async () => assert.equal(await hud.count(), 0, 'the active drag readout goes away'));
 
 step('a release before the page has measured its spacing styles saves where it let go');
 // The page's answers are held back in the editor for a moment, and the hero is picked again so its handles start
@@ -134,7 +134,7 @@ await win.keyboard.press('Escape');
 await eventually(async () => assert.deepEqual(await padding(), [24, 24], 'the padding is back where it was'));
 assert.equal(await previews(), 0, 'no preview is left on the page');
 await win.mouse.move(0, 0);
-await eventually(async () => assert.equal(await hud.count(), 0, 'the HUD goes with the drag'));
+await eventually(async () => assert.equal(await hud.count(), 0, 'the active drag readout goes away'));
 await win.mouse.up();
 await win.waitForTimeout(500);
 const escaped = await snap();

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, openPublishChecks } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('starter-content');
 const { app, win, errors } = await launch(WORK);
@@ -54,7 +54,12 @@ try {
   await openExport();
   // One line in the dialog's "Visitors can’t reach you yet" box (#1288); Review opens each detail's own choices.
   const review = exportDialog.getByTestId('export-sample-contacts');
-  const openSamples = () => review.getByRole('button', { name: 'Review', exact: true }).click();
+  const openSamples = async () => {
+    await openPublishChecks(exportDialog);
+    const toggle = review.getByRole('button', { name: 'Review', exact: true });
+    if (await toggle.isVisible()) await toggle.click();
+  };
+  await openPublishChecks(exportDialog);
   await review.waitFor();
   assert.match(await review.locator('.export-review-what').first().innerText(), /^hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\.$/);
   await openSamples();
@@ -116,6 +121,7 @@ try {
 
   step('a kept detail can be reviewed again, and kept again');
   await openExport();
+  await openPublishChecks(exportDialog);
   await kept.waitFor();
   assert.equal(await review.count(), 0, 'nothing else is under review');
   await kept.getByRole('button', { name: 'Review it again' }).click();
@@ -125,6 +131,7 @@ try {
   await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Review it again', 'focus moves to what took the kept detail’s place'));
   await closeDialog(exportDialog);
   await openExport();
+  await openPublishChecks(exportDialog);
   await kept.waitFor();
   assert.equal(await review.count(), 0, 'a kept detail stays kept when the dialog opens again');
   await closeDialog(exportDialog);
@@ -135,6 +142,7 @@ try {
   assert.ok(reopened.ok, `the project reopens: ${JSON.stringify(reopened)}`);
   await win.waitForSelector('.editor');
   await openExport();
+  await openPublishChecks(exportDialog);
   await kept.waitFor();
   assert.equal(await review.count(), 0, 'a kept detail stays kept when the project opens again');
 

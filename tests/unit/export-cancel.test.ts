@@ -347,10 +347,22 @@ describe('calling a website export off (#1891)', () => {
 
   it('is called off when its editor goes away (cancelSiteExports), saying so as a closed project does', async () => {
     const { c } = await site();
-    env.duringBuild = (signal) => new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+    let buildStarted!: (signal: AbortSignal | undefined) => void;
+    const started = new Promise<AbortSignal | undefined>((resolve) => { buildStarted = resolve; });
+    env.duringBuild = (signal) =>
+      new Promise<void>((resolve) => {
+        signal?.addEventListener('abort', () => resolve(), { once: true });
+        buildStarted(signal);
+      });
     const exporting = c.buildStaticTo(join(temp('out'), 'site'), 'folder', undefined, 'gone');
-    await vi.waitFor(() => expect(env.signals).toHaveLength(1));
+    const signal = await Promise.race([
+      started,
+      exporting.then((result) => {
+        throw new Error(`Export finished before the build started: ${result.message}`);
+      })
+    ]);
     c.cancelSiteExports();
+    expect(signal?.aborted).toBe(true);
     expect(await exporting).toMatchObject({ ok: false, message: 'The project was closed before the export finished.' });
   });
 });

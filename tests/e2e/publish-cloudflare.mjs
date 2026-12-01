@@ -7,7 +7,7 @@
 // (src/main/hosting/test-hook.ts), so the token kept, the build, its checks and the receipt are the app's own.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, setDeveloperMode, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { MOD, createProject, setDeveloperMode, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, choosePublishDestination, chooseExistingSite, openExistingSites, openPublishDestinations } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish-cloudflare');
 const { app, win, errors } = await launch(WORK);
@@ -99,16 +99,18 @@ try {
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
-  await dialog.getByTestId('publish-hosts').getByRole('radio', { name: 'Cloudflare' }).click();
+  await choosePublishDestination(dialog, 'Cloudflare');
   const panel = dialog.getByTestId('host-panel-cloudflare');
   await panel.waitFor();
-  const mark = panel.getByRole('img', { name: 'Cloudflare logo' });
+  const destination = dialog.getByTestId('publish-destination').getByRole('combobox', { name: /Cloudflare/ });
+  const mark = destination.locator('svg[data-host-mark="cloudflare"]');
   assert.equal(await mark.getAttribute('viewBox'), '0 0 24 24');
   assert.equal(await mark.evaluate((el) => getComputedStyle(el).fill === getComputedStyle(el).color), true, 'the mark is drawn in the text colour');
+  await panel.getByText('Which permissions it needs', { exact: true }).click();
   assert.match(await panel.innerText(), /Account › Cloudflare Pages › Edit/);
   assert.match(await panel.innerText(), /Zone › Zone › Read and Zone › DNS › Edit/);
   const mark0 = await desktopCursor(app);
-  await panel.getByRole('button', { name: 'Create an API token' }).click();
+  await panel.getByRole('button', { name: 'Create an API token in Cloudflare' }).click();
   // The token page with every permission publishing needs filled in (#2632).
   await eventually(async () => {
     const opened = (await desktopIntents(app, mark0)).filter((x) => x.kind === 'open-external').map((x) => x.target);
@@ -121,35 +123,36 @@ try {
   step('a token Cloudflare refuses says so, and the one it accepts connects');
   const field = panel.getByLabel('API token', { exact: true });
   await field.fill('not-the-right-token-0123456789');
-  await panel.getByRole('button', { name: 'Connect' }).click();
+  await panel.getByRole('button', { name: 'Test and connect' }).click();
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-problem').innerText(), /Cloudflare refused the API token\./));
   assert.equal(await field.inputValue(), '', 'the refused token is not kept in the field');
   await field.fill(TOKEN);
-  await panel.getByRole('button', { name: 'Connect' }).click();
+  await panel.getByRole('button', { name: 'Test and connect' }).click();
   await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Connected · 2 accounts'));
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, true, 'the token is kept');
 
-  step('the second account is picked, and a new Pages project made there and chosen from the list');
-  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').innerText(), /harbour-lane/));
+  step('the second account is picked, and a new Pages project made and chosen there');
+  const projects = panel.getByTestId('cloudflare-projects');
+  await openExistingSites(projects);
+  await eventually(async () => assert.match(await projects.innerText(), /harbour-lane/));
   await panel.getByLabel('Account').selectOption({ label: 'Agency' });
-  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').innerText(), /agency-site/));
-  await panel.getByLabel('New Pages project').fill('Agency Site');
-  await panel.getByRole('button', { name: 'Make project' }).click();
+  await openExistingSites(projects);
+  await eventually(async () => assert.match(await projects.innerText(), /agency-site/));
+  await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('Agency Site');
+  await panel.getByRole('button', { name: 'Create site' }).click();
   await eventually(async () => assert.match(await panel.getByTestId('cloudflare-problem').innerText(), /already has a Pages project named agency-site/));
-  await panel.getByLabel('New Pages project').fill('Harbour Lane');
+  await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('Harbour Lane');
   assert.match(await panel.getByTestId('cloudflare-slug').innerText(), /harbour-lane/);
-  await panel.getByRole('button', { name: 'Make project' }).click();
-  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-made').innerText(), /Made harbour-lane\./));
-  assert.equal(await dialog.getByTestId('publish-target').count(), 0, 'made, not yet chosen');
-  await panel.getByTestId('cloudflare-projects').locator('li', { hasText: 'harbour-lane-web.pages.dev' }).getByRole('button', { name: 'Choose harbour-lane' }).click();
+  await panel.getByRole('button', { name: 'Create site' }).click();
+
   const target = dialog.getByTestId('publish-target');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
   assert.deepEqual((await fake()).made, ['fedcba9876543210fedcba9876543210/harbour-lane'], 'made in the account picked, not the one with the same name');
   const bound = (await hosting('hostingBinding', 'static')).binding;
   assert.deepEqual([bound.provider, bound.accountId, bound.kind, bound.siteId, bound.mode], ['cloudflare', 'fedcba9876543210fedcba9876543210', 'pages', 'harbour-lane', 'static']);
 
   step('a publish shows its upload in the shared banner, and goes live at its .pages.dev address');
-  await target.getByRole('button', { name: 'Publish' }).click();
+  await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The publish');
   const banner = dialog.locator('.export-progress');
   const files = (await fake()).files;
@@ -157,14 +160,14 @@ try {
   // The heading and the count together: the main process says 0 sent before the host says the first.
   await eventually(async () => {
     const said = await banner.innerText();
-    assert.match(said, /Uploading to Cloudflare…/);
+    assert.match(said, /Uploading to Harbour Lane’s Cloudflare…/);
     assert.match(said, new RegExp(`(^|\\D)1 of ${files} files sent`));
   });
-  assert.equal(await panel.getByRole('button', { name: 'Disconnect' }).getAttribute('aria-disabled'), 'true', 'nothing at the host changes while it publishes');
+  assert.equal(await panel.isVisible(), false, 'destination settings are out of the way while it publishes');
   await app.evaluate(() => globalThis.__fakeCloudflare.release());
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await outcome.innerText(), /Your website is live on Cloudflare\./);
+  assert.match(await outcome.innerText(), /Your website is live on Harbour Lane’s Cloudflare\./);
   // The new site had no Public URL: set to the target's address before it was built (#2641).
   assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, LIVE.replace(/\/$/, ''));
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
@@ -193,27 +196,27 @@ try {
   assert.equal(await target.count(), 0, 'the full site has no target yet');
   await panel.getByLabel('Account').selectOption({ label: 'Harbour Lane' });
   const permission = panel.getByTestId('cloudflare-permission');
-  await eventually(async () => assert.match(await permission.innerText(), /This API token can’t use Workers in Harbour Lane\. Edit the token in Cloudflare to add the Account › Workers Scripts › Edit permission/));
-  assert.equal(await panel.getByLabel('New Worker').count(), 0, 'no Worker is offered to be made where the token may not');
+  await eventually(async () => assert.match(await permission.innerText(), /This API token can’t publish Workers in Harbour Lane\. Edit the token in Cloudflare to add the Account › Workers Scripts › Edit permission/));
+  assert.equal(await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).count(), 0, 'no Worker is offered to be made where the token may not');
   const mark2 = await desktopCursor(app);
   await permission.getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark2)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://dash.cloudflare.com/profile/api-tokens']));
 
   step('the agency’s Workers are listed: one is picked, then a Worker named as the Pages project is made and chosen in its place');
   await panel.getByLabel('Account').selectOption({ label: 'Agency' });
-  const workers = panel.getByTestId('cloudflare-projects');
-  await eventually(async () => assert.match(await workers.innerText(), /agency-api/));
-  assert.doesNotMatch(await workers.innerText(), /agency-site/, 'Pages projects are not offered for a full site');
-  await workers.locator('li', { hasText: 'agency-api' }).getByRole('button', { name: 'Choose agency-api' }).click();
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to agency-api on Cloudflare/));
-  assert.match(await target.innerText(), /Not published from this project yet\./);
-  await panel.getByLabel('New Worker').fill('Harbour Lane');
+  await openExistingSites(projects);
+  await eventually(async () => assert.match(await projects.innerText(), /agency-api/));
+  assert.doesNotMatch(await projects.innerText(), /agency-site/, 'Pages projects are not offered for a full site');
+  await chooseExistingSite(projects, 'agency-api');
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to agency-api on Harbour Lane’s Cloudflare/));
+  assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./);
+  await openPublishDestinations(dialog);
+  await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('Harbour Lane');
   assert.match(await panel.getByTestId('cloudflare-slug').innerText(), /harbour-lane\.<your-subdomain>\.workers\.dev/);
-  await panel.getByRole('button', { name: 'Make Worker' }).click();
-  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-made').innerText(), /Made harbour-lane\./));
+  await panel.getByRole('button', { name: 'Create site' }).click();
   assert.deepEqual((await fake()).made, [`${AGENCY}/harbour-lane`, `${AGENCY}/harbour-lane`], 'a Worker made beside the Pages project of the same name');
-  await workers.locator('li', { hasText: 'harbour-lane' }).getByRole('button', { name: 'Choose harbour-lane' }).click();
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
   const workerBound = (await hosting('hostingBinding', 'full')).binding;
   assert.deepEqual([workerBound.provider, workerBound.accountId, workerBound.kind, workerBound.siteId, workerBound.mode], ['cloudflare', AGENCY, 'worker', 'harbour-lane', 'full']);
   const pagesBound = (await hosting('hostingBinding', 'static')).binding;
@@ -227,8 +230,8 @@ try {
       return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
     })
   );
-  await eventually(async () => assert.equal(await target.getByRole('button', { name: 'Publish' }).getAttribute('aria-disabled'), null, 'Publish is offered'));
-  await target.getByRole('button', { name: 'Publish' }).click();
+  await eventually(async () => assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), null, 'Publish is offered'));
+  await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live', `the full site went live: ${await outcome.innerText().catch(() => '')}`), 600000, 500);
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), WORKER_LIVE);
   const servers = (await fake()).servers;
@@ -247,31 +250,33 @@ try {
   step('switching to Static site and back keeps the Pages project and the Worker, each with its own last publish');
   await radio('Static site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'static'));
-  await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Pages/));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
   await eventually(async () => assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE, 'the Pages project’s own live address'));
   assert.equal(await outcome.count(), 0, 'the full site’s result is not said for the static site');
-  await eventually(async () => assert.match(await panel.getByTestId('cloudflare-projects').locator('li', { hasText: 'harbour-lane-web.pages.dev' }).innerText(), /Chosen/));
+  await openPublishDestinations(dialog);
+  await openExistingSites(projects);
+  await projects.getByRole('listitem').filter({ hasText: 'harbour-lane-web.pages.dev' }).getByText('Publishing here', { exact: true }).waitFor();
   assert.equal((await hosting('hostingBinding', 'static')).binding.id, bound.id);
   await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
   await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
   await eventually(async () => assert.ok((await dialog.innerText()).includes(WORKER_LIVE), 'the Worker’s own live address'));
   assert.equal((await hosting('hostingBinding', 'full')).binding.id, workerBound.id, 'the Worker is still the full site’s target');
   assert.equal((await hosting('hostingBinding', 'full')).binding.receipt?.url, WORKER_LIVE);
   await radio('Static site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'static'));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
 
   step('disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later');
+  await openPublishDestinations(dialog);
   await panel.getByRole('button', { name: 'Disconnect' }).click();
-  await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Not connected.'));
+  await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
   assert.equal(await dialog.getByTestId('publish-host').getAttribute('data-host'), 'cloudflare');
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, false, 'the token is forgotten');
   assert.equal(await panel.getByLabel('API token', { exact: true }).count(), 1, 'a token can be connected again');
   await eventually(async () => assert.match(await target.innerText(), /Connect Cloudflare below to publish to this site\./));
-  assert.equal(await target.getByRole('button', { name: 'Publish' }).getAttribute('aria-disabled'), 'true');
+  assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), 'true');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nPublish to Cloudflare e2e passed');

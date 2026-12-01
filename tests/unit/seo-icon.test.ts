@@ -1,6 +1,6 @@
 /**
  * The magnifying glass means "find" in the editor, so SEO has an icon of its own (#950): the same one on the rail, in
- * the SEO view's header, in the toolbar's breadcrumb, in the Inspector while the view is open and on Open in SEO view.
+ * the SEO view's header, in the toolbar's breadcrumb and on Open in SEO view.
  * The search box drawn in the results preview is a search box, and keeps the plain glass.
  */
 import { readFileSync } from 'node:fs';
@@ -23,8 +23,6 @@ describe('the SEO icon', () => {
   it.each([
     ['the SEO view’s header', 'SeoView', /<SearchCheck aria-hidden="true" \/>\s*<h2 className="seo-title">SEO<\/h2>/],
     ['the toolbar’s breadcrumb', 'Toolbar', /const placeGlyph = seo \? \(\s*<SearchCheck aria-hidden="true" \/>/],
-    ['the Inspector’s header', 'Inspector', /<Header title=\{doc\?\.title \?\? 'SEO'\} kind=\{kind\} icon=\{<SearchCheck \/>\} \/>/],
-    ['the Inspector’s empty state', 'Inspector', /<div className="insp-empty">\s*<SearchCheck aria-hidden="true" \/>/],
     ['Open in SEO view', 'SeoPreview', /<SearchCheck aria-hidden \/> Open in SEO view/]
   ])('is on %s', (_place, file, markup) => {
     expect(source(file)).toMatch(markup);

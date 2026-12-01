@@ -24,9 +24,14 @@ const entryFile = (id) => JSON.parse(readFileSync(join(dir, 'siteorigin/collecti
 const categories = () => collectionFile().taxonomies.categories.terms;
 const titles = () => win.locator('.posts-list .post-title').allInnerTexts();
 /** Categories and tags, from the Posts options menu. */
+const manager = win.getByRole('dialog', { name: 'Categories and tags' });
 const openTerms = async () => {
-  await win.getByRole('button', { name: 'Posts options' }).click();
-  await win.getByRole('menuitem', { name: /^Categories and tags/ }).click();
+  // History can restore the manager as the place where the rename was made.
+  if (!(await manager.isVisible())) {
+    await win.getByRole('button', { name: 'Posts options' }).click();
+    await win.getByRole('menuitem', { name: /^Categories and tags/ }).click();
+  }
+  await manager.waitFor();
 };
 
 step('three posts: two published, one a draft');
@@ -44,8 +49,6 @@ await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', '
 
 step('categories and tags added in the manager');
 await openTerms();
-const manager = win.getByRole('dialog', { name: 'Categories and tags' });
-await manager.waitFor();
 for (const name of ['Studio news', 'Craft']) {
   await manager.getByLabel('New category name').fill(name);
   await manager.getByRole('button', { name: 'Add category' }).click();
@@ -127,7 +130,6 @@ await win.screenshot({ path: join(SHOTS, 'post-taxonomy-filtered.png') });
 
 step('the category renamed: its address, its posts and the list on Home follow it in one step');
 await openTerms();
-await manager.waitFor();
 await manager.getByRole('button', { name: 'Rename “Studio news”' }).click();
 await manager.getByLabel('New name for “Studio news”').fill('Workshop news');
 await eventually(async () => assert.match(await manager.locator('.term-moves').innerText(), /from \/blog\/category\/studio-news\/ to \/blog\/category\/workshop-news\//, 'the move of its archive is said before it is saved'));
@@ -166,7 +168,6 @@ assert.equal((await snapshot()).state.pages[home].nodes[gridId].props.category, 
 
 step('deleting a category says how many posts it is on; one a list of posts chooses is refused');
 await openTerms();
-await manager.waitFor();
 const blockedDelete = manager.getByRole('button', { name: 'Delete “Workshop news”' });
 assert.equal(await blockedDelete.getAttribute('aria-disabled'), 'true', 'the category used by a list cannot be deleted');
 const reason = await blockedDelete.getAttribute('aria-describedby');

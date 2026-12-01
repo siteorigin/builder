@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('code-slots');
 const { app, win, errors } = await launch(WORK);
@@ -144,9 +144,9 @@ try {
 
   step('content placed in the slot is still picked on its own');
   // From the part, a click steps into what the slot holds (the Stack), never to the part again, then to the Button.
-  await clickOn(slotted);
+  await clickPreview(win, slotted);
   await eventually(async () => assert.match((await selected()) ?? '', /^Stack/, 'the click selects the Stack placed in the slot'), 15000);
-  await clickOn(slotted);
+  await clickPreview(win, slotted);
   await eventually(async () => assert.match((await selected()) ?? '', /^Button/, 'the next click selects the Button in it'), 15000);
 
   step('neither export carries a marker; the editable project keeps them');

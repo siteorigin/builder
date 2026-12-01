@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, relative } from 'node:path';
 import { startFtpsHost, FTPS_HOST_AVAILABLE } from '../unit/ftps-test-server.ts';
 import { startSftpHost } from '../unit/sftp-test-server.ts';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, choosePublishDestination, openPublishDestinations } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish-web-server');
 const PASSWORD = 'web-server-e2e-password';
@@ -61,7 +61,7 @@ try {
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
-  await dialog.getByTestId('publish-hosts').getByRole('radio', { name: 'Web server' }).click();
+  await choosePublishDestination(dialog, 'Web server');
   const panel = dialog.getByTestId('web-server-host');
   await panel.waitFor();
   assert.match(await panel.innerText(), /Your own web server/);
@@ -94,7 +94,7 @@ try {
   assert.equal(existsSync(join(served, RECORD)), false, 'browsing changed nothing on the server');
 
   step('saved with the site’s address: the target keeps the host key accepted, and the password stays in the main process');
-  await panel.getByLabel('Public URL').fill(ADDRESS);
+  await panel.getByRole('textbox', { name: 'Website address', exact: true }).fill(ADDRESS);
   await panel.getByRole('button', { name: 'Use this server' }).click();
   const target = dialog.getByTestId('publish-target');
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.studio on Web server/));
@@ -104,7 +104,7 @@ try {
   assert.equal((await win.locator('body').innerHTML()).includes(PASSWORD), false, 'the password is not on screen');
 
   step('the first publish stops at the website already in public_html, before anything is written there');
-  await target.getByRole('button', { name: 'Publish' }).click();
+  await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   const outcome = dialog.getByTestId('publish-outcome');
   await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'existing-site'), BUILD, 500), BUILD + 10000, 'The first publish');
   assert.match(await outcome.innerText(), /already holds a website \(index\.html, \.htaccess\)/);
@@ -129,7 +129,7 @@ try {
   const mark = sftp.requests.length;
   const edited = await apply([{ type: 'page.create', pageId: 'pg_news', title: 'News', route: '/news/' }]);
   assert.equal(edited.ok, true, `the edit is made: ${JSON.stringify(edited)}`);
-  await target.getByRole('button', { name: 'Publish' }).click();
+  await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   // Live again only once this publish has put its record in place: the outcome still says the first one until then.
   const recorded = () => sftp.requests.slice(mark).filter((r) => r.startsWith('RENAME ') && r.endsWith(` -> /public_html/${RECORD}`)).length;
   await withTimeout(
@@ -159,7 +159,8 @@ try {
   if (ftps) {
     step('FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it');
     mkdirSync(join(ftps.root, 'public_html'), { recursive: true });
-    await panel.getByRole('button', { name: 'Change' }).click();
+    await openPublishDestinations(dialog);
+    await panel.getByRole('button', { name: 'Change', exact: true }).click();
     await panel.getByRole('radio', { name: 'FTPS' }).click();
     await panel.getByLabel('Port').fill(String(ftps.port));
     await panel.locator('input[type="password"]').fill(PASSWORD);

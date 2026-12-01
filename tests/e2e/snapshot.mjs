@@ -29,14 +29,7 @@ const failed = (reply, code, what) => {
 const snapshot = async (args = {}, what = 'ui.snapshot') => ok(await call('ui.snapshot', args), what);
 const locate = async (args, what = `ui.locate ${JSON.stringify(args)}`) => ok(await call('ui.locate', args), what);
 /** Act through the exact element a ref names, as a person would on that element. */
-const press = async (ref) => {
-  const el = await session.elementFor(ref);
-  try {
-    await el.click();
-  } finally {
-    await el.dispose();
-  }
-};
+const press = async (ref) => ok(await call('ui.click', { target: { ref } }), 'click observed element');
 const SECRET = 'sk-SENTINEL-4b8e2d19c07a';
 /** Pieces of the key, any of which in a reply would be a leak. */
 const FRAGMENTS = ['SENTINEL', '4b8e2d19c07a', 'SENTINEL-4b8e'];
@@ -58,6 +51,11 @@ try {
   const first = await eventually(async () => {
     const observation = await snapshot({ screenshot: true });
     assert.equal(observation.context.preview.state, 'ready', 'the preview is ready for the first observation');
+    // The preview preserves unnamed structural wrappers, including ones Playwright cannot address.
+    const elements = [...flatten(observation.editor.nodes), ...flatten(observation.preview.nodes)];
+    const addressable = elements.filter((node) => node.role !== 'text' && (node.role !== 'generic' || node.name));
+    const missingRefs = addressable.filter((node) => !node.ref).map(({ role, name }) => ({ role, name }));
+    assert.deepEqual(missingRefs, [], 'controls and semantic elements have refs');
     return observation;
   }, 60000);
   assert.equal(first.context.screen, 'editor');
@@ -81,7 +79,6 @@ try {
     await h1Element.dispose();
   }
   assert.ok(previewNodes.some((x) => x.offscreen), 'mounted content below the fold is reported as out of view');
-  assert.ok([...editorNodes, ...previewNodes].every((x) => x.role === 'text' || x.ref), 'every element observed has a ref');
   assert.equal(first.screenshots.withheld, undefined);
   for (const shot of [first.screenshots.editor, first.screenshots.preview]) {
     assert.ok(shot && shot.path.startsWith(session.paths.artifacts), 'screenshots go in the session’s artifacts');

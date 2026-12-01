@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { createHash } from 'node:crypto';
 import { basename, delimiter, join, sep } from 'node:path';
 import sharp from 'sharp';
-import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
+import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, showRightPanel, openPublishChecks } from './harness.mjs';
 
 // ---------------------------------------------------------------------------
 // A phone photo's metadata, written and read back by hand (little-endian EXIF and an XMP packet)
@@ -965,6 +965,7 @@ for (let open = 0; open < 2; open++) {
   assert.match((await modal.locator('.export-card').getByTestId('export-pages').innerText()).trim(), new RegExp(`^The website publishes ${livePages} pages\\. It also publishes ${live} entries from Posts\\.$`), 'the summary counts the published posts');
   const heldPhrase = held === 1 ? '1 draft entry from Posts is' : `${held} draft entries from Posts are`;
   // Counted on the card, the pages themselves are one click away in the body (#1288).
+  await openPublishChecks(modal);
   const allPages = modal.getByTestId('export-page-lists').getByRole('button', { name: 'Review all pages' });
   assert.equal(await allPages.getAttribute('aria-expanded'), 'false', 'the full lists start folded');
   await allPages.click();

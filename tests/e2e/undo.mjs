@@ -7,7 +7,7 @@
 // exercise before-input-event forwarding from a hidden window; the test invokes macOS menu copies explicitly.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
 
 const mac = process.platform === 'darwin';
 const { WORK, cleanup } = scratch('undo');
@@ -203,9 +203,9 @@ await nameField.blur();
 step('inline site copy keeps its own history while it is being edited');
 const h1 = frame.locator('h1').first();
 const original = await h1.innerText();
-await h1.click();
+await clickPreview(win, h1);
 await settle();
-await h1.dblclick();
+await clickPreview(win, h1, { clickCount: 2 });
 await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'), 'the heading is being edited'));
 // A double-click starts at the word clicked; Select All takes the whole heading.
 await win.keyboard.press(`${MOD}+a`);
@@ -215,9 +215,9 @@ await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await h1.innerText(), original, 'Escape cancels the inline edit'));
 
 step('Layers undoes the project from the keyboard and the Edit menu');
-await h1.click();
+await clickPreview(win, h1);
 await settle();
-await h1.dblclick();
+await clickPreview(win, h1, { clickCount: 2 });
 await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'), 'the heading is being edited'));
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Committed heading');
@@ -246,8 +246,7 @@ await eventually(async () => assert.equal(await focusedTag(), 'SELECT', 'the sel
 await projectHistory('inspector select', [keyboard, keyPress, editMenu], headingUndone, headingDone);
 
 step('an inspector field keeps its own history');
-// The canvas is scaled to fit beside Layers, so select the heading with a click on the element itself.
-await h1.dispatchEvent('click');
+await clickPreview(win, h1);
 const headingField = await eventually(async () => {
   for (const f of await win.locator('#dock-panel-inspect').getByRole('textbox').all()) if ((await f.inputValue()) === 'Committed heading') return f;
   throw new Error('the inspector shows the heading in a text field');

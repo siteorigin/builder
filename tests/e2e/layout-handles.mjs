@@ -189,6 +189,8 @@ try {
   await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Columns' }).first().click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Columns/));
+  // The divider needs room in the visible canvas to sit on the gutter.
+  await grid.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const divider = win.getByTestId('layout-split-0');
   await divider.waitFor();
   const tracks = () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').map((v) => Number.parseFloat(v)));

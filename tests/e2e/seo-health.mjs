@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { answerChoosers, createProject, eventually, launch, scratch, step, openPublishChecks } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('seo-health');
 const { app, win, errors } = await launch(WORK);
@@ -278,6 +278,7 @@ await eventually(async () => assert.equal(await win.locator(`[role="treeitem"][d
 step('the export dialog counts what to fix before the website goes out, without stopping it, and leads to Project health (#1288)');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 const preflight = modal.getByTestId('export-health-summary');
 await eventually(async () => assert.match(await preflight.innerText(), /^6 search and sharing suggestions( and \d+ more notes?)?\./));
 assert.doesNotMatch(await modal.innerText(), /won’t stop the export/);
@@ -298,6 +299,7 @@ const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir, { recursive: true });
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 await preflight.filter({ hasText: /^6 search and sharing suggestions/ }).waitFor();
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 await siteCard.click();
@@ -310,6 +312,7 @@ await closeDialog();
 step('the count leads to the public URL through Project health; once it is saved, the export counts one fewer');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 await preflight.getByRole('button', { name: 'Review in Project health' }).click();
 await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).click();
 await modal.waitFor({ state: 'detached' });
@@ -320,6 +323,7 @@ await urlField.press('Tab');
 await eventually(async () => assert.equal((await snapshot()).state.site.baseUrl, 'https://riverside-pottery.co.za'));
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
 await eventually(async () => assert.match(await preflight.innerText(), /^5 search and sharing suggestions( and \d+ more notes?)?\./));
 await closeDialog();
 

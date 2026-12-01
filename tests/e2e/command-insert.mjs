@@ -42,6 +42,13 @@ const openCmdk = async (q) => {
   }
 };
 const closeCmdk = async () => {
+  // The first Escape belongs to an open tooltip, even while the command menu has the cursor.
+  await win.mouse.move(2, 2);
+  const tip = win.locator('.tip').first();
+  if (await tip.isVisible()) {
+    await win.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+  }
   await win.keyboard.press('Escape');
   await cmdk.waitFor({ state: 'detached' });
 };

@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
-import { createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, choosePublishDestination, openExistingSites } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish-signin');
 const { app, win, errors } = await launch(WORK);
@@ -152,8 +152,7 @@ try {
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
-  const hosts = dialog.getByTestId('publish-hosts');
-  await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
+  await choosePublishDestination(dialog, 'Cloudflare');
   const cf = dialog.getByTestId('host-panel-cloudflare');
   await cf.waitFor();
 
@@ -161,7 +160,7 @@ try {
   const cfSignIn = cf.getByRole('button', { name: 'Sign in with Cloudflare' });
   await cfSignIn.waitFor();
   assert.match(await cfSignIn.getAttribute('class'), /btn-primary/);
-  assert.equal(await cf.getByLabel('API token', { exact: true }).count(), 1, 'the token is kept beside it');
+  assert.equal(await cf.locator('.host-sign-in-token').count(), 1, 'the token can be chosen instead');
 
   step('Cloudflare: signing in waits for the browser, which comes back to the app, and the card says how it connected');
   let mark = await desktopCursor(app);
@@ -180,14 +179,16 @@ try {
   assert.match(back.body, /return to/i, 'the page tells the author to go back to the app');
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Connected to Harbour Lane'));
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'Signed in through your browser'));
-  await eventually(async () => assert.match(await cf.getByTestId('cloudflare-projects').innerText(), /harbour-lane\.pages\.dev/));
+  const projects = cf.getByTestId('cloudflare-projects');
+  await openExistingSites(projects);
+  await eventually(async () => assert.match(await projects.innerText(), /harbour-lane\.pages\.dev/));
   const cfStatus = (await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare');
   assert.equal(cfStatus.connected, true);
   assert.deepEqual(cfStatus.accounts.map((a) => [a.name, a.method]), [['Harbour Lane', 'oauth']], 'kept as a sign-in, not a token');
 
   step('Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told');
   await cf.getByRole('button', { name: 'Sign out' }).click();
-  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected.'));
+  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
   await eventually(async () => assert.match(await cf.getByRole('alert').innerText(), /could not confirm the sign-in was revoked/));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Cloudflare was asked to revoke it');
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, false, 'forgotten here all the same');
@@ -210,19 +211,19 @@ try {
     await cfSignIn.click();
     await eventually(async () => assert.match(await cf.getByTestId('cloudflare-sign-in-problem').innerText(), /using every port the Cloudflare sign-in can come back to/));
     assert.deepEqual(await opened(mark), [], 'no sign-in page was opened');
-    assert.match(await cf.getByRole('button', { name: 'Connect' }).getAttribute('class'), /btn-primary/, 'the token is the way in now');
     await cf.getByLabel('API token', { exact: true }).fill(CF_TOKEN);
-    await cf.getByRole('button', { name: 'Connect' }).click();
+    await eventually(async () => assert.match(await cf.getByRole('button', { name: 'Test and connect' }).getAttribute('class'), /btn-primary/, 'the token is the way in now'));
+    await cf.getByRole('button', { name: 'Test and connect' }).click();
     await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'Connected with an API token'));
     assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Connected to Harbour Lane Tokens');
   } finally {
     await release();
   }
   await cf.getByRole('button', { name: 'Disconnect' }).click();
-  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected.'));
+  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
 
   step('Netlify: its sign-in service out of reach, so the card says so and a token connects instead');
-  await hosts.getByRole('radio', { name: 'Netlify' }).click();
+  await choosePublishDestination(dialog, 'Netlify');
   const nf = dialog.getByTestId('publish-netlify');
   await nf.waitFor();
   const nfSignIn = nf.getByRole('button', { name: 'Sign in with Netlify' });
@@ -230,14 +231,14 @@ try {
   await nfSignIn.click();
   await eventually(async () => assert.match(await nf.getByTestId('netlify-sign-in-problem').innerText(), /Netlify’s sign-in could not be reached/));
   assert.deepEqual(await opened(mark), [], 'no sign-in page was opened');
-  await nf.getByLabel('Personal access token').fill(NF_TOKEN);
-  await nf.getByRole('button', { name: 'Connect' }).click();
+  await nf.getByLabel('Personal access token', { exact: true }).fill(NF_TOKEN);
+  await nf.getByRole('button', { name: 'Test and connect' }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Pasted'));
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Connected with an API token');
   await nf.getByRole('button', { name: 'Disconnect' }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
 
-  step('Netlify: signed in through the browser, then signed out, and Netlify was told');
+  step('Netlify: signs out locally and explains how to revoke access at Netlify');
   await app.evaluate(() => void (globalThis.__fakeSignIn.netlifyUnreachable = false));
   mark = await desktopCursor(app);
   await nfSignIn.click();
@@ -247,8 +248,8 @@ try {
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Signed in through your browser');
   await nf.getByRole('button', { name: 'Sign out' }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
-  await eventually(async () => assert.equal(await nf.locator('.publish-netlify-status').innerText(), 'Signed out of Sam Browser. The sign-in kept on this computer was forgotten, and Netlify revoked it.'));
-  assert.deepEqual((await fake()).revoked, ['cloudflare-oauth', 'netlify-oauth']);
+  await eventually(async () => assert.match(await nf.getByRole('alert').innerText(), /Sam Browser: Signed out of Netlify here\..*remove SiteOrigin Builder from your authorized applications in Netlify/));
+  assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Netlify leaves revocation to the account owner');
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'netlify').connected, false, 'forgotten here');
   // Only the two sign-ins the browser came back from were traded, each with the code it brought: the one called off never was.
   assert.deepEqual((await fake()).finished, [{ provider: 'cloudflare', code: GOOD_CODE }, { provider: 'netlify', code: GOOD_CODE }]);

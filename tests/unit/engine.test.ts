@@ -57,15 +57,16 @@ describe('starter and generator', () => {
     // itself carries none to begin with.
     const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${d.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`));
     expect(codeFiles.size).toBeGreaterThan(0);
-    for (const [path, content] of generateProject(s)) {
+    const clean = generateProject(s);
+    for (const [path, content] of clean) {
       const shipped = codeFiles.has(path) ? await withoutCodeMarkers(content) : content;
       expect(shipped.includes('data-so-'), path).toBe(false);
     }
     const dev = generateProject(s, { instrument: true });
     expect(dev.get('src/routes/+page.svelte')).toContain('__so=');
     expect([...dev.values()].some((c) => c.includes('data-so-ctx'))).toBe(true);
-    expect(dev.get('src/routes/+layout.svelte')).toContain('virtual:siteorigin-bridge');
-    expect(dev.get('src/routes/+layout.svelte')).toContain('if (!window.__siteoriginLiveViewer) import(\'virtual:siteorigin-bridge\')');
+    expect(clean.get('src/routes/+layout.svelte')).not.toContain('virtual:siteorigin-bridge');
+    expect(dev.get('src/routes/+layout.svelte')).toMatch(/if \(!window\.__siteoriginLiveViewer\) \{[\s\S]*?import\('virtual:siteorigin-bridge'\)\.catch\(/);
   });
 
   it('writes a prerendered route per page', () => {

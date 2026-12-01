@@ -131,6 +131,21 @@ assert.equal(undone.history.canUndo, true, 'there is still a change to undo');
 await bridge('runtimeError', { message: 'Still broken', revision: undone.revision });
 await eventually(async () => assert.deepEqual(await buttons(), ['Project health', 'Try again']), 8000);
 
+step('a preview bridge request can fail without an uncaught rejection, and Try again restores the page');
+const bridgeModule = (url) => url.pathname.includes('virtual:siteorigin-bridge');
+await app.context().route(bridgeModule, (route) => route.abort());
+const bridgeFailure = win.waitForEvent('console', {
+  predicate: (message) => message.type() === 'error' && message.text().includes('The editor preview bridge could not load.')
+});
+await issue.getByRole('button', { name: 'Try again' }).click();
+await bridgeFailure;
+await app.context().unroute(bridgeModule);
+const tryAgain = issue.getByRole('button', { name: 'Try again' });
+await tryAgain.waitFor({ timeout: 30000 });
+await tryAgain.click();
+await issue.waitFor({ state: 'detached', timeout: 30000 });
+await (await frame()).locator('html[data-so-editing]').waitFor({ state: 'attached' });
+
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
 cleanup();

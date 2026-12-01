@@ -143,7 +143,10 @@ step('the Inspector’s Proportions choice resizes the columns on desktop and ta
 await showPanel('Layers');
 await tree.locator(`[data-node="${split}"]`).click();
 await openInspector(win);
-const proportions = win.locator('#dock-panel-inspect').getByLabel('Proportions', { exact: true });
+const inspector = win.locator('#dock-panel-inspect');
+const design = inspector.getByRole('button', { name: /^Design\b/ });
+if ((await design.getAttribute('aria-expanded')) === 'false') await design.click();
+const proportions = inspector.getByRole('combobox', { name: 'Proportions', exact: true });
 const widths = async () => {
   const [a, b] = [await box(column('primary').first()), await box(column('secondary').first())];
   return { a, b, ratio: a.width / b.width };

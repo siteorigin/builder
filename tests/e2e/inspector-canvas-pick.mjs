@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, scratch, step, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('inspector-canvas-pick');
 const { app, win, errors } = await launch(WORK);
@@ -49,7 +49,7 @@ await eventually(async () => assert.equal(await heroHeading.innerText(), typed, 
 assert.notEqual(props(home.hero).heading, typed, 'still nothing is saved');
 
 step('click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own');
-await frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.other}"]`).first().getByRole('heading', { name: savedOther, exact: true }).click();
+await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.other}"]`).first().getByRole('heading', { name: savedOther, exact: true }));
 await eventually(async () => assert.equal(sectionOf(await selected()), home.other, 'the click selects in the Services grid'));
 await eventually(() => assert.equal(props(home.hero).heading, typed, 'the hero’s heading is saved'));
 await eventually(async () => assert.equal(await win.locator('.toolbar .save-state').innerText(), 'Saved'));
@@ -71,14 +71,14 @@ step('nor does one made after a click on the status bar took focus away from an 
 await heading().focus();
 await heading().press('End');
 await win.locator('.status-bar').click({ position: { x: 4, y: 4 } });
-await frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }).click();
+await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }));
 await eventually(async () => assert.equal(sectionOf(await selected()), home.hero, 'the click selects in the Split hero'));
 assert.deepEqual(await focusAfterPick(), { body: true, ring: false }, 'focus rests on the body after the second pick too');
 
 step('the selection’s name, focused from the Inspector, gives focus up to a click on the page (#1476)');
 await win.keyboard.press('Shift');
 await win.evaluate(() => document.querySelector('#dock-panel-inspect .insp-name h3').focus());
-await frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }).click();
+await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }));
 assert.deepEqual(await focusAfterPick(), { body: true, ring: false }, 'the name lets focus go, whatever the click selects');
 // The click went one level into the hero; Escape, which the body hands to the selection, comes back out of it.
 if (sectionOf(await selected()) === home.hero && (await selected()).partId) await win.keyboard.press('Escape');
@@ -100,10 +100,10 @@ const settled = async (what, expected) => {
 };
 await win.keyboard.press('Escape');
 await settled('Escape to nothing', (c) => assert.equal(c, null));
-await pageHeading.click();
+await clickPreview(win, pageHeading);
 let hero;
 await settled('picking the hero', (c) => assert.ok((hero = c), 'the hero is selected'));
-for (let i = 0; i < 3 && !/heading/i.test((await chip()) ?? ''); i++) await pageHeading.click();
+for (let i = 0; i < 3 && !/heading/i.test((await chip()) ?? ''); i++) await clickPreview(win, pageHeading);
 await settled('picking its heading', (c) => assert.ok(c && c !== hero && /heading/i.test(c), `its heading is selected, not ${c}`));
 await win.keyboard.press('Escape');
 await settled('Escape to the hero', (c) => assert.equal(c, hero));

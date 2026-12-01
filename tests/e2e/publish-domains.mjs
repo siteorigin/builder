@@ -80,7 +80,17 @@ try {
   const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
   const section = dialog.getByTestId('publish-domains');
+  const outcome = dialog.getByTestId('publish-outcome');
+  const originalAddress = 'https://harbour-lane.netlify.app';
+  const publicUrl = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl ?? '';
+  await dialog.getByTestId('publish-target').getByRole('button', { name: 'Publish', exact: true }).click();
+  await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 300000);
+  assert.equal(await publicUrl(), originalAddress, 'the first publication uses the host’s address');
+  const initialDeploys = (await fake()).deploys;
+  assert.equal(initialDeploys, 1);
   await eventually(async () => assert.equal(await section.getAttribute('data-supported'), 'true'), 30000);
+  const domainsFold = section.locator('details');
+  if ((await domainsFold.getAttribute('open')) === null) await domainsFold.locator('summary').click();
   // The headless window is not focused, so the page's clipboard would refuse; record what the section copies instead.
   await win.evaluate(() => {
     window.__copied = [];
@@ -141,22 +151,21 @@ try {
 
   step('live, it is offered as the Public URL, asked first, then the website is published with it');
   const offer = domain(WWW).getByTestId('publish-domain-offer');
-  await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+  await offer.getByRole('button', { name: 'Use as your address and publish' }).click();
   const question = win.getByRole('dialog', { name: 'Make this the Public URL and publish?' });
   await question.waitFor();
   await question.getByRole('button', { name: 'Not now' }).click();
   await question.waitFor({ state: 'hidden' });
-  const publicUrl = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl ?? '';
-  assert.equal(await publicUrl(), '', 'nothing changes until the author says so');
-  assert.equal((await fake()).deploys, 0, 'and nothing is published');
-  await offer.getByRole('button', { name: 'Use as Public URL and publish' }).click();
+  assert.equal(await publicUrl(), originalAddress, 'the host’s address is kept until the author says so');
+  assert.equal((await fake()).deploys, initialDeploys, 'dismissing the prompt makes no deployment');
+  await offer.getByRole('button', { name: 'Use as your address and publish' }).click();
   await question.waitFor();
   await question.getByRole('button', { name: 'Use it and publish' }).click();
-  const outcome = dialog.getByTestId('publish-outcome');
+  await eventually(async () => assert.equal((await fake()).deploys, initialDeploys + 1), 300000);
   await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 300000, 500), 310000, 'The publish with the new Public URL');
   assert.equal(await publicUrl(), `https://${WWW}`, 'the Public URL is the live domain');
   const { deploys, html } = await fake();
-  assert.equal(deploys, 1, 'published once');
+  assert.equal(deploys, initialDeploys + 1, 'published once with the new address');
   assert.match(html, new RegExp(`<link[^>]+rel="canonical"[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"|<link[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"[^>]+rel="canonical"`), 'the home page’s canonical link is the new address');
   await eventually(async () => assert.equal(await domain(WWW).getByTestId('publish-domain-is-public-url').count(), 1));
   assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'nothing was taken off the host');

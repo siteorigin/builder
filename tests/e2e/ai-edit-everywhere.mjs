@@ -59,6 +59,7 @@ try {
   await eventually(async () => assert.ok((await win.locator('.chat .suggestions').count()) > 0, 'a page offers starters'));
 
   step('the hero is edited everywhere, at its overview');
+  await win.locator('.rail-right [data-rail="ai"]').click();
   if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Split hero' }).first().click();
   await showRightPanel(win, 'inspect');

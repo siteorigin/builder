@@ -458,8 +458,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)' },
       { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
       { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
-      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'toolbar Notes & tasks opens with both Pinned notes and Project tasks sections' },
-      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel' }
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'status bar Notes & tasks opens with both Pinned notes and Project tasks sections' },
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel' }
     ]
   },
   // ---- pages ----
@@ -2207,14 +2207,14 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web picks Static site for a site with no server code, with no choice outside Developer mode (#2798)' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web chooses Static site or Site with server in Developer mode; a host that takes static sites only offers no Site with server, and says why' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'in Developer mode, choosing Site with server moves the host selection off a destination that only takes static sites' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'an endpoint that needs a server makes Static site unavailable, naming it' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a site with a server goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
       { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/e2e/publish-live.mjs', kind: 'e2e', step: 'publish a' },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: its sign-in service out of reach, so the card says so and a token connects instead' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: signed in through the browser, then signed out, and Netlify was told' },
+      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: signs out locally and explains how to revoke access at Netlify' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
@@ -2269,7 +2269,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'Cloudflare shows its brand mark, named, and asks for a token with the permission it needs' },
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a token Cloudflare refuses says so, and the one it accepts connects' },
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'the second account is picked, and a new Pages project made there and chosen from the list' },
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'the second account is picked, and a new Pages project made and chosen there' },
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a publish shows its upload in the shared banner, and goes live at its .pages.dev address' },
       { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later' },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Sign in with Cloudflare is the main way in, with the token beside it' },
@@ -2517,8 +2517,8 @@ export const INTERACTIONS: Interaction[] = [
     id: 'assistant.questions',
     area: 'assistant',
     intent: 'Answer the assistant’s questions, and keep working while it runs',
-    start: 'A project, the AI tab open, an interview request sent',
-    routes: ['chat:Question › choice', 'chat:Message', 'chat:Conversations', 'panel:right panel tabs'],
+    start: 'A project, the AI column open, an interview request sent',
+    routes: ['chat:Question › choice', 'chat:Message', 'chat:Conversations', 'panel:right rail buttons'],
     outcome: 'Each question waits above the composer, which becomes the answer box; an empty answer sends nothing; a choice or Enter answers and every exchange stays after reopening; while it reads or waits, the editor says who must act and editing goes on; another thread opens mid-run while the run goes on in its own',
     scenario: 'Blank starter · scripted model server; business-v1 · scripted',
     proof: [
@@ -3082,8 +3082,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Show or hide the sidebar and the right panel, and switch their views',
     start: 'A project open',
-    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right panel tabs'],
-    outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, its arrow keys move through the views, and the project reopens on the view chosen',
+    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right rail buttons'],
+    outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, the arrows move focus along the right rail and Enter opens the focused view, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'Show the Insert panel opens Insert with the cursor in its search' },

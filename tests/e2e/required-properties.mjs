@@ -42,6 +42,11 @@ await apply([{ type: 'component.setPropSchema', definitionId: defId, prop: 'mont
 const [first] = await apply([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }], 'Place it');
 const [second] = await apply([{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: defId }], 'Place it again');
 await apply([{ type: 'instance.setProp', owner, nodeId: second.nodeId, prop: 'monthly', value: '' }], 'Clear the second label');
+const expectInheritedLabel = async () => {
+  const { state } = await snapshot();
+  assert.equal(state.components[defId].properties.monthly.default, 'Monthly', 'the component keeps its default label');
+  assert.equal(Object.hasOwn(state.pages[pageId].nodes[first.nodeId].props, 'monthly'), false, 'the first placement still inherits it');
+};
 const placementRow = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-node="${nodeId}"]`).first();
 
 step('Edit everywhere: turn Required on for Monthly label');
@@ -83,7 +88,7 @@ const fieldNote = inspector.locator('[data-field="monthly"] .field-error');
 await eventually(async () => assert.equal(await fieldNote.innerText(), message, 'the field says why, in the engine’s words'));
 await eventually(async () => assert.equal(await label.inputValue(), 'Monthly', 'the field shows the label it kept'));
 assert.equal(await label.getAttribute('aria-invalid'), 'true');
-assert.equal((await snapshot()).state.pages[pageId].nodes[first.nodeId].props.monthly, 'Monthly', 'the project keeps the label');
+await expectInheritedLabel();
 assert.equal((await snapshot()).revision, revisionFilled, 'and has no new history entry');
 assert.deepEqual(await errorToasts(), [], 'no error toast');
 await win.screenshot({ path: join(SHOTS, 'required-2-refused.png') });
@@ -109,7 +114,7 @@ await undo();
 await eventually(async () => assert.equal((await snapshot()).state.components[defId].properties.monthly.required, undefined, 'the schema no longer requires it'));
 await eventually(async () => assert.deepEqual((await snapshot()).diagnostics.filter((d) => d.code === 'PROP_REQUIRED_EMPTY'), [], 'nothing is reported'));
 await eventually(async () => assert.equal(await inspector.getByLabel('Monthly label', { exact: true }).count(), 1, 'the field is no longer marked required'));
-assert.equal((await snapshot()).state.pages[pageId].nodes[first.nodeId].props.monthly, 'Monthly');
+await expectInheritedLabel();
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
