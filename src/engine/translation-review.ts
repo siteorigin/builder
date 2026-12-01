@@ -20,8 +20,8 @@ import { sameValue } from './restore';
 const NOT_CONTENT = ['id', 'schemaVersion', 'route', 'language', 'translationGroup', 'translationReview', 'draft', 'showHeader', 'showFooter', 'preferStaticHtml', 'updatedAt'];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
-/** An element's look and its name in Layers, which one version may change without the words it shows changing. */
-const NOT_CONTENT_NODE = ['name', 'styles', 'overrides', 'itemOverrides', 'appear'];
+/** An element's look, lock state and name in Layers, which one version may change without the words it shows changing. */
+const NOT_CONTENT_NODE = ['name', 'locked', 'styles', 'overrides', 'itemOverrides', 'appear'];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -105,10 +105,10 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
     return !!old && !!translationGroup(p) && pageContentChanged(old, p);
   });
   // An edited version has caught up with the changes it was waiting on, once its own words or pictures changed.
-  for (const page of edited) {
-    if (!pageContentChanged(was(page.id)!, page, { rewritten: true })) continue;
-    const own = records(page.id);
-    if (Object.values(own).includes('pending')) next.set(page.id, Object.fromEntries(Object.entries(own).map(([id, s]) => [id, 'updated' as const])));
+  const rewritten = new Set(edited.filter((p) => pageContentChanged(was(p.id)!, p, { rewritten: true })).map((p) => p.id));
+  for (const id of rewritten) {
+    const own = records(id);
+    if (Object.values(own).includes('pending')) next.set(id, Object.fromEntries(Object.entries(own).map(([k]) => [k, 'updated' as const])));
   }
   // The sets a page joined or left: every member's records are checked again, so one a member held all along for a
   // page that only now joins does not come back to life.
@@ -125,13 +125,14 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
       const g = p && translationGroup(p);
       if (g) groups.set(g, [...(groups.get(g) ?? []), p.id]);
     }
-  // Its other versions are behind it: those it was already linked to, not edited in the same batch, and not one it was
-  // catching up with itself.
+  // Its other versions are behind it: those it was already linked to, not edited alongside it in the same batch (a
+  // rewrite is only matched by another rewrite, not a design choice alone), and not one it was catching up with itself.
   const editedIds = new Set(edited.map((p) => p.id));
   for (const page of edited) {
     const started = reviewRecords(was(page.id)!);
+    const peers = rewritten.has(page.id) ? rewritten : editedIds;
     for (const id of groups.get(translationGroup(page)!) ?? []) {
-      if (editedIds.has(id) || Object.hasOwn(started, id) || !isTranslationOf(before, was(page.id)!, id)) continue;
+      if (peers.has(id) || Object.hasOwn(started, id) || !isTranslationOf(before, was(page.id)!, id)) continue;
       next.set(id, { ...records(id), [page.id]: 'pending' });
     }
   }
