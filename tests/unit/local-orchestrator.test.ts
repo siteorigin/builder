@@ -581,7 +581,8 @@ describe('the loaded context window', () => {
     const { run } = await setup({ toolMode: 'native' });
     server.script(textReply('x'.repeat(80_000)));
     await run('Hi');
-    server.script(llamaOverflow(30_000, 17_408), textReply('Done.'));
+    // Room for the small tools and the summary (they outgrew 17,408 with the font library's families, #2284).
+    server.script(llamaOverflow(30_000, 18_432), textReply('Done.'));
     const { result } = await run('Hi again');
     expect(result?.status).toBe('no-changes');
     const [refused, retried] = chatPosts().slice(1).map((p) => JSON.stringify(p.body.messages));
@@ -688,13 +689,13 @@ describe('the loaded context window', () => {
 
   it('keeps the tools a run started with when the server reports a smaller window part way through', async () => {
     const { run } = await setup({ toolMode: 'native' }, { context: { windowTokens: 200_000 } }, true, 'local', 'blank');
-    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 63900 tokens. However, you requested 65592 tokens (57400 in the messages, 8192 in the completion)." });
+    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 79900 tokens. However, you requested 81592 tokens (73400 in the messages, 8192 in the completion)." });
     server.script({ frames: [`error: ${vllm}\n\n`] }, toolCallReply('search_assets', {}), textReply('Done.'));
     const { result } = await run('What do I have?');
     expect(result?.status).toBe('no-changes');
     const names = (i: number) => (chatPosts()[i].body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(chatPosts().map((p) => p.body.max_tokens)).toEqual([8192, 6500, expect.any(Number)]);
-    // 63,900 is below the size where the small set takes over (64,000) and above what a code run's full set and a short read take, but the run already offered apply_operations.
+    // 79,900 is below the size where the small set takes over (FOCUSED_WINDOW_TOKENS, 80,000) and above what a code run's full set and a short read take, but the run already offered apply_operations.
     expect(names(0)).toContain('apply_operations');
     expect(names(2)).toContain('apply_operations');
   });

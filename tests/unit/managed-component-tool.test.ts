@@ -14,7 +14,7 @@ import { validateState } from '@engine/validate';
 import { drafts } from '@engine/draft';
 import { defFile, generateManagedComponent } from '@generator/index';
 import { renderedContent } from '@generator/checks';
-import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
+import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { managedComponentSchema, MANAGED_COMPONENT_ARGS } from '@agent/managed-component';
 import { COMPONENT_BLUEPRINTS, blueprintSection, retrieveBlueprints } from '@agent/examples';
@@ -220,7 +220,7 @@ describe('upsert_managed_component: its schema (#359)', () => {
       { toolCalling: 'constrained-json' as const, contextWindowTokens: 200_000 }
     ]) {
       const base = { state, selection: null, capabilities, codeEnabled: false, definitionOps: true };
-      const small = capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < 64_000;
+      const small = capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
       // A small site run keeps its window for pages unless the request asks for a component; then it can also read a
       // design whole, to rebuild it.
       expect(names(toolsForRun(base)).includes('upsert_managed_component')).toBe(!small);

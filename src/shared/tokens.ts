@@ -13,5 +13,9 @@ export const estimateTokens = (text: string) => {
   return Math.ceil((text.length - wide) / 4) + wide;
 };
 
-/** A window smaller than this gets the small tool set and the focused instructions, whatever the model. */
-export const FOCUSED_WINDOW_TOKENS = 64_000;
+/**
+ * A window smaller than this gets the small tool set and the focused instructions, whatever the model. A whole-site run's
+ * general tools and instructions take about 65,000 tokens on their own, so a smaller window could not hold them beside a
+ * reply; from here they leave room for a short conversation and a full reply.
+ */
+export const FOCUSED_WINDOW_TOKENS = 80_000;

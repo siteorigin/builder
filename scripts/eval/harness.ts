@@ -156,8 +156,12 @@ export interface CaseTrace {
 /** Replays a case's scripted turns. Free and deterministic, so the harness itself can be tested. */
 export class ScriptedAdapter implements AgentModelAdapter {
   constructor(private turns: ScriptTurn[], private caps: Partial<ModelCapabilities> = {}) {}
+  /**
+   * By default a native model with a small window, so a case runs the focused tools: room for their largest first
+   * request (about 32,000 tokens for posts and a feed, with the collection tools) and a few steps beside it.
+   */
   capabilities(): ModelCapabilities {
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 32000, maxOutputTokens: 8000, ...this.caps };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 40_960, maxOutputTokens: 8000, ...this.caps };
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     const turn = this.turns.shift();
