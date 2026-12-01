@@ -375,6 +375,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const hosts = chosen.downloads?.hosts ?? [];
   const downloaded = chosen.downloads?.downloaded ?? 0;
   const downloadFailed = chosen.downloads?.failed ?? 0;
+  const shownBy = { posts: 'the posts', pages: 'the pages', both: 'the posts and pages' }[chosen.downloads?.from ?? 'posts'];
   const missingList = (
     <ul className="import-names single">
       {missing.map((m, i) => (
@@ -847,7 +848,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           {offered > 0 && (
             <>
               <p className="post-import-download-what">
-                {offered === 1 ? 'A picture the posts show is not in the chosen folder.' : `${plural(offered, 'picture', 'pictures')} the posts show are not in the chosen folder.`} Downloading {offered === 1 ? 'it' : 'them'} connects to {hosts.join(', ')} over the internet (HTTPS) and asks for those pictures alone, following a server’s redirect to another secure address when it gives one. Nothing is downloaded unless you choose to. Pictures that download are added to Assets when you import; any that can’t be are listed with why.
+                {offered === 1 ? `A picture ${shownBy} show is not in the chosen folder.` : `${plural(offered, 'picture', 'pictures')} ${shownBy} show are not in the chosen folder.`} Downloading {offered === 1 ? 'it' : 'them'} connects to {hosts.join(', ')} over the internet (HTTPS) and asks for those pictures alone, following a server’s redirect to another secure address when it gives one. Nothing is downloaded unless you choose to. Pictures that download are added to Assets when you import; any that can’t be are listed with why.
               </p>
               <span className="post-import-download-apply">
                 <button className="btn btn-sm" data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>

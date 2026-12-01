@@ -196,12 +196,13 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('issue 2131: offers the missing pictures to download, naming the hosts, and downloads only when asked', async () => {
     const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder' }];
     const postTypes = [{ type: 'post', count: 2, chosen: true }];
-    const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
     p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder' }];
-    p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], downloaded: 0, failed: 0 };
+    p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], from: 'both', downloaded: 0, failed: 0 };
     await open(p);
     const offer = page.getByTestId('post-import-download');
     expect(await offer.getByRole('heading').textContent()).toContain('1 missing picture may still be on the old site');
+    expect(await offer.textContent()).toContain('A picture the posts show is not in the chosen folder.');
     expect(await offer.textContent()).toContain('connects to riverside.example over the internet (HTTPS)');
     expect(await offer.textContent()).toContain('Nothing is downloaded unless you choose to.');
     // Opening the review asked for nothing.
@@ -209,15 +210,17 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Updating the posts already here offers their pictures too, from each host they name.
     await page.getByTestId('post-import-update').check();
     expect(await offer.textContent()).toContain('connects to riverside.example, cdn.example over the internet');
+    // A picture a page shows is said to be a page's (#2783).
+    expect(await offer.textContent()).toContain('2 pictures the posts and pages show are not in the chosen folder.');
     const after = preview([post('Autumn'), post('Winter', { existing: true })], {
       id: 'r2',
       postTypes,
       pictures: 1,
       missing: [],
-      downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }
+      downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }
     });
     after.update!.missing = [{ post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it could not be downloaded: cdn.example answered 404' }];
-    after.update!.downloads = { offered: 0, hosts: [], downloaded: 1, failed: 1 };
+    after.update!.downloads = { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 1 };
     await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
     // While it downloads, importing waits, and the status says where it is asking.
     await page.evaluate('void (window.__reading = new Promise((r) => (window.__go = r)))');
@@ -244,9 +247,11 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
-    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 }, update: undefined });
+    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
-    await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }, update: undefined }));
+    // A page's picture is said to be a page's (#2783).
+    expect(await page.getByTestId('post-import-download').textContent()).toContain('A picture the pages show is not in the chosen folder.');
+    await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }, update: undefined }));
     await page.getByTestId('post-import-download-apply').click();
     await page.getByTestId('post-import-download-result').waitFor();
     expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', [], 'skip']]);
