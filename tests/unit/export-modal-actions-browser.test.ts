@@ -3102,11 +3102,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().waitFor();
     };
     const row = (url: string) => host().getByTestId('cloudflare-projects').locator('li', { hasText: url });
+    /** A target that can be published to folds the destinations behind its Change, which opens them on its own host. */
+    const change = () => page.getByTestId('publish-target').getByRole('button', { name: 'Change', exact: true }).click();
 
-    it('draws its whole brand mark, named, in the text colour of either appearance', async () => {
-      await open({ setup: 'window.__binding = null;' });
+    it('draws its whole brand mark, beside its name, in the text colour of either appearance', async () => {
+      // The panel's head, with its mark, is drawn once connected: before, the destination chosen above names it.
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
       await showCloudflare();
-      const mark = host().getByRole('img', { name: 'Cloudflare logo' });
+      const mark = host().locator('svg[data-host-mark="cloudflare"]');
+      expect(await mark.count()).toBe(1);
+      // Decorative: the name beside it says the host, so the mark is hidden from assistive technology.
+      expect(await mark.getAttribute('aria-hidden')).toBe('true');
+      expect(await host().getByRole('img').count()).toBe(0);
+      expect(await host().locator('.host-panel-title strong').innerText()).toBe('Cloudflare Pages');
       expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
       expect(await mark.locator('path').getAttribute('d')).toBe(HOST_MARK_PATHS.cloudflare);
       // The host switcher carries the mark beside the name, hidden from assistive technology.
@@ -3116,7 +3124,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const paint = () =>
         page.evaluate<{ fill: string; title: string; width: number; height: number }>(`(() => {
           const panel = document.querySelector('[data-testid="host-panel-cloudflare"]');
-          const path = panel.querySelector('svg[role="img"] path');
+          const path = panel.querySelector('svg[data-host-mark="cloudflare"] path');
           const box = path.getBBox();
           return { fill: getComputedStyle(path).fill, title: getComputedStyle(panel.querySelector('.host-panel-title strong')).color, width: box.width, height: box.height };
         })()`);
@@ -3133,6 +3141,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('connects a token, emptying the field as it is sent, and links to where a token is made with the permission it needs', async () => {
       await open({ setup: 'window.__binding = null;' });
       await showCloudflare();
+      // The permission it needs, folded under the line of what is needed.
+      await host().getByText('Which permissions it needs').click();
       expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
       // And the ones custom domains on Cloudflare's DNS need (#2646).
       expect(await host().innerText()).toMatch(/Zone › Zone › Read and Zone › DNS › Edit for their zones/);
@@ -3144,14 +3154,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       await page.evaluate(`window.__cf.refuse = 'Cloudflare refused the API token. It may be mistyped, rolled or expired.'`);
       await field.fill('cf-token-0123456789abcdef');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => host().getByRole('alert').innerText()).toBe('Cloudflare refused the API token. It may be mistyped, rolled or expired.');
       expect(await field.inputValue()).toBe('');
 
       // Accepted: the field is empty while Cloudflare is still being asked, not only once the form goes.
       await page.evaluate(`window.__cf.refuse = undefined; window.__cf.hold.connect = true`);
       await field.fill('cf-token-fedcba9876543210');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await released('connect');
       expect(await field.inputValue()).toBe('');
       await page.evaluate('window.__cf.release.connect()');
@@ -3174,17 +3184,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
       // Publish is held while the target changes, so nothing goes to the target as it was.
       await page.evaluate('window.__cf.hold.bind = true');
-      await host().getByRole('button', { name: 'Choose studio-site' }).click();
+      await host().getByRole('button', { name: 'Use studio-site' }).click();
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
       await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
-      await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
+      await change();
+      await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Publishing here');
+      expect(await row('studio-site-b.pages.dev').getByRole('button', { name: 'Use studio-site' }).count()).toBe(0);
       // The other account's project of the same name is not the one chosen.
       await host().getByLabel('Account').selectOption({ label: 'Studio' });
-      expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).count()).toBe(1);
+      expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Use studio-site' }).count()).toBe(1);
+      expect(await row('studio-site.pages.dev').innerText()).not.toContain('Publishing here');
     });
 
     it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {
@@ -3197,16 +3211,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
       await host().getByRole('button', { name: 'Disconnect' }).click();
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
     it('holds Publish while another project of the account is being chosen', async () => {
       await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The destinations are folded behind the target's Change.
+      await change();
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site.pages.dev');
       await page.evaluate('window.__cf.hold.bind = true');
-      await host().getByRole('button', { name: 'Choose studio-site' }).click();
+      await host().getByRole('button', { name: 'Use studio-site' }).click();
       await released('bind');
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       await publishButton().click({ force: true });
@@ -3217,18 +3233,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
     it('opens on the account of the project it publishes to', async () => {
       await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      // The destinations are folded behind the target's Change, which opens them on Cloudflare.
+      await change();
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
       expect(await host().getByLabel('Account').inputValue()).toBe('acc-b');
-      expect(await row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
+      expect(await row('studio-site-b.pages.dev').innerText()).toContain('Publishing here');
     });
 
     it('offers the project again once the connection it was chosen with is gone, and chooses it with the connection now listed', async () => {
       await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_00000000000000000000dead', provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-site-b.pages.dev');
-      expect(await row('studio-site-b.pages.dev').innerText()).not.toContain('Chosen');
+      expect(await row('studio-site-b.pages.dev').innerText()).not.toContain('Publishing here');
+      expect(await row('studio-site-b.pages.dev').getByRole('button', { name: 'Use studio-site' }).count()).toBe(1);
     });
 
-    it('makes a Pages project with a valid name, lists it to be chosen, and says when the name is taken', async () => {
+    it('makes a Pages project with a valid name and publishes to it, and says when the name is taken', async () => {
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.accounts = [window.__cf.accounts[0]];" });
       await showCloudflare();
       await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
@@ -3236,21 +3255,28 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const name = host().getByLabel('New Pages project');
       await name.fill('Studio Site!');
       expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('studio-site');
-      await host().getByRole('button', { name: 'Make project' }).click();
+      await host().getByRole('button', { name: 'Create and use' }).click();
       await expect.poll(() => host().getByRole('alert').innerText()).toBe('This Cloudflare account already has a Pages project named studio-site. Choose it from the list, or give the new project another name.');
+      // A name taken chooses nothing.
+      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
 
       await name.fill('  Bookshop Café & Co!  ');
       expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('bookshop-cafe-co');
-      await host().getByRole('button', { name: 'Make project' }).click();
-      await expect.poll(() => host().getByTestId('cloudflare-made').innerText()).toContain('Made bookshop-cafe-co.');
+      // Made, then chosen at once: the made line is said until it is.
+      await page.evaluate('window.__cf.hold.bind = true');
+      await host().getByRole('button', { name: 'Create and use' }).click();
+      await released('bind');
+      expect(await host().getByTestId('cloudflare-made').innerText()).toContain('Made bookshop-cafe-co.');
       expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'bookshop-cafe-co', 'pages']);
       expect(await name.inputValue()).toBe('');
-      // Listed at once, with no list read again, and chosen only when the author chooses it.
-      expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
-      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
-      await row('bookshop-cafe-co-x.pages.dev').getByRole('button', { name: 'Choose bookshop-cafe-co' }).click();
+      await page.evaluate('window.__cf.release.bind()');
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Studio’s Cloudflare');
-      await expect.poll(() => row('bookshop-cafe-co-x.pages.dev').innerText()).toContain('Chosen');
+      expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'bookshop-cafe-co', siteName: 'bookshop-cafe-co', mode: 'static', accountName: 'Studio' }]]);
+      // Listed at once, with no list read again, and the one in use.
+      expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
+      await change();
+      await expect.poll(() => row('bookshop-cafe-co-x.pages.dev').innerText()).toContain('Publishing here');
+      expect(await host().getByTestId('cloudflare-made').count()).toBe(0);
     });
 
     it('takes an accepted token as connected at once, before the dialog reads the connection again', async () => {
@@ -3260,7 +3286,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate(`window.__connectedLater = true`);
       await page.evaluate(`window.__cf.hold.list = true`);
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await released('list');
       expect(await host().getByLabel('API token', { exact: true }).count()).toBe(0);
       expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
@@ -3273,13 +3299,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showCloudflare();
       await page.evaluate('window.__cf.hold.connect = true');
       await host().getByLabel('API token', { exact: true }).fill('cf-token-aaaaaaaaaaaaaaaa');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await released('connect');
       // Another host shown and Cloudflare again: a new panel, whose token form sends a second token.
       await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
       await showCloudflare();
       await host().getByLabel('API token', { exact: true }).fill('cf-token-bbbbbbbbbbbbbbbb');
-      await host().getByRole('button', { name: 'Connect' }).click();
+      await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => page.evaluate('window.__cf.held.connect?.length')).toBe(2);
       // The first is accepted: the dialog reads the connection, and the panel its projects, with the first token.
       await page.evaluate('window.__cf.held.connect[0]()');
@@ -3308,35 +3334,35 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => host().getByTestId('cloudflare-projects').innerText()).toContain('studio-api');
         expect(await host().getByTestId('cloudflare-projects').innerText()).not.toContain('studio-site');
 
-        // A Worker named as the Pages project is: its own kind of target, made and listed beside it.
+        // A Worker named as the Pages project is: its own kind of target, made and listed beside it, and chosen for the
+        // full site at once: the way of publishing is held until it is.
         const name = host().getByLabel('New Worker');
         await name.fill('Studio Site!');
         expect(await host().getByTestId('cloudflare-slug').innerText()).toContain('https://studio-site.<your-subdomain>.workers.dev');
-        await host().getByRole('button', { name: 'Make Worker' }).click();
-        await expect.poll(() => host().getByTestId('cloudflare-made').innerText()).toContain('Made studio-site.');
-        expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'studio-site', 'worker']);
-        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
-
-        // Chosen for the full site: the way of publishing is held until it is.
         await page.evaluate('window.__cf.hold.bind = true');
-        await workerRow('studio-site').getByRole('button', { name: 'Choose studio-site' }).click();
+        await host().getByRole('button', { name: 'Create and use' }).click();
         await released('bind');
+        expect(await host().getByTestId('cloudflare-made').innerText()).toContain('Made studio-site.');
+        expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'studio-site', 'worker']);
         await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
         await page.evaluate('window.__cf.release.bind()');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
         expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full', accountName: 'Studio' }]]);
         expect(await page.getByTestId('publish-target').innerText()).toContain('Not published from this project yet.');
         expect(await page.getByTestId('publish-other-target').count()).toBe(0);
-        await expect.poll(() => workerRow('studio-site').innerText()).toContain('Chosen');
         await expect.poll(() => radio('Static site').isDisabled()).toBe(false);
+        // The destinations fold once it is chosen; opened again, the Worker is the one in use.
+        await change();
+        await expect.poll(() => workerRow('studio-site').innerText()).toContain('Publishing here');
         const worker = await page.evaluate<{ id: string }>('window.__binding');
 
         // Static site: the Pages project is still its target, listed and chosen, and the Worker is kept for the full site.
         await radio('Static site').click();
         await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => host().innerText()).toContain('Cloudflare Pages');
-        await expect.poll(() => row('studio-site.pages.dev').innerText()).toContain('Chosen');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await change();
+        await expect.poll(() => host().locator('.host-panel-title strong').innerText()).toBe('Cloudflare Pages');
+        await expect.poll(() => row('studio-site.pages.dev').innerText()).toContain('Publishing here');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -3346,7 +3372,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         // Full site again: the Worker, as chosen.
         await radio('Full site').click();
         await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => workerRow('studio-site').innerText()).toContain('Chosen');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await change();
+        await expect.poll(() => workerRow('studio-site').innerText()).toContain('Publishing here');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
@@ -3373,6 +3401,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect(await lastPublish()).toMatchObject({ bindingId: 'hb_0123456789abcdef01234567', mode: 'static' });
         await page.evaluate("window.__settlePublish({ ok: false, code: 'failed', message: 'Not in this test.', warnings: [] })");
         // Reading the Pages projects again says nothing of the Worker: the full site stays held, with Cloudflare not shown.
+        // The destinations are folded behind the target's Change.
+        await change();
         await host().getByRole('button', { name: 'Refresh' }).click();
         await expect.poll(async () => (await calls()).filter((c) => c[0] === 'list').length).toBe(2);
         await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
@@ -3383,7 +3413,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         // A Worker in an account the token may use is chosen: the full site publishes there.
         await showCloudflare();
         await host().getByLabel('Account').selectOption({ label: 'Agency' });
-        await host().getByTestId('cloudflare-projects').locator('li', { hasText: 'agency-api' }).getByRole('button', { name: 'Choose agency-api' }).click();
+        await host().getByTestId('cloudflare-projects').locator('li', { hasText: 'agency-api' }).getByRole('button', { name: 'Use agency-api' }).click();
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to agency-api on Studio’s Cloudflare');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       });
@@ -3391,9 +3421,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       it('holds the full site’s publish for a Worker denial read while the static site was shown, once another host is shown', async () => {
         const WORKER_BOUND = "window.__other = { id: 'hb_fedcba9876543210fedcba98', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };";
         await open({ setup: `${WORKERS} ${PAGES_BOUND} ${WORKER_BOUND} window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }];` });
-        await expect.poll(() => row('studio-site.pages.dev').innerText()).toContain('Chosen');
+        await expect.poll(() => row('studio-site.pages.dev').innerText()).toContain('Publishing here');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
-        // Cloudflare's card goes before Full site is chosen: what its list said of the Worker still holds.
+        // Cloudflare's card goes before Full site is chosen: what its list said of the Worker still holds. The destinations
+        // are folded behind the target's Change.
+        await change();
         await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
         await radio('Full site').click();
         await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
@@ -3415,7 +3447,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await radio('Static site').click();
         await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
         expect(await page.getByTestId('publish-outcome').count()).toBe(0);
-        await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).click();
+        await row('studio-site.pages.dev').getByRole('button', { name: 'Use studio-site' }).click();
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
         await radio('Full site').click();
         await expect.poll(() => radio('Full site').getAttribute('aria-checked')).toBe('true');
@@ -3439,8 +3471,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await open({ state: full(), setup: `${WORKERS} window.__binding = null; window.__cf.accounts = [window.__cf.accounts[0]]; window.__cf.createAnswer = { ok: false, code: 'auth-rejected', message: 'The Cloudflare API token does not have permission to create Cloudflare Workers. Edit the token in Cloudflare to give it the Account › Workers Scripts › Edit permission for this account, then try again.' };` });
         await showCloudflare();
         await host().getByLabel('New Worker').fill('shop');
-        await host().getByRole('button', { name: 'Make Worker' }).click();
+        await host().getByRole('button', { name: 'Create and use' }).click();
         await expect.poll(() => host().getByRole('alert').innerText()).toContain('Account › Workers Scripts › Edit');
+        // Refused: nothing is chosen.
+        expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
         await host().getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
         await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
       });
@@ -3457,7 +3491,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showCloudflare();
       await released('list');
       await host().getByRole('button', { name: 'Disconnect' }).click();
-      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Not connected.');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Not connected');
       // Cloudflare stays shown, though no host is connected now.
       expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('cloudflare');
       await page.evaluate(`window.__cf.release.list({ ok: false, code: 'failed', message: 'A late answer from the token forgotten.' })`);
