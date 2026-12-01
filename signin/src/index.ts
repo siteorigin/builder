@@ -16,11 +16,12 @@ import {
   type SignInProvider,
   type SignInStartResponse
 } from '../../src/shared/signin/protocol';
-import { attemptTtlMs, MIN_STATS_TOKEN_LENGTH, signInOrigin, type Env } from './config';
+import { attemptTtlMs, isLoopbackName, MIN_STATS_TOKEN_LENGTH, signInOrigin, type Env } from './config';
+import type { CallbackResult } from './attempt';
 import { outcomeCounts } from './outcomes';
 import { authorizeUrl, exchangeCode, providerCredentials, readBounded } from './providers';
 
-export { SignInAttempt } from './attempt';
+export { CodeClaim, SignInAttempt } from './attempt';
 export { OutcomeCounts } from './outcomes';
 
 /**
@@ -37,7 +38,15 @@ export { OutcomeCounts } from './outcomes';
  */
 export default {
   async fetch(request, env, ctx): Promise<Response> {
-    const { response, outcome } = await route(request, env);
+    let routed: Routed;
+    try {
+      routed = await route(request, env);
+    } catch {
+      // A storage, limiter or network failure: answered here, with the same headers as any other answer, rather than
+      // by the runtime's error page. Nothing about the request or the error is kept.
+      routed = { response: json(500, { error: 'unavailable' }), outcome: 'request:failed' };
+    }
+    const { response, outcome } = routed;
     if (outcome) ctx.waitUntil(outcomeCounts(env).add(outcome).catch(() => {}));
     return withPrivacyHeaders(response);
   }
@@ -54,6 +63,8 @@ async function route(request: Request, env: Env): Promise<Routed> {
   const pinned = signInOrigin(env);
   if (pinned === false) return { response: json(503, { error: 'provider_unavailable' }), outcome: null };
   if (pinned && url.origin !== pinned) return { response: json(404, { error: 'not_found' }), outcome: null };
+  // Codes, verifiers and tokens never cross plain HTTP, except on this machine for local runs.
+  if (url.protocol !== 'https:' && !isLoopbackName(url.hostname)) return { response: json(403, { error: 'insecure_transport' }), outcome: 'request:insecure_transport' };
   const origin = pinned ?? url.origin;
 
   if (url.pathname === SIGNIN_START_PATH) return appRoute(request, env, 'start', env.START_LIMITER, (body) => start(body, env, origin));
@@ -135,8 +146,18 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
 
   const error = params.get('error');
   const code = params.get('code');
-  if (error === null && (code === null || !AUTHORIZATION_CODE_RE.test(code))) return page(400, 'invalid_request', 'This sign-in link is malformed.');
-  const result = error === null ? await attempt(env, state).callback(provider, await sha256(code!)) : await attempt(env, state).deny(provider);
+  // Either a code or a denial, never both or neither, and never an empty denial.
+  const malformed = error === null ? code === null || !AUTHORIZATION_CODE_RE.test(code) : code !== null || !/^[\x21-\x7e]{1,64}$/.test(error);
+  if (malformed) return page(400, 'invalid_request', 'This sign-in link is malformed.');
+  let result: CallbackResult;
+  if (error === null) {
+    const codeHash = await sha256(code!);
+    // A code is pinned to the first attempt whose callback brings it, and never to another.
+    if (!(await env.CODES.get(env.CODES.idFromName(codeHash)).claim())) return page(400, 'replayed', 'This sign-in link has already been used. Return to SiteOrigin Builder.');
+    result = await attempt(env, state).callback(provider, codeHash);
+  } else {
+    result = await attempt(env, state).deny(provider);
+  }
   if (!result.ok) {
     const message =
       result.reason === 'replayed'
@@ -171,7 +192,7 @@ async function outcomes(request: Request, env: Env): Promise<Routed> {
   const token = env.STATS_TOKEN?.trim();
   if (!token || token.length < MIN_STATS_TOKEN_LENGTH || request.method !== 'GET') return { response: json(404, { error: 'not_found' }), outcome: null };
   const given = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
-  if (!(await sameSecret(given, token))) return { response: json(404, { error: 'not_found' }), outcome: 'outcomes:refused' };
+  if (!(await sameSecret(given, token))) return { response: json(404, { error: 'not_found' }), outcome: null };
   return { response: json(200, { counts: await outcomeCounts(env).list() }), outcome: null };
 }
 

@@ -7,7 +7,7 @@ import type { Env } from './config';
  * provider response, code, state or token) is ever part of one, and OUTCOME_RE refuses anything that could carry it.
  */
 
-export const OUTCOME_RE = /^(start|callback|exchange|outcomes|request):[a-z_]{1,32}$/;
+export const OUTCOME_RE = /^(start|callback|exchange|request):[a-z_]{1,32}$/;
 
 /** Days of counts kept. */
 const KEEP_DAYS = 400;

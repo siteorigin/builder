@@ -88,4 +88,6 @@ export type SignInError =
   | 'browser_request'
   | 'too_large'
   | 'rate_limited'
+  | 'insecure_transport'
+  | 'unavailable'
   | 'not_found';

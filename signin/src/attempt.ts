@@ -36,8 +36,8 @@ export class SignInAttempt extends DurableObject<Env> {
   /** Record a new attempt. False when this state is already taken (32 random bytes: in practice never). */
   async create(record: AttemptRecord): Promise<boolean> {
     if (await this.ctx.storage.get(KEY)) return false;
-    await this.ctx.storage.put(KEY, record);
-    await this.ctx.storage.setAlarm(record.expiresAt);
+    // Issued together with no await between them, the record and its alarm commit as one write.
+    await Promise.all([this.ctx.storage.put(KEY, record), this.ctx.storage.setAlarm(record.expiresAt)]);
     return true;
   }
 
@@ -97,8 +97,30 @@ export class SignInAttempt extends DurableObject<Env> {
     return record;
   }
 
+  /** Delete the attempt; on this compatibility date deleteAll() deletes the alarm with it. */
   private async forget(): Promise<void> {
-    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+/** How long a code stays claimed: longer than any provider keeps an unused code valid (Netlify's last ten minutes). */
+export const CODE_CLAIM_MS = 30 * 60 * 1000;
+
+/**
+ * One object per authorization code the callback has seen, named by the code's SHA-256. A code can be pinned to one
+ * attempt only, the one whose callback brought it first, which is the browser that authorized it. So a code taken from
+ * that browser or its loopback listener can't be pinned to an attempt someone else started and exchanged with their
+ * verifier, whether or not the provider itself checks PKCE.
+ */
+export class CodeClaim extends DurableObject<Env> {
+  /** Claim the code for its first callback; false when a callback has claimed it already. */
+  async claim(): Promise<boolean> {
+    if (await this.ctx.storage.get('claimed')) return false;
+    await Promise.all([this.ctx.storage.put('claimed', true), this.ctx.storage.setAlarm(Date.now() + CODE_CLAIM_MS)]);
+    return true;
+  }
+
+  async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
   }
 }

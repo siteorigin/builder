@@ -76,7 +76,7 @@ class SignIn {
 
   /** An app-facing call, as the app's main process makes it (no browser headers). */
   async post(path: string, body: unknown, headers: Record<string, string> = {}) {
-    const response = await this.worker.fetch(`http://signin.test${path}`, {
+    const response = await this.worker.fetch(`http://signin.localhost${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress(), ...headers },
       body: typeof body === 'string' ? body : JSON.stringify(body)
@@ -109,14 +109,20 @@ class SignIn {
     return this.post(SIGNIN_EXCHANGE_PATH, { provider: 'netlify', ...body }, headers);
   }
 
-  async outcomes(): Promise<Record<string, number>> {
-    // Counts are written after the answer goes out; give them a moment.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const response = await this.worker.fetch('http://signin.test/v1/outcomes', { headers: { authorization: `Bearer ${STATS_TOKEN}` } });
-    const { counts } = (await response.json()) as { counts: Array<{ outcome: string; count: number }> };
-    const totals: Record<string, number> = {};
-    for (const row of counts) totals[row.outcome] = (totals[row.outcome] ?? 0) + row.count;
-    return totals;
+  /** The stored outcome rows, exactly as the Worker keeps them. */
+  async outcomeRows(): Promise<Array<Record<string, unknown>>> {
+    const response = await this.worker.fetch('http://signin.localhost/v1/outcomes', { headers: { authorization: `Bearer ${STATS_TOKEN}` } });
+    return ((await response.json()) as { counts: Array<Record<string, unknown>> }).counts;
+  }
+
+  /** Outcome totals by label, once `ready` holds for them: counts are written after the answer goes out. */
+  async outcomes(ready: (totals: Record<string, number>) => boolean = () => true): Promise<Record<string, number>> {
+    for (let tries = 0; ; tries++) {
+      const totals: Record<string, number> = {};
+      for (const row of await this.outcomeRows()) totals[row.outcome as string] = (totals[row.outcome as string] ?? 0) + (row.count as number);
+      if (ready(totals) || tries >= 100) return totals;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   }
 }
 
@@ -155,9 +161,10 @@ describe('a sign-in', () => {
     expectPrivate(flow.headers);
     expect(flow.start.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(flow.state).toBe(flow.start.state);
-    expect(flow.start.expiresAt).toBeGreaterThan(Date.now());
-    // Unpinned (no SIGNIN_ORIGIN), the callback URI is on the origin the app called.
-    expect(flow.redirectUri).toBe('http://signin.test/callback/netlify');
+    // Five minutes from the start, give or take the request's own time.
+    expect(Math.abs(flow.start.expiresAt - (Date.now() + 5 * 60_000))).toBeLessThan(10_000);
+    // Unpinned (no SIGNIN_ORIGIN), the callback URI is on the origin the app called (plain HTTP only on a loopback name).
+    expect(flow.redirectUri).toBe('http://signin.localhost/callback/netlify');
 
     expect(flow.response.status).toBe(302);
     expectPrivate(flow.response.headers);
@@ -181,7 +188,8 @@ describe('a sign-in', () => {
     expect(signIn.netlify.tokenRequests.length).toBe(requestsBefore + 1);
     expect(signIn.netlify.unexpected).toEqual([]);
 
-    const after = await signIn.outcomes();
+    const delta = (totals: Record<string, number>, label: string) => (totals[label] ?? 0) - (before[label] ?? 0);
+    const after = await signIn.outcomes((totals) => delta(totals, 'exchange:invalid_state') >= 1);
     expect((after['start:ok'] ?? 0) - (before['start:ok'] ?? 0)).toBe(1);
     expect((after['callback:redirected'] ?? 0) - (before['callback:redirected'] ?? 0)).toBe(1);
     expect((after['exchange:ok'] ?? 0) - (before['exchange:ok'] ?? 0)).toBe(1);
@@ -241,6 +249,30 @@ describe('the callback', () => {
     expect(wrong.headers.get('location')).toBeNull();
     const right = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`);
     expect(right.status).toBe(302);
+  });
+
+  it('pins a code to the attempt it came back for: a code taken from one sign-in can’t finish another', async () => {
+    const victim = await signIn.throughCallback(41000);
+    expect(victim.response.status).toBe(302);
+    // Someone who has the victim's code starts their own attempt and brings the code to its callback.
+    const other = await signIn.start(42000);
+    const stolen = await signIn.callback(`/callback/netlify?code=${encodeURIComponent(victim.code)}&state=${other.start.state}`);
+    expect(stolen.status).toBe(400);
+    expect(stolen.headers.get('location')).toBeNull();
+    const requests = signIn.netlify.tokenRequests.length;
+    expect(await signIn.exchange({ state: other.start.state, code: victim.code, codeVerifier: other.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    expect(signIn.netlify.tokenRequests.length).toBe(requests);
+    // The victim's own sign-in finishes.
+    expect((await signIn.exchange({ state: victim.state, code: victim.code, codeVerifier: victim.verifier })).status).toBe(200);
+  });
+
+  it('takes a code or a denial, never both, and never an empty denial', async () => {
+    const started = await signIn.start();
+    const approved = signIn.netlify.authorize(started.start.authorizeUrl);
+    expect((await signIn.callback(`/callback/netlify?code=${approved.code}&error=access_denied&state=${approved.state}`)).status).toBe(400);
+    expect((await signIn.callback(`/callback/netlify?error=&state=${approved.state}`)).status).toBe(400);
+    // Neither touched the attempt.
+    expect((await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`)).status).toBe(302);
   });
 
   it('never redirects anywhere a request names', async () => {
@@ -309,21 +341,41 @@ describe('starting', () => {
   it('refuses browser requests, other content types and bodies over the cap', async () => {
     const body = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
     for (const path of [SIGNIN_START_PATH, SIGNIN_EXCHANGE_PATH]) {
-      for (const headers of [{ origin: 'https://evil.test' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }]) {
+      for (const headers of [{ origin: 'https://evil.test' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }] as Array<Record<string, string>>) {
         const refused = await signIn.post(path, body, headers);
         expect(refused, `${path} ${JSON.stringify(headers)}`).toMatchObject({ status: 403, body: { error: 'browser_request' } });
         expectPrivate(refused.headers);
       }
       expect((await signIn.post(path, body, { 'content-type': 'text/plain' })).status).toBe(415);
-      expect((await signIn.post(path, JSON.stringify({ ...body, pad: 'x'.repeat(MAX_SIGNIN_BODY_BYTES) }))).status).toBe(413);
+      // At the cap the body is read (and is then not valid JSON); one byte over, it isn't. 4096 bytes, written out.
+      expect(MAX_SIGNIN_BODY_BYTES).toBe(4096);
+      expect((await signIn.post(path, '{' + ' '.repeat(4095))).status).toBe(400);
+      expect((await signIn.post(path, '{' + ' '.repeat(4096))).status).toBe(413);
+      // A body sent without a length is cut off at the cap too.
+      const streamed = await signIn.worker.fetch(`http://signin.localhost${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() },
+        body: new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < 5; i++) controller.enqueue(new TextEncoder().encode(' '.repeat(1000)));
+            controller.close();
+          }
+        }),
+        duplex: 'half'
+      } as never);
+      expect(streamed.status).toBe(413);
+      await streamed.arrayBuffer();
       expect((await signIn.post(path, '{not json')).status).toBe(400);
     }
-    const get = await signIn.worker.fetch(`http://signin.test${SIGNIN_START_PATH}`);
+    const get = await signIn.worker.fetch(`http://signin.localhost${SIGNIN_START_PATH}`);
     expect(get.status).toBe(405);
     await get.arrayBuffer();
   });
 
   it('limits starts and exchanges per client address', async () => {
+    // The simulator's limiter counts per wall-clock minute; start well inside one so both bursts land in the same window.
+    const intoMinute = Date.now() % 60_000;
+    if (intoMinute > 45_000) await new Promise((resolve) => setTimeout(resolve, 60_000 - intoMinute + 100));
     const address = randomAddress();
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await signIn.post(SIGNIN_START_PATH, { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' }, { 'cf-connecting-ip': address })).status);
@@ -334,6 +386,19 @@ describe('starting', () => {
     for (let i = 0; i < 11; i++) exchanges.push((await signIn.exchange({ state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() }, { 'cf-connecting-ip': address })).status);
     expect(exchanges.slice(0, 10).every((status) => status === 400)).toBe(true);
     expect(exchanges[10]).toBe(429);
+    // The limit is the address's own: another address still gets through.
+    expect((await signIn.start()).status).toBe(200);
+  }, 90_000);
+
+  it('refuses plain HTTP anywhere but on this machine', async () => {
+    const response = await signIn.worker.fetch(`http://signin.example.com${SIGNIN_START_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() },
+      body: JSON.stringify({ provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' })
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'insecure_transport' });
+    expectPrivate(response.headers);
   });
 
   it('answers 503 for a provider whose secrets aren’t set', async () => {
@@ -368,16 +433,17 @@ describe('the public origin', () => {
 
 describe('expiry', () => {
   it('refuses the callback and the exchange once an attempt has expired', async () => {
-    const quick = await startSignIn({ ATTEMPT_TTL_MS: '400' });
+    const quick = await startSignIn({ ATTEMPT_TTL_MS: '2000' });
     try {
       const started = await quick.start();
       const approved = quick.netlify.authorize(started.start.authorizeUrl);
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(started.start.expiresAt - Date.now()).toBeLessThanOrEqual(2000);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       expect((await quick.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`)).status).toBe(400);
 
       const late = await quick.throughCallback();
       expect(late.response.status).toBe(302);
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       expect(await quick.exchange({ state: late.state, code: late.code, codeVerifier: late.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
       expect(quick.netlify.tokenRequests).toEqual([]);
     } finally {
@@ -391,11 +457,19 @@ describe('what the Worker keeps', () => {
     const flow = await signIn.throughCallback();
     await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier });
     const counts = await signIn.outcomes();
-    for (const label of Object.keys(counts)) expect(label).toMatch(/^(start|callback|exchange|outcomes|request):[a-z_]+$/);
-    const raw = JSON.stringify(counts);
+    expect(counts['exchange:ok']).toBeGreaterThan(0);
+    for (const label of Object.keys(counts)) expect(label).toMatch(/^(start|callback|exchange|request):[a-z_]+$/);
+    // Each stored row is a day, a fixed label and a number, and nothing else.
+    const rows = await signIn.outcomeRows();
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual(['count', 'day', 'outcome']);
+      expect(row.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(typeof row.count).toBe('number');
+    }
+    const raw = JSON.stringify(rows);
     expect(raw).not.toContain(flow.state);
     expect(raw).not.toContain(flow.code);
-    const refused = await signIn.worker.fetch('http://signin.test/v1/outcomes', { headers: { authorization: 'Bearer wrong' } });
+    const refused = await signIn.worker.fetch('http://signin.localhost/v1/outcomes', { headers: { authorization: 'Bearer wrong' } });
     expect(refused.status).toBe(404);
     await refused.arrayBuffer();
   });

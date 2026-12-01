@@ -1,10 +1,11 @@
 import { SIGNIN_ATTEMPT_TTL_MS } from '../../src/shared/signin/protocol';
-import type { SignInAttempt } from './attempt';
+import type { CodeClaim, SignInAttempt } from './attempt';
 import type { OutcomeCounts } from './outcomes';
 
 /** What the Worker and its objects are given: wrangler.toml's bindings and vars, and the secrets (README.md). */
 export interface Env {
   ATTEMPTS: DurableObjectNamespace<SignInAttempt>;
+  CODES: DurableObjectNamespace<CodeClaim>;
   OUTCOMES: DurableObjectNamespace<OutcomeCounts>;
   START_LIMITER: RateLimit;
   EXCHANGE_LIMITER: RateLimit;
@@ -41,13 +42,16 @@ export function signInOrigin(env: Env): string | null | false {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    const local = url.protocol === 'http:' && /(^|\.)localhost$|^127\.0\.0\.1$/.test(url.hostname);
+    const local = url.protocol === 'http:' && isLoopbackName(url.hostname);
     if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
     return url.origin;
   } catch {
     return false;
   }
 }
+
+/** A name only this machine answers: `localhost`, a name under it, or 127.0.0.1. Plain HTTP is allowed only there. */
+export const isLoopbackName = (hostname: string) => /(^|\.)localhost$|^127\.0\.0\.1$/i.test(hostname);
 
 /** The shortest STATS_TOKEN the Worker accepts, in characters. */
 export const MIN_STATS_TOKEN_LENGTH = 32;

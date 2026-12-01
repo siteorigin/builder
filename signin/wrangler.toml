@@ -5,11 +5,16 @@ name = "siteorigin-signin"
 main = "src/index.ts"
 compatibility_date = "2026-11-23"
 
-# One object per sign-in attempt, named by its state, deleted on first use or after five minutes; and one object
-# holding the outcome counts, the only record the Worker keeps.
+# One object per sign-in attempt, named by its state, deleted on first use or after five minutes; one per authorization
+# code the callback has seen, named by its SHA-256, so a code is pinned to one attempt only; and one object holding the
+# outcome counts, the only record the Worker keeps.
 [[durable_objects.bindings]]
 name = "ATTEMPTS"
 class_name = "SignInAttempt"
+
+[[durable_objects.bindings]]
+name = "CODES"
+class_name = "CodeClaim"
 
 [[durable_objects.bindings]]
 name = "OUTCOMES"
@@ -17,7 +22,7 @@ class_name = "OutcomeCounts"
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["SignInAttempt", "OutcomeCounts"]
+new_sqlite_classes = ["SignInAttempt", "CodeClaim", "OutcomeCounts"]
 
 # Attempts started and exchanges tried per client IP address. Counted per Cloudflare location and approximate: an
 # abuse guardrail, not a quota.
@@ -38,6 +43,8 @@ enabled = false
 # NETLIFY_CLIENT_ID, NETLIFY_CLIENT_SECRET and STATS_TOKEN are secrets: signin/.dev.vars locally (see
 # .dev.vars.example), `wrangler secret put … --env production` for the deployed Worker (README.md).
 # SIGNIN_ORIGIN (the Worker's public origin, e.g. "https://signin.example.com") belongs in production only.
+# `npm run signin:dev` (scripts/signin-dev.mjs) also turns off Wrangler's local request traces and debug log files,
+# which would otherwise hold callback addresses on disk.
 
 [dev]
 ip = "127.0.0.1"
@@ -61,6 +68,10 @@ enabled = false
 [[env.production.durable_objects.bindings]]
 name = "ATTEMPTS"
 class_name = "SignInAttempt"
+
+[[env.production.durable_objects.bindings]]
+name = "CODES"
+class_name = "CodeClaim"
 
 [[env.production.durable_objects.bindings]]
 name = "OUTCOMES"

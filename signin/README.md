@@ -18,9 +18,13 @@ The app side's contract (paths, limits, request and response shapes) is in `src/
    Worker's callback for that provider, `GET /callback/<provider>` (one path per provider, against mix-up attacks).
    The first callback for a live attempt of that provider pins the code it carries and redirects the browser to
    `http://127.0.0.1:<port>/oauth/<provider>/callback?code=…&state=…`, built only from the attempt's port and the
-   provider's fixed path. A replayed callback, an unknown or expired `state`, or one for another provider gets a
-   small page saying sign-in didn't finish, and changes nothing. A provider's denial reaches the app as
-   `?error=access_denied&state=…` (or `server_error`) and ends the attempt.
+   provider's fixed path. The attempt stays live for the exchange. Each code is also claimed, Worker-wide, by the
+   first callback that brings it (a `CodeClaim` object named by its SHA-256, kept 30 minutes), so a code taken from
+   the browser or the app's listener can't be pinned to an attempt someone else started. A replayed callback, a code
+   already claimed, an unknown or expired `state`, or a callback carrying both a code and an error gets a small page
+   saying sign-in didn't finish; it changes nothing but the claim. A callback at another provider's path never
+   reaches the attempt. A provider's denial reaches the app as `?error=access_denied&state=…` (or `server_error`)
+   and ends the attempt.
 3. **Exchange.** The app posts `{ provider, state, code, codeVerifier }` to `POST /v1/exchange`. The Worker checks
    that the callback came, that the code is the one it pinned and that the verifier's S256 digest is the challenge.
    If any check fails it answers `400` and the attempt stays, so knowing a `state` alone can't cancel someone's
@@ -28,7 +32,10 @@ The app side's contract (paths, limits, request and response shapes) is in `src/
    `{ provider, accessToken, tokenType }`. A refused exchange answers `502 { "error": "exchange_failed" }` and needs a
    new attempt.
 
-Refusals are JSON, `{ "error": "<code>" }`, with the codes in `SignInError` (`protocol.ts`).
+Refusals are JSON, `{ "error": "<code>" }`, with the codes in `SignInError` (`protocol.ts`). Plain HTTP is refused
+(`403 insecure_transport`) except on `localhost`, names under it and `127.0.0.1`, so codes, verifiers and tokens only
+cross TLS. Anything that fails inside the Worker (storage, the limiter) answers `500 { "error": "unavailable" }` with
+the same headers as every other answer.
 
 The app's PKCE challenge also goes to the provider's authorize URL, and its verifier to the token request, so a
 provider that honours PKCE binds the code to it as well. The Worker's own check doesn't depend on that.
@@ -36,17 +43,20 @@ provider that honours PKCE binds the code to it as well. The Worker's own check 
 ## Privacy and abuse limits
 
 - **Nothing is logged.** The Worker has no `console` calls, and observability is off in every environment
-  (`wrangler.toml`), because a request log would hold callback addresses, and those hold codes and states.
-- **Outcome counts only.** Each request that reaches a route adds one to a fixed label for the day, such as
-  `exchange:ok` or `callback:replayed`, in the `OutcomeCounts` object. No address, code, state, token or provider
-  answer is kept. Counts older than 400 days are dropped.
+  (`wrangler.toml`), because a request log would hold callback addresses, and those hold codes and states. Cloudflare
+  still streams requests to anyone who attaches `wrangler tail` to the deployed Worker: don't, except to debug, and
+  never share its output. `npm run signin:dev` turns off Wrangler's local request traces and debug log files too.
+- **Outcome counts only.** Each start, callback and exchange adds one to a fixed label for the day, such as
+  `exchange:ok` or `callback:replayed`, in the `OutcomeCounts` object, after the answer has gone out (best effort: a
+  count that fails to write is lost). No address, code, state, token or provider answer is kept. Counts older than
+  400 days are dropped the next time one is added.
 - **Every response** is `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options:
   nosniff`, with a Content Security Policy that loads nothing. The callback's page has inline styles and loads no
   script, font, image or stylesheet.
 - **App endpoints refuse browsers.** `POST /v1/start` and `/v1/exchange` refuse any request with an `Origin` or
   `Sec-Fetch-Site` header (`403`), anything but `application/json` (`415`), and bodies over 4 KiB (`413`).
-- **Rate limits.** Starts and exchanges are each limited to 10 a minute per client IP address (`START_LIMITER`,
-  `EXCHANGE_LIMITER`), counted per Cloudflare location: an abuse guardrail, not a quota.
+- **Rate limits.** Starts and exchanges are each limited to about 10 a minute per client IP address
+  (`START_LIMITER`, `EXCHANGE_LIMITER`), counted per Cloudflare location: an abuse guardrail, not a quota.
 - **Fixed endpoints.** The provider's authorize and token URLs are in code (`src/providers.ts`), never
   configuration, and the token request follows no redirect, so the client secret goes only to the provider.
 
@@ -56,7 +66,7 @@ provider that honours PKCE binds the code to it as well. The Worker's own check 
 | --- | --- | --- |
 | `NETLIFY_CLIENT_ID` | secret | The Netlify OAuth application's client ID. |
 | `NETLIFY_CLIENT_SECRET` | secret | Its secret. Without both, a Netlify start answers `503`. |
-| `STATS_TOKEN` | secret, optional | At least 32 characters. Reads the outcome counts; unset, `/v1/outcomes` doesn't exist. |
+| `STATS_TOKEN` | secret, optional | At least 32 characters. Reads the outcome counts; unset, `/v1/outcomes` doesn't exist (`404`, as for a wrong token). |
 | `SIGNIN_ORIGIN` | var, production | The Worker's public origin, such as `https://signin.example.com`. Callback URIs are built on it, and no other host is served. Unset (locally), the request's own origin is used. |
 | `ATTEMPT_TTL_MS` | var, tests | How long an attempt lasts, at most (and by default) five minutes. |
 
@@ -86,7 +96,8 @@ account to own the OAuth application.
 1. **Choose its address.** A subdomain is fine, for example `signin.example.com` on a zone already on Cloudflare. In
    `signin/wrangler.toml`, under `[env.production]`, uncomment `routes` with your host (a Custom Domain, so Cloudflare
    makes its DNS record and certificate), set `workers_dev = false`, and uncomment `SIGNIN_ORIGIN` with the same origin.
-   Make that change through a pull request: whatever is on `develop` is what the next deploy ships. (Until then the
+   Make that change through a pull request, and deploy from an up-to-date `develop`: the script deploys the checkout
+   it runs in. (Until then the
    Worker answers on its `workers.dev` address, and that is its origin.)
 2. **Register the Netlify OAuth application** at <https://app.netlify.com/user/applications> (OAuth applications, New
    OAuth app), with the redirect URI `https://signin.example.com/callback/netlify`, exactly. Netlify refuses an
@@ -98,24 +109,30 @@ account to own the OAuth application.
    npm run signin:deploy        # wrangler deploy --config signin/wrangler.toml --env production
    ```
 
-   This creates the Worker `siteorigin-builder-signin`, its two rate limiters and its two SQLite-backed Durable Object
-   classes, `SignInAttempt` and `OutcomeCounts` (the `v1` migration). There is nothing else to create.
+   This creates the Worker `siteorigin-builder-signin`, its two rate limiters and its three SQLite-backed Durable
+   Object classes, `SignInAttempt`, `CodeClaim` and `OutcomeCounts` (the `v1` migration). There is nothing else to
+   create. If your account already uses the rate limiter `namespace_id`s `7620` or `7621`, choose others: limiters
+   with the same ID share their counts.
 4. **Set its secrets**, each read from the prompt so it never lands in a file or your shell history:
 
    ```sh
    npx wrangler secret put NETLIFY_CLIENT_ID --config signin/wrangler.toml --env production
    npx wrangler secret put NETLIFY_CLIENT_SECRET --config signin/wrangler.toml --env production
-   openssl rand -base64 32 | npx wrangler secret put STATS_TOKEN --config signin/wrangler.toml --env production
+   npx wrangler secret put STATS_TOKEN --config signin/wrangler.toml --env production
    ```
 
-   Pass `--env production` every time: without it the secret goes to a different Worker.
+   For `STATS_TOKEN`, generate a value first (`openssl rand -base64 32`), keep it in your password manager, and paste
+   it at the prompt: Cloudflare never shows a secret again, and reading the counts needs it. Pass `--env production`
+   every time: without it the secret goes to a different Worker.
 5. **Check it.** `curl -i -X POST https://signin.example.com/v1/start -H 'content-type: application/json' -d
    '{"provider":"netlify","port":50000,"codeChallenge":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","codeChallengeMethod":"S256"}'`
    answers `200` with an `authorizeUrl`; opening that URL shows Netlify's authorize page for your application.
-   An offline test can't show that Netlify honours PKCE: sign in once for real from the app.
+   Then sign in once for real from the app. The offline tests use a fake Netlify, so only a real sign-in shows that
+   Netlify accepts the Worker's token request, including the PKCE parameters it passes on.
 
 To read the counts: `curl -H "Authorization: Bearer $STATS_TOKEN" https://signin.example.com/v1/outcomes`.
 
-Rotating the client secret: create a new one in the Netlify application, `wrangler secret put NETLIFY_CLIENT_SECRET`
-again, then revoke the old one. Attempts in flight at that moment fail their exchange and the user signs in again;
-tokens already handed out are unaffected.
+Rotating the client secret: create a new one in the Netlify application, run
+`npx wrangler secret put NETLIFY_CLIENT_SECRET --config signin/wrangler.toml --env production` again, then revoke the
+old one in Netlify. An exchange that fails in between answers `502` and the user signs in again. Whether tokens
+already handed out survive revoking the old secret is Netlify's to decide.

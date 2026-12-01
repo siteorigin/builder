@@ -77,9 +77,10 @@ export async function exchangeCode(provider: SignInProvider, credentials: { clie
     await response.body?.cancel().catch(() => {});
     return { ok: false };
   }
-  const text = await readBounded(response, MAX_TOKEN_RESPONSE_BYTES);
-  if (text === null) return { ok: false };
   try {
+    // The timeout still runs while the body is read; a stream that fails or stalls is a failed exchange.
+    const text = await readBounded(response, MAX_TOKEN_RESPONSE_BYTES);
+    if (text === null) return { ok: false };
     const body = JSON.parse(text) as { access_token?: unknown; token_type?: unknown };
     const accessToken = body.access_token;
     if (typeof accessToken !== 'string' || !/^[\x21-\x7e]+$/.test(accessToken) || accessToken.length > MAX_TOKEN_LENGTH) return { ok: false };

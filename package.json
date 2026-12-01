@@ -32,7 +32,7 @@
     "perf:git": "tsx --tsconfig tsconfig.node.json scripts/perf/git-snapshots.ts",
     "relay:smoke": "tsx --tsconfig tsconfig.node.json scripts/relay-smoke.ts",
     "relay:deploy": "wrangler deploy --config relay/wrangler.toml --env production",
-    "signin:dev": "wrangler dev --config signin/wrangler.toml --local --ip 127.0.0.1 --port 8788 --persist-to .tmp/signin-dev",
+    "signin:dev": "node scripts/signin-dev.mjs",
     "signin:deploy": "wrangler deploy --config signin/wrangler.toml --env production"
   },
   "devDependencies": {
