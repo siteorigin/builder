@@ -73,15 +73,28 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {labels.get(a.id)}
-                {a.id === boundId ? ' (this project publishes with it)' : ''}
+                {a.id === boundId ? ' (this website publishes with it)' : ''}
               </option>
             ))}
           </select>
         </div>
       )}
       {!adding ? (
-        <button type="button" className="link-btn host-accounts-add" data-testid="host-account-add" aria-disabled={disabled || undefined} onClick={() => !disabled && host.setAdding(true)}>
-          Connect another account
+        <button
+          type="button"
+          className="link-btn host-accounts-add"
+          data-testid="host-account-add"
+          aria-disabled={disabled || undefined}
+          onClick={(e) => {
+            if (disabled) return;
+            const panel = e.currentTarget.closest('.host-panel');
+            host.setAdding(true);
+            // Into what opened: the browser sign-in where there is one, else the token field.
+            requestAnimationFrame(() => panel?.querySelector<HTMLElement>('.host-sign-in button, .host-panel-form input')?.focus());
+          }}
+        >
+          {/* What the author does: another account is added by pasting its token (or, where offered, signing in). */}
+          {signIn ? 'Add another account' : 'Paste a token for another account'}
         </button>
       ) : (
         <div className="host-accounts-adding">
@@ -94,7 +107,7 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
             </p>
           )}
           {/* Held while a change is under way: a sign-in waiting for the browser is called off with its own Cancel, whose answer the card still takes. */}
-          <button type="button" className="link-btn" aria-disabled={disabled || undefined} onClick={() => !disabled && host.setAdding(false)}>
+          <button type="button" className="link-btn" aria-describedby={`${id}-adding`} aria-disabled={disabled || undefined} onClick={() => !disabled && (host.setAdding(false), requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="host-account-add"]')?.focus()))}>
             Cancel
           </button>
         </div>

@@ -143,6 +143,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
             Sign in with {label}
           </button>
           <span className="host-sign-in-hint">Opens {label} in your browser.</span>
+          {/* Signing in leads; the token steps are shown only once asked for (#2866). */}
+          {!secondary && onUseToken && (
+            <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken()}>
+              Paste a token instead
+            </button>
+          )}
         </div>
       )}
       {problem && (
