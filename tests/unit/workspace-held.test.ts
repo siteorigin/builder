@@ -169,18 +169,18 @@ describe('the right panel brought forward in a one-panel window', () => {
     ['the SEO view', { leftTab: 'seo', seoSubject: about }, 'seo'],
     ['the writer', { leftTab: 'posts', post: spring, postView: 'write' }, 'write']
   ] as const) {
-    for (const rightTab of ['inspect', 'chat'] as const) {
-      it(`leaves ${name} in place when the ${rightTab === 'chat' ? 'AI' : 'Inspector'} opens`, () => {
+    for (const panel of ['dock', 'ai'] as const) {
+      it(`leaves ${name} in place when the ${panel === 'ai' ? 'AI column' : 'Inspector'} opens`, () => {
         win.innerWidth = 800;
-        setState({ dockOpen: false, rightTab: 'inspect' });
+        setState({ dockOpen: false, aiOpen: false, rightTab: 'inspect' });
         setState(enter);
-        expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false });
-        setState({ dockOpen: true, rightTab });
-        expect(getState()).toMatchObject({ leftTab: null, dockOpen: true, rightTab, workspace: enter.leftTab });
+        expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false, aiOpen: false });
+        setState(panel === 'ai' ? { aiOpen: true } : { dockOpen: true, rightTab: 'inspect' });
+        expect(getState()).toMatchObject({ leftTab: null, dockOpen: panel === 'dock', aiOpen: panel === 'ai', workspace: enter.leftTab });
         expect(centre()).toBe(shown);
         // Its list brought back gives it the room again: the right panel goes, the workspace stays.
         sidebarKey();
-        expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false, workspace: enter.leftTab });
+        expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false, aiOpen: false, workspace: enter.leftTab });
       });
     }
 

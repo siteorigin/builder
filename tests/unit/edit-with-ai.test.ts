@@ -15,6 +15,7 @@ interface EditorState {
   layerSet?: { owner: { kind: string; id: string }; ids: string[]; anchor: string } | null;
   rightTab: string;
   dockOpen: boolean;
+  aiOpen: boolean;
   chatMode: ChatMode;
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
   conversation: { id: string } | null;
@@ -45,6 +46,7 @@ beforeEach(async () => {
     selection: headerRef,
     rightTab: 'inspect',
     dockOpen: false,
+    aiOpen: false,
     chatMode: 'ask',
     chatContextEnabled: { page: true, scope: 'page' }
   });
@@ -61,7 +63,7 @@ describe('Edit with AI', () => {
     store.setState({ selection: null });
     actions.askAiAbout(ref);
     const s = store.getState();
-    expect([s.rightTab, s.dockOpen]).toEqual(['chat', true]);
+    expect([s.aiOpen, s.rightTab]).toEqual([true, 'inspect']);
     expect(s.selection).toEqual(ref);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'selection' });
     expect(s.chatMode).toBe('edit');
@@ -72,7 +74,7 @@ describe('Edit with AI', () => {
     store.setState({ chatMode: mode });
     actions.askAiAbout(null);
     const s = store.getState();
-    expect([s.rightTab, s.dockOpen]).toEqual(['chat', true]);
+    expect([s.aiOpen, s.rightTab]).toEqual([true, 'inspect']);
     expect(s.selection).toEqual(headerRef);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
     expect(s.chatMode).toBe(mode);
@@ -85,7 +87,7 @@ describe('Edit with AI', () => {
     store.setState({ conversation: { id: 'c1' }, runStatus: null, modal: null, mode: 'edit', chatMode: 'ask', selection: headerRef, pageId: home, chatContextEnabled: { page: true, scope: 'site' } });
     expect(await actions.openSeoChat({ mode: 'edit', scope: 'page', pageId: about, text: '' })).toBe(true);
     const s = store.getState();
-    expect([s.rightTab, s.dockOpen, s.chatMode, s.pageId, s.selection]).toEqual(['chat', true, 'edit', about, null]);
+    expect([s.aiOpen, s.rightTab, s.chatMode, s.pageId, s.selection]).toEqual([true, 'inspect', 'edit', about, null]);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
   });
 
@@ -105,13 +107,13 @@ describe('Edit with AI', () => {
       admitted(role);
       actions.askAiAbout(pageRef, true);
       const s = store.getState();
-      expect([s.rightTab, s.dockOpen, s.selection, s.chatMode]).toEqual(['inspect', false, headerRef, 'ask']);
+      expect([s.aiOpen, s.rightTab, s.selection, s.chatMode]).toEqual([false, 'inspect', headerRef, 'ask']);
       expect(saved).toEqual([]);
       expect(s.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said)]);
       // The shortcut with nothing selected (or the selection out of sight) is told the same.
       actions.askAiAbout(null, true);
       const after = store.getState();
-      expect([after.rightTab, after.dockOpen, after.selection]).toEqual(['inspect', false, headerRef]);
+      expect([after.aiOpen, after.rightTab, after.selection]).toEqual([false, 'inspect', headerRef]);
       expect(after.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said), expect.stringMatching(said)]);
     });
 
@@ -119,7 +121,7 @@ describe('Edit with AI', () => {
       admitted('collaborator');
       actions.askAiAbout(pageRef, true);
       const s = store.getState();
-      expect([s.rightTab, s.dockOpen, s.selection]).toEqual(['chat', true, pageRef]);
+      expect([s.aiOpen, s.rightTab, s.selection]).toEqual([true, 'inspect', pageRef]);
       expect(s.toasts).toEqual([]);
     });
   });

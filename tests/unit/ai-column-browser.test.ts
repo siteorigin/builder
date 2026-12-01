@@ -1,0 +1,249 @@
+/**
+ * The AI assistant's own column (#2895), in the real editor with its own styles, at the widths a laptop gives the
+ * window: beside the Inspector at 1440px, each resized on its own; in its place at 1100px, with the Inspector and focus
+ * given back when the AI is hidden; and as the right side's one panel in the compact layout. The toolbar's AI toggle
+ * shows and hides it and carries a run's state, and a guest's role decides whether it is there at all.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://ai-column.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Editor } from ${renderer('Editor')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  'window.__store = useStore;',
+  'const state = window.__project;',
+  "const key = window.__remote ? 'remote:j1' : 'w1';",
+  'flushSync(() => useStore.setState({',
+  "  screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: true, aiOpen: !!window.__aiOpen,",
+  "  ...(window.__remote ? { remote: window.__remote, remoteAi: { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } } : {}),",
+  "  settings: { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false }, providers: [], conversation: { id: 'c_1', title: 'New', createdAt: '2026-12-01T00:00:00.000Z', messages: [] },",
+  "  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: window.__remote ? null : null }",
+  '}));',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));"
+].join('\n');
+
+/** The preload bridge, on macOS: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'ai-column', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the editor did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
+}
+
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+type Layout = { sidebar: number; dock: number; ai: number; canvas: number; aiRight: number; dockRight: number; tabs: string[]; toggle: string | null };
+
+describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page | null = null;
+  let errors: string[] = [];
+  const project = json(createStarterState('business', 'Test Studio', false));
+  const packs = json(listThemes());
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    page = null;
+    // The editor's own errors only: the bridge stand-in answers every call with nothing a caller can use.
+    expect(errors.filter((e) => !/is not a function|Cannot read properties of undefined|convert object to primitive/i.test(e))).toEqual([]);
+    errors = [];
+  });
+
+  const open = async (width: number, opts: { aiOpen?: boolean; role?: 'collaborator' | 'viewer' | 'copy-editor' } = {}) => {
+    const context = await browser.newContext({ viewport: { width, height: 860 }, reducedMotion: 'reduce' });
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const remote = opts.role
+      ? { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: opts.role, projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] }
+      : null;
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      if (path !== '/') return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="height:100vh;margin:0"><div id="root" style="height:100%"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs}; window.__aiOpen = ${!!opts.aiOpen}; window.__remote = ${json(remote)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('#editor-dock').waitFor({ state: 'attached' });
+    return page;
+  };
+
+  const layout = () =>
+    page!.evaluate<Layout>(`(() => {
+      const w = (sel) => { const el = document.querySelector(sel); return el && el.offsetParent !== null ? Math.round(el.getBoundingClientRect().width) : 0; };
+      const right = (sel) => { const el = document.querySelector(sel); return el && el.offsetParent !== null ? Math.round(el.getBoundingClientRect().right) : 0; };
+      return {
+        sidebar: w('#editor-sidebar'), dock: w('#editor-dock'), ai: w('#editor-ai'), canvas: Math.round(document.querySelector('.canvas').getBoundingClientRect().width),
+        aiRight: right('#editor-ai'), dockRight: right('#editor-dock'),
+        tabs: [...document.querySelectorAll('#editor-dock [role="tab"]')].map((t) => t.textContent.trim()),
+        toggle: document.querySelector('.toolbar .ai-toggle')?.getAttribute('aria-pressed') ?? null
+      };
+    })()`);
+  const state = <T>(expr: string) => page!.evaluate<T>(`(() => { const s = window.__store.getState(); return ${expr}; })()`);
+  const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.id || a?.getAttribute('aria-label') || a?.className || ''; })()`);
+  const toggle = () => page!.locator('.toolbar .ai-toggle');
+
+  it('offers the Inspector, Site styles and Project as the right panel’s views, with a new project on the Inspector', async () => {
+    await open(1440);
+    const l = await layout();
+    expect(l.tabs).toEqual(['Inspector', 'Site styles', 'Project']);
+    expect(await page!.locator('#dock-tab-inspect').getAttribute('aria-selected')).toBe('true');
+    expect([l.ai, l.toggle]).toEqual([0, 'false']);
+  });
+
+  it('shows AI beside the Inspector at 1440px, at the window’s right edge, each resized on its own', async () => {
+    await open(1440);
+    await toggle().click();
+    let l = await layout();
+    expect(l).toMatchObject({ toggle: 'true', aiRight: 1440, dockRight: 1440 - l.ai });
+    expect(l.dock).toBeGreaterThanOrEqual(300);
+    expect(l.ai).toBeGreaterThanOrEqual(300);
+    expect(l.canvas).toBeGreaterThanOrEqual(440);
+    // The AI's splitter widens the AI alone, and the right panel's widens the right panel alone.
+    const dockBefore = l.dock;
+    await page!.getByRole('separator', { name: 'Resize AI' }).focus();
+    await page!.keyboard.press('ArrowLeft');
+    l = await layout();
+    expect(l.dock).toBe(dockBefore);
+    const aiNow = l.ai;
+    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
+    await page!.keyboard.press('ArrowRight');
+    l = await layout();
+    expect(l.dock).toBe(dockBefore - 16);
+    expect(l.ai).toBe(aiNow);
+    expect(await state('[s.aiWidth, s.rightWidth]')).toEqual([aiNow, dockBefore - 16]);
+  });
+
+  it('puts the Inspector away for the AI at 1100px, and gives it back with focus where it was when the AI is hidden', async () => {
+    await open(1100);
+    await page!.locator('#dock-tab-inspect').focus();
+    // Cmd+J from the Inspector: the AI takes its place, about what is selected.
+    await page!.keyboard.press('Meta+j');
+    let l = await layout();
+    expect([l.dock, l.ai > 0, l.aiRight, l.toggle]).toEqual([0, true, 1100, 'true']);
+    expect(await state('[s.dockOpen, s.dockYielded, s.rightTab]')).toEqual([false, true, 'inspect']);
+    // From inside the column, the key hides it: the Inspector is back, with focus on the control it left.
+    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('#editor-ai')`)).toBe(true);
+    await page!.keyboard.press('Meta+j');
+    l = await layout();
+    expect([l.dock > 0, l.ai, l.toggle]).toEqual([true, 0, 'false']);
+    await expect.poll(focused).toBe('dock-tab-inspect');
+    // The toggle does the same, and brings the AI back over the Inspector again.
+    await toggle().click();
+    expect((await layout()).dock).toBe(0);
+    await toggle().click();
+    l = await layout();
+    expect([l.dock > 0, l.ai]).toEqual([true, 0]);
+    await expect.poll(focused).toBe('AI');
+  });
+
+  it('hides the AI at 1100px when the right panel is brought forward, and leaves the SEO view where it is', async () => {
+    await open(1100, { aiOpen: true });
+    expect(await layout()).toMatchObject({ dock: 0 });
+    await page!.evaluate(`window.__store.getState(); window.__store.setState({ leftTab: 'seo' })`);
+    await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+    const l = await layout();
+    expect([l.dock > 0, l.ai]).toEqual([true, 0]);
+    expect(await state('[s.workspace, s.aiOpen]')).toEqual(['seo', false]);
+  });
+
+  it('gives the Inspector back beside the AI when the window grows from 1100px to 1440px', async () => {
+    await open(1100, { aiOpen: true });
+    expect((await layout()).dock).toBe(0);
+    await page!.setViewportSize({ width: 1440, height: 860 });
+    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
+    expect((await layout()).ai).toBeGreaterThan(0);
+  });
+
+  it('is the right side’s one panel in the compact layout, taking the sidebar’s room', async () => {
+    await open(900);
+    // One panel shows at a time: the sidebar, the right panel put away as the editor opened.
+    let l = await layout();
+    expect([l.sidebar > 0, l.dock, l.ai]).toEqual([true, 0, 0]);
+    // Opening the AI gives it the sidebar's room.
+    await toggle().click();
+    l = await layout();
+    expect([l.sidebar, l.dock, l.ai > 0, l.canvas >= 440, l.aiRight]).toEqual([0, 0, true, true, 900]);
+    expect(await state('s.leftTab')).toBe(null);
+    // And the right panel brought forward takes the AI's place.
+    await page!.getByRole('button', { name: 'Right panel', exact: true }).click();
+    l = await layout();
+    expect([l.sidebar, l.dock > 0, l.ai]).toEqual([0, true, 0]);
+  });
+
+  it('keeps the conversation’s draft and a waiting question through hiding and showing the column', async () => {
+    await open(1440, { aiOpen: true });
+    await page!.evaluate(`window.__store.setState({ chatDrafts: { c_1: 'Make the hero warmer' } })`);
+    await toggle().click();
+    await toggle().click();
+    expect(await state('s.chatDrafts')).toEqual({ c_1: 'Make the hero warmer' });
+    // The column stays mounted while hidden: its chat is the same one.
+    expect(await page!.locator('#editor-ai .chat').count()).toBe(1);
+  });
+
+  it('carries a run’s state on the toolbar’s AI toggle while the column is hidden', async () => {
+    await open(1440);
+    await page!.evaluate(`window.__store.setState({ runStatus: 'running', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
+    expect(await toggle().getAttribute('aria-description')).toBe('AI: Working');
+    expect(await toggle().locator('.live:not(.asking)').count()).toBe(1);
+    await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
+    expect(await toggle().getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+    expect(await toggle().locator('.live.asking').count()).toBe(1);
+    expect(await toggle().getAttribute('aria-label')).toBe('AI');
+  });
+
+  for (const [role, offered] of [
+    ['collaborator', true],
+    ['viewer', false],
+    ['copy-editor', false]
+  ] as const)
+    it(`${offered ? 'gives' : 'never gives'} a ${role} the AI column`, async () => {
+      await open(1440, { role, aiOpen: true });
+      await page!.locator('.toolbar').waitFor();
+      expect(await toggle().count()).toBe(offered ? 1 : 0);
+      expect(await page!.locator('#editor-ai').count()).toBe(offered ? 1 : 0);
+      expect(await state('s.aiOpen')).toBe(offered);
+      if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
+    });
+});

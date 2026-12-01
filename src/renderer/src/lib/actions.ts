@@ -837,8 +837,8 @@ export async function dropAsset(assetId: string, target: ImageTarget, revision: 
     const ref: ElementRef = { owner, instancePath: [], nodeId: field.nodeId };
     markArrival(ref);
     // Its inspector opens, at the field (in a gallery or team, the changed item's row), only if the author has not
-    // moved the dock meanwhile (to the AI, say).
-    const dock = now.rightTab === start.rightTab && now.dockOpen === start.dockOpen;
+    // moved the dock meanwhile (to another view, or the AI column in its place, say).
+    const dock = now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen;
     const focus = dock && field.prop !== undefined ? inspectorFocusRequest({ opening: r.workspaceKey, owner, nodeId: field.nodeId, prop: field.prop, ...(field.itemId !== undefined ? { itemId: field.itemId } : {}), ...(field.field !== undefined ? { field: field.field } : {}), label: target.label }) : undefined;
     setState({ selection: ref, ...(dock ? { rightTab: 'inspect' as const, dockOpen: true } : {}), ...(focus ? { inspectorFocus: focus } : {}) });
   }
@@ -875,7 +875,7 @@ export async function dropAssetAt(assetId: string, at: InsertAt, revision: numbe
     const ref: ElementRef = { owner, instancePath: [], nodeId };
     markArrival(ref);
     // Its inspector opens only if the author has not moved the dock meanwhile (to the AI, say).
-    setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+    setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
   }
   const page = snap.state.pages[owner.id]?.title ?? '';
   toast(`Placed “${name}”${w ? ` ${whereText(w)}${w.node && page ? ` on ${page}` : ''}` : ''}.`, 'info', undoAction(r));
@@ -957,7 +957,7 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
       if (now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && now.selection === start.selection) {
         const ref: ElementRef = { owner, instancePath: [], nodeId };
         markArrival(ref);
-        setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+        setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
       }
       toast(`Placed “${name}” ${whereText(p.where)}${p.where.node ? ` on ${p.page}` : ''}.`, 'info', undoAction(r));
       return true;
@@ -1362,7 +1362,7 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
     return;
   }
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
-  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
+  setState({ aiOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
   setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
 }
@@ -1394,7 +1394,7 @@ export function inspectElement(ref: ElementRef) {
 export function writePageWithAi(pageId: string) {
   const s = getState();
   if (!s.snapshot || s.pageId !== pageId) return;
-  setState({ selection: null, rightTab: 'chat', dockOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
+  setState({ selection: null, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
   saveLocal({ chatMode: 'edit' });
 }
 
@@ -1402,7 +1402,7 @@ export function writePageWithAi(pageId: string) {
 export function aiConversationCommand(kind: 'new' | 'manage') {
   const s = getState();
   if (!s.snapshot) return;
-  setState({ rightTab: 'chat', dockOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
+  setState({ aiOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
 }
 
 /** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
@@ -1415,7 +1415,7 @@ export function aiChatMode(mode: 'ask' | 'site') {
     setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
   }
   saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
-  setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
+  setState({ aiOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
 }
 
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
@@ -1510,8 +1510,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   const scope = h.mode === 'edit' && h.scope !== 'entry' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
   setState({
     modal: null,
-    rightTab: 'chat',
-    dockOpen: true,
+    aiOpen: true,
     chatMode: h.mode,
     ...scope,
     chatDrafts: withDraft(after.chatDrafts, conversation.id, h.text),
@@ -1865,7 +1864,7 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   // nor taken for another page the guest moves to. A question is never about the whole site.
   const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
   const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
-  setState({ modal: null, rightTab: 'chat', dockOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
+  setState({ modal: null, aiOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
   // An empty request is the author's to write: the message box takes focus, as it does for the host.
   if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
   return true;

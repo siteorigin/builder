@@ -23,10 +23,10 @@ beforeAll(async () => {
 });
 
 describe('showing an image used as a page’s sharing image', () => {
-  it('selects that page with the Inspector open, from the AI tab and in Preview', () => {
+  it('selects that page with the Inspector open, from another view of the right panel and in Preview', () => {
     const state = createStarterState('business', 'Studio', false);
     const pageId = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
-    store.setState({ rightTab: 'chat', dockOpen: false, mode: 'preview' });
+    store.setState({ rightTab: 'project', dockOpen: false, mode: 'preview' });
     const row = { key: 'k', icon: 'page', where: state.pages[pageId].title, what: 'Sharing image', setting: { pageId }, target: { kind: 'pageSharing', pageId } } as unknown as ImageUseRow;
     showUse(state, row)!();
     expect(selected).toEqual([[pageId, null]]);

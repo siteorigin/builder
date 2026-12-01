@@ -20,11 +20,13 @@
   .rail-sep { flex: none; height: 1px; width: 24px; background: var(--border-strong); margin: 3px 0; }
   .side-panel { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--border); position: relative; }
   .dock { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); position: relative; }
+  /* The AI column (#2895), at the window's right edge, beside the right panel or in its place. */
+  .ai-column { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); position: relative; }
   /* In dark the panels and the recessed canvas are close in tone, so the seams that face the canvas take the
      stronger divider. */
   :where(:root[data-appearance='dark']) {
     .side-panel { border-right-color: var(--border-strong); }
-    .dock { border-left-color: var(--border-strong); }
+    .dock, .ai-column { border-left-color: var(--border-strong); }
     .editor.no-sidebar .rail { border-right-color: var(--border-strong); }
   }
   /* A panel's seam (Editor.tsx Seam) sits on the edge between the panel and the canvas, outside the panel, so it
@@ -67,7 +69,7 @@
      it stays with the splitter (the frame is a separate process, which would otherwise get the moves before capture
      applies). The seam says so on the body (Editor.tsx): an `.editor:has(.resizer.dragging)` here made every change
      anywhere in the editor restyle all of it. */
-  body:is(.splitting-left, .splitting-right) .frame-box iframe { pointer-events: none; }
+  body:is(.splitting-left, .splitting-right, .splitting-ai) .frame-box iframe { pointer-events: none; }
   .panel-head { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px 0 14px; flex: none; }
   /* The sidebar's head is ruled off like the dock's tab strip, so both panels frame the canvas with one top band,
      and what follows (a search, a view switch, a list) starts a beat below the rule. */
@@ -84,9 +86,9 @@
     .rail .icon-btn[aria-pressed='true'] { border: 2px solid ButtonText; }
     .dock-tab[aria-selected='true']::after { background: Highlight; forced-color-adjust: none; }
     .split-grip::before { background: ButtonText; forced-color-adjust: none; }
-    .dock-tab .live { background: Highlight; forced-color-adjust: none; }
+    :is(.ai-toggle, .ai-column-head) .live { background: Highlight; forced-color-adjust: none; }
     .resizer:focus-visible ~ .split-grip::before, .seam.collapsed .resizer:focus-visible::before, .seam.collapsed .resizer:focus-visible::after { background: Highlight; outline-color: Highlight; forced-color-adjust: none; }
-    .dock-tab .live.asking { background: Canvas; border-color: Highlight; }
+    :is(.ai-toggle, .ai-column-head) .live.asking { background: Canvas; border-color: Highlight; }
   }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
   /* The first tab's icon starts on the dock's 14px content inset, like the sidebar's title. */
@@ -100,26 +102,30 @@
   /* One tab idiom: a short accent underline, as in dialog tabs. */
   .dock-tab[aria-selected='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -7px; height: 2px; border-radius: 2px; background: var(--accent); }
   .dock-tab[aria-selected='true'] svg { color: var(--accent-text); }
-  /* The AI tab's icon keeps the accent while another view is open: the one quiet mark that sets the assistant apart. */
-  #dock-tab-chat svg { color: var(--accent-text); }
-  /* The AI tab's run mark sits in the tab's corner, so the tabs don't shift while a run starts and ends. It
-     differs by shape as well as motion: a solid dot that pulses while the AI works, a still ring while it waits
-     for an answer. */
-  .dock-tab .live { position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
+  /* The AI's run mark (#2895), on the toolbar's AI toggle and in the AI column's head, sits in a corner, so nothing
+     shifts while a run starts and ends. It differs by shape as well as motion: a solid dot that pulses while the AI
+     works, a still ring while it waits for an answer. */
+  :is(.ai-toggle, .ai-column-head) .live { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); animation: live-pulse 1.6s ease-in-out infinite; }
   /* The ring is a real border, so it survives forced colours. */
-  .dock-tab .live.asking { top: 4px; right: 3px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
-  /* The AI tab keeps room for its mark at all times, so nothing shifts when a run starts and the mark never
-     touches the label. */
-  #dock-tab-chat { padding-right: 16px; }
-  #dock-tab-chat[aria-selected='true']::after { right: 14px; }
+  :is(.ai-toggle, .ai-column-head) .live.asking { top: 2px; right: 2px; width: 9px; height: 9px; background: transparent; border: 1.5px solid var(--accent-fill); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent); animation: none; }
+  .ai-toggle { position: relative; }
+  /* The toggle's icon keeps the accent: the one quiet mark that sets the assistant apart. */
+  .ai-toggle svg { color: var(--accent-text); }
+  /* The AI column's head, level with the right panel's tabs: its name, its run mark and the way to hide it. */
+  .ai-column-head { position: relative; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--border); flex: none; }
+  .ai-column-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: inherit; font-weight: 500; color: var(--text); border-radius: var(--r-sm); }
+  .ai-column-title svg { width: 14px; height: 14px; color: var(--accent-text); }
+  .ai-column-head .live { position: static; flex: none; }
+  .ai-column-head .icon-btn { margin-left: auto; }
+  .ai-column-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-fill) 45%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fill) 0%, transparent); } }
   .dock-tabs .spacer + .icon-btn { margin-left: auto; }
-  /* The dock's four views fit with their icons only in a wide dock. Narrower, each tab gives its name alone: plain words
-     are what tell the views apart. The AI tab keeps its accent icon, the mark that sets it apart. */
+  /* The dock's views fit with their icons only in a wide dock. Narrower, each tab gives its name alone: plain words
+     are what tell the views apart. */
   .dock > .dock-tabs { container: dock-views / inline-size; }
   @container dock-views (max-width: 361px) {
     .dock-tab { padding: 0 8px; }
-    .dock-tab:not(#dock-tab-chat) > svg { display: none; }
+    .dock-tab > svg { display: none; }
     .dock-tab[aria-selected='true']::after { left: 6px; right: 6px; }
   }
 

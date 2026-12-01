@@ -25,9 +25,32 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { NotesControl } from './NotesPopover';
-import { confirmLeaveLive, isRemoteShell } from '../lib/remote-session';
+import { aiChatOffered, confirmLeaveLive, isRemoteShell } from '../lib/remote-session';
+import { useAskAiKeys } from '../lib/ask-ai-key';
+import { useAiRunMark } from '../lib/ai-run-mark';
 import { shownLive } from '../lib/live-host';
 import { PublishButton } from './PublishChanges';
+
+/**
+ * The AI column's toggle (#2895), beside the right panel's: it shows and hides the column, and carries the run's state
+ * the column's own head does, so a run working or waiting for an answer is seen with the column hidden: a solid pulse
+ * while it works, a ring while it waits for the author. Only where the editor offers the AI (a guest viewer or copy
+ * editor has none).
+ */
+function AiToggle() {
+  const offered = useStore(aiChatOffered);
+  const aiOpen = useStore((s) => s.aiOpen);
+  const { hint, aria } = useAskAiKeys();
+  const run = useAiRunMark();
+  if (!offered) return null;
+  const title = `${aiOpen ? 'Hide' : 'Show'} AI (${shortcutLabel(hint, api.platform)})${run ? `. AI: ${run.label}` : ''}`;
+  return (
+    <button className="icon-btn ai-toggle" aria-pressed={aiOpen} aria-controls={aiOpen ? 'editor-ai' : undefined} aria-keyshortcuts={aria} title={title} aria-label="AI" aria-description={run ? `AI: ${run.label}` : undefined} data-run={run?.phase} onClick={() => setState({ aiOpen: !aiOpen })}>
+      <Sparkles />
+      {run && <span className={`live${run.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+    </button>
+  );
+}
 
 export function Toolbar() {
   const snap = useStore((s) => s.snapshot);
@@ -241,9 +264,9 @@ export function Toolbar() {
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
-    setState({ dockOpen: true, rightTab: 'chat' });
+    setState({ aiOpen: true });
     if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()));
-    else requestAnimationFrame(() => document.getElementById('dock-tab-chat')?.focus({ focusVisible: true }));
+    else requestAnimationFrame(() => document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true }));
   };
   // An edit on hold: its row's first choice, with a visible ring even after a click.
   const goToHeld = () => {
@@ -527,6 +550,7 @@ export function Toolbar() {
         <button className="icon-btn" aria-pressed={dockOpen} title={`Show or hide the right panel (${keys('⇧⌘\\')})`} aria-label="Right panel" onClick={() => setState({ dockOpen: !dockOpen })}>
           <PanelRight />
         </button>
+        <AiToggle />
         {tier === 'overflow' ? (
           <button
             key="more"

@@ -3954,7 +3954,7 @@ export function Canvas() {
                       // To the answer box itself, as Write with AI does, in the thread that asked: the chat takes the
                       // request once it shows.
                       const { snapshot: snap, pageId: page } = getState();
-                      setState({ dockOpen: true, rightTab: 'chat' });
+                      setState({ aiOpen: true });
                       void openRunThread().then((shown) => shown && snap && page && getState().snapshot?.workspaceKey === snap.workspaceKey && setState({ chatFocus: { workspaceKey: snap.workspaceKey, pageId: page, at: Date.now() } }));
                     }}
                   >
