@@ -58,10 +58,13 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
   // The button that opened the popover, which focus goes back to when it is put away.
   const opener = useRef<HTMLButtonElement | null>(null);
   const id = useId();
-  // The site as it stands is asked for in this project only: another opened since starts without it.
+  // The site as it stands is asked for in this project only, and while nothing covers it: another project opened since,
+  // a dialog opened over it (⌘E) or the toolbar gone (a live session joined) put it away for good.
+  const covered = useStore((s) => !!s.modal);
   useEffect(() => {
     if (getState().publishOpen === 'inspect') setState({ publishOpen: false });
-  }, [opening]);
+  }, [opening, covered]);
+  useEffect(() => () => void (getState().publishOpen === 'inspect' && setState({ publishOpen: false })), []);
   const label = publishButtonLabel(status, running);
   const changes = oneClick || running;
   const what =
@@ -72,9 +75,14 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
         : changes
           ? `Publish your changes to ${site} (${keys('⇧⌘E')}). Open the Publish dialog with ${keys('⌘E')}`
           : `Publish your website (${keys('⌘E')})`;
+  /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
+  const putAway = () => {
+    setState({ publishOpen: false });
+    forgetHostingOutcome();
+  };
   /** Show the site as it stands, or the publish under way; again, put it away. */
   const toggle = (from: HTMLButtonElement | null) => {
-    if (open) return void setState({ publishOpen: false });
+    if (open) return putAway();
     opener.current = from;
     setState({ publishOpen: running ? 'focus' : 'inspect' });
   };
@@ -82,7 +90,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
     if (!changes) return openPublishDialog();
     if (label !== 'Publish changes') return toggle(trigger.current);
     // A publish, or what one came to, is put away; the site as it stands gives way to the publish.
-    if (view === 'run') return void setState({ publishOpen: false });
+    if (view === 'run') return putAway();
     opener.current = trigger.current;
     publishChanges();
   };
@@ -149,8 +157,12 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
   };
   // Opened, focus goes into it so Escape and Cancel publish are a key away, unless it came back on its own with a
   // result. A press anywhere else puts it away.
+  const mode = useStore((s) => s.publishOpen);
+  // Opened, or turned from the site as it stands into a publish started from the toolbar's button: focus comes in.
   useEffect(() => {
-    if (getState().publishOpen !== 'quiet') box.current?.focus({ preventScroll: true });
+    if (mode === 'focus' || mode === 'inspect') box.current?.focus({ preventScroll: true });
+  }, [mode]);
+  useEffect(() => {
     const away = (e: PointerEvent) => {
       const t = e.target instanceof Node ? e.target : null;
       if (!t || box.current?.contains(t) || onTrigger(t)) return;
@@ -184,7 +196,7 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
   const project = useStore((s) => s.snapshot?.state);
   const kept = useStore((s) => s.keptSamples);
   const syncs = useStore((s) => s.snapshot?.sourceSyncStatus);
-  const provider = run?.provider ?? undefined;
+  const provider = run?.provider ?? status?.hostTarget?.provider;
   const review = useMemo(() => (busy || !project ? [] : worthChecking(publishStopsNow(getState(), provider))), [busy, project, kept, syncs, provider]); // eslint-disable-line react-hooks/exhaustive-deps
   const target = status?.hostTarget;
   if (!run && !target) return null;
@@ -195,16 +207,19 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
     forgetHostingOutcome();
     openPublishDialog('outcome');
   };
-  /** The dialog, at `focus` when given: what the popover showed is seen. */
+  /** The dialog, at `focus` when given, with what the last publish came to there too (an outcome still to be checked). */
   const dialog = (focus?: Parameters<typeof openPublishDialog>[0]) => {
+    if (outcome) keepOutcome(opening, outcome, run?.provider ?? null);
     forgetHostingOutcome();
     openPublishDialog(focus);
   };
   const live = outcome?.kind === 'live' ? outcome : null;
   const failed = outcome?.kind === 'failed' ? outcome : null;
-  // The site as it stands, nothing under way or come to: as the state beside the button says it, of the host's own
-  // target only (a Git repository published to since speaks of another).
-  const site = !run && target ? { address: target.site, ofHost: status?.by === 'host', state: status?.by === 'host' ? status.state : null, publishedAt: status?.by === 'host' ? status.publishedAt : undefined } : null;
+  // The site as it stands, nothing under way or come to: the host's own, whatever a Git repository published to since.
+  const site = !run && target ? target : null;
+  const when = (iso: string | undefined) => (iso ? publishedAgo(iso) : null);
+  const liveAt = live ? when(live.receipt.publishedAt) : null;
+  const siteAt = when(site?.publishedAt);
   // The site's address, as the toolbar says it; once live, where the receipt says it went.
   const where = target?.site ?? run?.site ?? run?.host ?? '';
   const title = run?.busy
@@ -219,7 +234,7 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
             ? failed.code === 'outcome-unknown'
               ? 'We couldn’t confirm your changes are live'
               : 'Publishing failed'
-            : (site?.address ?? where);
+            : (site?.site ?? where);
   return createPortal(
     <div
       ref={box}
@@ -274,7 +289,7 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
             <LiveReceipt
               receipt={live.receipt}
               title={live.unverified ? liveTitle(live) : live.upToDate ? 'Already up to date' : 'Your changes are live.'}
-              line={`Published ${publishedAgo(live.receipt.publishedAt)} · ${live.host}`}
+              line={liveAt ? `Published ${liveAt} · ${live.host}` : live.host}
               openLabel="View website"
             />
             {/* Nothing sent (#2651): Publish anyway is in the dialog, behind View details. */}
@@ -374,8 +389,8 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
             <p className="publish-popover-line">
               {site.state === 'live' ? <CircleCheck aria-hidden className="is-live" /> : site.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
               <span>
-                <strong>{site.state === 'live' ? 'Your changes are live.' : site.state === 'changes' ? 'Changes not published yet.' : site.ofHost ? 'Not published here yet.' : `Publishes to ${target!.host}.`}</strong>
-                {site.publishedAt && <span className="share-quiet publish-popover-when">Published {publishedAgo(site.publishedAt)} · {target!.host}</span>}
+                <strong>{site.state === 'live' ? 'Your changes are live.' : site.state === 'changes' ? 'Changes not published yet.' : 'Not published yet.'}</strong>
+                <span className="share-quiet publish-popover-when">{siteAt ? `Published ${siteAt} · ${site.host}` : site.host}</span>
               </span>
             </p>
             <div className="publish-popover-actions">

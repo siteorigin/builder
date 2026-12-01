@@ -30,21 +30,25 @@ export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes'
 /**
  * The toolbar's main button: Publishing… while a publish runs; with no host to publish to in one click, Publish (it
  * opens the dialog); with one, Published once the site is up to date there, else Publish changes, also before the
- * first publish to it and while the state speaks of a Git repository published to since.
+ * first publish to it.
  */
-export function publishButtonLabel(status: Pick<PublishStatus, 'state' | 'by' | 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
+export function publishButtonLabel(status: Pick<PublishStatus, 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
   if (running) return 'Publishing…';
   if (!status?.hostTarget) return 'Publish';
-  // Of a Git repository published to since, the state says nothing of the host's site: it may still need the changes.
-  return status.state === 'live' && status.by === 'host' ? 'Published' : 'Publish changes';
+  // The host's own state: a Git repository published to since says nothing of the host's site.
+  return status.hostTarget.state === 'live' ? 'Published' : 'Publish changes';
 }
 
 /** The popover's count of what is worth checking (#2898): one per kind the dialog lists, as its sections are. */
 export const worthCheckingText = (n: number): string => (n === 1 ? '1 thing worth checking' : `${n} things worth checking`);
 
-/** When it was published, as the toolbar's popover says it: a moment ago, the time today, else the date and time. */
-export function publishedAgo(iso: string, now = new Date()): string {
+/**
+ * When it was published, as the toolbar's popover says it: a moment ago (within a minute either way, for a clock a
+ * little off), the time today, else the date and time. Null for a time that can't be read.
+ */
+export function publishedAgo(iso: string, now = new Date()): string | null {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
   const ago = now.getTime() - d.getTime();
   if (ago >= -60_000 && ago < 60_000) return 'a moment ago';
   return d.toDateString() === now.toDateString() ? `today at ${time(d)}` : `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time(d)}`;

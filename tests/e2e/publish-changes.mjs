@@ -79,10 +79,12 @@ try {
   assert.equal((await menuItem(app, 'File', 'Publish…')).accelerator, 'CmdOrCtrl+E', 'Publish… keeps ⌘E');
 
   step('one click publishes, saying its stages in the popover, without the dialog');
+  // Its Public URL is the site's address, as the dialog sets it on the first publish (#2641).
+  await apply([{ type: 'site.update', baseUrl: LIVE.replace(/\/$/, '') }]);
   await button.click();
   await popover.waitFor();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500), BUILD + 10000, 'The first publish');
-  await eventually(async () => assert.match(await win.getByTestId('publish-popover-stage').innerText(), /Uploading to Netlify…/));
+  await eventually(async () => assert.match(await win.getByTestId('publish-popover-stage').innerText(), /Uploading to .*Netlify…/));
   assert.equal((await button.innerText()).trim(), 'Publishing…');
   assert.equal(await dialog.count(), 0, 'the dialog never opened');
   await release();

@@ -126,7 +126,7 @@ const open = (state: ProjectState = clean, extra: Record<string, unknown> = {}) 
     keptPublicUrl: null,
     runStatus: null,
     runtime: { state: 'ready' },
-    snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' } }, ...extra }
+    snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } }, ...extra }
   } as never);
 
 beforeEach(async () => {
@@ -299,15 +299,31 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(1);
   });
 
-  it('keeps only blockers apart, as the dialog does', () => {
-    const stops: Stop[] = [
-      { at: 'forms', kind: 'review' },
-      { at: 'draft-links', kind: 'blocker' },
-      { at: 'samples', kind: 'review' }
-    ];
-    expect(readiness.firstBlocker(stops)).toEqual({ at: 'draft-links', kind: 'blocker' });
-    expect(readiness.firstBlocker(stops.filter((stop) => stop.kind === 'review'))).toBeUndefined();
-    expect(readiness.worthChecking(stops).map((stop) => stop.at)).toEqual(['forms', 'samples']);
+  it('keeps only blockers apart, as the dialog does, and every kind worth checking in its order', () => {
+    const all = { readOnly: false, aiBusy: true, heldBack: true, toolsSettingUp: true, draftsStopWebsite: true, forms: 2, search: true, samples: 1, notices: 3, sourceSyncs: 1 };
+    const stops = readiness.publishStops(all);
+    expect(readiness.firstBlocker(stops)).toEqual({ at: 'ai', kind: 'blocker' });
+    // The first, not the last: each blocker in turn once those before it are gone.
+    expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false }))?.at).toBe('conflict');
+    expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false, heldBack: false }))?.at).toBe('tools');
+    expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false, heldBack: false, toolsSettingUp: false }))?.at).toBe('draft-links');
+    expect(readiness.firstBlocker(readiness.worthChecking(stops))).toBeUndefined();
+    expect(readiness.worthChecking(stops).map((stop) => stop.at)).toEqual(['forms', 'search', 'samples', 'notices', 'source-sync']);
+  });
+
+  it.each([
+    ['a file changed outside the app', { conflicts: [{ path: 'siteorigin/site.json' }] }, 'conflict'],
+    ['the website tools being set up', { runtime: { state: 'preparing' } }, 'tools']
+  ])('opens the dialog at %s instead of publishing, though only things worth checking come after it', async (_, extra, at) => {
+    const business = createStarterState('business', 'Studio', false);
+    business.site = { ...business.site, baseUrl: clean.site.baseUrl };
+    const { runtime, ...snapshot } = extra as Record<string, unknown>;
+    open(business, snapshot);
+    if (runtime) store.setState({ runtime } as never);
+    changes.publishChanges();
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: at });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
   });
 
   it('stops at an endpoint a static site’s build would stop at, found once the edits are saved', async () => {
@@ -493,7 +509,7 @@ describe('Publish changes', () => {
   });
 
   it('publishes to the host the project is bound to though a Git repository was published to last', async () => {
-    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' } } });
+    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } } });
     expect(changes.publishesInOneClick(store.getState())).toBe(true);
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
@@ -659,19 +675,25 @@ describe('Publish changes', () => {
 });
 
 describe('the toolbar’s main button (#2898)', () => {
-  const hostTarget = { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app' };
+  const target = (state: 'live' | 'changes' | 'never') => ({ bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state });
   let label: (status: unknown, running: boolean) => string;
   let worthText: (n: number) => string;
-  let ago: (iso: string, now: Date) => string;
+  let ago: (iso: string, now: Date) => string | null;
   beforeAll(async () => {
     ({ publishButtonLabel: label, worthCheckingText: worthText, publishedAgo: ago } = await load('../../src/renderer/src/lib/publish-state'));
   });
 
-  it('says a publish just made was a moment ago, then the time today, then the day', () => {
+  it('says a publish just made was a moment ago, then the time today, then the day, and nothing of a time it can’t read', () => {
     const now = new Date(2026, 11, 1, 15, 30);
-    expect(ago(new Date(2026, 11, 1, 15, 29, 30).toISOString(), now)).toBe('a moment ago');
-    expect(ago(new Date(2026, 11, 1, 9, 5).toISOString(), now)).toMatch(/^today at /);
-    expect(ago(new Date(2026, 10, 28, 9, 5).toISOString(), now)).toMatch(/^on Nov 28 at /);
+    const at = (...parts: [number, number, number, number, number, number?]) => new Date(...parts).toISOString();
+    expect(ago(at(2026, 11, 1, 15, 29, 1), now)).toBe('a moment ago');
+    // A clock a little behind the host's: still a moment ago.
+    expect(ago(at(2026, 11, 1, 15, 30, 59), now)).toBe('a moment ago');
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(ago(at(2026, 11, 1, 15, 29, 0), now)).toBe(`today at ${time(new Date(2026, 11, 1, 15, 29))}`);
+    expect(ago(at(2026, 11, 1, 9, 5), now)).toBe(`today at ${time(new Date(2026, 11, 1, 9, 5))}`);
+    expect(ago(at(2026, 10, 28, 9, 5), now)).toBe(`on Nov 28 at ${time(new Date(2026, 10, 28, 9, 5))}`);
+    expect(ago('not a time', now)).toBeNull();
   });
 
   it('counts what is worth checking by kind, in the singular for one', () => {
@@ -679,19 +701,19 @@ describe('the toolbar’s main button (#2898)', () => {
     expect(worthText(3)).toBe('3 things worth checking');
   });
 
-  it('says what it does next, and Published once nothing is left to send', () => {
-    // No host: Publish, which opens the dialog; a Git repository is published there too.
-    expect(label(null, false)).toBe('Publish');
-    expect(label({ state: 'live', by: 'git' }, false)).toBe('Publish');
-    // A host, with changes not published, or none published to it yet.
-    expect(label({ state: 'changes', by: 'host', hostTarget }, false)).toBe('Publish changes');
-    expect(label({ state: 'never', by: 'host', hostTarget }, false)).toBe('Publish changes');
-    // A host with nothing to send.
-    expect(label({ state: 'live', by: 'host', hostTarget }, false)).toBe('Published');
-    // A Git repository published to since, live: that says nothing of the host's site.
-    expect(label({ state: 'live', by: 'git', hostTarget }, false)).toBe('Publish changes');
-    // A publish under way, whatever the state.
-    expect(label({ state: 'live', by: 'host', hostTarget }, true)).toBe('Publishing…');
-    expect(label({ state: 'changes', by: 'host', hostTarget }, true)).toBe('Publishing…');
+  it.each([
+    ['no host', null, false, 'Publish'],
+    ['a Git repository alone', { state: 'live', by: 'git' }, false, 'Publish'],
+    ['no host, a publish running', null, true, 'Publishing…'],
+    ['a host with changes', { state: 'changes', by: 'host', hostTarget: target('changes') }, false, 'Publish changes'],
+    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish changes'],
+    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, 'Published'],
+    // The host's own state, whatever a Git repository published to since says (both ways).
+    ['a host with changes, Git live since', { state: 'live', by: 'git', hostTarget: target('changes') }, false, 'Publish changes'],
+    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, 'Published'],
+    ['a host up to date, a publish running', { state: 'live', by: 'host', hostTarget: target('live') }, true, 'Publishing…'],
+    ['a host with changes, a publish running', { state: 'changes', by: 'host', hostTarget: target('changes') }, true, 'Publishing…']
+  ])('says what it does next for %s', (_, status, running, expected) => {
+    expect(label(status, running)).toBe(expected);
   });
 });

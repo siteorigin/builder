@@ -11922,6 +11922,7 @@ export class Controller {
     const targets: PublishTargets = {
       host: host && {
         bindingId: host.id,
+        provider: host.provider,
         label: HOSTING_PROVIDER_LABELS[host.provider],
         siteName: host.siteName,
         url: host.receipt?.url ?? null,

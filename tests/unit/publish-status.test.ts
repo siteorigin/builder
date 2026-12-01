@@ -8,7 +8,7 @@ import { publishSlot, publishStatus, publishVersionName, type PublishRecord, typ
 
 const print = { site: { h: 'one' } };
 const targets: PublishTargets = {
-  host: { bindingId: 'hb_1', label: 'Cloudflare', siteName: 'bookshop', url: null, last: null },
+  host: { bindingId: 'hb_1', provider: 'cloudflare', label: 'Cloudflare', siteName: 'bookshop', url: null, last: null },
   git: { bindingId: 'rb_1', url: 'https://github.com/books/site.git', branch: 'main', last: null }
 };
 const record = (over: Partial<PublishRecord> = {}): PublishRecord => ({ bindingId: 'rb_1', dir: '/p', publishedAt: '2026-05-02T10:00:00.000Z', url: 'https://github.com/books/site.git', delivery: 'abc', print, authored: 'x', ...over });
@@ -17,7 +17,7 @@ const status = (t: PublishTargets, records: Parameters<typeof publishStatus>[1],
 describe('publishStatus', () => {
   it('says nothing without a bound target, and speaks of the host while neither target has been published to', () => {
     expect(status({ host: null, git: null }, { git: record() })).toBeNull();
-    expect(status(targets, {})).toEqual({ state: 'never', by: 'host', host: 'Cloudflare', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop' } });
+    expect(status(targets, {})).toEqual({ state: 'never', by: 'host', host: 'Cloudflare', site: 'bookshop', address: 'bookshop', hostTarget: { bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop', provider: 'cloudflare', state: 'never' } });
   });
 
   it('speaks of the target published to most recently', () => {
@@ -27,14 +27,28 @@ describe('publishStatus', () => {
     const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
     expect(status(targets, { git: newer, host })).toMatchObject({ by: 'git', publishedAt: newer.publishedAt });
     // Publish changes still goes to the host while the Git repository was published to last (#2650).
-    expect(status(targets, { git: newer, host })?.hostTarget).toEqual({ bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop' });
+    expect(status(targets, { git: newer, host })?.hostTarget).toEqual({ bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop', provider: 'cloudflare', state: 'live', publishedAt: host.publishedAt });
     expect(status({ ...targets, host: null }, { git: newer })?.hostTarget).toBeUndefined();
+  });
+
+  it('says the host’s own state and last publish, whatever a Git repository published to since says (#2898)', () => {
+    const host = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: '2026-05-03T10:00:00.000Z' });
+    const git = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
+    // Both up to date: the host is too, at its own time.
+    expect(status(targets, { git, host })).toMatchObject({ by: 'git', state: 'live', hostTarget: { state: 'live', publishedAt: host.publishedAt } });
+    // Git given edits the host never had: the host has changes, though Git is live.
+    const later = { site: { h: 'two' } };
+    expect(status(targets, { git: record({ publishedAt: git.publishedAt, print: later }), host }, later)).toMatchObject({ by: 'git', state: 'live', hostTarget: { state: 'changes', publishedAt: host.publishedAt } });
+    // A bound host never published to, while Git is live: never, with no time.
+    const never = status(targets, { git });
+    expect(never).toMatchObject({ by: 'git', state: 'live', hostTarget: { state: 'never' } });
+    expect(never?.hostTarget).not.toHaveProperty('publishedAt');
   });
 
   it('keeps the static site’s and the full site’s host records apart, speaking of the one bound now (#2530)', () => {
     const pages = record({ bindingId: 'hb_pages', url: 'https://books.pages.dev/', delivery: 'p1', publishedAt: '2026-05-03T10:00:00.000Z' });
     const worker = record({ bindingId: 'hb_worker', url: 'https://books.team.workers.dev/', delivery: 'w1', publishedAt: '2026-05-04T10:00:00.000Z', print: { site: { h: 'two' } } });
-    const at = (bindingId: string): PublishTargets => ({ host: { bindingId, label: 'Cloudflare', siteName: 'books', url: null, last: null }, git: null });
+    const at = (bindingId: string): PublishTargets => ({ host: { bindingId, provider: 'cloudflare', label: 'Cloudflare', siteName: 'books', url: null, last: null }, git: null });
     // The Worker was published later, with other content: the Pages project still holds what the website is now.
     expect(status(at('hb_pages'), { host: pages, hostFull: worker })).toMatchObject({ state: 'live', by: 'host', site: 'books.pages.dev', publishedAt: pages.publishedAt });
     expect(status(at('hb_worker'), { host: pages, hostFull: worker })).toMatchObject({ state: 'changes', site: 'books.team.workers.dev', publishedAt: worker.publishedAt });

@@ -928,9 +928,10 @@ export interface PublishStatus {
   branch?: string;
   /**
    * The host the project publishes to, whichever target this status speaks of (#2650): Publish changes publishes there,
-   * and only while that binding is still the one bound.
+   * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
+   * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string };
+  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
 }
