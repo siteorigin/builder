@@ -13,10 +13,12 @@ export type PanelSide = "left" | "right" | "ai";
 /** A side of the preview frame, whose handles resize it. */
 export type FrameSide = "left" | "right";
 
-/** The icon rail at the window's left edge. */
+/** An icon rail: the left rail at the window's left edge, and the right rail (#2965) at its right edge. */
 export const RAIL_WIDTH = 48;
-/** The panels leave the canvas at least this much. At the 1100px minimum window both panels still fit at
- *  their default widths, and the desktop preview at Fit is 384px wide (30%). */
+/** Both rails, which always show: the room they take is never the panels' or the canvas's. */
+export const RAILS_WIDTH = 2 * RAIL_WIDTH;
+/** The panels leave the canvas at least this much. At the 1100px minimum window both panels still fit, the sidebar
+ *  giving way a little, and the desktop preview at Fit is 384px wide (30%). */
 export const CANVAS_MIN = 440;
 export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
   left: { min: 200, max: 420 },
@@ -32,13 +34,13 @@ export const PANEL_DEFAULTS: Record<PanelSide, number> = {
 /** At high View zoom, show one panel at a time once both panels at their minimum widths would leave the canvas less than CANVAS_MIN (#2153). */
 export const compactSidePanels = (width: number): boolean =>
   Math.floor(width) <
-  RAIL_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
+  RAILS_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
 
 /** The canvas the window must still leave beside the sidebar, the right panel and the AI column, all at their default widths, for AI to show beside the right panel (#2964): a 1280px desktop page shows at about 50% in it at Fit. */
 export const CANVAS_BESIDE_BOTH = 692;
-/** The narrowest window that shows AI beside the right panel: 1680px. */
+/** The narrowest window that shows AI beside the right panel: 1728px. */
 export const AI_BESIDE_DOCK_MIN =
-  RAIL_WIDTH +
+  RAILS_WIDTH +
   PANEL_DEFAULTS.left +
   PANEL_DEFAULTS.right +
   PANEL_DEFAULTS.ai +
@@ -95,7 +97,7 @@ const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
  * the canvas takes what is left.
  */
 export function fitPanels(windowWidth: number, prefs: PanelPrefs): PanelWidths {
-  const budget = Math.floor(windowWidth) - RAIL_WIDTH - CANVAS_MIN;
+  const budget = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN;
   const widths: PanelWidths = { left: 0, right: 0, ai: 0 };
   for (const side of GIVE_WAY) {
     const p = preferred(prefs, side);
@@ -129,7 +131,7 @@ export function panelMax(
     if (o === side || preferred(prefs, o) === null) return;
     others += i < at ? PANEL_LIMITS[o].min : fitted[o];
   });
-  const room = Math.floor(windowWidth) - RAIL_WIDTH - CANVAS_MIN - others;
+  const room = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN - others;
   return Math.max(
     PANEL_LIMITS[side].min,
     Math.min(PANEL_LIMITS[side].max, room),

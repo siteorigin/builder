@@ -11,6 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('SEO view capture: set DESIGN_CAPTURE=1 to run');
@@ -197,7 +198,7 @@ await apply(
   ],
   'Seed crawlers and redirects'
 );
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 const section = (title) => win.locator('.dock .section').filter({ has: win.locator('.section-head', { hasText: new RegExp(`^${title}`) }) }).first();
 const openSection = async (id, title) => {

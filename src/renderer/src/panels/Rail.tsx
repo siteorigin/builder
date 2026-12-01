@@ -1,12 +1,47 @@
-import { Fragment, useState, type KeyboardEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
 import { keepingPages } from '../lib/small-window-pages';
 import { railPress, railSelection } from '../lib/workspace';
 import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
 
+/**
+ * A rail's keyboard model (WAI-ARIA APG toolbar), shared by both rails: the rail is one stop in the Tab order, on the
+ * button last focused, else the selected one, and the arrow keys, Home and End move between its buttons without
+ * pressing them. A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the
+ * Tab order; and when that button had focus, focus goes to the stop that takes its place, never to the page's body.
+ */
+export function useRailStop(ids: readonly string[], selected: string | null) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [stop, setStop] = useState<string | null>(null);
+  const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
+  // Read before the rail drops it: the button with focus now is one this render takes away. Focus that has already left
+  // the rail is the author's, and stays where it is.
+  const refocus = useRef(false);
+  const a = typeof document === 'undefined' ? null : document.activeElement;
+  const leaving = a instanceof HTMLElement && ref.current?.contains(a) ? a.dataset.rail : undefined;
+  if (leaving && !ids.includes(leaving)) refocus.current = true;
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    ref.current?.querySelector<HTMLElement>(`[data-rail="${current}"]`)?.focus();
+  });
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = ids.indexOf(current);
+    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
+    if (n === null || !ids.length) return;
+    e.preventDefault();
+    const id = ids[(n + ids.length) % ids.length];
+    setStop(id);
+    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
+  };
+  return { ref, current, setStop, onKey };
+}
+
 /** A rail button's tooltip starts this far from the button: the 7px to the rail's edge, and 5px clear of it. */
-const RAIL_TIP_OFFSET = 12;
+export const RAIL_TIP_OFFSET = 12;
 
 /**
  * The left rail (#2893): the page tools, then below a rule the workspaces, each a named group. It says where the author
@@ -18,24 +53,12 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
   const leftTab = useStore((s) => s.leftTab);
   const selected = useStore(railSelection);
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
-  // The rail is one stop in the Tab order (WAI-ARIA APG toolbar): the button last focused, else the selected one.
-  const [stop, setStop] = useState<string | null>(null);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
-  // A stop the rail no longer has (a role change took its view away) gives way, so the rail stays in the Tab order.
-  const current = [stop, selected].find((id): id is string => !!id && ids.includes(id)) ?? ids[0];
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = ids.indexOf(current);
-    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
-    if (n === null) return;
-    e.preventDefault();
-    const id = ids[(n + ids.length) % ids.length];
-    setStop(id);
-    e.currentTarget.querySelector<HTMLElement>(`[data-rail="${id}"]`)?.focus();
-  };
+  const { ref, current, setStop, onKey } = useRailStop(ids, selected);
 
   return (
     <TooltipProvider>
-      <div className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onKey}>
+      <div ref={ref} className="rail" role="toolbar" aria-orientation="vertical" aria-label="Panels" onKeyDown={onKey}>
         {groups.map((g, i) => (
           <Fragment key={g.id}>
             {i > 0 && <div className="rail-sep" role="separator" aria-orientation="horizontal" />}

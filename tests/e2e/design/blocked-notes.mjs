@@ -143,8 +143,8 @@ const openRail = async (name) => {
   await pause(250);
 };
 const openInspector = async () => {
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const tab = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await inspector.waitFor();
 };
 const expand = async (title) => {

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, ClipboardPaste
 import type { TableProp } from '@shared/types';
 import type { TableEdit } from '@engine/table';
 import type { RichPages } from '@shared/richtext';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { DraftInput, Field, missingNote, RequiredMark } from '../components/ui';
 import { announcementText } from '../lib/announce';
 import './TableEditor.css';
@@ -25,6 +26,9 @@ import {
   tableMoveFocus,
   type TableMove
 } from '../lib/table-editor';
+
+/** A cell's full text for its tooltip, never a page of it. */
+const clip = (text: string) => (text.length > 320 ? `${text.slice(0, 319)}…` : text);
 
 /** How long a step may take to land before it is treated as refused or overtaken (as in the list editor). */
 const PENDING_MS = 3000;
@@ -235,28 +239,30 @@ export function TableEditor({
           {/* A long table puts its columns far below, and a cut-short header has its whole name there: a way straight
               to them, past every row, landing on the first of their controls. */}
           {(edges.tall || edges.clipped) && (
-            <button
-              className="btn btn-sm btn-ghost table-jump"
-              aria-label="Go to columns"
-              title="Go to columns"
-              onClick={() => {
-                find('columns')?.closest('.table-editor-part')?.scrollIntoView({ block: 'start' });
-                find('addcol')?.focus({ preventScroll: true });
-              }}
-            >
-              <ArrowDown aria-hidden="true" /> Columns
-            </button>
+            <Tooltip label="Go to columns">
+              <button
+                className="btn btn-sm btn-ghost table-jump"
+                aria-label="Go to columns"
+                onClick={() => {
+                  find('columns')?.closest('.table-editor-part')?.scrollIntoView({ block: 'start' });
+                  find('addcol')?.focus({ preventScroll: true });
+                }}
+              >
+                <ArrowDown aria-hidden="true" /> Columns
+              </button>
+            </Tooltip>
           )}
           {/* Open at the row limit too: replacing the rows needs no room. */}
-          <button className="btn btn-sm btn-ghost table-import-open" id={key('import')} aria-haspopup="dialog" aria-label="Import rows…" title="Paste rows from a spreadsheet, or read them from a file" onClick={() => setImporting(true)}>
-            <ClipboardPaste /> Import…
-          </button>
+          <Tooltip state="Paste rows from a spreadsheet, or read them from a file">
+            <button className="btn btn-sm btn-ghost table-import-open" id={key('import')} aria-haspopup="dialog" aria-label="Import rows…" onClick={() => setImporting(true)}>
+              <ClipboardPaste /> Import…
+            </button>
+          </Tooltip>
           <button
             className="btn btn-sm insp-add"
             id={key('addrow')}
             aria-disabled={addRowBlocked ? true : undefined}
             aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
-            title={addRowBlocked ?? undefined}
             onClick={() => {
               if (addRowBlocked) return;
               step({ kind: 'addedRow', before: rows.map((x) => x.id), at: Date.now(), from: 'addrow' }, { action: 'insertRow' });
@@ -281,9 +287,11 @@ export function TableEditor({
                     <span className="sr-only">Row</span>
                   </th>
                   {columns.map((c, ci) => (
-                    <th key={c.id} scope="col" className={alignClass(columnAlignment(c)).trim() || undefined} title={columnTitle(c, ci)}>
-                      <span className="table-grid-text">{columnTitle(c, ci)}</span>
-                    </th>
+                    <Tooltip key={c.id} label={clip(columnTitle(c, ci))} skip={untruncated}>
+                      <th scope="col" className={alignClass(columnAlignment(c)).trim() || undefined}>
+                        <span className="table-grid-text">{columnTitle(c, ci)}</span>
+                      </th>
+                    </Tooltip>
                   ))}
                   {rows.length > 0 && (
                     <th scope="col" className="table-grid-actions">
@@ -308,27 +316,33 @@ export function TableEditor({
                     <Fragment key={r.id}>
                       <tr className={`table-grid-row${isOpen ? ' is-open' : ''}`}>
                         <th scope="row" className="list-editor-head table-grid-toggle">
-                          <button className="title" id={key(`rowhead-${r.id}`)} aria-expanded={isOpen} aria-controls={key(`rowbody-${r.id}`)} title={title} onClick={() => setOpen(isOpen ? null : r.id)}>
-                            <ChevronRight size={14} aria-hidden="true" />
-                            <span className="sr-only">{title}</span>
-                          </button>
+                          <Tooltip label={isOpen ? 'Close row' : 'Edit row'}>
+                            <button className="title" id={key(`rowhead-${r.id}`)} aria-expanded={isOpen} aria-controls={key(`rowbody-${r.id}`)} onClick={() => setOpen(isOpen ? null : r.id)}>
+                              <ChevronRight size={14} aria-hidden="true" />
+                              <span className="sr-only">{title}</span>
+                            </button>
+                          </Tooltip>
                         </th>
                         {columns.map((c, ci) => {
                           const text = cellText(r, c.id);
                           // A row with nothing in its first column still has a name there: its position.
                           const unnamed = ci === 0 && !text.trim();
                           return (
-                            <td key={c.id} className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} title={text || undefined} onClick={() => editCell(r.id, c.id)}>
-                              <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>{unnamed ? `Row ${i + 1}` : text}</span>
-                            </td>
+                            <Tooltip key={c.id} label={clip(text)} skip={untruncated}>
+                              <td className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} onClick={() => editCell(r.id, c.id)}>
+                                <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>{unnamed ? `Row ${i + 1}` : text}</span>
+                              </td>
+                            </Tooltip>
                           );
                         })}
                         {/* A closed row keeps Remove in a lane of its own at the row's end (out of the tab order), so it never covers a value; an open row has it with its fields. */}
                         <td className="table-grid-actions">
                           {!isOpen && (
-                            <button className="icon-btn sm table-remove" id={key(`rowdel-${r.id}`)} tabIndex={-1} aria-label={`Remove row ${title}`} title="Remove this row" onClick={removeRow}>
-                              <Trash2 />
-                            </button>
+                            <Tooltip label="Remove row">
+                              <button className="icon-btn sm table-remove" id={key(`rowdel-${r.id}`)} tabIndex={-1} aria-label={`Remove row ${title}`} onClick={removeRow}>
+                                <Trash2 />
+                              </button>
+                            </Tooltip>
                           )}
                         </td>
                       </tr>
@@ -359,29 +373,34 @@ export function TableEditor({
                                 <span className="table-row-move">
                                   <span aria-hidden="true">Move</span>
                                   <span className="table-move">
-                                    <button className="icon-btn sm" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} title="Move up" disabled={i === 0} onClick={() => move('row', r.id, i, 'up', title)}>
-                                      <ArrowUp />
-                                    </button>
-                                    <button className="icon-btn sm" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} title="Move down" disabled={i === rows.length - 1} onClick={() => move('row', r.id, i, 'down', title)}>
-                                      <ArrowDown />
-                                    </button>
+                                    <Tooltip label="Move up">
+                                      <button className="icon-btn sm" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} disabled={i === 0} onClick={() => move('row', r.id, i, 'up', title)}>
+                                        <ArrowUp />
+                                      </button>
+                                    </Tooltip>
+                                    <Tooltip label="Move down">
+                                      <button className="icon-btn sm" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} disabled={i === rows.length - 1} onClick={() => move('row', r.id, i, 'down', title)}>
+                                        <ArrowDown />
+                                      </button>
+                                    </Tooltip>
                                   </span>
                                 </span>
                                 <span className="table-row-actions">
-                                  <button
-                                    className="btn btn-sm table-duplicate"
-                                    id={key(`rowdup-${r.id}`)}
-                                    aria-label={`Duplicate row ${title}`}
-                                    aria-disabled={addRowBlocked ? true : undefined}
-                                    aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
-                                    title={addRowBlocked ?? 'Add a copy of this row below it'}
-                                    onClick={() => {
-                                      if (addRowBlocked) return;
-                                      step({ kind: 'addedRow', before: rows.map((x) => x.id), announce: `Row ${title} duplicated`, at: Date.now(), from: `rowdup-${r.id}` }, { action: 'duplicateRow', rowId: r.id });
-                                    }}
-                                  >
-                                    <Copy /> Duplicate row
-                                  </button>
+                                  <Tooltip state={addRowBlocked ? undefined : 'Add a copy of this row below it'}>
+                                    <button
+                                      className="btn btn-sm table-duplicate"
+                                      id={key(`rowdup-${r.id}`)}
+                                      aria-label={`Duplicate row ${title}`}
+                                      aria-disabled={addRowBlocked ? true : undefined}
+                                      aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
+                                      onClick={() => {
+                                        if (addRowBlocked) return;
+                                        step({ kind: 'addedRow', before: rows.map((x) => x.id), announce: `Row ${title} duplicated`, at: Date.now(), from: `rowdup-${r.id}` }, { action: 'duplicateRow', rowId: r.id });
+                                      }}
+                                    >
+                                      <Copy /> Duplicate row
+                                    </button>
+                                  </Tooltip>
                                   <button className="btn btn-sm table-remove" id={key(`rowdel-${r.id}`)} aria-label={`Remove row ${title}`} onClick={removeRow}>
                                     <Trash2 /> Remove row
                                   </button>
@@ -408,7 +427,6 @@ export function TableEditor({
             id={key('addcol')}
             aria-disabled={addColumnBlocked ? true : undefined}
             aria-describedby={addColumnBlocked ? key('addcol-note') : undefined}
-            title={addColumnBlocked ?? undefined}
             onClick={() => {
               if (addColumnBlocked) return;
               step({ kind: 'addedColumn', before: columns.map((x) => x.id), at: Date.now(), from: 'addcol' }, { action: 'insertColumn' });
@@ -443,42 +461,48 @@ export function TableEditor({
                     onCommit={(v) => void onTable({ action: 'renameColumn', columnId: c.id, value: v })}
                   />
                 </div>
-                <select
-                  id={key(`colalign-${c.id}`)}
-                  className="select sm table-col-align"
-                  aria-label={`Column ${title} alignment`}
-                  title="Where the column's values sit: End lines up prices, times and other figures"
-                  value={columnAlignment(c)}
-                  onChange={(e) => void onTable({ action: 'alignColumn', columnId: c.id, value: e.target.value })}
-                >
-                  {ALIGN_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <Tooltip label="Alignment" state="Where the column’s values sit. End lines up prices, times and other figures.">
+                  <select
+                    id={key(`colalign-${c.id}`)}
+                    className="select sm table-col-align"
+                    aria-label={`Column ${title} alignment`}
+                    value={columnAlignment(c)}
+                    onChange={(e) => void onTable({ action: 'alignColumn', columnId: c.id, value: e.target.value })}
+                  >
+                    {ALIGN_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Tooltip>
                 <span className="table-move">
-                  <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} title="Move left" disabled={i === 0} onClick={() => move('column', c.id, i, 'left', title)}>
-                    <ArrowLeft />
-                  </button>
-                  <button className="icon-btn sm" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} title="Move right" disabled={i === columns.length - 1} onClick={() => move('column', c.id, i, 'right', title)}>
-                    <ArrowRight />
-                  </button>
+                  <Tooltip label="Move left">
+                    <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} disabled={i === 0} onClick={() => move('column', c.id, i, 'left', title)}>
+                      <ArrowLeft />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Move right">
+                    <button className="icon-btn sm" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} disabled={i === columns.length - 1} onClick={() => move('column', c.id, i, 'right', title)}>
+                      <ArrowRight />
+                    </button>
+                  </Tooltip>
                 </span>
-                <button
-                  className="icon-btn sm table-remove"
-                  id={key(`coldel-${c.id}`)}
-                  aria-label={`Remove column ${title}`}
-                  aria-disabled={removeColumnBlocked ? true : undefined}
-                  aria-describedby={removeColumnBlocked ? key('removecol-note') : undefined}
-                  title={removeColumnBlocked ?? 'Remove this column and its cells'}
-                  onClick={() => {
-                    if (removeColumnBlocked) return;
-                    step({ kind: 'removed', axis: 'column', id: c.id, order: columns.map((x) => x.id), at: Date.now(), from: `coldel-${c.id}` }, { action: 'removeColumn', columnId: c.id });
-                  }}
-                >
-                  <Trash2 />
-                </button>
+                <Tooltip label="Remove column" state={removeColumnBlocked ? undefined : 'Its cells go with it'}>
+                  <button
+                    className="icon-btn sm table-remove"
+                    id={key(`coldel-${c.id}`)}
+                    aria-label={`Remove column ${title}`}
+                    aria-disabled={removeColumnBlocked ? true : undefined}
+                    aria-describedby={removeColumnBlocked ? key('removecol-note') : undefined}
+                    onClick={() => {
+                      if (removeColumnBlocked) return;
+                      step({ kind: 'removed', axis: 'column', id: c.id, order: columns.map((x) => x.id), at: Date.now(), from: `coldel-${c.id}` }, { action: 'removeColumn', columnId: c.id });
+                    }}
+                  >
+                    <Trash2 />
+                  </button>
+                </Tooltip>
               </li>
             );
           })}

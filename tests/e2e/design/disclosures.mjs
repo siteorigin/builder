@@ -18,7 +18,7 @@ import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { MOD, answerChoosers, createProject, launch, scratch } from '../harness.mjs';
+import { MOD, answerChoosers, createProject, launch, scratch, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('disclosures capture: set DESIGN_CAPTURE=1 to run');
@@ -194,8 +194,8 @@ const openRail = async (name) => {
 };
 const inspector = win.locator('#dock-panel-inspect');
 const openInspector = async () => {
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const tab = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await inspector.waitFor();
 };
 const apply = async (operations, label) => {
@@ -475,7 +475,7 @@ await attempt('import-disclosure', async () => {
 
 // ---- 14. Site styles: the refused theme pack, with why it couldn't be loaded under a fold ----
 await attempt('ss-packs-refused', async () => {
-  await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+  await showRightPanel(win, 'styles');
   const note = win.locator('#dock-panel-styles .ss-packs-refused').first();
   await note.waitFor({ timeout: 20000 });
   const whyFold = note.locator('details').first();
@@ -499,7 +499,7 @@ async function openStylesSection(name) {
   await pause(300);
 }
 await attempt(['ss-color-row', 'ss-text-row'], async () => {
-  await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+  await showRightPanel(win, 'styles');
   await openStylesSection(/^Colou?rs/);
   const color = win.locator('#dock-panel-styles .ss-color[data-token-id]').filter({ has: win.locator('.ss-disclose') }).first();
   await color.waitFor({ timeout: 20000 });

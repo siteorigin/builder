@@ -165,6 +165,19 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     await page.evaluate((c) => (globalThis as unknown as { setCollection(c: string): void }).setCollection(c), collection);
   }
 
+  /** What the app tooltip says after the pointer rests on the Add button (null when it stays shut). */
+  async function addTip(): Promise<string | null> {
+    await page.mouse.move(2, 2);
+    await page.locator('.posts-head-add').hover();
+    const tip = page.locator('.tip');
+    const text = await tip.waitFor({ state: 'visible', timeout: 1500 }).then(
+      () => tip.innerText(),
+      () => null
+    );
+    await page.mouse.move(2, 2);
+    return text;
+  }
+
   async function measureHeader(): Promise<HeadMetrics> {
     return page.locator('.posts-panel').evaluate((panel) => {
       type Rect = { left: number; right: number; top: number; bottom: number; width: number; height: number };
@@ -259,7 +272,9 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     expect(m.addLabelVisible).toBe(false);
     expect(m.addWidth).toBe(26);
     expect(m.addAriaLabel).toBe('New committee member');
-    expect(m.addTitle).toBe('New committee member');
+    // No native title: the app tooltip names the icon.
+    expect(m.addTitle).toBeNull();
+    expect(await addTip()).toBe('New committee member');
     await page.getByRole('button', { name: 'New committee member' }).click();
     await expect.poll(() => page.getByLabel('New committee member title').isVisible()).toBe(true);
   });
@@ -280,7 +295,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         expect(m.titleCut, `${label} title cut at ${width}px (${m.titleScrollWidth}px > ${m.titleWidth}px)`).toBe(false);
         expect(m.addLabelInside, `${label} label inside button at ${width}px`).toBe(true);
         expect(m.addAriaLabel).toBe('New committee member');
-        expect(m.addTitle).toBe('New committee member');
+        expect(m.addTitle).toBeNull();
         if (m.containerWidth <= 280) {
           expect(m.addLabelVisible, `${label} compact icon at ${width}px (container ${m.containerWidth}px)`).toBe(false);
           expect(m.addWidth, `${label} icon width at ${width}px`).toBe(26);
@@ -320,7 +335,9 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         expect(m.addLabelEllipsis, `${kind} long label ellipsizes at ${width}px`).toBe(true);
         expect(m.addLabelInside, `${kind} label stays inside button at ${width}px`).toBe(true);
         expect(m.addAriaLabel).toBe(`New ${longNoun}`);
-        expect(m.addTitle).toBe(`New ${longNoun}`);
+        expect(m.addTitle).toBeNull();
+        // The label is cut short, so the tooltip gives all of it.
+        expect(await addTip(), `${kind} full label at ${width}px`).toBe(`New ${longNoun}`);
       }
     }
 
@@ -362,8 +379,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       expect(m.allInside, `Continue draft allInside at ${width}px`).toBe(true);
       expect(m.titleCut, `Posts title cut at ${width}px`).toBe(false);
       expect(m.addAriaLabel).toBe(resumeName);
-      expect(m.addTitle).toBe(resumeName);
+      expect(m.addTitle).toBeNull();
       expect(m.addLabelVisible).toBe(m.containerWidth > 280);
+      // Where the draft is rides as the button's description (its tooltip stays shut while the form it opens is open).
+      expect(await page.locator('.posts-head-add').getAttribute('aria-description')).toBe(`New ${longNoun} in Committee`);
     }
 
     const resumeButton = page.getByRole('button', { name: resumeName });

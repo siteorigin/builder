@@ -17,6 +17,7 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { copyEditableField } from '@shared/live/copy-editor';
@@ -1455,7 +1456,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </span>
         )}
         {!gone && futureDate && (
-          <span className="badge amber" title={`${futureDate} Static exports don’t schedule publishing.`}>
+          <span className="badge amber">
             <Clock aria-hidden="true" />
             Future date
           </span>
@@ -1465,7 +1466,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {!gone && futureDate ? `${futureDate} Static exports don’t schedule publishing.` : ''}
         </span>
         {synced && (
-          <span className="badge" data-testid="entry-read-only" title="Synced from an external source: change it there, or detach the collection to edit it here.">
+          <span className="badge" data-testid="entry-read-only">
             Read-only
           </span>
         )}
@@ -1477,14 +1478,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         {!gone && (
           <div className="post-bar-actions">
             {!readOnly && !guest && published && (
-              <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)} title={`Take the ${nounLower} off the website at the next export and keep it as a draft`}>
-                Move to drafts
-              </button>
+              <Tooltip state={`Takes the ${nounLower} off the website at the next export and keeps it as a draft`}>
+                <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
+                  Move to drafts
+                </button>
+              </Tooltip>
             )}
             {paged && (
-              <button className="btn btn-sm" disabled={held} onClick={() => void preview()} title={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
-                <Eye aria-hidden="true" /> Preview in site
-              </button>
+              <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
+                <button className="btn btn-sm" disabled={held} onClick={() => void preview()}>
+                  <Eye aria-hidden="true" /> Preview in site
+                </button>
+              </Tooltip>
             )}
             {!readOnly && !published && (
               <>
@@ -1622,24 +1627,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             {groups.map((g, i) => (
               <span key={i} className="post-tools-group">
             {g.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                data-tool={t.id}
-                className={`icon-btn${t.gap ? ' gap' : ''}`}
-                aria-label={t.label}
-                title={t.keys ? `${t.label} (${t.keys})` : t.label}
-                aria-pressed={t.on === undefined ? undefined : t.on}
-                // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
-                aria-disabled={t.off || undefined}
-                tabIndex={t.id === rovingAt ? 0 : -1}
-                // Keeps the caret and the selection in the text.
-                onMouseDown={(e) => e.preventDefault()}
-                onFocus={() => setToolAt(t.id)}
-                onClick={() => !t.off && t.run()}
-              >
-                {t.icon}
-              </button>
+              <Tooltip key={t.id} label={t.label} keys={t.keys}>
+                <button
+                  type="button"
+                  data-tool={t.id}
+                  className={`icon-btn${t.gap ? ' gap' : ''}`}
+                  aria-label={t.label}
+                  aria-pressed={t.on === undefined ? undefined : t.on}
+                  // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
+                  aria-disabled={t.off || undefined}
+                  tabIndex={t.id === rovingAt ? 0 : -1}
+                  // Keeps the caret and the selection in the text.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onFocus={() => setToolAt(t.id)}
+                  onClick={() => !t.off && t.run()}
+                >
+                  {t.icon}
+                </button>
+              </Tooltip>
             ))}
               </span>
             ))}
@@ -1988,17 +1993,16 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
               const why = hurt ? (hurt.original ? 'its file is missing, so repair it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
               const whole = fitFor(a).contain;
               return (
+                <Tooltip key={a.id} label={label} state={why ? `${why.charAt(0).toUpperCase()}${why.slice(1)}` : undefined} skip={why ? undefined : untruncated}>
                 <button
-                  key={a.id}
                   type="button"
                   role="option"
                   aria-selected={current}
                   aria-disabled={blocked || (current && !!hurt?.original) || undefined}
-                  aria-label={why ? `${label}: ${why}` : label}
+                  aria-label={label}
                   tabIndex={a.id === roving ? 0 : -1}
                   data-autofocus={current || undefined}
                   className={`insp-pick-tile${current ? ' current' : ''}${hurt ? ' missing' : ''}`}
-                  title={why ? `${label}: ${why}` : label}
                   onFocus={() => setActive(a.id)}
                   onClick={() => pick(a.id)}
                 >
@@ -2025,6 +2029,7 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
                     </span>
                   )}
                 </button>
+                </Tooltip>
               );
             })}
           </div>

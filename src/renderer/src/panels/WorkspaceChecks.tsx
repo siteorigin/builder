@@ -9,6 +9,7 @@ import { CircleAlert, CircleCheck, CircleSlash, Play, Square, TriangleAlert } fr
 import type { PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from '@shared/code-workspace';
 import { defFile } from '@generator/index';
 import { api, useStore } from '../store';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { Spinner, Tabs } from '../components/ui';
 import type { WorkspaceFile } from './CodeWorkspace';
 import type { PreviewIssue } from './WorkspacePreview';
@@ -157,10 +158,12 @@ function SvelteCheck({ run, refused, onRun, onOpen, fileFor }: { run?: ProjectCh
             return (
               <li key={i}>
                 {target ? (
-                  <button type="button" className="cw-problem" onClick={() => onOpen(target)} title={`Open ${p.file}`}>
-                    <span className="cw-problem-at mono">{where}</span>
-                    <span className="cw-problem-text">{p.message}</span>
-                  </button>
+                  <Tooltip label={where} skip={untruncated}>
+                    <button type="button" className="cw-problem" onClick={() => onOpen(target)}>
+                      <span className="cw-problem-at mono">{where}</span>
+                      <span className="cw-problem-text">{p.message}</span>
+                    </button>
+                  </Tooltip>
                 ) : (
                   <span className="cw-problem">
                     <span className="cw-problem-at mono">{where}</span>

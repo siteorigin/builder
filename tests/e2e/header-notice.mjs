@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('header-notice');
 const { app, win, errors } = await launch(WORK);
@@ -39,7 +39,7 @@ assert.ok(siteName && action, 'the header has a site name and an action to keep'
 const selectHeader = async () => {
   await openRail('Layers');
   await win.getByRole('group', { name: 'Shared header', exact: true }).getByRole('treeitem').first().click();
-  await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+  await showRightPanel(win, 'inspect');
 };
 
 step('select the shared header in Layers: the Inspector names the three pages that inherit it');

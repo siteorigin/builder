@@ -4,7 +4,7 @@
 // tasks with focus on its heading.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, MOD, scratch, showRightPanel, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('project-tasks');
 const { app, win, errors } = await launch(WORK);
@@ -27,8 +27,8 @@ await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 
 step('Cmd/Ctrl+K and Publish open Project tasks in the toolbar’s Notes & tasks popover without switching the right panel');
-await win.locator('#dock-tab-inspect').click();
-await eventually(async () => assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector is active'));
+await showRightPanel(win, 'inspect');
+await eventually(async () => assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector is active'));
 
 // Cmd/Ctrl+K -> Add a project task… focuses the new-task composer and keeps Inspector active.
 await win.keyboard.press(`${MOD}+k`);
@@ -39,7 +39,7 @@ await eventually(async () => assert.match(await win.locator('[role="option"][ari
 await win.keyboard.press('Enter');
 await composer.waitFor();
 await eventually(async () => assert.equal(await isFocused(composer), true, 'Add a project task focuses the composer'));
-assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
 await composer.fill('Double-check the launch checklist');
 await composer.press('Enter');
 await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 1 task open'));
@@ -54,7 +54,7 @@ await eventually(async () => assert.match(await win.locator('[role="option"][ari
 await win.keyboard.press('Enter');
 await tasksHeading.waitFor();
 await eventually(async () => assert.equal(await isFocused(tasksHeading), true, 'Project tasks focuses the tasks heading'));
-assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
 assert.equal(await popover.locator('.task-title').first().inputValue(), 'Double-check the launch checklist');
 
 // Completing a task and pressing Undo / Redo from its checkbox works with the popover open.
@@ -102,7 +102,7 @@ await eventually(async () => {
   });
   assert.equal(visible, true, 'Project tasks heading is scrolled into the popover viewport');
 });
-assert.equal(await win.locator('#dock-tab-inspect').getAttribute('aria-selected'), 'true', 'Inspector stays active');
+assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
 await win.keyboard.press('Escape');
 await popover.waitFor({ state: 'detached' });
 

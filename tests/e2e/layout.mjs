@@ -267,10 +267,12 @@ await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
 
 l = await zoomUi(1, 1100);
 assert.deepEqual({ side: l.side, dock: l.dock }, { side: beforeNarrow.side, dock: beforeNarrow.dock }, 'zooming out restores both panel widths');
-const tab = win.getByRole('tab', { name: 'Inspector', exact: true });
+// A control in the Inspector: the right panel has no tabs of its own since the right rail (#2965).
+const tab = win.locator('#dock-panel-inspect :is(button, input, select, textarea):visible').first();
 await tab.focus();
 l = await zoomUi(2, 550);
-assert.ok(!l.side && l.dock && l.canvas.width >= 190, 'an already focused right panel keeps its place');
+// 550 - 96 for the two rails - 300 for the right panel at its minimum leaves the canvas 154px.
+assert.ok(!l.side && l.dock && l.canvas.width >= 150, 'an already focused right panel keeps its place');
 assert.ok(await tab.evaluate((el) => el === document.activeElement), 'focus stays in the right panel during zoom');
 const layers = win.locator('.rail').getByRole('button', { name: 'Layers', exact: true });
 await layers.focus();
@@ -279,22 +281,23 @@ l = await settled(550);
 assert.ok(l.side && !l.dock && l.canvas.width >= 200, 'switching to Layers keeps the preview and closes the other panel');
 await button('Right panel').click();
 l = await settled(550);
-assert.ok(!l.side && l.dock && l.canvas.width >= 190, 'the right panel can be reopened directly at this zoom');
+assert.ok(!l.side && l.dock && l.canvas.width >= 150, 'the right panel can be reopened directly at this zoom');
 await zoomUi(1, 1100);
 const pagesRail = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });
 if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
 
 step('splitters stop before the canvas gets too narrow');
 l = await size(1100, 700);
-assert.deepEqual(await panels(), { side: 260, dock: 320 }, 'the default widths fit the minimum window');
+// Beside both rails (#2965) the minimum window leaves the panels 1100 - 96 - 440 = 564px: the sidebar gives 16px.
+assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'the default right panel fits the minimum window, the sidebar giving way a little');
 await press(LEFT, 'ArrowLeft');
-assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'an arrow key narrows the sidebar by 16px');
+assert.deepEqual(await panels(), { side: 228, dock: 320 }, 'an arrow key narrows the sidebar by 16px');
 await press(LEFT, 'ArrowRight');
-assert.deepEqual(await panels(), { side: 260, dock: 320 }, 'and widens it by 16px while there is room');
+assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'and widens it by 16px while there is room');
 await drag(LEFT, 400);
-assert.deepEqual(await panels(), { side: 292, dock: 320 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
+assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
 await drag(RIGHT, -400);
-assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the dock may take the sidebar down to its minimum, and no further');
+assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the dock may take the sidebar down to its minimum, and no further');
 l = await layout();
 await win.screenshot({ path: join(OUT, 'layout-1100-dragged.png') });
 console.log(JSON.stringify(l));
@@ -325,7 +328,7 @@ const endRowDrag = () => win.evaluate(() => document.querySelector('.side-panel 
   await win.mouse.up();
   assert.equal(await startRowDrag(), true, 'rows drag again once the seam is released');
   await endRowDrag();
-  assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'a press without a move changes no width');
+  assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'a press without a move changes no width');
 
   // Hidden mid-press, the sidebar takes the grip with it, so the grip never hears the release: the press still ends.
   const grip = await win.locator('.seam.left .split-grip').boundingBox();
@@ -339,37 +342,37 @@ const endRowDrag = () => win.evaluate(() => document.querySelector('.side-panel 
   assert.equal(await startRowDrag(), true, 'rows still drag after the sidebar was hidden during a press on its grip');
   await endRowDrag();
   assert.equal(await win.locator('.resizer.dragging').count(), 0, 'and the seam is no longer lit');
-  assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the sidebar comes back at its width');
+  assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the sidebar comes back at its width');
 }
 
 step('arrow keys stop at the same limits, and a step one way can be taken back');
 await press(LEFT, 'ArrowRight', 5);
 await press(RIGHT, 'ArrowLeft', 5);
-assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'neither panel grows past its limit');
+assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'neither panel grows past its limit');
 for (const [sel, w] of [
   [LEFT, 200],
-  [RIGHT, 412]
+  [RIGHT, 364]
 ]) {
   assert.equal(Number(await sel.getAttribute('aria-valuenow')), w, `${sel} reports the width it shows`);
   assert.equal(Number(await sel.getAttribute('aria-valuemax')), w, `${sel} reports its limit`);
 }
 await press(RIGHT, 'ArrowRight');
-assert.deepEqual(await panels(), { side: 216, dock: 396 }, 'narrowing the dock gives the sidebar its room back');
-assert.equal(Number(await RIGHT.getAttribute('aria-valuemax')), 412, 'the dock can still take the room back');
+assert.deepEqual(await panels(), { side: 216, dock: 348 }, 'narrowing the dock gives the sidebar its room back');
+assert.equal(Number(await RIGHT.getAttribute('aria-valuemax')), 364, 'the dock can still take the room back');
 await press(RIGHT, 'ArrowLeft');
-assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the step is taken back');
+assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the step is taken back');
 
 step('a wider window gives the panels their room back, and a narrow one takes it again');
 await size(1440, 900);
-assert.deepEqual(await panels(), { side: 292, dock: 412 }, 'the widths they were given');
+assert.deepEqual(await panels(), { side: 244, dock: 364 }, 'the widths they were given');
 await drag(LEFT, 400);
 await drag(RIGHT, -400);
 const wide = await panels();
-assert.deepEqual(wide, { side: 392, dock: 560 }, 'both grow until the canvas reaches its minimum');
+assert.deepEqual(wide, { side: 344, dock: 560 }, 'both grow until the canvas reaches its minimum');
 assert.equal((await layout()).canvas.width, CANVAS_MIN, 'the canvas keeps exactly its minimum');
 l = await size(1100, 700);
 console.log(JSON.stringify(l));
-assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the sidebar gives way first, then the dock');
+assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the sidebar gives way first, then the dock');
 assert.equal(l.canvas.width, CANVAS_MIN, 'the canvas keeps its minimum in the narrow window');
 assertToolbarFits(l, 'shrunk to 1100px');
 await size(1440, 900);
@@ -454,7 +457,7 @@ await remembered('the zoom is remembered', { zoom: 0.75 });
 
 step('the project opens again in a small window with its panels fitted, then restores them');
 await press(RIGHT, 'ArrowRight');
-assert.deepEqual(await panels(), { side: 408, dock: 544 }, 'a keyboard step just before closing');
+assert.deepEqual(await panels(), { side: 360, dock: 544 }, 'a keyboard step just before closing');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 const saved = JSON.parse(readFileSync(join(dir, '.siteorigin', 'workspace.json'), 'utf8'));
@@ -466,7 +469,7 @@ await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('body *').first().waitFor({ timeout: 90000 });
 l = await settled(1100);
 assert.ok(l.side && l.dock, 'both panels are open');
-assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the saved widths are fitted to the small window');
+assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the saved widths are fitted to the small window');
 assert.equal(l.canvas.width, CANVAS_MIN, 'the reopened canvas keeps its minimum');
 assertToolbarFits(l, 'reopened at 1100px');
 await eventually(async () => assert.equal(await widthField.inputValue(), '834', 'the reopened preview has the width it was given'));
@@ -493,10 +496,10 @@ step('a drag ends when the layout changes under it, instead of jumping');
   await eventually(async () => assert.equal((await layout()).side.width, 420, 'the sidebar keeps the width it was given'));
   assert.equal(await win.locator('.resizer.dragging').count(), 0, 'the drag has ended');
   await win.keyboard.press(`${MOD}+Shift+Backslash`);
-  await eventually(async () => assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the dock is back'));
+  await eventually(async () => assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the dock is back'));
 }
 await size(1440, 900);
-assert.deepEqual(await panels(), { side: 408, dock: 544 }, 'the saved widths come back in a larger window');
+assert.deepEqual(await panels(), { side: 360, dock: 544 }, 'the saved widths come back in a larger window');
 await win.screenshot({ path: join(OUT, 'layout-1440.png') });
 
 step('a new project starts with the default widths, not the last project’s');

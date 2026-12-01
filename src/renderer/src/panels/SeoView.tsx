@@ -33,6 +33,7 @@ import { previewArchive, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
+import { Tooltip, quietFocus, untruncated } from '../components/Tooltip';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
@@ -40,6 +41,9 @@ import { postAt } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, useShownValue } from '../lib/hideable';
+
+/** True while the Close button shows its words (a narrow bar drops them to an icon), so a tooltip would repeat them. */
+const wordsShow = (el: HTMLElement) => (el.querySelector('.seo-leave-words')?.getBoundingClientRect().width ?? 0) > 1;
 
 /**
  * The SEO view's list (#700), in the sidebar: every page of the site in its page order, then each collection's entries
@@ -113,12 +117,12 @@ export function SeoPanel() {
               <ul className="seo-list" aria-labelledby={`seo-group-${g.id}`}>
                 {g.documents.map((d) => (
                   <li key={d.key} className={`seo-row${d.key === chosen ? ' current' : ''}`}>
+                    <Tooltip label={d.title} state={d.address} skip={untruncated}>
                     <button
                       className="seo-open"
                       data-seo={d.key}
                       tabIndex={d.key === stop ? 0 : -1}
                       aria-current={d.key === chosen || undefined}
-                      title={d.address}
                       onFocus={() => setFocused(d.key)}
                       onClick={() => setState({ seoSubject: d.subject })}
                     >
@@ -133,6 +137,7 @@ export function SeoPanel() {
                         {d.draft && <span className="badge amber">Draft</span>}
                       </span>
                     </button>
+                    </Tooltip>
                   </li>
                 ))}
               </ul>
@@ -185,9 +190,11 @@ function SeoFilterControls({ groups }: { groups: readonly SeoDocumentGroup[] }) 
           }}
         />
         {filter.query && (
-          <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" title="Clear (Esc)" onClick={clear}>
-            <X />
-          </button>
+          <Tooltip label="Clear">
+            <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" onClick={clear}>
+              <X />
+            </button>
+          </Tooltip>
         )}
       </div>
       <select className="select sm seo-scope" aria-label="Show" value={filter.scope} onChange={(e) => change({ scope: e.target.value })}>
@@ -401,13 +408,13 @@ function SeoOverview({
             ? '.seo-scope'
             : '.seo-search input';
       const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(backKey)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
-      at?.focus();
+      if (at) quietFocus(at);
       at?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (reenterKey) {
       const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(reenterKey)}"] .seo-ov-open`);
-      at?.focus();
+      if (at) quietFocus(at);
       at?.scrollIntoView({ block: 'nearest' });
     }
   }, [returnTo, reenterTo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -457,7 +464,8 @@ function SeoOverview({
                 <tr key={r.key} data-seo-row={r.key} data-level={r.level} className="seo-ov-row">
                   <th scope="row">
                     {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
-                    <button className="seo-ov-open" title={`${r.name}\n${where}`} onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
+                    <Tooltip label={r.name} state={where} skip={untruncated}>
+                    <button className="seo-ov-open" onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
                       <span className="seo-ov-name">
                         {r.home && <House role="img" aria-label="Home page" />}
                         <span>{r.name}</span>
@@ -465,6 +473,7 @@ function SeoOverview({
                       </span>
                       <span className="seo-ov-where ellipsis">{where}</span>
                     </button>
+                    </Tooltip>
                     {summary && (
                       <Status tone={summary.tone} className="seo-ov-lead">
                         {summary.label}
@@ -1101,7 +1110,7 @@ export function SeoView({ shown }: { shown: boolean }) {
     }
   }, [doc?.key, hidden, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (doc && opened.current) backRef.current?.focus();
+    if (doc && opened.current && backRef.current) quietFocus(backRef.current);
     opened.current = false;
   }, [doc?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // Another document opens at its top, its previews in sight, wherever the last one was scrolled to.
@@ -1143,16 +1152,18 @@ export function SeoView({ shown }: { shown: boolean }) {
       <div className="seo-bar">
         {doc ? (
           <>
-            <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" title="Back to overview (Esc)" onClick={back}>
-              <ArrowLeft aria-hidden="true" />
-              Overview
-            </button>
+            <Tooltip label="Back to overview">
+              <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" onClick={back}>
+                <ArrowLeft aria-hidden="true" />
+                Overview
+              </button>
+            </Tooltip>
             <span className="seo-bar-sep" aria-hidden="true" />
             {doc.subject.kind === 'page' ? <FileText aria-hidden="true" /> : doc.subject.kind === 'archive' ? <LayoutList aria-hidden="true" /> : <Newspaper aria-hidden="true" />}
             <h2 className="seo-title ellipsis">{doc.title}</h2>
-            <span className="seo-address ellipsis" title={doc.address}>
-              {doc.address}
-            </span>
+            <Tooltip label={doc.address} skip={untruncated}>
+              <span className="seo-address ellipsis">{doc.address}</span>
+            </Tooltip>
             <span className="seo-kind">{kindOf(doc, collection)}</span>
           </>
         ) : (
@@ -1170,21 +1181,25 @@ export function SeoView({ shown }: { shown: boolean }) {
         )}
         {/* What crawlers and search engines may see is set in Site settings, not per page (#2896). */}
         {siteSettings && (
-          <button type="button" className="btn btn-sm seo-visibility" title="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings" onClick={() => openSiteSettings(null, { group: 'visibility', control: '#site-settings-visibility' })}>
-            <Settings2 aria-hidden="true" />
-            <span className="seo-leave-words">Search visibility settings</span>
-          </button>
+          <Tooltip state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings">
+            <button type="button" className="btn btn-sm seo-visibility" onClick={() => openSiteSettings(null, { group: 'visibility', control: '#site-settings-visibility' })}>
+              <Settings2 aria-hidden="true" />
+              <span className="seo-leave-words">Search visibility settings</span>
+            </button>
+          </Tooltip>
         )}
         {/* Escape steps back to the overview from a document first, so only the overview's Close says it. */}
-        <button className="btn btn-sm seo-leave" title={doc ? 'Leave the SEO view and return to the page' : 'Leave the SEO view and return to the page (Esc)'} onClick={() => {
-            leaveSeoView();
-            // Focus lands on the rail's SEO button, where the view opens from, not on the page.
-            requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="seo"]')?.focus());
-          }}
-        >
-          <X aria-hidden="true" />
-          <span className="seo-leave-words">Close SEO view</span>
-        </button>
+        <Tooltip label="Close SEO view" skip={wordsShow}>
+          <button className="btn btn-sm seo-leave" onClick={() => {
+              leaveSeoView();
+              // Focus lands on the rail's SEO button, where the view opens from, not on the page.
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="seo"]')?.focus());
+            }}
+          >
+            <X aria-hidden="true" />
+            <span className="seo-leave-words">Close SEO view</span>
+          </button>
+        </Tooltip>
       </div>
       {readOnly && (
         <p className="seo-locked" role="note">

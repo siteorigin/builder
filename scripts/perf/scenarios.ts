@@ -575,7 +575,7 @@ async function editHeroHeading(ctx: ScenarioContext, scenario: string, text: str
   // Layers is open already when another edit ran before this one in the same launch: pressing it again would close it.
   if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
   await hero.click();
-  await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+  await showRailView(win, 'inspect');
   const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
   await field.waitFor({ timeout: 15_000 });
   // Choosing the panel and tab saves the workspace 300 ms later: that save lands before the edit starts, not in it,
@@ -756,7 +756,7 @@ export const edits: Scenario = {
     // Choosing what to edit is not timed, and the workspace save it sets off lands before the first edit.
     await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await win.getByRole('treeitem', { name: 'Split hero' }).first().click();
-    await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(win, 'inspect');
     const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
     await field.waitFor({ timeout: 15_000 });
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
@@ -1072,7 +1072,7 @@ const atPhase =
     r.proc === 'renderer' && r.attrs?.scenario === scenario && r.attrs?.phase === phase;
 
 /** Where every sidebar view's and dock panel's content is held. */
-const PANEL_HOLDERS = '#editor-sidebar .side-panel-view, #editor-dock [role="tabpanel"], #editor-ai .ai-column-body';
+const PANEL_HOLDERS = '#editor-sidebar .side-panel-view, #editor-dock > .dock-panel, #editor-ai .ai-column-body';
 type PanelHolder = { firstElementChild: Record<string, unknown> | null };
 /** Tags each panel's content, so `panelsKept` can tell the same elements from new copies; whether each had content. */
 const tagPanels = (win: Page): Promise<boolean[]> =>
@@ -1096,7 +1096,7 @@ async function clickThenEdit(ctx: ScenarioContext, scenario: string, before: Pro
   await sleep(ctx.settleMs);
   await ctx.mark('scenario.phase', { scenario, phase: 'clicked' });
   // Not timed: the Inspector, hidden through the click, shows the hero as soon as it is shown again.
-  await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+  await showRailView(win, 'inspect');
   await win.locator('#dock-panel-inspect').waitFor({ state: 'visible', timeout: 15_000 });
   const named = (await inspectorName(win).first().textContent())?.trim();
   expect(named === HERO_NAME, `the Inspector, shown again, names ${named ? `“${named}”` : 'nothing'}, not the ${HERO_NAME} the canvas selected`);
@@ -1147,12 +1147,12 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
   return { m, windows: { click: [begin, clicked], edit: [editing, end] } as Record<'click' | 'edit', [PerfRecord | undefined, PerfRecord | undefined]> };
 }
 
-/** The sidebar's views and the dock's, each as its rail button or tab chooses it, in the order `showEveryPanel` shows them. */
+/** The sidebar's views and the dock's, each as its rail button chooses it (the right rail's for the dock, #2965), in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
   ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
   // The AI has a column of its own (#2895), shown by its toolbar toggle.
   { id: 'chat' as const, trigger: '.toolbar .ai-toggle', shown: '#editor-ai .ai-column-body > *' },
-  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `#dock-tab-${id}`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
+  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `.rail-right [data-rail="${id}"]`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
 ];
 
 /**
@@ -1360,9 +1360,9 @@ export const FIRST_SHOW = [
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
   { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },
-  { id: 'inspect', trigger: '#dock-tab-inspect', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
-  { id: 'styles', trigger: '#dock-tab-styles', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
-  { id: 'project', trigger: '#dock-tab-project', ready: '#dock-panel-project:not([hidden]) .brief' },
+  { id: 'inspect', trigger: '.rail-right [data-rail="inspect"]', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
+  { id: 'styles', trigger: '.rail-right [data-rail="styles"]', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
+  { id: 'project', trigger: '.rail-right [data-rail="project"]', ready: '#dock-panel-project:not([hidden]) .brief' },
   { id: 'seo', trigger: '.rail [data-rail="seo"]', ready: '.seo-view-holder:not([hidden]) .seo-view [data-seo-row]' }
 ] as const;
 /** How long a shown panel is left before its window ends, so the work its showing set off (focus, effects) is counted. */
@@ -1416,11 +1416,16 @@ export const firstShow: Scenario = {
     expect(snap, 'no project is open');
     // The opening's own panels, as a project opens on them by default: every other one is shown here for the first time.
     expect((await win.locator('.rail [data-rail="pages"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on Pages in the sidebar');
-    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('#dock-tab-inspect').getAttribute('aria-selected')) === 'true', 'the project did not open on the Inspector in the dock');
+    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on the Inspector in the dock');
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'firstShow' });
     let postsScroll = 0;
     for (const p of FIRST_SHOW) {
+      // A right rail button whose view already shows would hide it (#2965): the view is put away first, untimed.
+      if (p.trigger.startsWith('.rail-right') && (await win.locator(p.trigger).first().getAttribute('aria-pressed')) === 'true') {
+        await win.locator(p.trigger).first().click();
+        await win.locator(`${p.trigger}[aria-pressed="false"]`).first().waitFor({ timeout: 15_000 });
+      }
       await win.evaluate(watchFirstShow(p.trigger, p.ready));
       await ctx.mark('firstShow.panel', { scenario: 'firstShow', panel: p.id, edge: 'start' });
       await win.locator(p.trigger).first().click();
@@ -1461,9 +1466,10 @@ export const firstShow: Scenario = {
     await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('firstShow', 'renderer')) && !!t.first('scenario.end', forScenario('firstShow', 'main')));
     // Untimed: each panel shown again is the content it had, with Insert's search and the Posts list's scroll kept.
     for (const p of FIRST_SHOW) {
-      await win.locator(p.trigger).first().click();
-      // Chosen (its rail button pressed, its tab selected), and its content in the page.
-      await win.locator(`${p.trigger}${p.trigger.startsWith('#dock-tab-') ? '[aria-selected="true"]' : '[aria-pressed="true"]'}`).first().waitFor({ timeout: 15_000 });
+      // A right rail button whose view already shows is left alone: pressing it would hide the view (#2965).
+      if (!(p.trigger.startsWith('.rail-right') && (await win.locator(p.trigger).first().getAttribute('aria-pressed')) === 'true')) await win.locator(p.trigger).first().click();
+      // Chosen (its rail button pressed), and its content in the page.
+      await win.locator(`${p.trigger}[aria-pressed="true"]`).first().waitFor({ timeout: 15_000 });
       await win.locator(firstShowHolder(p.id)).first().waitFor({ state: 'attached', timeout: 15_000 });
       const kept = await win.locator(firstShowHolder(p.id)).first().evaluate((el) => (el as unknown as { __perfKept?: string }).__perfKept ?? null);
       expect(kept === p.id, `the ${p.id} panel, shown again, is ${kept ? `the ${kept} panel’s content` : 'new content'}, not what it showed before`);
@@ -2631,7 +2637,7 @@ export const memory: Scenario = {
     // The hero chosen in Layers and its Heading shown in the Inspector once; each edit is one commit of that field.
     await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await win.getByRole('treeitem', { name: HERO_NAME }).first().click();
-    await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(win, 'inspect');
     const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
     await field.waitFor({ timeout: 15_000 });
     const heading = (i: number) => `Memory heading ${ctx.iteration}.${i}`;
@@ -3056,7 +3062,7 @@ export const exportMemory: Scenario = {
     const hero = win.getByRole('treeitem', { name: HERO_NAME }).first();
     if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await hero.click();
-    await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(win, 'inspect');
     const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
     await field.waitFor({ timeout: 15_000 });
     /** The Heading changed to `text`, shown in the preview, and the canvas reporting the project at `revision` applied. */
@@ -3238,7 +3244,7 @@ export const noWindow: Scenario = {
     await row.waitFor({ timeout: 30_000 });
     await row.locator('.layer-name').first().click();
     await row.and(ctx.win.locator('[aria-selected="true"]')).waitFor({ timeout: 15_000 });
-    await ctx.win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(ctx.win, 'inspect');
     await inspectorName(ctx.win).first().waitFor({ timeout: 15_000 });
     const place = await placeOf(ctx.win);
     expect(place.selected && place.named, `nothing is selected on ${page.route}, or the Inspector does not name it`);
@@ -3399,9 +3405,17 @@ async function showAi(win: Page): Promise<void> {
 /** One of the dock's views shown, by its tab; the AI, which has a column of its own, by its toggle. */
 async function showDockView(win: Page, id: keyof typeof DOCK_TAB_NAMES): Promise<void> {
   if (id === 'chat') return showAi(win);
-  if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
-  await win.getByRole('tab', { name: DOCK_TAB_NAMES[id], exact: true }).first().click();
+  await showRailView(win, id);
   await win.locator(`#dock-panel-${id}`).waitFor({ state: 'visible', timeout: 15_000 });
+}
+
+/**
+ * A right panel view shown from the right rail (#2965). Its button is pressed only while the view is hidden: pressing a
+ * shown view's button hides it.
+ */
+async function showRailView(win: Page, id: string): Promise<void> {
+  const button = win.locator(`.rail-right [data-rail="${id}"]`).first();
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
 }
 
 /** The editor marking how many of the project snapshots it was handed it still holds (`editor.held`), and its arrival. */
@@ -5374,7 +5388,8 @@ export const assets: Scenario = {
       const names = order.map((id) => (now.state.assets.assets[id] as { name: string }).name);
       for (const pk of ASSET_PICKERS) {
         const tiles = `${pk.root} .insp-pick-grid [role="option"]`;
-        const dockTab = await win.locator('#editor-dock [role="tab"][aria-selected="true"]').first().getAttribute('id');
+        // The right panel's view on screen, if any: read at once, as the AI may have put the panel away.
+        const dockTab = (await win.evaluate(`document.querySelector('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]')?.getAttribute('data-rail') ?? null`)) as string | null;
         // In the middle of the page's view, clear of the shared header that stays on top of it.
         const section = preview(win).getByRole('heading', { name: pk.key === 'imagePicker' ? hero : GALLERY_HEADING, exact: true, level: pk.key === 'imagePicker' ? 1 : 2 }).first();
         await section.evaluate((h) => (h as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -5382,7 +5397,7 @@ export const assets: Scenario = {
         const where = await section.boundingBox();
         expect(where, `the ${pk.label}'s section heading has no box on the page`);
         await win.mouse.click(where.x + Math.min(where.width / 2, 40), where.y + where.height / 2);
-        await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+        await showRailView(win, 'inspect');
         const open = win.locator('#dock-panel-inspect').getByRole('button', { name: pk.button, exact: true }).first();
         await open.waitFor({ timeout: 15_000 });
         await open.scrollIntoViewIfNeeded();
@@ -5412,7 +5427,7 @@ export const assets: Scenario = {
         await win.locator(tiles).last().focus();
         await win.keyboard.press('Escape');
         await win.locator(`${pk.root} .insp-pick-grid`).first().waitFor({ state: 'detached', timeout: 15_000 });
-        if (dockTab) await win.locator(`#${dockTab}`).click();
+        if (dockTab) await showRailView(win, dockTab);
         for (let i = 0; i < 4 && (await win.locator(SELECTION_CHIP).count()); i++) await win.keyboard.press('Escape');
         expect(!(await win.locator(SELECTION_CHIP).count()), `a section stayed selected after the ${pk.label}`);
       }
@@ -6016,7 +6031,8 @@ export const colour: Scenario = {
     const path = colourPath();
     const last = path[path.length - 1];
     if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
-    await win.locator('.dock-tab', { hasText: 'Styles' }).click();
+    // Site styles from the right rail (#2965), left alone when it already shows: pressing it then would hide it.
+    if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="styles"]').click();
     const section = win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Basics' }) });
     const picker = section.locator('[data-ss-row]').first().locator('input[type="color"]');
     await picker.waitFor({ timeout: 15_000 });
@@ -6316,7 +6332,7 @@ export const history: Scenario = {
     const hero = win.getByRole('treeitem', { name: HERO_NAME }).first();
     if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await hero.click();
-    await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(win, 'inspect');
     await win.getByRole('textbox', { name: 'Heading', exact: true }).first().waitFor({ timeout: 15_000 });
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
 
@@ -7785,7 +7801,7 @@ export const photoReads: Scenario = {
     const hero = win.getByRole('treeitem', { name: 'Split hero' }).first();
     if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await hero.click();
-    await win.getByRole('tab', { name: 'Inspector', exact: true }).first().click();
+    await showRailView(win, 'inspect');
     const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
     await field.waitFor({ timeout: 15_000 });
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));

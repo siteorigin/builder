@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('image field capture harness: set DESIGN_CAPTURE=1 to run');
@@ -156,7 +157,7 @@ await pause(1500);
 const r = await win.evaluate((paths) => window.builder.project.importAssets(paths), fixtures);
 if (!r.ok && !r.assetIds.length) throw new Error(`fixture import failed: ${r.message}`);
 await pause(1000);
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 await win.evaluate(() => {
   for (const k of Object.keys(localStorage)) if (k.startsWith('section:')) localStorage.removeItem(k);
   localStorage.setItem('section:content', '1');
@@ -304,7 +305,7 @@ await pause(300);
 const markId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.assets.assets).find((a) => a.kind === 'image' && /mark/i.test(a.name))?.id);
 const wideId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.assets.assets).find((a) => a.kind === 'image' && /living room oak/i.test(a.name))?.id);
 await siteUpdate({ favicon: markId ?? null, socialImage: null });
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 const details = win.locator('.dock .section-head', { hasText: /^Site details/ }).first();
 if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
@@ -334,7 +335,7 @@ await win.evaluate((dir) => window.builder.projects.create({ name: 'Kōwhai Gard
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('body *').first().waitFor({ timeout: 180000 });
 await pause(1500);
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 const detailsB = win.locator('.dock .section-head', { hasText: /^Site details/ }).first();
 if ((await detailsB.getAttribute('aria-expanded')) !== 'true') await detailsB.click();

@@ -278,9 +278,9 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     await vi.runAllTimersAsync();
     expect(lateComposer!.focus).not.toHaveBeenCalled();
 
-    // When opening AI closes the sidebar in a compact window and Editor moves focus to `.rail`, AI still takes focus.
+    // When opening AI closes the sidebar in a compact window and Editor moves focus to the left rail, AI still takes focus.
     const sidebarControl = { closest: (sel: string) => (sel === '.side-panel' ? {} : null) };
-    const railButton = { closest: (sel: string) => (sel === '.rail' ? {} : null) };
+    const railButton = { closest: (sel: string) => (sel === '.rail:not(.rail-right)' ? {} : null) };
     const { doc: compactDoc, composer: compactComposer } = stubDocument({ hasComposer: true, initialActive: sidebarControl });
     store.setState({ leftTab: 'pages', dockOpen: false, rightTab: 'inspect', runStatus: null, runMode: null, runConversationId: null });
     const offCompact = store.useStore.subscribe((next, prev) => {

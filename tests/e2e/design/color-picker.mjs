@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProject, openInspector } from '../harness.mjs';
+import { createProject, openInspector, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('color picker capture: set DESIGN_CAPTURE=1 to run');
@@ -153,7 +153,7 @@ await apply(
 );
 
 // ---- Site styles → Colors: the swatches as they sit in their rows ----
-await win.locator('.dock-tab', { hasText: 'Site styles' }).click();
+await showRightPanel(win, 'styles');
 await pause(600);
 const jump = win.locator(`${STYLES} .insp-jump button`, { hasText: 'Colors' });
 if (await jump.count()) await jump.first().click();

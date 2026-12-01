@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { createHash } from 'node:crypto';
 import { basename, delimiter, join, sep } from 'node:path';
 import sharp from 'sharp';
-import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
 
 // ---------------------------------------------------------------------------
 // A phone photo's metadata, written and read back by hand (little-endian EXIF and an XMP packet)
@@ -401,7 +401,7 @@ assert.equal(await win.getByTestId('template-sample').evaluate((el) => el === do
 await eventually(async () => assert.match(await win.locator('.layers-tree').innerText(), /Layout of every entry/), 10000);
 // Its title picked on the canvas is the layout's, showing each post's own title.
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 {
   // Plain clicks on the title, through the window's pointer as the author clicks (the canvas is zoomed to fit, so the
   // point inside the frame is scaled to the window), each a level further in, until the title itself is selected.

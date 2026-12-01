@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProject, launch, scratch, openAppSettings } from '../harness.mjs';
+import { createProject, launch, scratch, openAppSettings, showRightPanel } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('confirm dialogs capture: set DESIGN_CAPTURE=1 to run');
@@ -271,7 +271,7 @@ await apply([{ type: 'node.insert', owner: { kind: 'page', id: home.id }, defini
 await frame.getByText('Tell us when you would like to visit.').first().waitFor({ timeout: 60000 });
 await railPanel('Layers');
 await win.getByRole('treeitem', { name: /Booking card/ }).first().click();
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 await win.evaluate(() => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: 'component' })));
 await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Edit code' }).first().click();
 await win.locator('.modal .cm-content').getByText('Book a table').first().waitFor({ timeout: 30000 });
@@ -318,7 +318,7 @@ await win.locator('.modal').waitFor({ state: 'detached' });
 // ---- Leaving with a change that cannot be saved ----
 await win.keyboard.press('Escape');
 await railPanel('Layers');
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 const titleField = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Title', exact: true });
 await titleField.waitFor({ timeout: 15000 });
 const homeTitle = await titleField.inputValue();

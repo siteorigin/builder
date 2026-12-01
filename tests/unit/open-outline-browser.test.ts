@@ -285,8 +285,8 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('set', { leftTab: null, dockOpen: true, leftWidth: 420, rightWidth: 560, viewport: 390, zoom: 1.25 });
     expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
     const clicked = await outlineSizes();
-    // The default panels, and the 1280px desktop page at Fit, narrowed to the canvas between them.
-    expect(clicked).toEqual({ side: 260, dock: 320, page: 1280 - 48 - 260 - 320 - 56 });
+    // The default panels, and the 1280px desktop page at Fit, narrowed to the canvas between them and the two rails.
+    expect(clicked).toEqual({ side: 260, dock: 320, page: 1280 - 96 - 260 - 320 - 56 });
     expect(await so('layout')).toEqual({ leftTab: 'pages', leftWidth: 260, rightWidth: 320, viewport: 1280, zoom: 'fit' });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });

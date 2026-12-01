@@ -198,8 +198,8 @@ async function selectNode(id, nodeId) {
   else await row.click();
   for (let i = 0; i < 40 && (await row.getAttribute('aria-selected').catch(() => null)) !== 'true'; i++) await pause(250);
   if ((await row.getAttribute('aria-selected')) !== 'true') throw new Error(`could not select ${nodeId}`);
-  const tab = win.locator('#dock-tab-inspect');
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const tab = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await inspector.waitFor();
   await pause(700);
   await scrollTop();

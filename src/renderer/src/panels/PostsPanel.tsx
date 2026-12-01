@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileU
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
@@ -307,6 +308,12 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
   const entry = shown.kind === 'post' && shown.ref ? shown : null;
   return previewShowingNote(state.collections[(entry?.ref ?? post).collectionId], !!entry?.draft);
 }
+
+/** True while the button's own label shows whole (the header drops it to an icon when narrow), so a tooltip would repeat it. */
+const labelFits = (el: HTMLElement) => {
+  const label = el.querySelector<HTMLElement>('.posts-head-label');
+  return !!label && label.offsetParent !== null && untruncated(label);
+};
 
 /**
  * The Content panel (#675): the project's collections (a blog, a team, projects…), each with its entries found by their
@@ -1284,9 +1291,11 @@ export function PostsPanel() {
   };
 
   const importButton = canImport && !guest && !snap.readOnly && (
-    <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" title="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
-      <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
-    </button>
+    <Tooltip label="Import posts" skip={labelFits}>
+      <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
+        <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
+      </button>
+    </Tooltip>
   );
 
   // No collection yet: the centre offers the starters; the sidebar keeps its header, neutral status and host-only Import.
@@ -1311,34 +1320,39 @@ export function PostsPanel() {
       <div className="panel-head">
         <div className="posts-head-title">
           {collections.length > 1 ? (
-            <button className="posts-switch" {...menu.triggerProps('switch')} title={`${heading}: show another collection`} onClick={(e) => openSwitcher(e.currentTarget)}>
-              <span className="ellipsis">{heading}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
+            <Tooltip label={heading} skip={untruncated}>
+              <button className="posts-switch" {...menu.triggerProps('switch')} onClick={(e) => openSwitcher(e.currentTarget)}>
+                <span className="ellipsis">{heading}</span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+            </Tooltip>
           ) : (
-            <h3 className="ellipsis" title={heading}>
-              {heading}
-            </h3>
+            <Tooltip label={heading} skip={untruncated}>
+              <h3 className="ellipsis">{heading}</h3>
+            </Tooltip>
           )}
         </div>
         {!canDraft ? (
           synced ? <span className="badge posts-readonly">Read-only</span> : null
         ) : (
-          <button
-            ref={headAdd}
-            className="btn btn-sm btn-ghost posts-head-add"
-            aria-expanded={adding}
-            aria-controls={adding ? `${uid}-add` : undefined}
-            aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
-            title={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
-            onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
-          >
-            <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
-          </button>
+          <Tooltip label={resumes ? 'Continue draft' : `New ${noun}`} state={resumes ? `New ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : undefined} skip={labelFits}>
+            <button
+              ref={headAdd}
+              className="btn btn-sm btn-ghost posts-head-add"
+              aria-expanded={adding}
+              aria-controls={adding ? `${uid}-add` : undefined}
+              aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
+              onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
+            >
+              <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
+            </button>
+          </Tooltip>
         )}
-        <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} title="Sort, import and collection settings" {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
-          <MoreHorizontal />
-        </button>
+        <Tooltip label="Options" state="Sort, import and collection settings">
+          <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
+            <MoreHorizontal />
+          </button>
+        </Tooltip>
         {menu.node}
       </div>
       {(synced || syncingHere || source) && (
@@ -1368,9 +1382,11 @@ export function PostsPanel() {
               onKeyDown={onFindKey}
             />
             {query && (
-              <button className="icon-btn sm search-clear" aria-label="Clear find" title="Clear (Esc)" onClick={() => (setQuery(''), findInput.current?.focus())}>
-                <X />
-              </button>
+              <Tooltip label="Clear">
+                <button className="icon-btn sm search-clear" aria-label="Clear find" onClick={() => (setQuery(''), findInput.current?.focus())}>
+                  <X />
+                </button>
+              </Tooltip>
             )}
           </div>
           <div ref={filtersRef} className={`posts-filters${stackCounts ? ' stacked' : ''}`}>
@@ -1485,14 +1501,18 @@ export function PostsPanel() {
               </button>
             )}
             {!dated && !readOnly && (
-              <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} title="A spreadsheet (.csv) or JSON file, a row for each entry" data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
-                <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
-              </button>
+              <Tooltip state="A spreadsheet (.csv) or JSON file, a row for each entry">
+                <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
+                  <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
+                </button>
+              </Tooltip>
             )}
             {groupings.length > 0 && !readOnly && (
-              <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" title={`Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`} onClick={() => setManaging(true)}>
-                <Tags aria-hidden="true" /> {termsManagerTitle(collection)}
-              </button>
+              <Tooltip state={`Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`}>
+                <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" onClick={() => setManaging(true)}>
+                  <Tags aria-hidden="true" /> {termsManagerTitle(collection)}
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
@@ -1522,9 +1542,11 @@ export function PostsPanel() {
             <button className="btn btn-sm" {...rowMenu.triggerProps('bulk')} data-testid="posts-bulk-actions" onClick={(e) => (setRowMenuFor(null), rowMenu.openAt(e.currentTarget, bulkItems(chosen), `${many(chosen.length)} selected`))}>
               Actions <ChevronDown aria-hidden="true" />
             </button>
-            <button className="icon-btn sm" aria-label="Clear selection" title="Clear selection (Esc)" onClick={unpick}>
-              <X />
-            </button>
+            <Tooltip label="Clear selection">
+              <button className="icon-btn sm" aria-label="Clear selection" onClick={unpick}>
+                <X />
+              </button>
+            </Tooltip>
           </div>
         )}
         <div className="posts-list-wrap">
@@ -1578,20 +1600,21 @@ export function PostsPanel() {
             // a row with no such line keeps it in a slot of its own.
             const actions = (
               <span className="actions">
-                <button
-                  className="icon-btn sm hover-only"
-                  tabIndex={-1}
-                  aria-haspopup="menu"
-                  aria-expanded={rowMenu.isOpen && rowMenuFor === r.id}
-                  aria-label={`${r.title} options`}
-                  title={`${entryNoun(collection)} options (Shift+F10)`}
-                  // The button is for the pointer; anything that hands it focus (a menu or dialog closing) hands it
-                  // on to the row, where the row's keys work.
-                  onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
-                  onClick={(e) => (e.stopPropagation(), postMenu(e.currentTarget, r))}
-                >
-                  <MoreHorizontal />
-                </button>
+                <Tooltip label={`${entryNoun(collection)} options`} keys="Shift+F10">
+                  <button
+                    className="icon-btn sm hover-only"
+                    tabIndex={-1}
+                    aria-haspopup="menu"
+                    aria-expanded={rowMenu.isOpen && rowMenuFor === r.id}
+                    aria-label={`${r.title} options`}
+                    // The button is for the pointer; anything that hands it focus (a menu or dialog closing) hands it
+                    // on to the row, where the row's keys work.
+                    onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                    onClick={(e) => (e.stopPropagation(), postMenu(e.currentTarget, r))}
+                  >
+                    <MoreHorizontal />
+                  </button>
+                </Tooltip>
               </span>
             );
             return (
@@ -1607,7 +1630,6 @@ export function PostsPanel() {
                 aria-description={[summary?.spoken, why?.text, r.route].filter(Boolean).join('. ') || undefined}
                 aria-keyshortcuts="Shift+F10"
                 tabIndex={r.id === tabStop ? 0 : -1}
-                title={[r.title, summary?.text, r.route].filter(Boolean).join('\n')}
                 // Shift's click picks rows, never the page's text between them.
                 onMouseDown={(e) => !readOnly && e.shiftKey && e.preventDefault()}
                 onClick={(e) => {

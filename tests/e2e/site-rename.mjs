@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('site-rename');
 const { app, win, errors } = await launch(WORK);
@@ -112,7 +112,7 @@ assert.doesNotMatch(text(footer.slice(footer.lastIndexOf('©'))), /Morning Press
 step('the footer’s own field says it keeps its name, and Use the site name makes it follow again');
 // The canvas is scaled to fit beside the panels, so the footer's name is selected with a click on the element itself.
 await frame.locator('footer:not(main footer) p').first().dispatchEvent('click');
-await win.locator('.dock-tab', { hasText: 'Inspector' }).click();
+await showRightPanel(win, 'inspect');
 const inspector = win.locator('#dock-panel-inspect');
 const own = inspector.locator('.field-hint', { hasText: 'Its own name' });
 await own.waitFor({ timeout: 10000 });

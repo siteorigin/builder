@@ -1,7 +1,8 @@
 import * as Tip from '@radix-ui/react-tooltip';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { cloneElement, createContext, Fragment, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject, type SyntheticEvent } from 'react';
-import { controlShortcut, type ShortcutId } from '../lib/shortcut-reference';
+import { ariaKeys, controlShortcut, type ControlShortcut, type ShortcutId } from '../lib/shortcut-reference';
+import { shortcutLabel } from '../lib/shortcut-keys';
 import { api, useStore } from '../store';
 
 /** How long the pointer rests on a control before its tooltip shows. */
@@ -64,6 +65,14 @@ if (typeof window !== 'undefined') {
   );
 }
 
+/**
+ * For a control whose text is cut short (an ellipsis, a line clamp): true while all of it shows, so a tooltip that would
+ * only repeat it stays shut. Passed as a Tooltip's `skip`; the control or anything inside it may be the cut-short part.
+ */
+export function untruncated(el: HTMLElement): boolean {
+  return ![el, ...el.querySelectorAll<HTMLElement>('*')].some((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+}
+
 /** Set while the app, not the person, puts focus back on a control (a menu returning to its button). */
 let quiet = false;
 
@@ -102,6 +111,8 @@ const ACTIVATION = ['onClick', 'onPointerDown', 'onPointerUp', 'onMouseDown', 'o
  *   the control (WCAG 1.4.13).
  * - A `disabled` button is kept focusable with `aria-disabled` instead, and does nothing when pressed, so its tooltip
  *   and the reason can still be reached.
+ * - `keys` is a key the control answers to that Settings does not list (a formatting key, Shift+F10), written the Mac
+ *   way as the lists are (`⌘B`); `skip` keeps it shut for a control it would only repeat (`untruncated`).
  * - A screen reader hears the control's own name, once: the bubble is hidden from it, the shortcut is the control's
  *   `aria-keyshortcuts` and the state its description. `label` is for a control with no visible words of its own
  *   (an icon); one with a visible label passes only `shortcut` or `state`.
@@ -109,32 +120,57 @@ const ACTIVATION = ['onClick', 'onPointerDown', 'onPointerUp', 'onMouseDown', 'o
 export function Tooltip({
   label,
   shortcut,
+  keys: hint,
   state,
   side = 'bottom',
   offset = 6,
+  skip,
   silent,
   children
 }: {
   label?: string;
   shortcut?: ShortcutId;
+  keys?: string;
   state?: string;
   side?: Side;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
+  /** Asked as it would open: true keeps it shut. */
+  skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
   silent?: boolean;
   children: ReactElement<ControlProps>;
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} state={state} side={side} offset={offset} silent={silent}>
+      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} offset={offset} skip={skip} silent={silent}>
         {children}
       </Shown>
     </TooltipProvider>
   );
 }
 
-function Shown({ label, shortcut, state, side, offset, silent, children }: { label?: string; shortcut?: ShortcutId; state?: string; side: Side; offset: number; silent?: boolean; children: ReactElement<ControlProps> }) {
+function Shown({
+  label,
+  shortcut,
+  hint,
+  state,
+  side,
+  offset,
+  skip,
+  silent,
+  children
+}: {
+  label?: string;
+  shortcut?: ShortcutId;
+  hint?: string;
+  state?: string;
+  side: Side;
+  offset: number;
+  skip?: (control: HTMLElement) => boolean;
+  silent?: boolean;
+  children: ReactElement<ControlProps>;
+}) {
   const [shownNow, setShown] = useState(false);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
@@ -163,7 +199,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   };
   const me = entry.current;
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
-  const keys = shortcut ? controlShortcut(shortcut, api.platform, askAi) : undefined;
+  const keys: ControlShortcut | undefined = shortcut ? controlShortcut(shortcut, api.platform, askAi) : hint ? { keys: [shortcutLabel(hint, api.platform)], join: 'or', aria: ariaKeys(hint, api.platform === 'darwin') } : undefined;
   // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble.
   const empty = !label && !keys && !state;
 
@@ -185,6 +221,8 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
   useEffect(() => {
     if (silent && shownRef.current) me.close();
   }, [silent, me]);
+  // Silent or with nothing to say: the control is not Radix's to open.
+  const muted = !!silent || empty;
 
   // Its last words went while it was open (a seam collapsed under the keyboard's focus): it stays closed when words come back.
   // Radix already holds it shut (its open is `shownNow && !empty`), so this ends the app's own open state directly.
@@ -197,10 +235,9 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
     focusing.current = false;
     const el = trigger.current;
     if (next) {
-      // A control with nothing to say (a seam that is hidden) shows no empty bubble.
-      if (empty) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
+      if (vetoed(el)) return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
       for (const other of [...open]) if (other !== me) other.close();
       setShown(true);
@@ -210,6 +247,9 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
     if (!closing.current && !pressed.current && el && el === document.activeElement && el.matches(':focus-visible')) return;
     setShown(false);
   };
+
+  /** Nothing to say, or nothing more than the control shows. */
+  const vetoed = (el: HTMLElement | null) => empty || (!!el && !!skip?.(el));
 
   const own = children.props;
   // Only a button is kept focusable when unavailable; any other control keeps its native `disabled`.
@@ -233,8 +273,12 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
         ref={trigger}
         // Focus shows the tooltip only when it is the keyboard's (Radix's own open is skipped when this prevents it).
         onFocus={(e) => {
-          if (quiet || !e.currentTarget.matches(':focus-visible')) e.preventDefault();
+          if (quiet || !e.currentTarget.matches(':focus-visible') || vetoed(e.currentTarget)) e.preventDefault();
           else focusing.current = true;
+        }}
+        // Nothing to show here: Radix is never told the pointer came, so its shared delay is left as it was.
+        onPointerMove={(e) => {
+          if (!shownRef.current && vetoed(e.currentTarget)) e.preventDefault();
         }}
         onBlur={() => (focusing.current = false)}
         onPointerDown={() => (pressed.current = true)}
@@ -265,7 +309,7 @@ function Shown({ label, shortcut, state, side, offset, silent, children }: { lab
           requestAnimationFrame(nudge);
         }}
       >
-        <Control control={control} closer={radixClose} silent={silent} />
+        <Control control={control} closer={radixClose} silent={muted} />
       </Tip.Trigger>
       <Tip.Portal>
         <Tip.Content
