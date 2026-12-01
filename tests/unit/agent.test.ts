@@ -4550,6 +4550,11 @@ describe('tool definitions', () => {
     for (const said of ['They do not require Developer mode.', 'It doesn’t need Developer mode.', "Developer mode isn't required.", 'No Developer mode is required.', 'No **Developer mode** is required.', 'I built the tabs with Developer mode off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
   });
 
+  it('reads a negation that names Developer mode in a list as saying it is not needed (#2856)', () => {
+    for (const said of ['No code or Developer mode is needed.', 'No custom code or Developer mode is required.', 'Neither code nor Developer mode is needed.', 'Neither custom code nor **Developer mode** is required.', 'No code, plugins or Developer mode is needed.', 'It works without needing Developer mode.', 'Enter the events once in a collection. No code or Developer mode is needed.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
+    for (const said of ['This needs Developer mode.', 'Developer mode is required for custom code.', 'No problem: Developer mode is required for that.', 'No, Developer mode is needed for a calculator.', 'No code is needed for the list. The calculator or Developer mode is needed.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
+  });
+
   it('offers Settings when a question on the way said the request needs Developer mode, however the run then ends (#1329)', async () => {
     const env = await setup([() => [call('q1', 'request_clarification', { question: 'A working calculator needs Developer mode, which is off. Build a static version instead?', choices: ['Static version', 'Leave it'] })], () => finish('Left the page as it was.')], { codeEnabled: false });
     const r = await env.orch.send('Add an interactive calculator', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
