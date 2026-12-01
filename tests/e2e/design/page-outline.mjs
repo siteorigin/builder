@@ -89,7 +89,7 @@ const openRail = async (name) => {
 };
 async function outlineView() {
   await openRail('Layers');
-  const toggle = win.locator('.side-panel-view:not([hidden]) button[title^="The headings this page shows"]');
+  const toggle = win.locator('.side-panel-view:not([hidden]) button[role="tab"]:has-text("Headings")');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
   await win.locator('.outline-view').waitFor();
   await pause(300);
@@ -193,7 +193,7 @@ await shot('outline-problems-selected', '.outline-row.warn[aria-current="true"]'
 await shot('outline-keyboard', '.outline-row:focus-visible', {
   themes: LIGHT,
   prepare: async () => {
-    await win.locator('.side-panel-view:not([hidden]) button[title^="The headings this page shows"]').focus();
+    await win.locator('.side-panel-view:not([hidden]) button[role="tab"]:has-text("Headings")').focus();
     await win.keyboard.press('Tab');
     await win.keyboard.press('Tab');
     await win.keyboard.press('ArrowDown');

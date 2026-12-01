@@ -1,5 +1,6 @@
 import { ClipboardCopy, ClipboardPaste } from 'lucide-react';
 import type { MenuItem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { api, getState, useStore, type State } from '../store';
 import { pasteFromMenu } from '../lib/clipboard';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -50,8 +51,10 @@ export function PasteHere({ className, follow = false }: { className?: string; f
   const available = useStore((s) => s.mode === 'edit' && !s.snapshot?.readOnly);
   if (!copied || copied.opening !== opening || !available) return null;
   return (
-    <button className={className} title={`Paste (${platformKeys('⌘V')})`} onClick={() => pasteFromMenu(follow)}>
-      <ClipboardPaste /> Paste {copied.label}
-    </button>
+    <Tooltip shortcut="paste">
+      <button className={className} onClick={() => pasteFromMenu(follow)}>
+        <ClipboardPaste /> Paste {copied.label}
+      </button>
+    </Tooltip>
   );
 }

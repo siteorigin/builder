@@ -143,7 +143,7 @@ async function showOutline(title) {
 }
 async function outlineView() {
   await openRail('Layers');
-  const toggle = win.locator('.side-panel-view:not([hidden]) button[title^="The headings this page shows"]');
+  const toggle = win.locator('.side-panel-view:not([hidden]) button[role="tab"]:has-text("Headings")');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
   await win.locator('.outline-view').waitFor();
   await pause(300);

@@ -526,7 +526,7 @@ await pause(600);
   await pause(900);
   await win.keyboard.press('Escape');
   await openRail('Layers');
-  const toggle = sidePanel.locator('button[title^="The headings this page shows"]');
+  const toggle = sidePanel.locator('button[role="tab"]:has-text("Headings")');
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
   await win.locator('.outline-view').waitFor();
   await pause(300);

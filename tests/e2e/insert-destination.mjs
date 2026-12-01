@@ -140,7 +140,7 @@ step('with the card selected, its tile names the grid before the click, and inse
 await selectIn(frame.locator('p', { hasText: 'Hall A, stand 12' }).first(), /Exhibitor card/);
 await openInsert();
 await projectTile('Exhibitor card').hover();
-await eventually(async () => assert.match(await strip.getAttribute('title'), /^Exhibitor card goes after Exhibitor card in Grid$/, 'the strip names the grid the card goes into'));
+await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Exhibitor card (goes )?after Exhibitor card in Grid$/i, 'the strip names the grid the card goes into'));
 assert.equal(await strip.locator('.tgt').innerText(), 'Exhibitor card in Grid', 'and shows it');
 const rootsBefore = (await home()).rootIds;
 const before = await newest();
@@ -167,7 +167,7 @@ await openInsert();
 // Away from the tiles, the strip follows the one with keyboard focus.
 await win.mouse.move(5, 500);
 await projectTile('Closing band').focus();
-await eventually(async () => assert.match(await strip.getAttribute('title'), /^Closing band goes after Section/, 'the strip says it goes after the section'));
+await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Closing band (goes )?after Section/i, 'the strip says it goes after the section'));
 await projectTile('Closing band').click();
 await eventually(async () => {
   const page = await home();

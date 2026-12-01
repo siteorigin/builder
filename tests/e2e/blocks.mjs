@@ -169,7 +169,7 @@ step('with Column 1 selected, the Feature card’s tile names the column, and it
 await selectIn(inPage(col1), /Column 1/);
 await openInsert();
 await blockTile('Feature card').hover();
-await eventually(async () => assert.match(await strip.getAttribute('title'), /^Feature card goes inside Column 1/, 'the strip names the column'));
+await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Feature card (goes )?inside Column 1/i, 'the strip names the column'));
 let before = await newest();
 await blockTile('Feature card').click();
 await eventually(async () => {
@@ -260,7 +260,14 @@ const held = (await home()).nodes[proof].slots.content[0];
 await eventually(async () => assert.equal(JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId, held, 'the dropped card is selected'));
 await openInsert();
 await eventually(async () => assert.equal(await blockTile('Stat card').getAttribute('data-refused'), '', 'the Stat card’s tile is marked refused'));
-assert.match(await blockTile('Stat card').getAttribute('title'), /holds at most one item/);
+// Why it can't go there is the tile's tooltip, not a native title.
+assert.equal(await blockTile('Stat card').getAttribute('title'), null);
+await blockTile('Stat card').hover();
+await eventually(async () => assert.match(await win.locator('.tip .tip-state').innerText(), /holds at most one item/));
+await win.mouse.move(5, 500, { steps: 6 });
+await win.locator('.tip').waitFor({ state: 'detached' });
+// A screen reader hears it too: the tile's description carries the reason as well as where it would go.
+assert.match(await blockTile('Stat card').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')), /Can’t go there\. .*holds at most one item/);
 const testimonialAdded = await newest();
 await blockTile('Stat card').click();
 await win.waitForTimeout(500);

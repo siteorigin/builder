@@ -4,6 +4,7 @@ import type { ListItem, ListProp, ProjectState } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { setState, useStore } from '../store';
 import { SwitchRow } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { AssetImage } from '../components/AssetImage';
 import { WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { fitFor } from '../components/AssetPicture';
@@ -193,7 +194,7 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
     const order = want.control === 'up' ? ['up', 'down', 'out'] : want.control === 'down' ? ['down', 'up', 'out'] : ['out'];
     for (const c of order) {
       const b = row?.querySelector<HTMLButtonElement>(`[data-control="${c}"]`);
-      if (b && !b.disabled) return b.focus();
+      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') return b.focus();
     }
     root.current?.querySelector<HTMLElement>('.insp-pick-tile[tabindex="0"], input[type="search"]')?.focus();
   }, [chosenRaw]);
@@ -203,8 +204,6 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
     const at = document.activeElement;
     if (hasChoice && at instanceof HTMLElement && at.closest('.insp-pick-grid')) at.scrollIntoView({ block: 'nearest' });
   }, [hasChoice]);
-  const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-  const alt = mac ? '⌥' : 'Alt+';
   const left = Number.isFinite(room) ? room - chosen.length : Infinity;
   return (
     <div
@@ -278,18 +277,17 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                 // Logos and extreme shapes are shown whole, as Assets shows them.
                 const whole = fitFor(a).contain;
                 return (
+                  <Tooltip key={a.id} label={label} clipped={shortName(labels.get(a.id)?.name ?? '', 22) === (labels.get(a.id)?.name ?? '')} state={why ? `${why[0].toUpperCase()}${why.slice(1)}` : undefined} side="top">
                   <button
-                    key={a.id}
                     role="option"
                     aria-selected={at >= 0}
                     aria-disabled={blocked || busy ? true : undefined}
-                    aria-label={`${label}${at >= 0 ? `, number ${at + 1}` : ''}${why ? `: ${why}` : ''}`}
+                    aria-label={`${label}${at >= 0 ? `, number ${at + 1}` : ''}`}
                     aria-posinset={i + 1}
                     aria-setsize={shown.length}
                     tabIndex={a.id === roving ? 0 : -1}
                     onFocus={() => setActiveTile(a.id)}
                     className={`insp-pick-tile${at >= 0 ? ' current' : ''}${missing ? ' missing' : ''}`}
-                    title={why ? `${label}: ${why}` : label}
                     onClick={() => (at >= 0 || !missing) && choose(togglePick(chosen, a.id, room))}
                   >
                     {/* A picture whose file is gone is an empty frame, as in Assets and the order, never a faded memory of it. */}
@@ -318,6 +316,7 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                       </span>
                     )}
                   </button>
+                  </Tooltip>
                 );
               }}
             />
@@ -388,15 +387,21 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                       )}
                     </span>
                     <span className="insp-pick-order-acts">
-                      <button className="icon-btn sm" data-control="up" aria-label={`Move ${nameOf(id)} up`} aria-keyshortcuts="Alt+ArrowUp" title={`Move up (${alt}↑)`} disabled={i === 0} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'up')}>
-                        <ArrowUp />
-                      </button>
-                      <button className="icon-btn sm" data-control="down" aria-label={`Move ${nameOf(id)} down`} aria-keyshortcuts="Alt+ArrowDown" title={`Move down (${alt}↓)`} disabled={i === chosen.length - 1} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'down')}>
-                        <ArrowDown />
-                      </button>
-                      <button className="icon-btn sm" data-control="out" aria-label={`Leave out ${nameOf(id)}`} title="Leave out" aria-disabled={busy ? true : undefined} onClick={() => leaveOut(id)}>
-                        <X />
-                      </button>
+                      <Tooltip label="Move up" shortcut="pickUp" state={i === 0 ? 'Already first' : undefined}>
+                        <button className="icon-btn sm" data-control="up" aria-label={`Move ${nameOf(id)} up`} disabled={i === 0} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'up')}>
+                          <ArrowUp />
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Move down" shortcut="pickDown" state={i === chosen.length - 1 ? 'Already last' : undefined}>
+                        <button className="icon-btn sm" data-control="down" aria-label={`Move ${nameOf(id)} down`} disabled={i === chosen.length - 1} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'down')}>
+                          <ArrowDown />
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Leave out">
+                        <button className="icon-btn sm" data-control="out" aria-label={`Leave out ${nameOf(id)}`} aria-disabled={busy ? true : undefined} onClick={() => leaveOut(id)}>
+                          <X />
+                        </button>
+                      </Tooltip>
                     </span>
                   </li>
                 ))}

@@ -269,7 +269,7 @@ const thinned = byName(/dining room tall/i);
 const stripped = byName(/brand photo/i);
 if (!lost || !thinned || !stripped || !thinned.variants?.length) throw new Error('fixtures for the missing state were not found');
 await openPicker();
-const lostTile = picker.locator('.insp-pick-tile[title*="hannah" i]').first();
+const lostTile = picker.locator('.insp-pick-tile[aria-label*="hannah" i]').first();
 await lostTile.click();
 await tiles.nth(0).click();
 for (const f of [lost.file, ...lost.variants.map((v) => v.file), ...thinned.variants.map((v) => v.file), stripped.file, ...stripped.variants.map((v) => v.file)]) rmSync(join(snapB.dir, f), { force: true });
@@ -281,7 +281,7 @@ await shot('missing', '.insp-pick-gone');
 await toEnd();
 await shot('missing-end', '.insp-pick-order-miss', { themes: ['light'] });
 // The ones not chosen: a picture whose smaller copies are gone, and one with no file left.
-await picker.locator('.insp-pick-tile[title*="brand photo" i]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await picker.locator('.insp-pick-tile[aria-label*="brand photo" i]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await toTop();
 await pause(600);
 await shot('missing-unchosen', '.insp-pick-tile[aria-disabled="true"] .insp-pick-gone');

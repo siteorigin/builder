@@ -5,8 +5,15 @@
 import { describe, expect, it } from 'vitest';
 import { ariaKeys, controlShortcut, shortcutReference, type ShortcutId } from '../../src/renderer/src/lib/shortcut-reference';
 
-const IDS: ShortcutId[] = ['commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject', 'stepOut'];
+const IDS: ShortcutId[] = ['copy', 'paste', 'duplicate', 'stepOut', 'rowOptions', 'back', 'forward', 'commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject'];
 const ACTIONS: Record<string, string> = {
+  copy: 'Copy',
+  paste: 'Paste',
+  duplicate: 'Duplicate',
+  stepOut: 'Step out of the selection',
+  rowOptions: 'Row options',
+  back: 'Back',
+  forward: 'Forward',
   commandMenu: 'Command menu',
   keyboardShortcuts: 'Keyboard shortcuts',
   appSettings: 'App settings',
@@ -21,8 +28,7 @@ const ACTIONS: Record<string, string> = {
   publishChanges: 'Publish changes',
   newProject: 'New project',
   openProject: 'Open project',
-  closeProject: 'Close project',
-  stepOut: 'Step out of the selection'
+  closeProject: 'Close project'
 };
 
 describe('a control’s shortcut', () => {
@@ -35,6 +41,19 @@ describe('a control’s shortcut', () => {
         expect(controlShortcut(id, platform, askAi), id).toMatchObject({ keys: row!.keys, join: row!.join });
       }
     }
+  });
+
+  it('gives each key of a row that lists several its own, as Move up and Move down have', () => {
+    expect(controlShortcut('moveUp', 'darwin', 'Mod+J')).toEqual({ keys: ['⇧⌘↑'], join: 'or', aria: 'Meta+Shift+ArrowUp' });
+    expect(controlShortcut('moveDown', 'win32', 'Mod+J')).toEqual({ keys: ['Ctrl+Shift+↓'], join: 'or', aria: 'Control+Shift+ArrowDown' });
+    expect(controlShortcut('collapseRow', 'darwin', 'Mod+J')).toEqual({ keys: ['←'], join: 'or', aria: 'ArrowLeft' });
+    expect(controlShortcut('expandRow', 'win32', 'Mod+J')).toEqual({ keys: ['→'], join: 'or', aria: 'ArrowRight' });
+    expect(controlShortcut('clearSearch', 'linux', 'Mod+J')).toMatchObject({ keys: ['Esc'] });
+    expect(controlShortcut('pickUp', 'darwin', 'Mod+J')).toEqual({ keys: ['⌥↑'], join: 'or', aria: 'Alt+ArrowUp' });
+    expect(controlShortcut('pickDown', 'linux', 'Mod+J')).toEqual({ keys: ['Alt+↓'], join: 'or', aria: 'Alt+ArrowDown' });
+    // The row itself still lists both.
+    const row = shortcutReference('darwin', 'Mod+J').flatMap((g) => g.rows).find((r) => r.action === 'Move up or down');
+    expect(row?.keys).toEqual(['⇧⌘↑', '⇧⌘↓']);
   });
 
   it('names the app menu’s key only where there is an app menu button', () => {

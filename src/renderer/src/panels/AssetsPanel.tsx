@@ -8,6 +8,7 @@ import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
 import { api, applyOps, attachToChat, commitOps, dropAltReview, getState, inspectorFocusRequest, keepAltReview, setState, toast, undoAction, useStore, type Toast } from '../store';
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
@@ -119,15 +120,16 @@ const AssetTile = memo(function AssetTile({ a, reason, hurt, copies, broken, thu
   const missingLabel = hurt === 'all' ? 'file missing' : hurt === 'original' ? 'original file missing, smaller copies still show' : copies === 1 ? `a smaller copy ${wrong}` : `smaller copies ${wrong}`;
   // In the library, a damaged tile says where its repair is: opening it shows the details, which hold it.
   const repair = gone && !reason && drag ? (hurt === 'copies' ? 'Open it to make the copies again.' : 'Open it to locate the file.') : '';
+  // Its name where the tile has no room for it whole: a compact tile shows none, a long name is cut short, in words or by the box.
   return (
+    <Tooltip label={name} clipped={!(compact || apart || shortName(nameOf(a)) !== nameOf(a))} state={reason || repair || undefined} side="right">
     <button
       data-asset={a.id}
       className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
       tabIndex={tabbable ? 0 : -1}
       aria-pressed={picked}
       aria-disabled={reason ? true : undefined}
-      aria-label={`${gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name}${reason ? `. ${reason}` : repair ? `. ${repair}` : ''}`}
-      title={`${gone ? `${name}\n${missingLabel[0].toUpperCase()}${missingLabel.slice(1)}` : big ? `${name}\nLarge file: ${formatBytes(a.bytes)}` : name}${reason ? `\n${reason}` : repair ? `\n${repair}` : ''}`}
+      aria-label={gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name}
     >
       {hurt === 'all' ? (
         // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
@@ -170,6 +172,7 @@ const AssetTile = memo(function AssetTile({ a, reason, hurt, copies, broken, thu
       {!compact && <span className="asset-name">{shortName(nameOf(a))}</span>}
       {apart && !compact && <span className="asset-tile-id">{apart}</span>}
     </button>
+    </Tooltip>
   );
 });
 
@@ -1555,9 +1558,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <Search />
           <input ref={searchRef} className="input" type="search" placeholder="Search images" value={query} onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)} aria-label="Search images by name or description" />
         </div>
-        <button className="icon-btn asset-density" aria-pressed={compact} aria-label="Smaller thumbnails" title={compact ? 'Show larger thumbnails' : 'Show smaller thumbnails, more to a row'} onClick={toggleCompact}>
-          <Grid3x3 />
-        </button>
+        <Tooltip side="right" label={compact ? 'Larger thumbnails' : 'Smaller thumbnails'}>
+          <button className="icon-btn asset-density" aria-pressed={compact} aria-label="Smaller thumbnails" onClick={toggleCompact}>
+            <Grid3x3 />
+          </button>
+        </Tooltip>
       </div>
       <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />
       {!replacing && (unused.length > 0 || damaged.length > 0) && (
@@ -1723,7 +1728,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             <Thumb a={sel} devUrl={devUrl} />
           )}
           <div>
-            <h4 title={nameOf(sel)}>Replace {nameOf(sel)}</h4>
+            <Tooltip side="right" label={`Replace ${nameOf(sel)}`} clipped>
+              <h4>Replace {nameOf(sel)}</h4>
+            </Tooltip>
             <p>
               {choosing ? (
                 'Tick the places to change, then pick the image to show there.'
@@ -1757,18 +1764,21 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 const label = `${u.where} · ${u.what}`;
                 return (
                   <li key={u.key}>
-                    <label className="asset-use" title={u.target ? label : `${label}\nOnly Replace everywhere can change this one.`}>
+                    <label className="asset-use">
                       <input type="checkbox" checked={!!u.target && choosing.chosen.includes(u.key)} disabled={!u.target} onChange={(e) => tick(u.key, e.target.checked)} />
                       <Icon aria-hidden="true" />
                       <span className="asset-choose-place">
                         <span className="where">{u.where}</span>
                         <span className="what">{u.what}</span>
                       </span>
+                      {!u.target && <span className="asset-use-hint">Only Replace everywhere can change this one.</span>}
                     </label>
                     {go && (
-                      <button className="btn btn-sm btn-ghost asset-choose-show" onClick={go} aria-label={showLabel(snap.state, u)} title={showLabel(snap.state, u)}>
-                        <ChevronRight />
-                      </button>
+                      <Tooltip side="right" label={showLabel(snap.state, u)}>
+                        <button className="btn btn-sm btn-ghost asset-choose-show" onClick={go} aria-label={showLabel(snap.state, u)}>
+                          <ChevronRight />
+                        </button>
+                      </Tooltip>
                     )}
                   </li>
                 );
@@ -1811,15 +1821,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       return (
         <li key={p.key}>
           {go ? (
-            <button className="asset-use" onClick={go} title={showLabel(snap.state, p)}>
-              {inner}
-            </button>
+            <Tooltip side="right" label={showLabel(snap.state, p)}>
+              <button className="asset-use" onClick={go}>
+                {inner}
+              </button>
+            </Tooltip>
           ) : (
             // A theme component's design or starting image can't be opened: say how it is changed.
-            <span className="asset-use static" title={`${p.what} · ${p.where}`}>
-              {inner}
-              {hint && <span className="asset-use-hint">{hint}</span>}
-            </span>
+            <Tooltip side="right" label={`${p.what} · ${p.where}`} clipped>
+              <span className="asset-use static">
+                {inner}
+                {hint && <span className="asset-use-hint">{hint}</span>}
+              </span>
+            </Tooltip>
           )}
         </li>
       );
@@ -1915,16 +1929,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </p>
           {editable && (
             <div className="asset-edit-row">
-              <button
-                className="btn btn-sm"
-                data-testid="asset-crop"
-                // An edited image is made again from its original, so one whose own file has gone can still be cropped.
-                disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing}
-                title={snap.readOnly ? snap.readOnly.reason : gone?.original && !sel.edit ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crop or rotate the picture everywhere it is used; the original is kept'}
-                onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
-              >
-                <Crop /> Crop and rotate…
-              </button>
+              <Tooltip side="right" state={snap.readOnly ? snap.readOnly.reason : gone?.original && !sel.edit ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crops or rotates the picture everywhere it is used. The original is kept.'}>
+                <button
+                  className="btn btn-sm"
+                  data-testid="asset-crop"
+                  // An edited image is made again from its original, so one whose own file has gone can still be cropped.
+                  disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing}
+                  onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
+                >
+                  <Crop /> Crop and rotate…
+                </button>
+              </Tooltip>
               {sel.edit && (
                 <p className="asset-meta" data-testid="asset-edited">
                   {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
@@ -2019,9 +2034,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     return (
                       <li key={c.key}>
                         {go ? (
-                          <button className="asset-use" onClick={go} title={showLabel(snap.state, c)} aria-describedby={why}>
-                            {inner}
-                          </button>
+                          <Tooltip side="right" label={showLabel(snap.state, c)}>
+                            <button className="asset-use" onClick={go} aria-describedby={why}>
+                              {inner}
+                            </button>
+                          </Tooltip>
                         ) : (
                           <span className="asset-use static">
                             {inner}
@@ -2097,9 +2114,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               <ImageDown /> {placing ? 'Placing…' : 'Place on page'}
             </button>
             {/* Only the image's ID and name go to the AI; the picture stays on this computer. */}
-            <button className="btn btn-sm btn-ghost asset-to-chat" disabled={!!gone?.original} aria-describedby={gone?.original ? 'asset-place-where' : undefined} title={gone?.original ? 'Locate the file to use this image in AI chat' : 'Attach this image to your next AI message'} onClick={() => attachToChat(snap.workspaceKey, sel.id)}>
-              <Sparkles /> Use in AI chat
-            </button>
+            <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
+              <button className="btn btn-sm btn-ghost asset-to-chat" disabled={!!gone?.original} aria-describedby={gone?.original ? 'asset-place-where' : undefined} onClick={() => attachToChat(snap.workspaceKey, sel.id)}>
+                <Sparkles /> Use in AI chat
+              </button>
+            </Tooltip>
           </div>
           <p className="asset-why" id="asset-place-where" data-testid="asset-place-where">
             {gone?.original ? (
@@ -2227,14 +2246,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       <div className="panel-head">
         <h3>Assets</h3>
         {browsing && section === 'fonts' && (
-          <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing} title="Add open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
-            <Library /> Font library
-          </button>
+          <Tooltip side="right" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
+            <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing}>
+              <Library /> Font library
+            </button>
+          </Tooltip>
         )}
         {browsing && (section === 'fonts' || (section === 'images' ? assets.length : section === 'videos' ? videos.length : section === 'audio' ? recordings.length : documents.length) > 0) && (
-          <button className={`btn btn-sm${section === 'fonts' ? '' : ' asset-add'}`} onClick={add.run} disabled={importing} title={add.title}>
-            {add.icon} {add.label}
-          </button>
+          <Tooltip side="right" state={add.title}>
+            <button className={`btn btn-sm${section === 'fonts' ? '' : ' asset-add'}`} onClick={add.run} disabled={importing}>
+              {add.icon} {add.label}
+            </button>
+          </Tooltip>
         )}
         {fontLibrary && <FontLibraryDialog onClose={() => setFontLibrary(false)} />}
       </div>

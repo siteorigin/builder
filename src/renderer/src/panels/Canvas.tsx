@@ -1,5 +1,5 @@
 import './Canvas.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
 import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
@@ -51,6 +51,7 @@ import { wrapItems } from './WrapItems';
 import { styleCopyItems } from './StylePaste';
 import { handleShortcut } from '../Editor';
 import { notePointerInput, openMenus, Spinner, useMenu, type MenuTriggerProps } from '../components/ui';
+import { Tooltip, quietFocus } from '../components/Tooltip';
 import { PreviewStatus, StatusCard, openLayers, stoppedAnnouncement, useSlowWait } from './PreviewStatus';
 import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
@@ -83,7 +84,7 @@ import { sampleEntries, shownView, templateOwner, viewAt, viewKey, type Template
 import { addressPath, frameEntry, NO_HISTORY, observe, siteAddresses, startJourney, stepTarget, type FrameEntry, type VisitorHistory } from '../lib/preview-history';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { settlePageClick } from '../lib/page-clicks';
-import { askAiHint, useAskAiKeys } from '../lib/ask-ai-key';
+import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount, perfMark, perfOn, perfWork } from '../lib/perf';
 import { aiRunning } from '../lib/blocked';
 import { copyEditing, copyGrant } from '../lib/copy-only';
@@ -629,6 +630,17 @@ export function Canvas() {
   const [addressFit, setAddressFit] = useState(Infinity);
   /** The whole address shows: keyboard focus is on an elided one, and Escape has not put it away. */
   const [addressOpen, setAddressOpen] = useState(false);
+  // Opened by the pointer, Escape puts the whole address away wherever focus is, and does nothing else (WCAG 1.4.13).
+  useEffect(() => {
+    if (!addressOpen) return;
+    const away = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.activeElement?.matches('.pill-address')) return;
+      e.stopPropagation();
+      setAddressOpen(false);
+    };
+    window.addEventListener('keydown', away, true);
+    return () => window.removeEventListener('keydown', away, true);
+  }, [addressOpen]);
   useLayoutEffect(() => {
     const el = addressRef.current;
     const ctx = document.createElement('canvas').getContext('2d');
@@ -645,6 +657,10 @@ export function Canvas() {
     return () => ro.disconnect();
   }, [mode, !!studioView]); // eslint-disable-line react-hooks/exhaustive-deps
   const elided = elideAddress(address, addressFit);
+  // Nothing to read whole once the address fits again.
+  useEffect(() => {
+    if (!elided) setAddressOpen(false);
+  }, [elided]);
   // While the foot holds anything, the pasteboard's scroll area ends FOOT_CLEAR above it, without its bottom padding, in
   // Edit and in Preview: no bar ever stands on the page's own foot (a footer's links, a form's Send button), and a page
   // held at its floor, or one scrolled at a fixed zoom, is clipped above the bars rather than passing under them.
@@ -2961,7 +2977,7 @@ export function Canvas() {
     // Only focus the list left behind: anything that took focus meanwhile keeps it.
     requestAnimationFrame(() => {
       const a = document.activeElement;
-      if (!a || a === document.body) (trigger?.isConnected ? trigger : canvasRef.current)?.focus({ preventScroll: true });
+      if (!a || a === document.body) (trigger?.isConnected ? quietFocus(trigger, { preventScroll: true }) : canvasRef.current?.focus({ preventScroll: true }));
     });
   }
   /**
@@ -3359,6 +3375,7 @@ export function Canvas() {
   }, [frameShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => endResize(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const frameHandle = (side: FrameSide) => (
+    <Tooltip label="Resize the preview" state="Drag, or use the arrow keys" side="top">
     <div
       // Only the edge being dragged lights up (a block reorder lights neither).
       className={`frame-handle ${side}${resizing === side ? ' dragging' : ''}`}
@@ -3370,7 +3387,6 @@ export function Canvas() {
       aria-valuemax={VIEWPORT_LIMITS.max}
       aria-valuetext={`${viewport} pixels`}
       aria-label={`Preview width, ${side} edge`}
-      title="Drag to resize, or use the arrow keys"
       onPointerDown={(e) => startResize(e, side)}
       onPointerMove={(e) => moveResize(e, side)}
       onPointerUp={(e) => endResize(e.pointerId)}
@@ -3383,6 +3399,7 @@ export function Canvas() {
         if (w !== null) setViewport(w);
       }}
     />
+    </Tooltip>
   );
 
   // A project's first page keeps the outline the window showed from the click on its card (App, EditorSkeleton) until
@@ -3700,14 +3717,11 @@ export function Canvas() {
   const aiWorking = !!runStatus || turnOpen;
   const writeWithAi = (className: string) =>
     snapshot?.readOnly ? null : (
-      <button
-        className={className}
-        disabled={aiWorking}
-        title={aiWorking || runStatus === 'awaiting-input' ? aiRunning(runStatus, 'use this') : 'Open the AI panel to paste copy for this page or describe what goes on it'}
-        onClick={() => pageId && writePageWithAi(pageId)}
-      >
-        <Sparkles /> <span>Write with AI</span>
-      </button>
+      <Tooltip state={aiWorking || runStatus === 'awaiting-input' ? aiRunning(runStatus, 'use this') : 'Opens the AI panel to paste copy for this page or describe what goes on it'}>
+        <button className={className} disabled={aiWorking} onClick={() => pageId && writePageWithAi(pageId)}>
+          <Sparkles /> <span>Write with AI</span>
+        </button>
+      </Tooltip>
     );
   // The strip offers the first steps when there is no room for the card, or on a page that has only its title.
   // Where a drag of something new would go between content, the same for a tile from Insert and an image from Assets.
@@ -3772,31 +3786,39 @@ export function Canvas() {
       <div ref={footRef} className="canvas-foot">
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
-            <span className="pill-note" title={studioView ? 'The component works as it will for visitors. Links to other addresses stay here.' : 'Links and menus work as they will for visitors'}>
-              <Eye aria-hidden="true" /> <span className="pill-word">Previewing</span>
-            </span>
+            <Tooltip state={studioView ? 'The component works as it will for visitors. Links to other addresses stay here.' : 'Links and menus work as they will for visitors'}>
+              <span className="pill-note">
+                <Eye aria-hidden="true" /> <span className="pill-word">Previewing</span>
+              </span>
+            </Tooltip>
             {/* A component on its own has no address and no pages to step through. */}
             {studioView ? (
-              <span className="pill-name" title={studioDef?.name}>
-                {studioDef?.name}
-              </span>
+              <Tooltip label={studioDef?.name} clipped>
+                <span className="pill-name">{studioDef?.name}</span>
+              </Tooltip>
             ) : (
               <>
             {/* Not natively disabled: a step that reaches the end of the journey keeps keyboard focus. */}
-            <button className="pill-step" aria-label="Back" title={isMac ? 'Back (⌘[)' : 'Back (Alt+Left)'} aria-keyshortcuts={isMac ? 'Meta+[' : 'Alt+ArrowLeft'} aria-disabled={!stepTarget(journey, 'back') || undefined} onClick={() => step('back')}>
-              <ArrowLeft />
-            </button>
-            <button className="pill-step" aria-label="Forward" title={isMac ? 'Forward (⌘])' : 'Forward (Alt+Right)'} aria-keyshortcuts={isMac ? 'Meta+]' : 'Alt+ArrowRight'} aria-disabled={!stepTarget(journey, 'forward') || undefined} onClick={() => step('forward')}>
-              <ArrowRight />
-            </button>
+            <Tooltip label="Back" shortcut="back" side="top">
+              <button className="pill-step" aria-label="Back" aria-disabled={!stepTarget(journey, 'back') || undefined} onClick={() => step('back')}>
+                <ArrowLeft />
+              </button>
+            </Tooltip>
+            <Tooltip label="Forward" shortcut="forward" side="top">
+              <button className="pill-step" aria-label="Forward" aria-disabled={!stepTarget(journey, 'forward') || undefined} onClick={() => step('forward')}>
+                <ArrowRight />
+              </button>
+            </Tooltip>
             {/* The address the visitor is at, #section included. Stays mounted, so it is announced as it changes. One
                 that does not fit takes focus, which shows it in full for anyone not using a pointer. */}
             <output
               ref={addressRef}
               className="pill-address"
               aria-label="Page address"
-              title={address || undefined}
               tabIndex={elided ? 0 : undefined}
+              // The pointer resting on one that is cut short reads it whole too, as the keyboard's focus does.
+              onPointerEnter={(e) => e.pointerType !== 'touch' && setAddressOpen(!!elided)}
+              onPointerLeave={(e) => !e.currentTarget.matches(':focus-visible') && setAddressOpen(false)}
               onFocus={(e) => setAddressOpen(e.currentTarget.matches(':focus-visible'))}
               onKeyDown={(e) => {
                 if (e.key !== 'Escape' || !elided || !addressOpen) return;
@@ -3846,7 +3868,7 @@ export function Canvas() {
             <span className="canvas-notice-text issue-text">
               <strong>{retrying ? 'Reloading the page…' : issueText}</strong> <span className="issue-safe">Your work is safe.</span>
               {issueDetail && !retrying && (
-                <span className="issue-detail" title={issueDetail}>
+                <span className="issue-detail" tabIndex={0}>
                   {issueDetail}
                 </span>
               )}
@@ -3865,9 +3887,11 @@ export function Canvas() {
                 </button>
               )}
               {revertOffered && (
-                <button className="btn btn-sm" aria-disabled={retrying || reverting || undefined} aria-label={`Revert “${revertOffered.label}”`} title={`Undo “${revertOffered.label}”, the change made before this problem started`} onClick={revertIssue}>
-                  Revert
-                </button>
+                <Tooltip label={`Undo “${revertOffered.label}”`} state="The change made before this problem started">
+                  <button className="btn btn-sm" aria-disabled={retrying || reverting || undefined} aria-label={`Revert “${revertOffered.label}”`} onClick={revertIssue}>
+                    Revert
+                  </button>
+                </Tooltip>
               )}
               <button
                 className="btn btn-sm btn-primary"
@@ -3934,19 +3958,20 @@ export function Canvas() {
             </span>
             {runStatus !== 'stopping' && (
               <span className="canvas-notice-actions">
-                <button
-                  className="btn btn-sm btn-ghost"
-                  title={reading ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
-                  onClick={() => {
-                    // That request, and its thread as it is now (it may end before the thread opens): the chat goes
-                    // back to it, where its outcome shows.
-                    const thread = getState().runConversationId;
-                    if (activeRunId) void api.ai.stop(activeRunId);
-                    void openRunThread(thread);
-                  }}
-                >
-                  <Square fill="currentColor" aria-hidden="true" /> {reading ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
-                </button>
+                <Tooltip state={reading ? 'Stops this question' : capturing ? 'Stops capturing the client review edition. The changes are kept.' : 'Stops this request and undoes its changes'}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      // That request, and its thread as it is now (it may end before the thread opens): the chat goes
+                      // back to it, where its outcome shows.
+                      const thread = getState().runConversationId;
+                      if (activeRunId) void api.ai.stop(activeRunId);
+                      void openRunThread(thread);
+                    }}
+                  >
+                    <Square fill="currentColor" aria-hidden="true" /> {reading ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                  </button>
+                </Tooltip>
                 {asked && (
                   <button
                     className="btn btn-sm btn-primary"
@@ -3993,11 +4018,13 @@ export function Canvas() {
               </div>
             )}
             {noEntries && state && templateMode && <TemplateNoEntries state={state} mode={templateMode} readOnly={!!snapshot?.readOnly} />}
-            <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`} title={scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
-              {labelMode === 'full' && fullLabel}
-              {labelMode === 'note' && noteLabel}
-              {labelMode === 'scale' && scaleLabel}
-            </div>
+            <Tooltip label={labelMode === 'full' || labelMode === 'gone' ? undefined : scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
+              <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
+                {labelMode === 'full' && fullLabel}
+                {labelMode === 'note' && noteLabel}
+                {labelMode === 'scale' && scaleLabel}
+              </div>
+            </Tooltip>
             <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
               <span>
                 <b>{viewport}</b>&nbsp;px
@@ -4115,12 +4142,12 @@ export function Canvas() {
                   const label = pointLabel(p);
                   return (
                     <span key={p.key} className="ov-add-at">
+                      <Tooltip label={label}>
                       <button
                         type="button"
                         className={`ov-add ${p.side}`}
                         style={at}
                         aria-label={label}
-                        title={label}
                         aria-haspopup="dialog"
                         aria-expanded={!!adding}
                         data-testid="canvas-add"
@@ -4143,6 +4170,7 @@ export function Canvas() {
                       >
                         <Plus aria-hidden="true" />
                       </button>
+                      </Tooltip>
                       {/* Where it lands, shown while the button is pointed at, focused or open: the edge it adds at, or the box it adds into. */}
                       {p.side === 'inside' ? (
                         <span className="ov-add-mark zone" style={box} aria-hidden="true" />
@@ -4437,7 +4465,6 @@ function stepKey(s: ReturnType<typeof getState>): string {
  * equivalent. Delete is not here: it lives at the end of More actions, in red, and on the Delete key.
  */
 export function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
-  const askKeys = useAskAiKeys();
   const selection = useStore((s) => s.selection);
   const layerSet = useStore((s) => s.layerSet);
   // With the inspector out of sight (dock closed, or AI / Site styles showing), the chip offers the way back.
@@ -4515,9 +4542,7 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
   const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);
   const canNext = !!item && !stepBlocked?.next && !!stepItem(item.parts, item.n, 1);
-  // An unavailable control says why, in its tooltip and as its description.
-  const whyId = useId();
-  const why = (ok: boolean, reason: string, which: string) => (ok ? {} : { title: reason, 'aria-describedby': `${whyId}-${which}` });
+  // An unavailable control says why, in its tooltip (its state line, which is also its description).
   const prevWhy = item?.n === 1 ? 'This is the first item' : 'No earlier item shows this part';
   const nextWhy = item && item.n === item.count ? 'This is the last item' : 'No later item shows this part';
   // Layers selected together are held back by whichever of them is at the end, not always the one named.
@@ -4568,7 +4593,7 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
           </span>
           <span className="of">Esc to cancel</span>
         </span>
-        <button className="chip-text raised" title={`Done (${keys('⌘↩')})`} aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
+        <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
           <Check /> Done <kbd>{keys('⌘↩')}</kbd>
         </button>
       </div>
@@ -4589,17 +4614,21 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
       {canGrip && !group && (
         // Pointer-only, so it is hidden from assistive tech: Move up and Move down are its equivalent. A drag moves one
         // element, so it is not offered while layers are selected together (the arrows move them all).
-        <span className="icon-btn grip" aria-hidden="true" title="Drag to move" onPointerDown={onGrip}>
-          <GripVertical />
-        </span>
+        <Tooltip label="Drag to move">
+          <span className="icon-btn grip" aria-hidden="true" onPointerDown={onGrip}>
+            <GripVertical />
+          </span>
+        </Tooltip>
       )}
       <span className="name">
         {icon}
         <span className="label">{name}</span>
         {parent && parentRef && compact < 2 && (
-          <button className="of link" title={`Select ${parent} (Esc)`} aria-label={`in ${parent}: select it`} aria-keyshortcuts="Escape" onClick={() => setState({ selection: parentRef })}>
-            <span className="ellipsis">in {parent}</span>
-          </button>
+          <Tooltip label={`Select ${parent}`} shortcut="stepOut">
+            <button className="of link" aria-label={`in ${parent}: select it`} onClick={() => setState({ selection: parentRef })}>
+              <span className="ellipsis">in {parent}</span>
+            </button>
+          </Tooltip>
         )}
         {/* The part in every card (picked in Layers): say so. One card picked on the page says which, beside it. */}
         {!item && repeats > 1 && <span className="of">· all {repeats} {repeatsLabel}</span>}
@@ -4611,17 +4640,19 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
         <>
           <span className="chip-sep" aria-hidden="true" />
           <span className="chip-step">
-            <button className="icon-btn step" title="Previous item" aria-label="Previous item" aria-disabled={!canPrev || undefined} {...why(canPrev, prevWhy, 'prev')} onClick={guard(canPrev, () => onStep(-1))}>
-              <ChevronLeft />
-            </button>
+            <Tooltip label="Previous item" state={canPrev ? undefined : prevWhy}>
+              <button className="icon-btn step" aria-label="Previous item" aria-disabled={!canPrev || undefined} onClick={guard(canPrev, () => onStep(-1))}>
+                <ChevronLeft />
+              </button>
+            </Tooltip>
             <span className="of" data-testid="chip-item-pos">
               {item.n} of {item.count}
             </span>
-            <button className="icon-btn step" title="Next item" aria-label="Next item" aria-disabled={!canNext || undefined} {...why(canNext, nextWhy, 'next')} onClick={guard(canNext, () => onStep(1))}>
-              <ChevronRight />
-            </button>
-            {!canPrev && <span id={`${whyId}-prev`} hidden>{prevWhy}</span>}
-            {!canNext && <span id={`${whyId}-next`} hidden>{nextWhy}</span>}
+            <Tooltip label="Next item" state={canNext ? undefined : nextWhy}>
+              <button className="icon-btn step" aria-label="Next item" aria-disabled={!canNext || undefined} onClick={guard(canNext, () => onStep(1))}>
+                <ChevronRight />
+              </button>
+            </Tooltip>
           </span>
         </>
       )}
@@ -4629,87 +4660,103 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
         // Locked (#2404): said beside its name, with the one change it takes a click away.
         <>
           <span className="chip-sep" aria-hidden="true" />
-          <button className={`chip-text locked${compact ? ' icon-only' : ''}`} title={`${lock.label}: locked against changes`} aria-label={`Locked. ${lock.label}`} data-testid="chip-unlock" onClick={() => void lock.run()}>
-            <Lock />
-            {!compact && 'Unlock'}
-          </button>
+          <Tooltip label={lock.label} state="Locked against changes">
+            <button className={`chip-text locked${compact ? ' icon-only' : ''}`} aria-label={`Locked. ${lock.label}`} data-testid="chip-unlock" onClick={() => void lock.run()}>
+              <Lock />
+              {!compact && 'Unlock'}
+            </button>
+          </Tooltip>
         </>
       )}
       {lockedOnly && (
-        <span className="chip-text locked" role="img" aria-label="Locked" title="Locked against changes">
-          <Lock />
-        </span>
+        <Tooltip label="Locked against changes">
+          <span className="chip-text locked" role="img" aria-label="Locked">
+            <Lock />
+          </span>
+        </Tooltip>
       )}
       {((!compact && (askOffered || onEditText)) || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
       {!compact && askOffered && (
-        <button className="icon-btn" title={`Edit with AI… (${keys(askKeys.hint)})`} aria-label="Edit with AI…" aria-keyshortcuts={askKeys.aria} onClick={() => askAiAbout(selection, true)}>
-          <Sparkles />
-        </button>
+        <Tooltip label="Edit with AI…" shortcut="askAi">
+          <button className="icon-btn" aria-label="Edit with AI…" onClick={() => askAiAbout(selection, true)}>
+            <Sparkles />
+          </button>
+        </Tooltip>
       )}
       {onEditText && !compact && (
-        <button className="icon-btn" title="Edit text (double-click)" aria-label="Edit text" onClick={onEditText}>
-          <Pencil />
-        </button>
+        <Tooltip label="Edit text" state="Double-clicking it works too">
+          <button className="icon-btn" aria-label="Edit text" onClick={onEditText}>
+            <Pencil />
+          </button>
+        </Tooltip>
       )}
       {/* Scrolled right out of view, the selection has no outline on the page: this brings it back. */}
       {onReveal && (
-        <button className={`chip-text${compact ? ' icon-only' : ''}`} title="Scroll the page back to it" aria-label="Show on the page" onClick={onReveal}>
-          <LocateFixed />
-          {!compact && 'Show'}
-        </button>
+        <Tooltip label={compact ? 'Show on the page' : undefined} state="Scrolls the page back to it">
+          <button className={`chip-text${compact ? ' icon-only' : ''}`} aria-label="Show on the page" onClick={onReveal}>
+            <LocateFixed />
+            {!compact && 'Show'}
+          </button>
+        </Tooltip>
       )}
       {inspectorHidden && (
-        <button
-          className={`chip-text${compact ? ' icon-only' : ''}`}
-          title="Show this in the inspector"
-          aria-label="Inspect"
-          onClick={() => {
-            setState({ dockOpen: true, rightTab: 'inspect' });
-            // Focus follows into the inspector, landing on the selection's first control.
-            focusInspector();
-          }}
-        >
-          <PanelRight />
-          {!compact && 'Inspect'}
-        </button>
+        <Tooltip label={compact ? 'Inspect' : undefined} state="Shows this in the inspector">
+          <button
+            className={`chip-text${compact ? ' icon-only' : ''}`}
+            aria-label="Inspect"
+            onClick={() => {
+              setState({ dockOpen: true, rightTab: 'inspect' });
+              // Focus follows into the inspector, landing on the selection's first control.
+              focusInspector();
+            }}
+          >
+            <PanelRight />
+            {!compact && 'Inspect'}
+          </button>
+        </Tooltip>
       )}
       {(canReorder || canEdit) && <span className="chip-sep" aria-hidden="true" />}
       {canReorder && (
         <>
-          <button className="icon-btn" title={`Move up (${keys('⇧⌘↑')})`} aria-label="Move up" aria-keyshortcuts={ariaKeys('Shift+Meta+ArrowUp')} aria-disabled={!canUp || undefined} {...why(canUp, upWhy, 'up')} onClick={guard(canUp, () => onMove(-1))}>
-            <ArrowUp />
-          </button>
-          <button className="icon-btn" title={`Move down (${keys('⇧⌘↓')})`} aria-label="Move down" aria-keyshortcuts={ariaKeys('Shift+Meta+ArrowDown')} aria-disabled={!canDown || undefined} {...why(canDown, downWhy, 'down')} onClick={guard(canDown, () => onMove(1))}>
-            <ArrowDown />
-          </button>
-          {!canUp && <span id={`${whyId}-up`} hidden>{upWhy}</span>}
-          {!canDown && <span id={`${whyId}-down`} hidden>{downWhy}</span>}
+          <Tooltip label="Move up" shortcut="moveUp" state={canUp ? undefined : upWhy}>
+            <button className="icon-btn" aria-label="Move up" aria-disabled={!canUp || undefined} onClick={guard(canUp, () => onMove(-1))}>
+              <ArrowUp />
+            </button>
+          </Tooltip>
+          <Tooltip label="Move down" shortcut="moveDown" state={canDown ? undefined : downWhy}>
+            <button className="icon-btn" aria-label="Move down" aria-disabled={!canDown || undefined} onClick={guard(canDown, () => onMove(1))}>
+              <ArrowDown />
+            </button>
+          </Tooltip>
         </>
       )}
       {canEdit && (
-        <button className="icon-btn" title={`Duplicate${others > 0 ? ` all ${others + 1}` : ''} (${keys('⌘D')})`} aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} aria-keyshortcuts={ariaKeys('Meta+D')} onClick={() => void duplicateLayers()}>
-          <Copy />
-        </button>
+        <Tooltip label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} shortcut="duplicate">
+          <button className="icon-btn" aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} onClick={() => void duplicateLayers()}>
+            <Copy />
+          </button>
+        </Tooltip>
       )}
       <span className="chip-sep" aria-hidden="true" />
-      <button
-        className="icon-btn more"
-        // With layers selected together, its menu acts on the one named, not on the group the moves and Duplicate take.
-        title={others > 0 ? `More actions for ${name}` : 'More actions'}
-        aria-label={others > 0 ? `More actions for ${name}` : 'More actions'}
-        {...more}
-        onClick={(e) => onMore(e.currentTarget)}
-        onKeyDown={(e) => {
-          // APG menu button: Down opens on the first item, Up on the last. Modified arrows stay shortcuts
-          // (⇧⌘↑/↓ moves the section).
-          if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-          e.preventDefault();
-          e.stopPropagation();
-          onMore(e.currentTarget, e.key === 'ArrowUp');
-        }}
-      >
-        <Ellipsis />
-      </button>
+      <Tooltip label={others > 0 ? `More actions for ${name}` : 'More actions'}>
+        <button
+          className="icon-btn more"
+          // With layers selected together, its menu acts on the one named, not on the group the moves and Duplicate take.
+          aria-label={others > 0 ? `More actions for ${name}` : 'More actions'}
+          {...more}
+          onClick={(e) => onMore(e.currentTarget)}
+          onKeyDown={(e) => {
+            // APG menu button: Down opens on the first item, Up on the last. Modified arrows stay shortcuts
+            // (⇧⌘↑/↓ moves the section).
+            if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onMore(e.currentTarget, e.key === 'ArrowUp');
+          }}
+        >
+          <Ellipsis />
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -4761,11 +4808,13 @@ function TemplateStrip({ state, mode, width, left, opening }: { state: ProjectSt
       <div className="template-strip-row">
         <LayoutTemplate className="template-strip-mark" aria-hidden="true" />
         <span className="template-strip-text">
-          <span className="template-strip-title" title={layoutTitle(state, mode)}>
-            <span className="template-strip-verb">Editing</span>
-            <span className="template-strip-name">{collection.settings.name}</span>
-            <span className="template-strip-kind">{kind}</span>
-          </span>
+          <Tooltip label={layoutTitle(state, mode)} clipped>
+            <span className="template-strip-title">
+              <span className="template-strip-verb">Editing</span>
+              <span className="template-strip-name">{collection.settings.name}</span>
+              <span className="template-strip-kind">{kind}</span>
+            </span>
+          </Tooltip>
           <span className="template-strip-scope">
             {/* An index in a narrow band says which of its pages is shown here, where the wide one says it beside Done. */}
             <span className="template-strip-scope-full">{layoutScope(state, mode)}</span>
@@ -4785,29 +4834,32 @@ function TemplateStrip({ state, mode, width, left, opening }: { state: ProjectSt
               <label className="template-strip-sample">
                 {busy}
                 <span className="template-strip-label">Shown with</span>
-                <select
-                  className="select sm"
-                  value={mode.entryId ?? ''}
-                  title={shown ? `Shown with: ${entryText(shown)}` : undefined}
-                  aria-label="Entry the layout is shown with"
-                  data-testid="template-sample"
-                  onChange={(e) => setState({ templateMode: { collectionId: mode.collectionId, entryId: e.target.value } })}
-                >
-                  {samples.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {/* "Draft · " first, so a long title cut short in the closed picker still says it. */}
-                      {entryText(e)}
-                    </option>
-                  ))}
-                </select>
+                <Tooltip label={shown ? entryText(shown) : undefined} clipped>
+                  <select
+                    className="select sm"
+                    value={mode.entryId ?? ''}
+                    aria-label="Entry the layout is shown with"
+                    data-testid="template-sample"
+                    onChange={(e) => setState({ templateMode: { collectionId: mode.collectionId, entryId: e.target.value } })}
+                  >
+                    {samples.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {/* "Draft · " first, so a long title cut short in the closed picker still says it. */}
+                        {entryText(e)}
+                      </option>
+                    ))}
+                  </select>
+                </Tooltip>
               </label>
             )
           )}
         </span>
-        <button className="btn btn-sm template-strip-done" title="Finish editing the layout. Esc also finishes once nothing is selected." onClick={leaveLayout}>
-          <Check aria-hidden="true" />
-          Done<span className="template-strip-done-more"> editing</span>
-        </button>
+        <Tooltip state="Finishes editing the layout. Esc also finishes once nothing is selected.">
+          <button className="btn btn-sm template-strip-done" onClick={leaveLayout}>
+            <Check aria-hidden="true" />
+            Done<span className="template-strip-done-more"> editing</span>
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

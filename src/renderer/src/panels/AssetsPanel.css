@@ -446,7 +446,7 @@
      places on the same page differ only in the block's name. */
   .asset-choose li { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: var(--r-sm); }
   .asset-choose li:hover { background: var(--hover); }
-  .asset-choose label.asset-use { flex: 1; align-items: flex-start; gap: 8px; min-width: 0; padding-block: 5px; cursor: pointer; }
+  .asset-choose label.asset-use { flex: 1; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; padding-block: 5px; cursor: pointer; }
   .asset-choose label.asset-use:hover { background: none; color: var(--text); }
   /* The page and the block side by side, or one over the other when the list is narrow. */
   .asset-choose ul { container-type: inline-size; }

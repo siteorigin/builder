@@ -207,7 +207,7 @@ assert.deepEqual(saved[4], { type: 'image', assetId: photoId, alt: 'The kiln, gl
 
 step('Assets lists the picture as a use, and opens the post at it');
 await win.locator(`[data-asset="${photoId}"]`).click();
-const use = win.locator('button.asset-use[title="Show Picture 1 in the text on Opening the kiln"]');
+const use = win.locator('button.asset-use', { has: win.locator('.where', { hasText: 'Opening the kiln' }) });
 await use.waitFor();
 assert.match(await win.locator('#asset-uses-title').innerText(), /Used in 1 place/);
 await use.click();

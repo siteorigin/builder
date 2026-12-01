@@ -17,6 +17,7 @@ import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, SwitchRow, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
@@ -215,6 +216,17 @@ export function PagesPanel() {
   // The row keyboard focus is on, whose full title and address show in a card beside the list while it clips them.
   // Escape puts the card away until focus moves to another row.
   const [peek, setPeek] = useState<{ id: string } | null>(null);
+  /** The row the pointer has rested on for the tooltip's delay: its card shows too, while its text is cut short. */
+  const [hover, setHover] = useState<{ id: string } | null>(null);
+  // The pointer's row wins while it rests there; the keyboard's comes back when it leaves.
+  const peeked = hover ?? peek;
+  const hoverTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  const hoverRow = (id: string | null) => {
+    window.clearTimeout(hoverTimer.current);
+    if (!id) return setHover(null);
+    hoverTimer.current = window.setTimeout(() => setHover({ id }), TOOLTIP_DELAY);
+  };
   // The page just moved here, with the pages listed under it that moved along. Pages and the header menu have orders
   // of their own, so once the project shows the move (`revision`, the project's once it was saved, and `order`, Pages
   // as it left it) the move says what it did to the menu: nothing, for pages outside it or a menu already in that
@@ -255,6 +267,21 @@ export function PagesPanel() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Escape puts away the card the pointer brought, wherever focus is (WCAG 1.4.13), and does nothing else.
+  useEffect(() => {
+    // Only while the card is drawn: a menu, a rename or a drag hides it, and Escape is theirs.
+    if (!hover || menu.isOpen || renaming || dragId) return;
+    const away = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const row = listRef.current?.querySelector<HTMLElement>(`[data-page="${hover.id}"]`);
+      if (!row || !rowClipped(row)) return;
+      e.stopPropagation();
+      setHover(null);
+      setPeek(null);
+    };
+    window.addEventListener('keydown', away, true);
+    return () => window.removeEventListener('keydown', away, true);
+  }, [hover, menu.isOpen, renaming, dragId]);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Whether the list is scrolled from its top, for the hairline under Find.
   const [scrolled, setScrolled] = useState(false);
@@ -932,9 +959,11 @@ export function PagesPanel() {
           <Plus aria-hidden="true" /> Add page
         </button>}
         {pageOptions.length > 0 && (
-          <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" title="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
-            <MoreHorizontal />
-          </button>
+          <Tooltip side="right" label="Pages options">
+            <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
+              <MoreHorizontal />
+            </button>
+          </Tooltip>
         )}
       </div>
       {showFind && (
@@ -952,9 +981,11 @@ export function PagesPanel() {
             onKeyDown={onFindKey}
           />
           {query && (
-            <button className="icon-btn sm pages-find-clear" aria-label="Clear find" title="Clear (Esc)" onClick={() => (setQuery(''), findInput.current?.focus())}>
-              <X />
-            </button>
+            <Tooltip side="right" label="Clear find" shortcut="clearSearch">
+              <button className="icon-btn sm pages-find-clear" aria-label="Clear find" onClick={() => (setQuery(''), findInput.current?.focus())}>
+                <X />
+              </button>
+            </Tooltip>
           )}
         </div>
       )}
@@ -1185,8 +1216,10 @@ export function PagesPanel() {
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
-                  title={`${p.title}\n${p.route}${status ? ` · ${status}` : ''}`}
                   draggable={canEdit && !renaming && !finding}
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && hoverRow(id)}
+                  onPointerLeave={() => hoverRow(null)}
+                  onPointerDown={() => hoverRow(null)}
                   onDragStart={(e) => {
                     // Dragging shows the click before it was single: its page opens before the drag goes on.
                     clicks.settle();
@@ -1222,7 +1255,7 @@ export function PagesPanel() {
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));
                     if (e.key === 'F2') (e.preventDefault(), canEdit && setRenaming(id));
                     // Escape puts away a card that shows (the row cut short); with none showing it leaves a find.
-                    if (e.key === 'Escape' && peek && rowClipped(e.currentTarget)) (e.stopPropagation(), setPeek(null));
+                    if (e.key === 'Escape' && peeked && rowClipped(e.currentTarget)) (e.stopPropagation(), setPeek(null), setHover(null));
                     else if (e.key === 'Escape' && finding) {
                       // Escape leaves the find and keeps this row, now in its place in the outline.
                       e.stopPropagation();
@@ -1261,23 +1294,24 @@ export function PagesPanel() {
                   {d > goesOn && <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />}
                   {/* Before the icon, in a slot every row keeps while any page has subpages, so the icons line up. */}
                   {kids > 0 ? (
-                    <button
-                      type="button"
-                      className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
-                      tabIndex={-1}
-                      // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
-                      aria-hidden="true"
-                      aria-expanded={!closed}
-                      aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
-                      title={closed ? `Show ${countOf(kids)} (Right arrow)` : 'Hide subpages (Left arrow)'}
-                      // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
-                      // (F6, a closing dialog) remembers a hidden button as the place to come back to.
-                      onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
-                      // Never a click on the row: a click on it just before opens the page first, as before any other action.
-                      onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
-                    >
-                      <ChevronRight aria-hidden="true" />
-                    </button>
+                    <Tooltip label={closed ? `Show ${countOf(kids)}` : 'Hide subpages'} shortcut={closed ? 'expandRow' : 'collapseRow'} side="right">
+                      <button
+                        type="button"
+                        className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
+                        tabIndex={-1}
+                        // For the pointer: the row itself says whether it is expanded, and Left and Right fold it (as in Layers).
+                        aria-hidden="true"
+                        aria-expanded={!closed}
+                        aria-label={closed ? `Expand ${countOf(kids)} of ${p.title}` : `Collapse subpages of ${p.title}`}
+                        // A press never focuses it: focus goes straight to the row, where the row's keys work, and nothing
+                        // (F6, a closing dialog) remembers a hidden button as the place to come back to.
+                        onMouseDown={(e) => (e.preventDefault(), e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus())}
+                        // Never a click on the row: a click on it just before opens the page first, as before any other action.
+                        onClick={(e) => (e.stopPropagation(), clicks.settle(), setFold(id, !closed))}
+                      >
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   ) : (
                     hasSubpages && !finding && <span className="page-fold-space" aria-hidden="true" />
                   )}
@@ -1291,41 +1325,44 @@ export function PagesPanel() {
                       </span>
                       {/* How many pages are folded away under this one. */}
                       {closed && (
-                        <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} title={`${countOf(kids)} folded away`} aria-hidden="true">
-                          {kids}
-                        </span>
+                        <Tooltip side="right" label={`${countOf(kids)} folded away`}>
+                          <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
+                            {kids}
+                          </span>
+                        </Tooltip>
                       )}
                       {/* At the end of the title line, so the line under it keeps the row's whole width. */}
                       <span className="actions">
-                        <button
-                          className="icon-btn sm hover-only"
-                          tabIndex={-1}
-                          aria-haspopup="menu"
-                          aria-expanded={menu.isOpen && menuFor === id}
-                          aria-label={`${p.title} options`}
-                          title="Page options (Shift+F10)"
-                          // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
-                          // hands it on to the row, where the row's keys work.
-                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
-                          onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                        >
-                          <MoreHorizontal />
-                        </button>
+                        <Tooltip side="right" label="Page options" shortcut="rowOptions">
+                          <button
+                            className="icon-btn sm hover-only"
+                            tabIndex={-1}
+                            aria-haspopup="menu"
+                            aria-expanded={menu.isOpen && menuFor === id}
+                            aria-label={`${p.title} options`}
+                            // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
+                            // hands it on to the row, where the row's keys work.
+                            onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
+                            onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <MoreHorizontal />
+                          </button>
+                        </Tooltip>
                       </span>
                     </span>
                     <span className="page-meta">
                       {draft && <span className="badge amber page-draft">Draft</span>}
                       {behind.length > 0 && (
-                        <span className={`badge amber page-review${crowded ? ' compact' : ''}`} title={`Needs review: ${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
-                          {crowded ? <Languages aria-hidden="true" /> : 'Needs review'}
-                        </span>
+                        <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
+                          <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>
+                        </Tooltip>
                       )}
                       <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
                       {date && (
-                        <span className="page-date" title={fullDate!}>
-                          {date}
-                        </span>
+                        <Tooltip side="right" label={fullDate !== date ? fullDate! : undefined}>
+                          <span className="page-date">{date}</span>
+                        </Tooltip>
                       )}
                     </span>
                   </span>
@@ -1351,8 +1388,8 @@ export function PagesPanel() {
               )}
             </div>
           )}
-          {peek && st.pages[peek.id] && !menu.isOpen && !renaming && !dragId && (
-            <ListPeek key={peek.id} row={() => rowEl(peek.id)} cut={rowClipped} title={st.pages[peek.id].title} route={st.pages[peek.id].route} note={peekNote(peek.id)} />
+          {peeked && st.pages[peeked.id] && !menu.isOpen && !renaming && !dragId && (
+            <ListPeek key={peeked.id} row={() => rowEl(peeked.id)} cut={rowClipped} title={st.pages[peeked.id].title} route={st.pages[peeked.id].route} note={peekNote(peeked.id)} />
           )}
           {renaming && st.pages[renaming] && (
             <input
@@ -1380,12 +1417,15 @@ export function PagesPanel() {
             <p>
               <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {orderPlan.before.join(' · ')}.
             </p>
+            <p>
+              Match header menu would list {orderPlan.after.join(' · ')}.{hostOnly ? ' Always follow page order keeps the menu’s links to pages moving with Pages from now on.' : ''} Other links stay where they are.
+            </p>
             <div className="pages-order-actions">
-              <button className="btn btn-sm btn-primary" disabled={matching} onClick={() => void matchMenu()} title={`The menu would list ${orderPlan.after.join(' · ')}. Other links stay where they are.`}>
+              <button className="btn btn-sm btn-primary" disabled={matching} onClick={() => void matchMenu()}>
                 Match header menu
               </button>
               {hostOnly && (
-                <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()} title="The menu’s links to pages will move with Pages from now on. Other links stay where they are.">
+                <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()}>
                   Always follow page order
                 </button>
               )}
