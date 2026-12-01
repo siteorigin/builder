@@ -187,7 +187,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     // Findings about no one place stay in the list itself, the first below a heavier rule than the rows between them.
     const loose = problems.locator(':scope > .health-row');
     expect(await loose.locator('.health-text').allTextContents()).toEqual([expect.stringMatching(/^Header: /), expect.stringMatching(/^Footer: /)]);
-    expect(await loose.evaluateAll((rows) => rows.map((r) => getComputedStyle(r).borderTopWidth))).toEqual(['2px', '1px']);
+    expect(await page.evaluate(`[...document.querySelectorAll('[data-group="problems"] .health-list > .health-row')].map((r) => getComputedStyle(r).borderTopWidth)`)).toEqual(['2px', '1px']);
   });
 
   it('offers no keeping in a project open read-only', async () => {
