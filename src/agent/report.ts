@@ -253,6 +253,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const blank = op.newHome ? ', leaving a new blank Home page at /' : '';
         return plain(op, `Removed page ${quoted(before.pages[op.pageId]?.title ?? 'page')}${also}${blank}`);
       }
+      case 'page.setHeaderMenu':
+        return plain(op, `${op.inMenu ? 'Added' : 'Removed'} page ${quoted(after.pages[op.pageId]?.title ?? before.pages[op.pageId]?.title ?? 'page')} ${op.inMenu ? 'to' : 'from'} the header menu`);
       case 'page.setHome': {
         // The addresses this promotion moved, from its own result: a later edit in the run may move them again.
         const change = (results[i] ?? {}) as Partial<HomeChange>;
@@ -792,6 +794,9 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
     } else if (op.type === 'page.create') {
       // A new article joins the News lists on other pages.
       if (op.addToNavigation || op.starter === 'article' || op.articleDate !== undefined) return 'all';
+    } else if (op.type === 'page.setHeaderMenu') {
+      // The header is on every page.
+      return 'all';
     } else if (op.type === 'page.setHome') {
       // Header and footer links change destination on every page, and a page can be styled by where its links go.
       return 'all';

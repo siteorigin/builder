@@ -448,6 +448,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'page.duplicate': 'wider',
   'page.reorder': 'wider',
   'page.remove': 'wider',
+  'page.setHeaderMenu': 'wider',
   'page.setHome': 'wider',
   'redirect.add': 'wider',
   'redirect.update': 'wider',

@@ -2970,6 +2970,228 @@ describe('the digest of what a publish hands the host (#2651)', () => {
   });
 });
 
+describe('the author’s own domains on the target, from the Publish dialog (#2645)', () => {
+  it('adds a domain at the host, lists and checks it as the host has it, and removes it', async () => {
+    const { c, host, binding } = await bound();
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    // As the author typed it: trimmed and in lower case before the host is asked.
+    const added = await c.hostingAddDomain({ bindingId: binding.id, name: '  WWW.Books.Example ' });
+    expect(added).toEqual({ ok: true, domain: { name: 'www.books.example', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.books.example', value: expect.stringMatching(/\.netlify\.app$/) }], needsManagedDns: false } });
+    // Adding it again reports it again.
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toEqual(added);
+    const apex = await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' });
+    expect(apex).toMatchObject({ ok: true, domain: { name: 'books.example', records: [{ type: 'ALIAS', or: [{ type: 'A' }] }] } });
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }, { name: 'books.example' }] });
+
+    host.progressDomain('www.books.example', { status: 'issuing-certificate' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toEqual({ ok: true, domain: { name: 'www.books.example', status: 'issuing-certificate', records: [], needsManagedDns: false } });
+    host.progressDomain('www.books.example', { status: 'live' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true, domain: { status: 'live' } });
+
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: true });
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }] });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'not-found' });
+    // Removing one the target doesn't have does nothing.
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: true });
+  });
+
+  it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {
+    const { c, host, binding } = await bound();
+    for (const name of ['https://books.example/', 'books', '', 42, 'books.example:8080'])
+      expect(await c.hostingAddDomain({ bindingId: binding.id, name })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('domain name') });
+    expect(await c.hostingDomains(`hb_${'0'.repeat(24)}`)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingAddDomain({ bindingId: 'nope', name: 'books.example' })).toMatchObject({ ok: false, code: 'invalid' });
+    // One method missing, or a claim that isn't true: the host is never asked.
+    const asked: string[] = [];
+    const watched = Object.fromEntries((['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const).map((m) => [m, async () => void asked.push(m)]));
+    const adapters = [
+      ...(['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const).map((m) => ({ ...host.adapter, ...watched, [m]: undefined })),
+      { ...host.adapter, ...watched, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }
+    ];
+    for (const adapter of adapters) {
+      c.hostingProviders = { netlify: adapter as typeof host.adapter };
+      expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('Netlify’s own settings') });
+      expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    }
+    expect(asked).toEqual([]);
+    expect(host.domains.size).toBe(0);
+  });
+
+  it('changes no domain while a publish is under way, and holds a publish and a new target while one is being changed', async () => {
+    const { c, host, binding } = await bound();
+    // A publish held in its build: no domain is added, checked or removed meanwhile.
+    let building!: () => void;
+    const reached = new Promise<void>((r) => (building = r));
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    env.duringBuild = async () => {
+      building();
+      await held;
+    };
+    const publishing = publish(c, 'domains-1');
+    await reached;
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'busy' });
+    // Listing changes nothing, so it goes on.
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [] });
+    finish();
+    env.duringBuild = null;
+    expect(await publishing).toMatchObject({ ok: true });
+    expect(host.domains.size).toBe(0);
+
+    // A domain being added: no publish starts and no other target is chosen until the host answers.
+    const add = host.adapter.addDomain!;
+    let asked!: () => void;
+    const atHost = new Promise<void>((r) => (asked = r));
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    host.adapter.addDomain = async (...args) => {
+      asked();
+      await answered;
+      return add(...args);
+    };
+    const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+    await atHost;
+    expect(await publish(c, 'domains-2')).toMatchObject({ ok: false, code: 'busy' });
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-two');
+    if (!other.ok) throw new Error(other.message);
+    expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: false, code: 'busy' });
+    answer();
+    expect(await adding).toMatchObject({ ok: true, domain: { name: 'www.books.example' } });
+    host.adapter.addDomain = add;
+
+    // A check of a domain the target has holds nothing up: another target can be chosen meanwhile.
+    const get = host.adapter.getDomain!;
+    let checking!: () => void;
+    const atCheck = new Promise<void>((r) => (checking = r));
+    let answerCheck!: () => void;
+    const checked = new Promise<void>((r) => (answerCheck = r));
+    host.adapter.getDomain = async (...args) => {
+      checking();
+      await checked;
+      return get(...args);
+    };
+    const check = c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' });
+    await atCheck;
+    expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: true });
+    answerCheck();
+    expect(await check).toMatchObject({ ok: true, domain: { name: 'www.books.example' } });
+    host.adapter.getDomain = get;
+
+    // The target changed since the dialog read it: the host is not asked about the old one.
+    expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: true });
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toMatchObject({ ok: false, code: 'not-bound' });
+    expect([...host.domains.values()].flatMap((m) => [...m.keys()])).toEqual(['www.books.example']);
+  });
+
+  it('bounds each call to the host, and says one that took too long', async () => {
+    const { c, host, binding } = await bound();
+    const signals: unknown[] = [];
+    // A host that ran out of time: the adapter ends the call as called off.
+    host.adapter.listDomains = async (_token, _target, signal) => {
+      signals.push(signal);
+      throw new HostingError('cancelled', 'Canceled.');
+    };
+    host.adapter.addDomain = async (_token, _target, _name, signal) => {
+      signals.push(signal);
+      throw new HostingError('cancelled', 'Canceled.');
+    };
+    const slow = { ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' };
+    expect(await c.hostingDomains(binding.id)).toEqual(slow);
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toEqual(slow);
+    expect(signals).toHaveLength(2);
+    for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('frees the dialog from a host still working past the deadline, and holds publishing until its call ends', async () => {
+    const { c, host, binding } = await bound();
+    let finish!: () => void;
+    host.adapter.addDomain = () => new Promise((resolve) => (finish = () => resolve({ name: 'www.books.example', status: 'waiting-dns', records: [], needsManagedDns: false })));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      await vi.advanceTimersByTimeAsync(64_000);
+      let said: unknown = null;
+      void adding.then((r) => (said = r));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(said).toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await adding).toEqual({ ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' });
+    } finally {
+      vi.useRealTimers();
+    }
+    // The host may still add it: no other target is chosen until it has answered.
+    expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: false, code: 'busy' });
+    finish();
+    await vi.waitFor(async () => expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: true }));
+  });
+
+  it('never sends the host, or says back, a saved token typed as a domain, nor shows a domain named with one', async () => {
+    const { c, host, binding } = await bound();
+    const label = 'harbourkey7781harbourkey7781';
+    // A token a DNS name can hold, saved as another connection's.
+    await c.hostingCredentials.connect('vercel', 'Other team', { kind: 'token', token: 'harbourkey7781harbourkey7781' });
+    const asked: string[] = [];
+    const add = host.adapter.addDomain!;
+    host.adapter.addDomain = async (token, target, name, signal) => (asked.push(name), add(token, target, name, signal));
+    const typed = await c.hostingAddDomain({ bindingId: binding.id, name: `${label}.books.example` });
+    expect(typed).toMatchObject({ ok: false, code: 'invalid' });
+    expect(JSON.stringify(typed)).not.toContain(label);
+    expect(asked).toEqual([]);
+    host.adapter.listDomains = async () => [{ name: `${label}.books.example`, status: 'live', records: [], needsManagedDns: false }];
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('says the host’s own refusals, and never shows a record holding a saved token or one it can’t read', async () => {
+    const { c, host, binding } = await bound();
+    const add = host.adapter.addDomain!;
+    host.adapter.addDomain = async () => {
+      throw new HostingError('managed-dns-required', 'Cloudflare Pages serves books.example only once its DNS is on this Cloudflare account.');
+    };
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: false, code: 'managed-dns-required', message: 'Cloudflare Pages serves books.example only once its DNS is on this Cloudflare account.' });
+    host.adapter.addDomain = async () => {
+      throw new HostingError('domain-in-use', `books.example is already attached to another site (${TOKEN}).`);
+    };
+    const inUse = await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' });
+    expect(inUse).toMatchObject({ ok: false, code: 'domain-in-use' });
+    expect(JSON.stringify(inUse)).not.toContain(TOKEN);
+
+    host.adapter.addDomain = add;
+    await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+    const target = [...host.domains.values()][0];
+    // A record naming the token, or one whose value is no text: neither is shown, nor the domain with an incomplete set.
+    target.get('www.books.example')!.records = [{ type: 'TXT', name: '_check.www.books.example', value: `verify=${TOKEN}` }];
+    expect(await c.hostingCheckDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('could not be read') });
+    // None of the target's domains readable: said, never shown as a target with none.
+    const unreadable = { ok: false, code: 'failed', message: 'The host’s answer about the site’s domains could not be read. Check again in a moment.' };
+    expect(await c.hostingDomains(binding.id)).toEqual(unreadable);
+    // A type a registrar's form would be given wrong, a value that is no text, a label longer than DNS allows.
+    for (const record of [{ type: 'MX', name: 'www.books.example', value: 'mail.books.example' }, { type: 'CNAME', name: 'www.books.example', value: 42 }, { type: 'TXT', name: `${'a'.repeat(64)}.books.example`, value: 'ok' }, { type: 'CNAME', name: 'www books.example', value: 'x.netlify.app' }]) {
+      target.get('www.books.example')!.records = [record as never];
+      expect(await c.hostingDomains(binding.id)).toEqual(unreadable);
+    }
+    // A challenge name with its underscore is one a registrar takes.
+    target.get('www.books.example')!.records = [{ type: 'TXT', name: '_netlify-challenge.WWW.books.example', value: 'abc' }];
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ records: [{ type: 'TXT', name: '_netlify-challenge.www.books.example', value: 'abc' }] }] });
+    // A failed domain always says why, in the host's words unless they hold a saved token.
+    target.get('www.books.example')!.records = [];
+    target.get('www.books.example')!.status = 'failed';
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [{ name: 'www.books.example', status: 'failed', reason: 'The host gave no reason.', records: [], needsManagedDns: false }] });
+    target.get('www.books.example')!.reason = 'The CNAME points at another host.';
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ reason: 'The CNAME points at another host.' }] });
+    target.get('www.books.example')!.reason = `Refused for ${TOKEN}.`;
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ reason: 'The host gave no reason.' }] });
+    // A domain waiting for its DNS to move to the host says so, and a host that lists one twice is shown it once.
+    host.adapter.listDomains = async () => [
+      { name: 'books.example', status: 'waiting-dns', records: [], needsManagedDns: true },
+      { name: 'books.example', status: 'live', records: [], needsManagedDns: false }
+    ];
+    expect(await c.hostingDomains(binding.id)).toEqual({ ok: true, domains: [{ name: 'books.example', status: 'waiting-dns', records: [], needsManagedDns: true }] });
+  });
+});
+
 describe('publishing a Password protected site to a host that checks the password (#2620)', () => {
   /** A site, set Password protected with no password of its own, bound to a fake Vercel or Netlify the way it is built. */
   async function protectedAt(provider: 'netlify' | 'vercel' | 'cloudflare', opts: { node?: boolean; answer?: () => Response } = {}) {

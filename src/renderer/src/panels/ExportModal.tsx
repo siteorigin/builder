@@ -6,7 +6,7 @@ import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
-import { api, applyOps, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
+import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
@@ -1181,8 +1181,10 @@ export function ExportModal() {
    * already in a web server folder, backed up first (#2659). `resume`: from the Public URL asked for (#2641), for the
    * target it was asked about and no other, the way Publish was pressed then.
    */
-  const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume) => {
+  const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
+    // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
+    if (confirmed && confirmed.key !== publicAddress.key) return;
     if (locked || websiteUnavailable || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     if (hostPassword && !hostPassword.confirmed) {
@@ -1195,6 +1197,8 @@ export function ExportModal() {
     const bindingId = hosting.binding.id;
     // What the author has seen of the Public URL as they ask (#2641).
     const urlAsked = publicAddress.asked(resume?.without ?? null);
+    // The author has just confirmed that address as the Public URL: it is what they saw, whatever the host names first.
+    if (confirmed) urlAsked.seen = confirmed.url;
     const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}) };
     lastPress.current = how;
     void hosting.publish({
@@ -1232,6 +1236,36 @@ export function ExportModal() {
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);
   publishLatest.current = publishNow;
+  // The target's address as the dialog has it now, for an answer that lands after it changed.
+  const addressNow = useRef(publicAddress);
+  addressNow.current = publicAddress;
+  // What stops a publish as Publish would see it: the offer to publish with a domain waits for it too.
+  const domainPublishBlocked = websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
+  // And once the question is answered: a publish or a host's controls begun meanwhile stop it too.
+  const blockedNow = useRef(false);
+  blockedNow.current = !!domainPublishBlocked || locked || hosting.held;
+  /**
+   * A domain live at the host made the Public URL (#2645), asked first: then set as an edit like any other, and the
+   * website published again, to the target it was asked about and no other.
+   */
+  const domainAsPublicUrl = async (url: string) => {
+    const at = publicAddress.key;
+    if (!at || domainPublishBlocked) return;
+    const answer = await confirmDialog({
+      title: 'Make this the Public URL and publish?',
+      body: 'Canonical links, social previews, the sitemap and RSS use the Public URL. The website is published again so they use the new address.',
+      subject: url,
+      subjectKind: 'web',
+      details: [{ kind: 'undo', text: 'Undo takes the Public URL back.' }, { kind: 'keep', text: 'The live site stays as it is until the publish finishes.' }],
+      confirmLabel: 'Use it and publish',
+      cancelLabel: 'Not now',
+      key: 'publish-domain-public-url'
+    });
+    // As the dialog stands once answered: another target shown meanwhile, or publishing stopped, asks nothing more.
+    const now = addressNow.current;
+    if (answer !== true || now.key !== at || blockedNow.current) return;
+    if ((await now.save(url)) && addressNow.current.key === at) publishLatest.current({}, undefined, { key: at, url });
+  };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
@@ -1789,6 +1823,7 @@ export function ExportModal() {
                     hosting={hosting}
                     env={env}
                     envDisabled={readOnly || modeSaving}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }}
                     choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }}
                     unavailable={websiteUnavailable}
                     describedBy={websiteBlockedBy}
