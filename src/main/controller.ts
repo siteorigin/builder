@@ -9186,21 +9186,31 @@ export class Controller {
    */
   async hostingVisitorAccess(mode: unknown, bindingId: unknown, open?: unknown): Promise<HostingVisitorAccessResult> {
     if (!isHostingPublishMode(mode) || typeof bindingId !== 'string' || (open !== undefined && typeof open !== 'boolean')) return { ok: false, code: 'invalid', message: 'That is not a site this project publishes to.' };
+    const s = this.session;
+    if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
+    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     const bound = await this.hostingBinding(mode);
     if (!bound.ok) return bound;
     const binding = bound.binding;
-    if (!binding || binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    if (!binding || binding.id !== bindingId) return changed;
     // A web server folder is open to whoever the author's server lets in (#2659).
     if (binding.server) return { ok: true, access: 'unknown' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     const target = { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId };
     try {
-      if (open) {
-        if (!access.adapter.openToVisitors) return { ok: false, code: 'unavailable', message: 'The app cannot change who can see a site at this host.' };
-        return { ok: true, access: visitorAccessOf(await access.adapter.openToVisitors(access.token, target, AbortSignal.timeout(ADDRESS_MS))) };
-      }
-      return { ok: true, access: access.adapter.visitorAccess ? visitorAccessOf(await access.adapter.visitorAccess(access.token, target, AbortSignal.timeout(ADDRESS_MS))) : 'unknown' };
+      // Each read has the adapter's own time limit, which says it ran out rather than that it was called off.
+      if (!open) return { ok: true, access: access.adapter.visitorAccess ? visitorAccessOf(await access.adapter.visitorAccess(access.token, target)) : 'unknown' };
+      if (!access.adapter.openToVisitors) return { ok: false, code: 'unavailable', message: 'The app cannot change who can see a site at this host.' };
+      // Opened only by the project that publishes there, as it is now: not one open read-only, nor one whose site is
+      // Password protected (#2620), where the host's sign-in may be what keeps its visitors out, nor for a target
+      // changed meanwhile.
+      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+      if (s.readOnly || !(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
+      if (passwordProtected(s.state.site)) return { ok: false, code: 'invalid', message: 'This website is Password protected, so its site is left as it is: its host’s protection keeps visitors out.' };
+      const now = await this.hostingBinding(mode);
+      if (this.session !== s || !now.ok || !now.binding || now.binding.id !== binding.id || !sameHostingTarget(now.binding, binding)) return changed;
+      return { ok: true, access: visitorAccessOf(await access.adapter.openToVisitors(access.token, target)) };
     } catch (e) {
       return this.hostingFailed(e, access.secrets);
     }
@@ -9944,9 +9954,9 @@ export class Controller {
               const receipt = now && sameTarget(now) ? now.receipt : null;
               // Nor while a publish of its own whose outcome was unknown may yet go live there (#2656): the website is sent.
               // One with no digest (recorded by Check what's live) says nothing of what it was built from.
-              // Nor one checked behind the host's password: that check says nothing of how an open website answers. Nor a
-              // static site's that visitors were seen turned away from (#2815): it is sent again, and asked again.
-              const last = receipt?.digest && !receipt.hostProtected && !unknownHere && (receipt.mode === 'static' ? receipt.smoke?.status !== 'failed' : receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
+              // Nor one checked behind the host's password: that check says nothing of how an open website answers. A static
+              // site's is, whatever its visitors got: they are asked again without sending it again (#2815).
+              const last = receipt?.digest && !receipt.hostProtected && !unknownHere && (receipt.mode === 'static' || receipt.smoke?.status === 'passed') ? { receipt, digest: receipt.digest } : null;
               if (!last) return null;
               compared.receipt = last.receipt;
               // A publish since that was never heard to finish may still go live in its place: the website is sent.
@@ -10031,7 +10041,7 @@ export class Controller {
         // Built the same as what the host serves: nothing was sent, and the last publish's receipt still says what is live.
         // (Only ever found against the receipt compared with, which is kept in `compared`.)
         if ('upToDate' in d) {
-          const kept = compared.receipt!;
+          let kept = compared.receipt!;
           // Settled: nothing is left to call off.
           run.finalizing = true;
           // Nothing was sent, so the target holds what it did; and that is what this build is, as the record of that
@@ -10040,6 +10050,22 @@ export class Controller {
           if (compared.recorded) await this.recordPublished(s, 'host', HOSTING_PROVIDER_LABELS[bound.provider], { bindingId: bound.id, url: kept.url, delivery: kept.deployId, publishedAt: kept.publishedAt }, sent, warn);
           await this.refreshPublishing(s);
           const shown = clean(notes);
+          // What visitors get is asked again (#2815): the site may have been made private at the host since, with nothing
+          // of the website changed. Visitors turned away are said, and the receipt keeps it, so the next publish sends
+          // the website again; one that answers is kept as checked.
+          if (visitorCheck) {
+            say('smoke');
+            const smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: kept.url, live, endpoints: [], pageOnly: true, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+            say('finalize');
+            if (smoke.status !== 'interrupted') {
+              kept = { ...kept, smoke };
+              const receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, kept);
+              if (smoke.status === 'failed') {
+                outcome.result = { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, false, false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) };
+                return { ok: true, message: '', warnings: [] };
+              }
+            }
+          }
           outcome.result = { ok: true, upToDate: true, receipt: kept, receiptSaved: true, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
           return { ok: true, message: '', warnings: [] };
         }

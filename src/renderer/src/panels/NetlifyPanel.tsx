@@ -5,7 +5,7 @@
  * main process has Netlify's browser sign-in switched on, signing in through the browser is the main way to connect an
  * account, with the token beside it (#2636).
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, netlifySiteName, netlifySiteNameTyped, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
@@ -85,6 +85,25 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const [name, setName] = useState<string | null>(null);
   const typed = name ?? netlifySiteNameTyped(siteName);
   const address = netlifySiteName(typed);
+  // Left as it is while an input method composes it (a Japanese or Chinese one, say): made an address once committed.
+  const composing = useRef(false);
+  // Where the caret goes once what was typed is made an address: after what it followed, as that is made one.
+  const nameField = useRef<HTMLInputElement>(null);
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = caret.current;
+    caret.current = null;
+    if (at !== null && nameField.current && document.activeElement === nameField.current) nameField.current.setSelectionRange(at, at);
+  }, [typed]);
+  const typeName = (e: ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setCreateProblem('');
+    if (composing.current) return setName(raw);
+    const next = netlifySiteNameTyped(raw);
+    const before = e.target.selectionStart;
+    caret.current = before === null ? null : Math.min(netlifySiteNameTyped(raw.slice(0, before)).length, next.length);
+    setName(next);
+  };
   const [createProblem, setCreateProblem] = useState('');
   const [useProblem, setUseProblem] = useState('');
   const [working, setWorking] = useState<'connect' | 'disconnect' | 'create' | 'use' | null>(null);
@@ -514,7 +533,24 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 </label>
                 <div className="host-panel-row">
                   <span className="host-panel-affix">
-                    <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} placeholder="Optional name" readOnly={off || readOnly} value={typed} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(netlifySiteNameTyped(e.target.value)), setCreateProblem(''))} />
+                    <input
+                      ref={nameField}
+                      id={`${ids}-name`}
+                      className="input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Optional name"
+                      readOnly={off || readOnly}
+                      value={typed}
+                      aria-invalid={!!createProblem || undefined}
+                      aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')}
+                      onChange={typeName}
+                      onCompositionStart={() => void (composing.current = true)}
+                      onCompositionEnd={(e) => {
+                        composing.current = false;
+                        setName(netlifySiteNameTyped(e.currentTarget.value));
+                      }}
+                    />
                     <span className="host-panel-suffix" aria-hidden>
                       .netlify.app
                     </span>

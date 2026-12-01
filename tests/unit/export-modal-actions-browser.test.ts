@@ -3045,7 +3045,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
     // Visitors didn't get the website as they should (#2815): it went to the host, and is not said to be live.
-    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but visitors don’t get the website as they should.');
+    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
     expect(await outcome.innerText()).not.toContain('Your website is live');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
@@ -4080,6 +4080,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await newSite().pressSequentially(' ');
     expect(await newSite().inputValue()).toBe('m-m-villas-');
     expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
+    // A long name pasted is made an address before it is cut to the 63 characters an address's label may have.
+    await newSite().fill(`${' '.repeat(62)}M&M Villas`);
+    expect(await newSite().inputValue()).toBe('m-m-villas');
+    await newSite().fill(`M&M Villas ${'and Gardens '.repeat(6)}`);
+    expect(await newSite().inputValue()).toHaveLength(63);
+    // A sign typed between letters is a hyphen there, and the caret stays after it.
+    await newSite().fill('mmvillas');
+    await newSite().evaluate((el: HTMLInputElement) => el.setSelectionRange(1, 1));
+    await newSite().press('&');
+    expect(await newSite().inputValue()).toBe('m-mvillas');
+    expect(await newSite().evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(2);
+    await newSite().pressSequentially('m');
+    expect(await newSite().inputValue()).toBe('m-mmvillas');
+    await newSite().fill('m-m-villas-');
     await netlify().getByRole('button', { name: 'Create and use' }).click();
     // Made with the address, without the hyphen it was left ending in.
     expect(await calls('create')).toEqual([['create', 'netlify', 'acc-1', 'm-m-villas', undefined, 'hc_0123456789abcdef01234567']]);
@@ -4101,10 +4115,40 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate("window.__openAnswer = { ok: false, code: 'failed', message: 'Netlify did not let this account make the site public.' }");
     await warning.getByRole('button', { name: 'Make it public' }).click();
     await expect.poll(() => warning.getByRole('alert').innerText()).toContain('did not let this account');
+    // A host that doesn't say it is public now leaves the warning said.
+    await page.evaluate("window.__openAnswer = { ok: true, access: 'unknown' }");
+    await warning.getByRole('button', { name: 'Make it public' }).click();
+    await expect.poll(() => warning.getByRole('alert').innerText()).toContain('didn’t say that test-studio is public now');
+    // The site's settings at Netlify, for a team whose Owner must change it.
+    await warning.getByRole('button', { name: /Visibility settings at Netlify/ }).click();
+    expect((await calls('open')).at(-1)).toEqual(['open', 'https://app.netlify.com/projects/test-studio/configuration/general#project-visibility']);
     await page.evaluate('window.__openAnswer = undefined');
     await warning.getByRole('button', { name: 'Make it public' }).click();
     await expect.poll(() => warning.count()).toBe(0);
     expect((await visitorCalls()).at(-1)).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567', true]);
+    // Said where the button was, with its focus.
+    const opened = page.getByTestId('publish-visitor-opened');
+    expect(await opened.innerText()).toBe('Netlify now lets anyone see test-studio.');
+    expect(await page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-visitor-opened');
+  });
+
+  it('asks again who can see the site once a publish’s result is in (#2815)', async () => {
+    await open({ setup: "window.__visitorAccess = 'public';" });
+    await expect.poll(() => visitorCalls()).toHaveLength(1);
+    await page.evaluate("window.__visitorAccess = 'team'");
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: 'The new version went to Netlify, but visitors can’t see it.', receipt: { url: 'https://test-studio.netlify.app/', revision: 2, publishedAt: '2026-12-01T10:00:00.000Z', deployId: 'dep-9', digest: '${'a'.repeat(64)}', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-visitor-access').count()).toBe(1);
+    expect(await visitorCalls()).toHaveLength(2);
+  });
+
+  it('says nothing of the team’s sign-in for a Password protected website (#2815)', async () => {
+    const state = blank();
+    state.site.visibility = 'password';
+    await open({ state, setup: "window.__visitorAccess = 'team';" });
+    await expect.poll(() => visitorCalls()).toHaveLength(1);
+    expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
   });
 
   it('says nothing of who can see a site that is public, or not known', async () => {

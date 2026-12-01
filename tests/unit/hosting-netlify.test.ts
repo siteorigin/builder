@@ -423,10 +423,13 @@ describe('Netlify: who can see a site (#2815)', () => {
   it('reads a site private to its team from its Project visibility, and nothing else as private', () => {
     expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: false })).toBe('team');
     expect(netlifyVisitorAccess({ sso_login: false, sso_login_context: 'all' })).toBe('public');
-    // The sign-in asked on previews alone leaves production open.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('public');
-    // Behind its own password, the author's choice (#2620): not said here.
+    // A sign-in asked in another way Netlify names (on previews alone, say) is no warning.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('unknown');
+    // Behind its own password, the author's choice (#2620): not said here, with or without the team's sign-in.
     expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: true })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: false, has_password: true })).toBe('unknown');
+    // Team only when the password is not said either: its sign-in alone keeps visitors out.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all' })).toBe('team');
     // Not said at all, or said in another way: not known.
     expect(netlifyVisitorAccess({ id: 'site_1' })).toBe('unknown');
     expect(netlifyVisitorAccess({ sso_login: true })).toBe('unknown');
@@ -445,7 +448,9 @@ describe('Netlify: who can see a site (#2815)', () => {
     expect(net.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/sites/site_1', json: { sso_login: false } });
     // A member who may not change it is told who can.
     net.intercept = (r) => (r.method === 'PATCH' ? { status: 403, json: { message: 'Forbidden' } } : undefined);
-    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/A team Owner can.*Who can see it/) });
+    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/A team Owner can, unless the team keeps every project private/) });
+    net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { errors: { sso_login: ['is locked by the team'] } } } : undefined);
+    expect(await failing(a.openToVisitors!(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringMatching(/open its visibility settings at Netlify/) });
     net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
   });

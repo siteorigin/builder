@@ -333,12 +333,25 @@ describe('checking a static site on Netlify as a visitor (#2815)', () => {
       const failed = await smoke;
       expect(failed).toEqual({ status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'a sign-in to the host' }] });
       const said = smokeMessage(failed, false, false, undefined, 'Netlify');
-      expect(said).toMatch(/visitors can’t see it: Netlify asks them to sign in \(HTTP 401\)/);
+      expect(said).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
       expect(said).toMatch(/private to your Netlify team/);
       expect(said).toMatch(/Who can see it/);
       expect(said).not.toMatch(/is live/);
       expect(smokeMessage(failed, false, false, undefined, 'Vercel')).toMatch(/Vercel asks them to sign in.*Turn off Vercel’s protection/);
     }
+  });
+
+  it('follows a Home that sends visitors on within the site, and a sign-in asked on the way is still one', async () => {
+    const { at, smoke } = ask((path) => (path === '/venue/' ? new Response(null, { status: 302, headers: { location: '/venue/about/' } }) : undefined));
+    expect(await smoke).toEqual({ status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/venue/' }] });
+    expect(at.requests).toEqual(['/venue/', '/venue/about/']);
+    const signIn = await ask((path) => (path === '/venue/' ? new Response(null, { status: 302, headers: { location: '/venue/about/' } }) : path === '/venue/about/' ? new Response('', { status: 401 }) : undefined)).smoke;
+    expect(signIn.checks[0].answer).toBe('a sign-in to the host');
+    // Elsewhere is no page of the site's, and moves that never end are not followed for ever.
+    expect((await ask(() => new Response(null, { status: 301, headers: { location: 'https://elsewhere.example/' } })).smoke).checks[0].answer).toBe('HTTP 301');
+    const loop = ask(() => new Response(null, { status: 302, headers: { location: '/venue/' } }));
+    expect((await loop.smoke).checks[0].answer).toBe('HTTP 302');
+    expect(loop.at.requests).toHaveLength(4);
   });
 
   it('says what else the page answered as it always has', async () => {
@@ -349,5 +362,14 @@ describe('checking a static site on Netlify as a visitor (#2815)', () => {
     // A redirect elsewhere than the host's sign-in is no sign-in.
     const moved = await ask(() => new Response(null, { status: 302, headers: { location: 'https://app.netlify.com/teams/harbour' } })).smoke;
     expect(moved.checks[0].answer).toBe('HTTP 302');
+  });
+});
+
+describe('a full site whose own code asks for a sign-in (#2815)', () => {
+  it('is not said to be private to the host’s team when only an address it does not have answers 401', async () => {
+    const at = site((path) => (path.includes('/siteorigin-check-') ? new Response('', { status: 401 }) : undefined));
+    const smoke = await smokeCheck({ url: 'https://harbour.netlify.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(smoke.checks[1]).toMatchObject({ kind: 'not-found', result: 'failed', answer: 'HTTP 401' });
+    expect(smokeMessage(smoke, false, false, undefined, 'Netlify')).not.toMatch(/private to your Netlify team/);
   });
 });

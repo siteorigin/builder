@@ -549,10 +549,10 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
 }
 
 /**
- * What a publish that went to the host is titled (#2815): live, unless the check at the host saw visitors not get the
- * website as they should, when it is only said to have gone there.
+ * What a publish that went to the host is titled (#2815): live, unless its check at the host didn't pass, when it is only
+ * said to have gone there, with what the check found under it.
  */
-export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but visitors don’t get the website as they should.` : `Your website is live on ${live.host}.`);
+export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but its check there didn’t pass.` : `Your website is live on ${live.host}.`);
 
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
 export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string }) {
@@ -1059,7 +1059,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </label>
             </div>
           )}
-          <PublishVisitorAccess binding={binding} disabled={locked || hosting.busy} />
+          <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} />}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}

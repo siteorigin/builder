@@ -1196,8 +1196,8 @@ describe('publishing a website the host already serves (#2651)', () => {
     expect(host.deploys).toHaveLength(1);
     // Asked before the build (#2656), whether it still serves the last publish, and just before anything would be sent.
     expect(host.liveReads.length - reads).toBe(3);
-    // Built and checked as ever, then nothing uploaded, and nothing recorded.
-    expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify']);
+    // Built and checked as ever, then nothing uploaded, and nothing recorded; what visitors get is asked again (#2815).
+    expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify', 'smoke', 'finalize']);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: first.receipt } });
   });
 
@@ -2097,12 +2097,37 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await c.hostingVisitorAccess('full', binding.id)).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.hostingVisitorAccess('server', binding.id)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingVisitorAccess('static', binding.id, 'yes')).toMatchObject({ ok: false, code: 'invalid' });
+    // Opened only by the project publishing there as it is: never one whose website is Password protected (#2620), where
+    // the team's sign-in may be what keeps visitors out.
+    const opens = () => asked.filter((x) => x[0] === 'open').length;
+    access = 'team';
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour') }] })).ok).toBe(true);
+    expect(await c.hostingVisitorAccess('static', binding.id, true)).toMatchObject({ ok: false, code: 'invalid', message: expect.stringMatching(/Password protected/) });
+    expect(opens()).toBe(1);
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
+    // Nor for a target changed while the host was being reached.
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'other-shop');
+    if (!other.ok) throw new Error(other.message);
+    const internals = c as unknown as { hostingAccess: (...a: unknown[]) => Promise<unknown> };
+    const reach = internals.hostingAccess.bind(c);
+    let moved = false;
+    internals.hostingAccess = async (...a: unknown[]) => {
+      const got = await reach(...a);
+      if (!moved) {
+        moved = true;
+        await c.hostingSetBinding(netlifySite(other.site.id, other.site.name));
+      }
+      return got;
+    };
+    expect(await c.hostingVisitorAccess('static', binding.id, true)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(opens()).toBe(1);
+    internals.hostingAccess = reach;
+    const rebound = ((await c.hostingBinding()) as { binding: { id: string } }).binding.id;
     // Anything else the host says is not known; a refusal is said as the host's.
     access = 'members';
-    expect(await c.hostingVisitorAccess('static', binding.id)).toEqual({ ok: true, access: 'unknown' });
+    expect(await c.hostingVisitorAccess('static', rebound)).toEqual({ ok: true, access: 'unknown' });
     c.hostingProviders = { netlify: { ...host.adapter, visitorAccess: async () => Promise.reject(new HostingError('auth-rejected', 'The host refused the token.')) } };
-    expect(await c.hostingVisitorAccess('static', binding.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
-    expect(asked).toHaveLength(3);
+    expect(await c.hostingVisitorAccess('static', rebound)).toMatchObject({ ok: false, code: 'auth-rejected' });
   });
 
   it('says a static Netlify site whose visitors are asked to sign in is not live, and why, and sends it again (#2815)', async () => {
@@ -2115,19 +2140,35 @@ describe('publishing a full site (#2522, #2524)', () => {
     const r = await publish(at.c, 's');
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'a sign-in to the host' }] } } });
     if (r.ok || !('receipt' in r)) throw new Error('not checked');
-    expect(r.message).toMatch(/visitors can’t see it: Netlify asks them to sign in \(HTTP 401\)/);
+    expect(r.message).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
     expect(r.message).toMatch(/private to your Netlify team.*Make it public/);
     expect(r.message).not.toMatch(/is live/);
-    // Made public at Netlify, the same website is sent and asked again: what visitors were turned away from is no
-    // publish to stand on.
+    // The same website again: nothing is sent, and visitors are asked again, still turned away.
     const sent = at.host.deploys.length;
-    live.requests.length = 0;
+    const still = await publish(at.c, 's2');
+    expect(still).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed' } } });
+    expect(at.host.deploys.length).toBe(sent);
+    // Made public at Netlify: asked again, without sending it again, it is up to date and checked.
     at.c.hostingSmoke = { fetch: fakeLiveSite().fetch, budgetMs: 0, backoffMs: [0] };
-    const again = await publish(at.c, 's2');
+    const again = await publish(at.c, 's3');
     if (!again.ok) throw new Error(again.message);
-    expect(again.upToDate).toBeUndefined();
-    expect(at.host.deploys.length).toBe(sent + 1);
-    expect(again.receipt.smoke?.status).toBe('passed');
+    expect(again).toMatchObject({ upToDate: true, receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] } } });
+    expect(at.host.deploys.length).toBe(sent);
+    expect(((await at.c.hostingBinding()) as { binding: { receipt: { smoke: unknown } } }).binding.receipt.smoke).toEqual({ status: 'passed', checks: [{ kind: 'page', result: 'passed', path: '/' }] });
+  });
+
+  it('asks visitors again when the website is up to date, saying a site made private since (#2815)', async () => {
+    const { c, host, live } = await bound();
+    const first = await publish(c, 's');
+    if (!first.ok) throw new Error(first.message);
+    expect(live.requests).toEqual(['/']);
+    c.hostingSmoke = { fetch: fakeLiveSite(() => new Response('', { status: 401 })).fetch, budgetMs: 0, backoffMs: [0] };
+    const sent = host.deploys.length;
+    const again = await publish(c, 's2');
+    expect(again).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: first.receipt.deployId, smoke: { status: 'failed' } } });
+    if (again.ok || !('message' in again)) throw new Error('not checked');
+    expect(again.message).toMatch(/private to your Netlify team/);
+    expect(host.deploys.length).toBe(sent);
   });
 
   it('offers a full site only where the host’s adapter and the app can take one', async () => {

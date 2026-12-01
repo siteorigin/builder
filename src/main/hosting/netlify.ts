@@ -195,7 +195,7 @@ const MESSAGES = {
   rateLimited: 'Netlify is limiting requests just now: it takes a few deployments a minute and up to 100 a day. Wait a few minutes, then try again.',
   lostSite: 'Netlify may or may not have made the site: its answer did not arrive. Check your Netlify sites before making it again.',
   siteGone: 'Netlify no longer has this site, or the token cannot reach it. Choose the site again.',
-  notOpened: 'Netlify did not let this account make the site public. A team Owner can, at Netlify: open the site, then Who can see it, and set Project visibility to public.',
+  notOpened: 'Netlify did not let this account make the site public. A team Owner can, unless the team keeps every project private: open its visibility settings at Netlify to see what it allows.',
   deployTooLong: 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.',
   noAddress: 'Netlify’s answer about the site’s address could not be read. Try again in a few minutes.',
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.',
@@ -275,14 +275,12 @@ function ownAddress(site: Record<string, unknown>): string | null {
 /**
  * Who a site's live address is open to, as Netlify says it (#2815): its Project visibility asks for a team sign-in on
  * production (`sso_login` for `all` contexts) on a new team by default. One behind its own password is the author's
- * choice (#2620), and not said here; one asking for the sign-in on its previews alone is open.
+ * choice (#2620), and not said here; nor is a sign-in asked for in any other way Netlify names.
  */
 export function netlifyVisitorAccess(site: unknown): HostingVisitorAccess {
-  if (!isRecord(site) || typeof site.sso_login !== 'boolean') return 'unknown';
+  if (!isRecord(site) || typeof site.sso_login !== 'boolean' || site.has_password === true) return 'unknown';
   if (!site.sso_login) return 'public';
-  if (typeof site.sso_login_context !== 'string') return 'unknown';
-  if (site.sso_login_context !== 'all') return 'public';
-  return site.has_password === true ? 'unknown' : 'team';
+  return site.sso_login_context === 'all' ? 'team' : 'unknown';
 }
 
 /** States in which Netlify has said which contents it needs. */

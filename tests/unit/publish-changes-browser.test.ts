@@ -164,12 +164,12 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await load();
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in (HTTP 401) instead of showing the website.';
+    const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.';
     await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null })`);
     await expect.poll(() => page.getByTestId('publish-unverified').count()).toBe(1);
-    expect(await popover().innerText()).toContain('Published to Studio’s Netlify, but visitors don’t get the website as they should.');
+    expect(await popover().innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
     expect(await popover().innerText()).not.toContain('Your website is live');
-    expect(await page.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in (HTTP 401)');
+    expect(await page.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
   });
 
   it('calls a publish off from the popover, by its ID', async () => {

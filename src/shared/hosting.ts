@@ -75,6 +75,9 @@ export function pagesProjectName(name: string): string {
   return addressLabel(name, 58);
 }
 
+/** Where a Netlify site's Project visibility is set in Netlify's dashboard (#2815). */
+export const netlifyVisibilityUrl = (siteName: string): string => `https://app.netlify.com/projects/${encodeURIComponent(siteName)}/configuration/general#project-visibility`;
+
 /** A Netlify site's name made of `name` (#2815): the start of its address, `{name}.netlify.app`, or '' when nothing of it is left. */
 export function netlifySiteName(name: string): string {
   return addressLabel(name, 63);

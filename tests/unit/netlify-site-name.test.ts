@@ -8,6 +8,7 @@ describe('a Netlify site’s name', () => {
     expect(netlifySiteName('  Café   Harbour!  ')).toBe('cafe-harbour');
     expect(netlifySiteName('my-bookshop')).toBe('my-bookshop');
     expect(netlifySiteName('&& !!')).toBe('');
+    expect(netlifySiteName('Studio 54 -- Annex')).toBe('studio-54-annex');
     // Up to the 63 characters an address's label may have, never ending in a hyphen; Cloudflare's Pages keep 58.
     expect(netlifySiteName(`${'a'.repeat(62)} bc`)).toBe('a'.repeat(62));
     expect(netlifySiteName('a'.repeat(70))).toHaveLength(63);
@@ -21,6 +22,9 @@ describe('a Netlify site’s name', () => {
     // Never starting with one: a hyphen first is no name.
     expect(netlifySiteNameTyped(' -Harbour')).toBe('harbour');
     expect(netlifySiteNameTyped('-')).toBe('');
+    // Accents dropped as they are typed, as the finished name drops them.
+    expect(netlifySiteNameTyped('Café ')).toBe('cafe-');
+    expect(netlifySiteNameTyped('\u212Aiosk')).toBe('kiosk');
     expect(netlifySiteNameTyped('b'.repeat(70))).toHaveLength(63);
   });
 });
