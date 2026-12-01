@@ -1,0 +1,328 @@
+/**
+ * The author's own domains on a Cloudflare Pages project (#2646), through the domain methods of the hosting contract
+ * (provider.ts, #2644).
+ *
+ * A domain is attached to the project, and then reported as Cloudflare has it. Where its DNS is kept decides what the
+ * author still does:
+ *
+ * - its zone is active on the project's account (a token with Zone › Zone › Read sees it there): the app adds the
+ *   proxied CNAME to the project's `*.pages.dev` address itself (Zone › DNS › Edit), and nothing is left to the author.
+ *   An existing record at the name that routes elsewhere is never replaced: the author removes it first.
+ * - a subdomain on any other DNS (or under a zone on the account that hands it to other name servers): the author adds
+ *   the CNAME, which is reported until Cloudflare has seen it.
+ * - an apex on any other DNS: Cloudflare Pages serves one only from a zone on its own account, so it is reported as
+ *   needing its DNS moved there (`needsManagedDns`). Attaching it again once the zone is there adds its record.
+ *
+ * Whether a name is an apex is the account's zones' to say, and public DNS's when they do not have it. Removing a domain
+ * detaches it and leaves DNS as it is: a record there may be older than the app, or kept by someone else.
+ */
+import { Resolver } from 'node:dns/promises';
+import { hostingDomainName, type HostingDnsRecord, type HostingDomain } from '@shared/hosting';
+import { redactSecrets } from '../sources/redact';
+import { HostingError, type EnvTarget } from './provider';
+import {
+  busy,
+  CloudflareRefused,
+  CloudflareUnreachable,
+  deniedHere,
+  DNS_EDIT_PERMISSION,
+  hostingErrorOf,
+  isObject,
+  Stopped,
+  tokenRefused,
+  ZONE_READ_PERMISSION,
+  type CloudflareClient,
+  type CloudflareOptions
+} from './cloudflare-api';
+
+/** Cloudflare's code for a custom domain already on a Pages project: this one's, or another's. */
+const IN_USE_CODES = new Set([8000018]);
+const ZONE_ID_RE = /^[A-Za-z0-9]{1,64}$/;
+/** How long public DNS is given to say whether a name is an apex. */
+const DNS_MS = 3_000;
+
+/** A Pages custom domain, as Cloudflare reports it. */
+interface PagesDomain {
+  name: string;
+  status: string;
+  verification: { status: string; error: string };
+  validation: { status: string; method: string; txtName: string; txtValue: string; error: string };
+}
+
+/** Where a domain's DNS is kept: an active zone on the account (null when it is not there), and whether it is an apex. */
+interface Place {
+  zone: { id: string; name: string } | null;
+  apex: boolean;
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? v : '');
+const hostOf = (v: unknown) => text(v).trim().toLowerCase().replace(/\.$/, '');
+
+const domainOf = (v: unknown): PagesDomain | null => {
+  if (!isObject(v) || typeof v.name !== 'string' || typeof v.status !== 'string') return null;
+  const ver = isObject(v.verification_data) ? v.verification_data : {};
+  const val = isObject(v.validation_data) ? v.validation_data : {};
+  return {
+    name: hostOf(v.name),
+    status: v.status,
+    verification: { status: text(ver.status), error: text(ver.error_message) },
+    validation: { status: text(val.status), method: text(val.method), txtName: hostOf(val.txt_name), txtValue: text(val.txt_value), error: text(val.error_message) }
+  };
+};
+
+/** Public DNS's answer, through the system's resolvers: an SOA of its own and no CNAME is an apex. */
+async function publicDnsApex(name: string, signal?: AbortSignal): Promise<boolean | null> {
+  const resolver = new Resolver({ timeout: DNS_MS, tries: 1 });
+  const stop = () => resolver.cancel();
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const [soa, cname] = await Promise.allSettled([resolver.resolveSoa(name), resolver.resolveCname(name)]);
+    if (cname.status === 'fulfilled' && cname.value.length) return false;
+    if (soa.status === 'fulfilled') return true;
+    // No SOA at a name that exists, or no such name at all: a name below an apex, or one not made yet.
+    const code = (soa.reason as { code?: unknown } | null)?.code;
+    return code === 'ENODATA' || code === 'ENOTFOUND' ? false : null;
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/**
+ * The domain methods of the Pages half of the Cloudflare adapter. `projectPath` is the project's API path (and refuses
+ * a name that is no project's).
+ */
+export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId: string, name: string) => string, opts: Pick<CloudflareOptions, 'dnsApex'> = {}) {
+  const { call, retried, listAll } = api;
+  const dnsApex = opts.dnsApex ?? publicDnsApex;
+
+  const zoneRead = (doing: string) =>
+    `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`;
+  const dnsEdit = (zone: string) =>
+    `The Cloudflare API token does not have permission to change the DNS records of ${zone}. Edit the token in Cloudflare to give it the ${DNS_EDIT_PERMISSION} permission for ${zone}, then add the domain again.`;
+  const projectGone = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another, then try again.';
+
+  /** The project's API path, for a Pages target and a domain name as hostingDomainName gives it. */
+  const pathOf = (target: EnvTarget, name?: string) => {
+    if (target.kind !== 'pages') throw new HostingError('unsupported-target', 'Cloudflare attaches custom domains to Pages projects here. Add a Worker’s domain in the Cloudflare dashboard.');
+    if (name !== undefined && hostingDomainName(name) !== name) throw new HostingError('invalid', `${String(name)} is not a domain name.`);
+    return projectPath(target.accountId, target.siteId);
+  };
+
+  /** The project's `*.pages.dev` address, which a domain's CNAME points at. */
+  async function pagesDev(token: string, path: string, signal?: AbortSignal): Promise<string> {
+    let result: unknown;
+    try {
+      result = (await retried<unknown>(path, { auth: token, signal })).result;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Pages projects', projectGone);
+    }
+    const host = isObject(result) ? hostOf(result.subdomain) : '';
+    if (!hostingDomainName(host)) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+    return host;
+  }
+
+  /** The records of `zone` named `name` (or of `type`), or the DNS permission refusal. */
+  async function records(token: string, zone: { id: string; name: string }, query: string, signal?: AbortSignal): Promise<{ id: string; type: string; name: string; content: string }[]> {
+    try {
+      const raw = await listAll(`/zones/${zone.id}/dns_records?${query}`, { auth: token, signal }, `DNS records of ${zone.name}`);
+      return raw.filter(isObject).map((r) => ({ id: text(r.id), type: text(r.type).toUpperCase(), name: hostOf(r.name), content: hostOf(r.content) }));
+    } catch (e) {
+      if (deniedHere(e)) throw new HostingError('auth-rejected', dnsEdit(zone.name));
+      throw hostingErrorOf(e, `read the DNS records of ${zone.name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
+    }
+  }
+
+  /**
+   * Where `name`'s DNS is kept. Its zone is the nearest one on the account named it or a parent of it, and counts only
+   * when it is active (its name servers are Cloudflare's) and does not hand the name to other name servers. When
+   * `strict`, a refusal to read zones or records is said; otherwise (while reporting) the name is taken as off the
+   * account.
+   */
+  async function place(token: string, accountId: string, name: string, strict: boolean, signal?: AbortSignal): Promise<Place> {
+    const labels = name.split('.');
+    let found: { id: string; name: string; active: boolean } | null = null;
+    try {
+      for (let i = 0; i < labels.length - 1 && !found; i++) {
+        const candidate = labels.slice(i).join('.');
+        const list = await listAll(`/zones?name=${encodeURIComponent(candidate)}&account.id=${encodeURIComponent(accountId)}`, { auth: token, signal }, 'Cloudflare zones');
+        for (const z of list) {
+          if (!isObject(z) || typeof z.id !== 'string' || !ZONE_ID_RE.test(z.id) || hostOf(z.name) !== candidate) continue;
+          if (isObject(z.account) && typeof z.account.id === 'string' && z.account.id !== accountId) continue;
+          found = { id: z.id, name: candidate, active: z.status === 'active' };
+          break;
+        }
+      }
+    } catch (e) {
+      if (e instanceof Stopped) throw new HostingError('cancelled', 'Canceled.');
+      if (strict && deniedHere(e)) throw new HostingError('auth-rejected', zoneRead(`read the zone of ${name}`));
+      if (strict) throw hostingErrorOf(e, `read the zone of ${name}`, 'Cloudflare could not find the zones of this account. Try again.');
+      found = null;
+    }
+    if (found?.active) {
+      const zone = { id: found.id, name: found.name };
+      if (zone.name === name) return { zone, apex: true };
+      // A name the zone hands to other name servers (NS records at it or between it and the zone) is kept there.
+      try {
+        const delegated = (await records(token, zone, 'type=NS', signal)).some((r) => r.type === 'NS' && r.name !== zone.name && (name === r.name || name.endsWith(`.${r.name}`)));
+        return { zone: delegated ? null : zone, apex: false };
+      } catch (e) {
+        if (strict || (e instanceof HostingError && e.code === 'cancelled')) throw e;
+        return { zone: null, apex: false };
+      }
+    }
+    // An inactive zone is the apex's own or a parent's: a name below it is a subdomain.
+    if (found) return { zone: null, apex: found.name === name };
+    let apex: boolean | null = null;
+    try {
+      apex = await dnsApex(name, signal);
+    } catch {
+      apex = null;
+    }
+    if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+    return { zone: null, apex: apex ?? labels.length === 2 };
+  }
+
+  /** `d` as the contract reports it, for a domain kept at `where`, whose CNAME points at `target`. */
+  function report(token: string, d: PagesDomain, where: Place, target: string): HostingDomain {
+    const base = { name: d.name, records: [] as HostingDnsRecord[], needsManagedDns: false };
+    if (d.status === 'active') return { ...base, status: 'live' };
+    if (['blocked', 'deactivated', 'error'].includes(d.status)) {
+      const said = redactSecrets((d.verification.error || d.validation.error).replace(/\s+/g, ' ').trim(), [token]).slice(0, 300);
+      const reason = said
+        ? `Cloudflare said: ${said}`
+        : d.status === 'blocked'
+          ? 'Cloudflare blocked the domain for this project.'
+          : d.status === 'deactivated'
+            ? 'Cloudflare deactivated the domain for this project.'
+            : 'Cloudflare could not set up the domain.';
+      return { ...base, status: 'failed', reason };
+    }
+    if (!where.zone && where.apex) return { ...base, status: 'waiting-dns', needsManagedDns: true };
+    const records: HostingDnsRecord[] = [];
+    if (!where.zone) {
+      if (d.verification.status !== 'active') records.push({ type: 'CNAME', name: d.name, value: target });
+      if (d.validation.method === 'txt' && d.validation.status !== 'active' && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(d.validation.txtName) && d.validation.txtValue)
+        records.push({ type: 'TXT', name: d.validation.txtName, value: d.validation.txtValue });
+    }
+    const status = records.length ? 'waiting-dns' : d.verification.status !== 'active' ? 'verifying' : 'issuing-certificate';
+    return { ...base, status, records };
+  }
+
+  /** The project's domain `name` as Cloudflare has it, or null when the project has none by that name. */
+  async function own(token: string, path: string, name: string, signal?: AbortSignal): Promise<PagesDomain | null> {
+    try {
+      const d = domainOf((await retried<unknown>(`${path}/domains/${encodeURIComponent(name)}`, { auth: token, signal })).result);
+      return d && d.name === name ? d : null;
+    } catch (e) {
+      if (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)) return null;
+      throw e;
+    }
+  }
+
+  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain> {
+    const path = pathOf(target, name);
+    const doing = 'add custom domains to Cloudflare Pages projects';
+    const pagesHost = await pagesDev(token, path, signal);
+    const where = await place(token, target.accountId, name, true, signal);
+    // The zone's records at the name are read before anything changes: a record routing elsewhere is never replaced,
+    // and a token that may not read them says so before the domain is attached.
+    const zone = where.zone;
+    const at = zone ? (await records(token, zone, `name=${encodeURIComponent(name)}`, signal)).filter((r) => ['A', 'AAAA', 'CNAME'].includes(r.type)) : [];
+    const routed = at.some((r) => r.type === 'CNAME' && r.content === pagesHost);
+    const other = at.find((r) => !(r.type === 'CNAME' && r.content === pagesHost));
+    if (zone && other)
+      throw new HostingError(
+        'failed',
+        `${name} already has a ${other.type} record in the Cloudflare DNS of ${zone.name}${other.content ? `, pointing at ${other.content}` : ''}. Remove it in Cloudflare’s DNS settings, then add the domain again.`
+      );
+
+    let domain: PagesDomain | null = null;
+    let attached = false;
+    try {
+      // Made once: one that got no answer is looked for, as is one Cloudflare says is attached already.
+      domain = domainOf((await call<unknown>(`${path}/domains`, { auth: token, method: 'POST', json: { name }, signal })).result);
+      attached = true;
+      if (!domain || domain.name !== name) domain = await own(token, path, name, signal);
+    } catch (e) {
+      if (e instanceof Stopped) throw hostingErrorOf(e, doing, projectGone);
+      const inUse = e instanceof CloudflareRefused && e.codes.some((c) => IN_USE_CODES.has(c));
+      const unanswered = e instanceof CloudflareUnreachable || busy(e);
+      if (!inUse && !unanswered) {
+        if (e instanceof CloudflareRefused && !where.zone && where.apex && e.status >= 400 && e.status < 500 && ![401, 403, 404, 429].includes(e.status) && !tokenRefused(e))
+          throw new HostingError('managed-dns-required', `Cloudflare Pages serves ${name} only once its DNS is on this Cloudflare account. Add the domain to Cloudflare, or use a subdomain such as www.${name}.`);
+        throw hostingErrorOf(e, doing, projectGone);
+      }
+      try {
+        domain = await own(token, path, name, signal);
+      } catch (again) {
+        throw hostingErrorOf(again, doing, projectGone);
+      }
+      if (!domain && inUse) throw new HostingError('domain-in-use', `${name} is already attached to another Cloudflare Pages project, in this account or another. Remove it there first, then add it here again.`);
+      if (!domain) throw new HostingError('failed', `Cloudflare did not answer whether it added ${name}. Refresh the project’s domains before adding it again.`);
+    }
+    if (!domain) throw new HostingError('failed', `Cloudflare added ${name}, but its reply could not be read. Refresh the project’s domains.`);
+
+    if (zone && !routed) {
+      const record = { type: 'CNAME', name, content: pagesHost, proxied: true, ttl: 1, comment: 'Custom domain of the Cloudflare Pages project.' };
+      try {
+        // Made once: one that got no answer is looked for before anything is said.
+        await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: record, signal });
+      } catch (e) {
+        const unanswered = e instanceof CloudflareUnreachable || busy(e);
+        const made = unanswered && !signal?.aborted ? await records(token, zone, `name=${encodeURIComponent(name)}`, signal).then((rs) => rs.some((r) => r.type === 'CNAME' && r.content === pagesHost), () => false) : false;
+        if (!made) {
+          // A domain this call attached is taken off again, so a refusal leaves the project as it was.
+          const detached = attached && !(e instanceof Stopped) ? await removeDomain(token, target, name).then(() => true, () => false) : false;
+          const left = attached && !detached ? ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.` : '';
+          if (deniedHere(e)) throw new HostingError('auth-rejected', dnsEdit(zone.name) + left);
+          const err = hostingErrorOf(e, `add the DNS record of ${name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
+          throw new HostingError(err.code, err.message + left);
+        }
+      }
+    }
+    return report(token, domain, where, pagesHost);
+  }
+
+  async function listDomains(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]> {
+    const path = pathOf(target);
+    let raw: unknown[];
+    try {
+      raw = await listAll(`${path}/domains`, { auth: token, signal }, 'custom domains');
+    } catch (e) {
+      throw hostingErrorOf(e, 'read the custom domains of Cloudflare Pages projects', projectGone);
+    }
+    const seen = new Set<string>();
+    const domains = raw.map(domainOf).filter((d): d is PagesDomain => !!d && !!hostingDomainName(d.name) && !seen.has(d.name) && !!seen.add(d.name));
+    if (!domains.length) return [];
+    const pagesHost = await pagesDev(token, path, signal);
+    const out: HostingDomain[] = [];
+    for (const d of domains) out.push(report(token, d, d.status === 'active' ? { zone: null, apex: false } : await place(token, target.accountId, d.name, false, signal), pagesHost));
+    return out;
+  }
+
+  async function getDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain> {
+    const path = pathOf(target, name);
+    let d: PagesDomain | null;
+    try {
+      d = await own(token, path, name, signal);
+    } catch (e) {
+      throw hostingErrorOf(e, 'read the custom domains of Cloudflare Pages projects', projectGone);
+    }
+    if (!d) throw new HostingError('not-found', `${name} is not attached to this Cloudflare Pages project.`);
+    if (d.status === 'active') return report(token, d, { zone: null, apex: false }, '');
+    return report(token, d, await place(token, target.accountId, name, false, signal), await pagesDev(token, path, signal));
+  }
+
+  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<void> {
+    const path = pathOf(target, name);
+    try {
+      await retried<unknown>(`${path}/domains/${encodeURIComponent(name)}`, { auth: token, method: 'DELETE', signal });
+    } catch (e) {
+      // One the project does not have is removed already.
+      if (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)) return;
+      throw hostingErrorOf(e, 'remove custom domains from Cloudflare Pages projects', projectGone);
+    }
+  }
+
+  return { addDomain, listDomains, getDomain, removeDomain };
+}

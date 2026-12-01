@@ -126,6 +126,9 @@ export const TOKEN_REFUSED = `Cloudflare refused the API token. It may be mistyp
 /** That the token lacks `permission` for `doing` (worded to follow "permission to"). */
 export const needsPermission = (permission: string) => (doing: string) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`;
 export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION);
+/** The permissions a token needs, beside Pages › Edit, for the app to find a custom domain's zone and add its DNS record there (#2646). */
+export const ZONE_READ_PERMISSION = 'Zone › Zone › Read';
+export const DNS_EDIT_PERMISSION = 'Zone › DNS › Edit';
 export const NEEDS_WORKERS = needsPermission(WORKERS_PERMISSION);
 const RATE_LIMITED = 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.';
 
@@ -182,6 +185,11 @@ export interface CloudflareOptions {
   /** Waits `ms`, or rejects at once when `signal` is aborted. */
   sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   now?(): number;
+  /**
+   * Whether `name` is the apex of a zone in public DNS (its own SOA, and no CNAME), false when it is a name below one,
+   * or null when DNS did not say: asked only of a custom domain whose zone is not on the account (cloudflare-domains.ts).
+   */
+  dnsApex?(name: string, signal?: AbortSignal): Promise<boolean | null>;
 }
 
 const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -257,7 +265,10 @@ export interface CloudflareClient {
    * A Retry-After longer than MAX_RETRY_AFTER_MS ends it with Cloudflare's refusal.
    */
   retried<T>(path: string, o: CallOptions): Promise<Envelope<T>>;
-  /** Every item of a list, read a page at a time: one that does not end within MAX_PAGES pages is refused, never cut. */
+  /**
+   * Every item of a list, read a page at a time: one that does not end within MAX_PAGES pages is refused, never cut.
+   * `path` may carry a query of its own (`/zones?name=…`), which each page keeps.
+   */
   listAll(path: string, o: CallOptions, what: string): Promise<unknown[]>;
   /** An account's path, or `not-found` for an ID that is no account's. */
   accountPath(accountId: string): string;
@@ -327,7 +338,7 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
     const items: unknown[] = [];
     let previous = '';
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const { result, info } = await retried<unknown>(`${path}?page=${page}&per_page=${PAGE_SIZE}`, o);
+      const { result, info } = await retried<unknown>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&per_page=${PAGE_SIZE}`, o);
       if (!Array.isArray(result)) throw new HostingError('failed', `Cloudflare’s list of ${what} could not be read. Try again.`);
       if (!result.length) return items;
       const seen = JSON.stringify(result);

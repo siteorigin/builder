@@ -35,6 +35,37 @@ export interface FakeProject {
   subdomain: string;
 }
 
+/** One moment of a Pages custom domain, as Cloudflare reports it. */
+export interface FakeDomainState {
+  status: string;
+  verification: { status: string; error_message?: string };
+  validation: { status: string; method?: 'http' | 'txt'; txt_name?: string; txt_value?: string; error_message?: string };
+}
+
+/** A custom domain on a Pages project: the moments it goes through, one more each time it is read, and the last kept. */
+export interface FakePagesDomain {
+  name: string;
+  states: FakeDomainState[];
+  read: number;
+}
+
+/** A zone on an account, and its DNS records. */
+export interface FakeZone {
+  id: string;
+  name: string;
+  account: string;
+  /** `pending` until its name servers are Cloudflare's: active when not said. */
+  status?: 'active' | 'pending';
+  records: { id: string; type: string; name: string; content: string; proxied: boolean }[];
+}
+
+/** How a new domain goes from pending to active: Cloudflare checks its CNAME, then issues its certificate. */
+export const PENDING_TO_ACTIVE: FakeDomainState[] = [
+  { status: 'pending', verification: { status: 'pending' }, validation: { status: 'pending', method: 'http' } },
+  { status: 'pending', verification: { status: 'active' }, validation: { status: 'pending', method: 'http' } },
+  { status: 'active', verification: { status: 'active' }, validation: { status: 'active', method: 'http' } }
+];
+
 export const envelope = (result: unknown, info?: Record<string, number>, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify({ success: status < 400, errors: [], messages: [], result, ...(info ? { result_info: info } : {}) }), { status, headers: { 'content-type': 'application/json', ...headers } });
 
@@ -84,6 +115,17 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     bucketSize: 2,
     /** Modules the Workers runtime does not have: a version importing one is refused as Cloudflare refuses it. */
     missingModules: new Set<string>(),
+    /** Each Pages project's custom domains as they are added and followed, by `account/project`: `pagesDomains`, when set for the project, is listed in their place. */
+    domains: new Map<string, FakePagesDomain[]>(),
+    /** The moments a domain added from now on goes through. */
+    domainStates: PENDING_TO_ACTIVE as FakeDomainState[],
+    /** The zones on every account. */
+    zones: [] as FakeZone[],
+    /** Whether the token may read zones (Zone › Zone › Read): without it, Cloudflare lists none, and says nothing more. */
+    zoneRead: true,
+    /** Zones whose DNS records the token may neither read nor change; and those it may read but not change (DNS › Read). */
+    dnsDenied: new Set<string>(),
+    dnsReadOnly: new Set<string>(),
     /** The completion tokens given, with the manifest each names. */
     completions: new Map<string, Record<string, { hash: string; size: number }>>(),
     requests: [] as FakeRequest[],
@@ -233,6 +275,68 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     return refusal(404, 7003, `No route for ${req.method} ${rest}`);
   }
 
+  const domainOf = (d: FakePagesDomain, zone: string | null) => {
+    const st = d.states[Math.min(d.read, d.states.length - 1)];
+    return { id: `dom-${d.name}`, name: d.name, status: st.status, verification_data: st.verification, validation_data: st.validation, zone_tag: zone ?? '', certificate_authority: 'google', created_on: '2026-11-30T12:00:00Z' };
+  };
+  /** The zone a name is in, on `account`: its own, or its nearest parent's. */
+  const zoneFor = (name: string, account: string) => cf.zones.filter((z) => z.account === account && (name === z.name || name.endsWith(`.${z.name}`))).sort((a, b) => b.name.length - a.name.length)[0] ?? null;
+
+  function domainsAnswer(req: FakeRequest, account: string, project: string, rest: string): Response {
+    const key = `${account}/${project}`;
+    const list = cf.domains.get(key) ?? [];
+    cf.domains.set(key, list);
+    const zone = (name: string) => zoneFor(name, account)?.id ?? null;
+    if (!rest && req.method === 'GET') return envelope(list.map((d) => domainOf(d, zone(d.name))), { page: 1, per_page: 50, count: list.length, total_count: list.length, total_pages: 1 });
+    if (!rest && req.method === 'POST') {
+      const name = String((req.json as { name?: unknown })?.name ?? '');
+      if (!/^[a-z0-9.-]+$/.test(name)) return refusal(400, 8000039, 'The custom domain name is not valid.');
+      if (list.some((d) => d.name === name)) return refusal(409, 8000018, 'You have already added this custom domain. Select another custom domain or check your project configuration.');
+      for (const [k, other] of cf.domains) if (k !== key && other.some((d) => d.name === name)) return refusal(409, 8000018, 'Domain is unavailable');
+      const d = { name, states: cf.domainStates, read: 0 };
+      list.push(d);
+      return envelope(domainOf(d, zone(name)));
+    }
+    const dm = rest.match(/^\/([^/]+)$/);
+    const d = dm ? list.find((x) => x.name === decodeURIComponent(dm[1])) : undefined;
+    if (!dm || !d) return refusal(404, 8000015, 'Custom domain not found.');
+    if (req.method === 'GET') {
+      d.read++;
+      return envelope(domainOf(d, zone(d.name)));
+    }
+    if (req.method === 'PATCH') return envelope(domainOf(d, zone(d.name)));
+    if (req.method === 'DELETE') {
+      list.splice(list.indexOf(d), 1);
+      return envelope(null);
+    }
+    return refusal(404, 7003, `No route for ${req.method} ${rest}`);
+  }
+
+  function zonesAnswer(req: FakeRequest, path: string, query: URLSearchParams): Response {
+    if (path === '/zones' && req.method === 'GET') {
+      const visible = cf.zoneRead ? cf.zones.filter((z) => (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
+      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', account: { id: z.account, name: z.account } })), query, true);
+    }
+    const m = path.match(/^\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
+    const zone = m ? cf.zones.find((z) => z.id === m[1]) : undefined;
+    if (!m || !zone) return refusal(404, 7003, `No route for ${req.method} ${path}`);
+    if (cf.dnsDenied.has(zone.id) || !cf.zoneRead) return refusal(403, 10000, 'Authentication error');
+    if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
+    if (cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
+    if (!m[2] && req.method === 'POST') {
+      const b = req.json as { type: string; name: string; content: string; proxied?: boolean };
+      if (zone.records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME'))) return refusal(400, 81053, 'An A, AAAA, or CNAME record with that host already exists.');
+      const r = { id: `rec-${zone.records.length + 1}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true };
+      zone.records.push(r);
+      return envelope(r);
+    }
+    if (m[2] && req.method === 'DELETE') {
+      zone.records = zone.records.filter((r) => r.id !== m[2]);
+      return envelope({ id: m[2] });
+    }
+    return refusal(404, 7003, `No route for ${req.method} ${path}`);
+  }
+
   async function answer(req: FakeRequest): Promise<Response> {
     const [path, q = ''] = req.path.split('?');
     const query = new URLSearchParams(q);
@@ -271,6 +375,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
 
     let m: RegExpMatchArray | null;
     if (path === '/accounts' && req.method === 'GET') return page(cf.accounts, query, false);
+    if (path.startsWith('/zones')) return zonesAnswer(req, path, query);
     if ((m = path.match(/^\/accounts\/([^/]+)\/workers(\/.*)$/))) {
       if (!cf.accounts.some((a) => a.id === m![1])) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
       return workersAnswer(req, m[1], m[2]);
@@ -294,7 +399,12 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!found) return refusal(404, 8000007, 'Project not found. The specified project name does not match any of your existing projects.');
       const rest = m[3] ?? '';
       if (!rest && req.method === 'GET') return envelope(project(found));
-      if (rest === '/domains' && req.method === 'GET') return envelope(cf.pagesDomains.get(found.name) ?? []);
+      // A project's domains set as Cloudflare's raw replies are listed as they are; any other goes through domainsAnswer.
+      if (rest === '/domains' && req.method === 'GET' && cf.pagesDomains.has(found.name)) return envelope(cf.pagesDomains.get(found.name));
+      if (rest === '/domains' || rest.startsWith('/domains/')) {
+        if (cf.readOnly.has(m[1]) && req.method !== 'GET') return denied();
+        return domainsAnswer(req, m[1], found.name, rest.slice('/domains'.length));
+      }
       if (cf.readOnly.has(m[1]) && (rest === '/upload-token' || req.method === 'POST')) return denied();
       if (rest === '/upload-token') {
         const jwt = uploadToken(cf.jwts.length + 1, Math.floor(now() / 1000) + cf.jwtLife);
