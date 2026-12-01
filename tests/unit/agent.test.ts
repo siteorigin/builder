@@ -2549,11 +2549,57 @@ describe('read-only questions (#203)', () => {
   });
 
   it('keys a repeated read by its arguments in any order, and leaves reads that can change at the same revision alone (#2858)', () => {
-    expect(snapshotReadKey('read_page', '{"pageId":"a","nodeId":"b"}', 3)).toBe(snapshotReadKey('read_page', '{"nodeId":"b","pageId":"a"}', 3));
-    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 4));
-    expect(snapshotReadKey('validate_project', '{}', 1)).not.toBeNull();
-    expect(snapshotReadKey('validate_project', '{"profile":"component"}', 1)).not.toBeNull();
-    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}']]) expect(snapshotReadKey(name, args, 1), name).toBeNull();
+    expect(snapshotReadKey('read_page', '{"pageId":"a","nodeId":"b"}', 3, 3)).toBe(snapshotReadKey('read_page', '{"nodeId":"b","pageId":"a"}', 3, 3));
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"b"}', 3, 3));
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 4, 4));
+    // A read shows the site as asked about, whatever the author saves meanwhile; a component validation builds the site as it is.
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{}', 3, 3)).toBe(snapshotReadKey('validate_project', '{}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 3)).not.toBe(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{"profile":"schema"}', 1, 1)).not.toBeNull();
+    for (const name of ['read_project', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field']) expect(snapshotReadKey(name, '{}', 1, 1), name).not.toBeNull();
+    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['search_components', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}'], ['read_page', '{not json']]) expect(snapshotReadKey(name, args, 1, 1), name).toBeNull();
+    // Arguments nested too deep to key are left to the tool, never an error of the run.
+    expect(snapshotReadKey('read_page', `{"nodeId":${'['.repeat(20000)}${']'.repeat(20000)}}`, 1, 1)).toBeNull();
+  });
+
+  it('runs a fresh read sent twice in one response without counting it as a loop (#2858)', async () => {
+    const pair = (a: string, b: string, args: unknown) => (): ModelEvent[] => [calls([a, 'read_project', args], [b, 'read_project', args])];
+    const { run, adapter } = await setup([pair('a1', 'a2', {}), pair('b1', 'b2', { include: ['tokens'] }), () => finish('Here it is.')]);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(3);
+    expect(adapter.requests.flatMap((r) => r.items).some((i) => i.kind === 'user' && i.text === ASK_REPEAT_NUDGE)).toBe(false);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
+  });
+
+  it('reads again once the context budget has cut the first result, and answers from the site as asked after an editor save (#2858)', async () => {
+    let target!: ReturnType<typeof contactOf>;
+    const read = (id: string) => ({ id, name: 'read_project', arguments: '{}' });
+    const { run, adapter, session } = await setup([
+      () => [call('r1', 'read_project', {})],
+      async (req) => {
+        // As the context budget does: the first result, cut down in place.
+        const first = req.items.find((i) => i.kind === 'tool_result' && i.callId === 'r1') as { content: string };
+        first.content = JSON.stringify({ ok: true, revision: 0, superseded: 'read again' });
+        return [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [read('r2')] }];
+      },
+      async () => {
+        await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
+        return [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [read('r3')] }];
+      },
+      () => finish('Here it is.')
+    ]);
+    target = contactOf(session);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    const r2 = adapter.requests[2].items.at(-1) as { content: string; isError?: boolean };
+    expect(r2.isError).toBeFalsy();
+    expect(r2.content).not.toMatch(/Not run again/);
+    // The author's save changes nothing the question reads: it is still the same read.
+    const r3 = adapter.requests[3].items.at(-1) as { callId: string; content: string; isError?: boolean };
+    expect(r3).toMatchObject({ callId: 'r3', isError: true });
+    expect(JSON.parse(r3.content)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', recoverable: true, message: expect.stringMatching(/^Not run again/) } });
+    expect(r3.content).not.toMatch(/Already read/);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
   });
 });
 
