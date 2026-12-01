@@ -35,11 +35,11 @@ type RailState = Parameters<typeof activeWorkspace>[0] & { leftTab: string | nul
 
 /**
  * The rail's one selected item (#2893): the workspace that fills the centre, whether or not its list shows (a post's
- * preview is Content's), else the view whose list is open.
+ * preview is Content's; SEO and Site settings are their own), else the view whose list is open.
  */
 export function railSelection(s: RailState): string | null {
   const centre = activeWorkspace(s);
-  return centre === 'seo' ? 'seo' : centre ? 'posts' : s.leftTab;
+  return centre === 'seo' || centre === 'site' ? centre : centre ? 'posts' : s.leftTab;
 }
 
 /** What ends a post's preview: it stays on the canvas past its list, so leaving it has to be said. */
