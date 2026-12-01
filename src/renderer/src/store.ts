@@ -31,7 +31,7 @@ import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
 import { notePlace, type PagePlaces } from './lib/page-place';
-import { changedPages, historyNotice } from './lib/history-notice';
+import { changedPages, historyNotice, pageInSight } from './lib/history-notice';
 import type { TemplateMode } from './lib/template-view';
 import type { DefinitionMode } from './lib/studio';
 import type { ChatFocusRequest } from './lib/page-start';
@@ -216,6 +216,8 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'success' | 'error';
+  /** What an Undo or Redo said: one at a time, and gone for good once retired (`historyRetired`). */
+  history?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to. */
   action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string } };
@@ -398,6 +400,8 @@ export interface State {
   pendingSave: number;
   modal: Modal;
   toasts: Toast[];
+  /** History notices up to this ID are gone, one the notice stack still holds after its time ran out included. */
+  historyRetired: number;
   /** The live session the open project is hosting, as the main process last said (lib/live-session.ts). */
   live: LiveHostState;
   /** The relay's clock as the latest state with a room read it (lib/live-session.ts), or null while there is no room. */
@@ -664,6 +668,7 @@ const live = create<State>((set) => ({
   pendingSave: 0,
   modal: null,
   toasts: [],
+  historyRetired: 0,
   live: { phase: 'idle', lastError: null },
   liveClock: null,
   liveNotice: { id: 0, text: '' },
@@ -1143,7 +1148,7 @@ function sendHistory(action: 'undo' | 'redo', before: ProjectSnapshot | null, co
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
       else if (r?.ok && before)
         void noticeElsewhere(action, r, before).then((said) => {
-          if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey) toast(`Undid “${confirmed.label}”.`, 'info');
+          if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey) historyToast(`Undid “${confirmed.label}”.`);
         });
     },
     (e: unknown) => toast(errorText(e), 'error')
@@ -1222,9 +1227,8 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
   const notice = historyNotice(action, r.label ?? label, r.changed, s, before.state, s.snapshot.state);
   if (!notice) return false;
   const show = notice.show;
-  toast(
+  historyToast(
     notice.text,
-    'info',
     show && {
       label: `Show ${show.title}`,
       opening,
@@ -1234,10 +1238,25 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
         if (now.modal?.kind === 'history') setState({ modal: null });
         pageOpener?.(show.pageId);
       }
-    }
+    },
+    show && { opening, pageId: show.pageId }
   );
   return true;
 }
+
+/** The page the latest History notice offers to show, until it is shown. */
+let offeredPage: { id: number; opening: string; pageId: string } | null = null;
+
+/**
+ * Say what an Undo or Redo did, in the place of what the one before it said (#2742). `offers` is the page its action
+ * shows: once that page is on the canvas, however it was opened, the notice has nothing left to offer and goes.
+ */
+function historyToast(text: string, action?: Toast['action'], offers?: { opening: string; pageId: string }) {
+  const id = toastWithId(text, 'info', action, false, true);
+  offeredPage = offers ? { id, ...offers } : null;
+}
+
+const offeredShown = (s: State, o: NonNullable<typeof offeredPage>) => s.snapshot?.workspaceKey === o.opening && pageInSight(s, o.pageId);
 
 /**
  * Step History to an entry chosen in it, `count` changes away (api.project.stepHistory), followed like an Undo. It
@@ -1352,12 +1371,15 @@ export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast
 }
 
 /** A toast, as `toast` shows it, with the id that dismisses it. */
-export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], stays = false): number {
+export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], stays = false, history = false): number {
   const id = ++toastId;
   // An error stays until it is dismissed, so one said again takes the earlier one's place instead of stacking. One
   // with an action of its own stays beside it: that action can hold something else (the text for Copy text).
   const repeats = (t: Toast) => (kind === 'error' || stays) && t.kind === kind && t.text === text && (action ? !!action.stops && t.action?.stops === action.stops : !t.action);
-  setState({ toasts: [...getState().toasts.filter((t) => !repeats(t)), { id, text, kind, action }] });
+  setState({
+    toasts: [...getState().toasts.filter((t) => !repeats(t) && !(history && t.history)), { id, text, kind, action, ...(history ? { history } : {}) }],
+    ...(history ? { historyRetired: id - 1 } : {})
+  });
   if (kind !== 'error' && !stays) setTimeout(() => dismissToast(id), 4000);
   return id;
 }
@@ -1365,6 +1387,19 @@ export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?:
 export function dismissToast(id: number) {
   setState({ toasts: getState().toasts.filter((t) => t.id !== id) });
 }
+
+useStore.subscribe((s) => {
+  const offered = offeredPage;
+  if (!offered || !offeredShown(s, offered)) return;
+  // Judged again once the navigation is done: leaving a view for another page puts the view away first (selectPage),
+  // which shows the page behind it for a moment.
+  queueMicrotask(() => {
+    if (offeredPage !== offered || !offeredShown(getState(), offered)) return;
+    offeredPage = null;
+    setState({ historyRetired: offered.id });
+    dismissToast(offered.id);
+  });
+});
 
 let unsentSeq = 0;
 let unsentBatch = 0;
