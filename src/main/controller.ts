@@ -112,6 +112,7 @@ import {
   HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
   hostingDomainName,
+  isCloudHostingProvider,
   hostingTokenOk,
   isHostingProvider,
   type HostingAccount,
@@ -10326,12 +10327,14 @@ export class Controller {
     const binding = bound.binding;
     if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    // A web server of the author's own has no host to add a domain at: it is reached at their domain already.
+    if (!isCloudHostingProvider(binding.provider)) return { ok: false, code: 'unsupported-target', message: 'A web server of your own is reached at your domain already: there is no host to add it at.' };
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     const label = HOSTING_PROVIDER_LABELS[binding.provider];
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.domains) return { ok: false, code: 'unsupported-target', message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.` };
     if (this.session !== s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
-    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: access.secrets };
+    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: [...new Set([...access.secrets, ...(await this.hostingSecretValues())])] };
   }
 
   /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */

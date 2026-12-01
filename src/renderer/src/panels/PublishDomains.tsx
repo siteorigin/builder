@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, Clock, ExternalLink, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode } from '@shared/hosting';
+import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
 import { api, useStore } from '../store';
@@ -403,7 +403,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const ids = useId();
   const { binding } = hosting;
   const connection = binding ? hosting.connections?.find((c) => c.provider === binding.provider) : undefined;
-  const reachable = !!binding && !!connection?.available && connection.connected && !hosting.refused.includes(binding.provider);
+  // The account the target was chosen with, still connected: another account at the same host is not it.
+  const reachable = !!binding && !!connection?.available && !!connectedAccount(connection, binding.connectionId) && !hosting.refused.includes(binding.provider);
   const supported = reachable && !!connection?.capabilities.targets[binding!.kind]?.domains;
   const writable = !readOnly;
   const state = useHostingDomains(opening, binding, supported, hosting.busy, writable);

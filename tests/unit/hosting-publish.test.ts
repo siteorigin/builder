@@ -3267,6 +3267,11 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     expect(typed).toMatchObject({ ok: false, code: 'invalid' });
     expect(JSON.stringify(typed)).not.toContain(label);
     expect(asked).toEqual([]);
+    // A web server's saved password is one too.
+    const values = c.webServerCredentials.values.bind(c.webServerCredentials);
+    c.webServerCredentials.values = async () => [...(await values()), 'harbourpass9912harbourpass'];
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'harbourpass9912harbourpass.books.example' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(asked).toEqual([]);
     host.adapter.listDomains = async () => [{ name: `${label}.books.example`, status: 'live', records: [], needsManagedDns: false }];
     expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: false, code: 'failed' });
   });
