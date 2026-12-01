@@ -74,9 +74,11 @@ export interface HostingCredentialStore {
   list(): Promise<HostingConnectionInfo[]>;
   /**
    * Keep a connection to `provider` for the account named `accountName`, in place of one to the same provider with the
-   * same token, whose ID it keeps; it becomes the provider's latest connection either way.
+   * same token (or sign-in), or of the connection `replace` names, whose ID it keeps; it becomes the provider's latest
+   * connection either way. Another token is another connection, even for an account of the same name (#2653): one
+   * person's tokens for their own account and a client's can carry the same name.
    */
-  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth): Promise<HostingConnectionInfo>;
+  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth, opts?: { replace?: string }): Promise<HostingConnectionInfo>;
   /**
    * A token for connection `id` (of `provider`, when given), good for at least `minValidMs` more: renewed first when it
    * would expire sooner. For the main process alone.
@@ -310,7 +312,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     list() {
       return locked(async () => (await load()).all.connections.map(info));
     },
-    connect(provider, accountName, auth) {
+    connect(provider, accountName, auth, o = {}) {
       // Checked before anything is read or written, so a refused connection leaves the saved ones as they were.
       if (!isHostingProvider(provider)) return Promise.reject(new HostingCredentialError('That is not a hosting provider.'));
       if (!opaqueOk(accountName)) return Promise.reject(new HostingCredentialError('The host named no account for that connection.'));
@@ -319,12 +321,17 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       return change((all) => {
         // The same sign-in (its refresh token), or else the same token, is the same connection: two would rotate one grant.
         const ofProvider = all.connections.filter((c) => c.provider === provider);
-        // A pasted token for an account that already has one pasted replaces it, keeping its ID, so the projects bound to
-        // it publish with the new token (a token replaced after the host refused the old one).
+        // The connection named to be replaced keeps its ID, so the projects bound to it publish with the new token (a
+        // token replaced after the host refused the old one).
+        // A token another connection already holds is that connection's: never the one named to be replaced as well.
+        const held = o.replace !== undefined ? ofProvider.find((c) => c.id !== o.replace && tokenOf(c.auth) === tokenOf(kept)) : undefined;
+        if (held) throw new HostingCredentialError(`That token is already connected, as ${held.accountName}. Paste a new token for this account.`);
+        // The connection named to be replaced, gone meanwhile (a sign-in the host refused): never kept under a new ID instead.
+        if (o.replace !== undefined && !ofProvider.some((c) => c.id === o.replace)) throw new HostingCredentialError('That account is no longer connected. Connect the token as another account.');
         const same =
           (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
           ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??
-          (kept.kind === 'token' ? ofProvider.find((c) => c.auth.kind === 'token' && c.accountName === accountName) : undefined);
+          (o.replace !== undefined ? ofProvider.find((c) => c.id === o.replace) : undefined);
         const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
         return { result: info(entry), changed: true };

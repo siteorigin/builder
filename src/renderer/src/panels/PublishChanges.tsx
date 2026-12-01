@@ -134,7 +134,7 @@ function PublishPopover({ id, trigger }: { id: string; trigger: React.RefObject<
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>{run.busy ? `Publishing to ${run.host}` : live?.upToDate ? 'Already up to date' : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? 'Not published yet' : 'Publish failed'}</h2>
+        <h2 id={`${id}-title`}>{run.busy ? (run.site ? `Publishing to ${run.site} on ${run.host}` : `Publishing to ${run.host}`) : live?.upToDate ? 'Already up to date' : live ? 'Published' : outcome?.kind === 'cancelled' ? 'Publish canceled' : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? 'Not published yet' : 'Publish failed'}</h2>
         <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close(true)}>
           <X />
         </button>

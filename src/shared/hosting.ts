@@ -267,15 +267,22 @@ export const sameConnection = (bound: string, listed: string | undefined): boole
 /** The connection a target chosen from a listing publishes with: the listing's, when it named one. */
 export const withConnection = (connectionId: string | undefined): { connectionId?: string } => (connectionId ? { connectionId } : {});
 
+/** One account connected at a host (#2653): its connection's ID, the name the host gives it, and how it was connected. */
+export interface HostingConnectedAccount {
+  id: string;
+  name: string;
+  method: HostingConnectionMethod;
+}
+
 /**
- * Whether a provider can be used here (the app has its adapter), whether it is connected and how (its latest
- * connection's way: null when it has none), and what it can take. Never a secret.
+ * Whether a provider can be used here (the app has its adapter), whether any account is connected to it, each account
+ * connected (oldest first: a freelancer's own and each client's, #2653), and what it can take. Never a secret.
  */
 export interface HostingConnection {
   provider: HostingProviderId;
   available: boolean;
   connected: boolean;
-  method: HostingConnectionMethod | null;
+  accounts: HostingConnectedAccount[];
   capabilities: HostingCapabilities;
   /** Present, and true, when the app can sign in to the provider through the browser (hostingSignIn, #2632). */
   browserSignIn?: true;
@@ -301,6 +308,38 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
  * connect Cloudflare when browser sign-in is off, or the loopback ports it comes back to are all taken.
  */
 export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Builder' }).toString()}`;
+
+/** The account `connectionId` names among `connection`'s, or undefined when it is no longer connected. */
+export const connectedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): HostingConnectedAccount | undefined =>
+  connectionId === undefined ? undefined : connection?.accounts.find((a) => a.id === connectionId);
+
+/** Each account's name as listed: two of the same name (one person's own token and a client's) are told apart by number. */
+export function accountLabels(accounts: readonly HostingConnectedAccount[]): Map<string, string> {
+  const total = new Map<string, number>();
+  for (const a of accounts) total.set(a.name, (total.get(a.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(
+    accounts.map((a) => {
+      const n = (seen.get(a.name) ?? 0) + 1;
+      seen.set(a.name, n);
+      return [a.id, (total.get(a.name) ?? 0) > 1 ? `${a.name} (${n})` : a.name];
+    })
+  );
+}
+
+/** The account `connectionId` names, as listed (accountLabels), to say where a target publishes: undefined while it is not connected. */
+export const namedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): string | undefined =>
+  connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined;
+
+/** A host as a target names it, with the account it publishes with when that is known: “Client Co’s Cloudflare”. */
+export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${accountName}’s ${HOSTING_PROVIDER_LABELS[provider]}` : HOSTING_PROVIDER_LABELS[provider]);
+
+/**
+ * Said where another account is connected to a host the browser is already signed in to (#2653, #2636): a browser
+ * sign-in uses whichever account the browser is signed in to there.
+ */
+export const anotherAccountSignInNote = (provider: HostingProviderId): string =>
+  `Signing in through the browser uses the account the browser is already signed in to at ${HOSTING_PROVIDER_LABELS[provider]}. To connect another account, sign out of ${HOSTING_PROVIDER_LABELS[provider]} in the browser first, or paste an API token for it.`;
 
 /** What a provider said of the last publish that went live from this project. */
 export interface HostingReceipt {
@@ -569,7 +608,8 @@ export interface HostingFailure {
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
 /** `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but the host could not be told to revoke the sign-in. */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
+/** `connectionId`: the connection made, or kept in place of the one it replaces (connecting), or forgotten (disconnecting). */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string } | HostingFailure;
 /**
  * What signing in through the browser ended with (#2632): connected as a pasted token connects, or a failure. One that
  * could not sign in this way (switched off, or every loopback port taken) carries `fallbackUrl`, the host's page for
