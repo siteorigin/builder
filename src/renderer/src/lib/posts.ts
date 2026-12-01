@@ -5,12 +5,13 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { fold, folded } from './fold';
 import { richTextToPlain } from '@shared/richtext';
 import { entryLinkUses } from '@engine/page-links';
+import { recordFacts } from '@shared/entry-feed';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { deleteDestinations } from './content';
 
@@ -349,6 +350,31 @@ export function postRows(collection: Collection, query: string, sort: PostSort, 
       ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)
       : {})
   }));
+}
+
+/** A record's line under its title in the list (#2869): its card's facts, short on screen and labelled when spoken. */
+export interface PostSummary {
+  /** The values as the row shows them ("English · 90"). */
+  text: string;
+  /** Each value with its field's label ("Language: English, Duration: 90"), for the row's description. */
+  spoken: string;
+}
+
+/**
+ * The summary line of each of `ids` in a structured collection: the facts its card on the index shows (recordFacts:
+ * the collection's `cardFields`, else its first few facts the record holds), so the list tells apart records that
+ * share a title. None for an article, which shows its date, or a record with no fact to show.
+ */
+export function postSummaries(state: ProjectState, collection: Collection, ids: readonly string[]): Map<string, PostSummary> {
+  const out = new Map<string, PostSummary>();
+  if (collectionKind(collection.settings) !== 'structured') return out;
+  for (const id of ids) {
+    const entry = Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined;
+    if (!entry || typeof entry !== 'object') continue;
+    const facts = recordFacts(state, collection, entry);
+    if (facts.length) out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
+  }
+  return out;
 }
 
 /**
