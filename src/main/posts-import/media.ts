@@ -16,8 +16,10 @@ import { downloadAddressProblem } from './download';
  * `http://127.0.0.1:8080/...`) is not offered for downloading: no download may ever reach such an address
  * (downloadAddressProblem), so the review says so upfront and how to bring the picture in instead (#2783).
  */
-export const localAddressProblem = (host: string) =>
-  `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: put the site’s uploads folder beside the export, or add it in Assets`;
+export const localAddressProblem = (host: string, offSite = false) =>
+  offSite
+    ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
+    : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
 
 /**
  * A reference's path segments from the folder's root, read against `dir` (the segments of the folder the post is
@@ -107,7 +109,7 @@ export class MediaTable {
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
     const local = this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
-    if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local) : where.problem;
+    if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true) : where.problem;
     this.pending.push({ media, candidates: 'candidates' in where ? where.candidates : [], ...(download ? { download } : {}), ...(local ? { local } : {}) });
     return key;
   }

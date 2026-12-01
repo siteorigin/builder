@@ -247,8 +247,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
-    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 }, update: undefined });
+    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
+    // A page's picture is said to be a page's (#2783).
+    expect(await page.getByTestId('post-import-download').textContent()).toContain('A picture the pages show is not in the chosen folder.');
     await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }, update: undefined }));
     await page.getByTestId('post-import-download-apply').click();
     await page.getByTestId('post-import-download-result').waitFor();

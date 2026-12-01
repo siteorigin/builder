@@ -946,7 +946,10 @@ describe('missing pictures on a local staging site (#2783)', () => {
     const source = await readWordPress(join(dir, 'export.xml'), pages(state), undefined, undefined, true);
     return selectPlan(planPostImport(state, source, '2026-11-24'), 'skip');
   }
-  const local = (host: string) => `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: put the site’s uploads folder beside the export, or add it in Assets`;
+  const local = (host: string, offSite = false) =>
+    offSite
+      ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
+      : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
 
   it('leaves a loopback picture out with why instead of offering it, and says when the pictures offered are a page’s', async () => {
     const plan = await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]);
@@ -970,6 +973,10 @@ describe('missing pictures on a local staging site (#2783)', () => {
     expect(postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(3, 'page', 'Visit', 'http://192.168.1.20/shop.jpg')])).downloads).toBeUndefined();
     const shared = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/shop.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
     expect(shared.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
+    const each = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    expect(each.downloads).toEqual({ offered: 2, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
+    const posts = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'http://localhost/shop.jpg')]));
+    expect(posts.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'posts', downloaded: 0, failed: 0 });
   });
 });
 
