@@ -2160,7 +2160,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('bind');
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static' }]]);
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency' }]]);
       await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare');
       await expect.poll(() => row('studio-site-b.pages.dev').innerText()).toContain('Chosen');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -2307,7 +2307,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await picker.selectOption('site-2');
     expect(await calls('bind')).toEqual([]);
     await use.click();
-    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' });
+    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify');
     await netlify().getByRole('button', { name: 'Disconnect' }).click();

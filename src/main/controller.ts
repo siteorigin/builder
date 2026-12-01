@@ -8297,7 +8297,7 @@ export class Controller {
       if (!b) return null;
       const url = b.receipt?.url;
       if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
-      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName ? { accountName: b.accountName } : {}), ...(url ? { url } : {}) };
+      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}) };
     } catch {
       return null;
     }
@@ -8564,7 +8564,7 @@ export class Controller {
         const same = old && old.provider === t.provider && old.accountId === t.accountId && old.kind === t.kind && old.siteId === t.siteId && old.mode === t.mode;
         // A receipt edited by hand to name a token is not kept, nor sent.
         const receipt = same && old.receipt && holdsSecretValue(`${old.receipt.url}\n${old.receipt.deployId}`, tokens) ? null : (old?.receipt ?? null);
-        next = same ? { ...old, siteName: t.siteName!, ...(t.accountName ? { accountName: t.accountName } : {}), receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, ...(t.accountName ? { accountName: t.accountName } : {}), kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
+        next = same ? { ...old, siteName: t.siteName!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), receipt } : { id: `hb_${randomBytes(12).toString('hex')}`, provider: t.provider!, accountId: t.accountId!, ...(t.accountName && t.accountName !== t.accountId ? { accountName: t.accountName } : {}), kind: t.kind!, siteId: t.siteId!, siteName: t.siteName!, mode: t.mode!, receipt: null };
       }
       await writeDeployBinding(s.dir, owner, next);
     }).catch(() => ((failed = true), false));

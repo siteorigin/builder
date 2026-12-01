@@ -16,6 +16,17 @@ export function handoverNote(doc: Partial<ProjectHandoverDoc> | null | undefined
   return typeof doc?.note === 'string' ? doc.note : '';
 }
 
+/** A public HTTPS address with nothing signed into it: no login, query or fragment. */
+function publicAddress(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 2048) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname && !u.search && !u.hash;
+  } catch {
+    return false;
+  }
+}
+
 const isText = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 
 /** `v` as a handover note's record of where the site is published (#2655), or null when it is not one. Only its own fields. */
@@ -24,7 +35,7 @@ export function handoverPublicationOf(v: unknown): HandoverPublication | null {
   const p = v as Record<string, unknown>;
   if (!isHostingProvider(p.provider) || !isHostingTargetKind(p.kind) || !HOSTING_PROVIDER_KINDS[p.provider].includes(p.kind) || !isText(p.siteName)) return null;
   if (p.accountName !== undefined && !isText(p.accountName)) return null;
-  if (p.url !== undefined && !isText(p.url, 2048)) return null;
+  if (p.url !== undefined && !publicAddress(p.url)) return null;
   return { provider: p.provider, kind: p.kind, siteName: p.siteName, ...(p.accountName ? { accountName: p.accountName as string } : {}), ...(p.url ? { url: p.url as string } : {}) };
 }
 
@@ -45,8 +56,11 @@ export function publicationSummary(p: HandoverPublication): string {
  */
 export function publishedSiteIn(published: HandoverPublication | null, provider: HandoverPublication['provider'], sites: readonly HostingSite[], accountNames: ReadonlyMap<string, string>): HostingSite | null {
   if (!published || published.provider !== provider) return null;
-  const named = sites.filter((s) => s.kind === published.kind && s.name === published.siteName);
-  return named.find((s) => !published.accountName || accountNames.get(s.accountId) === published.accountName) ?? null;
+  const named = sites.filter((s) => s.kind === published.kind && s.name === published.siteName && (!published.accountName || accountNames.get(s.accountId) === published.accountName));
+  if (named.length <= 1) return named[0] ?? null;
+  // The same name in several accounts, and no account named: the live address tells them apart, or none is marked.
+  const same = named.filter((s) => !!s.url && !!published.url && new URL(s.url).host === new URL(published.url).host);
+  return same.length === 1 ? same[0] : null;
 }
 
 /** Text that stands for the note and where it says the site is published, so a change to either is a different note. */

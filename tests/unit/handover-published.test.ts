@@ -31,7 +31,7 @@ describe('the record of where the site is published', () => {
   it('keeps only the names and the address, and refuses what is not one', () => {
     expect(handoverPublicationOf({ ...PUBLISHED, accountId: 'team_1', siteId: 'site-1', token: 'secret-token' })).toEqual(PUBLISHED);
     expect(handoverPublicationOf({ provider: 'netlify', kind: 'site', siteName: 'x' })).toEqual({ provider: 'netlify', kind: 'site', siteName: 'x' });
-    for (const bad of [null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }]) expect(handoverPublicationOf(bad)).toBeNull();
+    for (const bad of [{ ...PUBLISHED, url: 'https://user:pw@x.test/' }, { ...PUBLISHED, url: 'https://x.test/?sig=abc' }, null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }]) expect(handoverPublicationOf(bad)).toBeNull();
     expect(handoverPublication({ schemaVersion: SCHEMA_VERSION, note: '' })).toBeNull();
     expect(publicationSummary(PUBLISHED)).toBe('Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)');
     expect(publicationSummary({ provider: 'cloudflare', kind: 'pages', siteName: 'shop' })).toBe('Cloudflare, Pages project shop');
@@ -104,6 +104,13 @@ describe('finding the named site among a host’s', () => {
     expect(publishedSiteIn(PUBLISHED, 'netlify', sites, accounts)?.id).toBe('b');
     expect(publishedSiteIn({ ...PUBLISHED, accountName: 'Ada' }, 'netlify', sites, accounts)?.id).toBe('a');
     expect(publishedSiteIn({ ...PUBLISHED, kind: 'pages', provider: 'cloudflare' }, 'cloudflare', sites, accounts)?.id).toBe('d');
+  });
+
+  it('marks none when the same name is in two accounts and the note names neither, unless its address tells them apart', () => {
+    const twin = [{ ...site('a', 'harbour-pottery', 'acct_1'), url: 'https://a.netlify.app/' }, { ...site('b', 'harbour-pottery', 'acct_2'), url: 'https://b.netlify.app/' }];
+    const bare = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery' };
+    expect(publishedSiteIn(bare, 'netlify', twin, accounts)).toBeNull();
+    expect(publishedSiteIn({ ...bare, url: 'https://b.netlify.app/' }, 'netlify', twin, accounts)?.id).toBe('b');
   });
 
   it('finds none when the host, the kind, the name or the account differs, or nothing was published', () => {

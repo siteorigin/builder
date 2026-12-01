@@ -149,7 +149,6 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
  * there kept as it is, or a note of nothing else when the project had none. Nothing changes without `published`.
  */
 export async function writeHandoverPublication(dest: string, published: HandoverPublication | null): Promise<void> {
-  if (!published) return;
   const file = join(dest, HANDOVER_FILE);
   const text = await readIfExists(file);
   let doc: Record<string, unknown> = { schemaVersion: SCHEMA_VERSION, note: '' };
@@ -162,8 +161,15 @@ export async function writeHandoverPublication(dest: string, published: Handover
       return;
     }
   }
+  // What an imported note says is kept only as its own fields, so nothing else it carried is handed on again.
+  const inherited = handoverPublicationOf(doc.published);
+  const next = published ?? inherited;
+  if (text === null && !next) return;
+  const { published: _old, ...rest } = doc;
+  void _old;
+  if (text !== null && JSON.stringify(inherited) === JSON.stringify(next) && JSON.stringify(doc.published) === JSON.stringify(next)) return;
   await fs.mkdir(dirname(file), { recursive: true });
-  await fs.writeFile(file, toJson({ ...doc, published }));
+  await fs.writeFile(file, toJson({ ...rest, ...(next ? { published: next } : {}) }));
 }
 
 /** Where the handover note of the project at `dir` says the site is published, or null. */
