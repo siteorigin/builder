@@ -30,6 +30,7 @@ import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
 import { redactSecrets } from '../sources/redact';
+import { createNetlifyOAuth, NETLIFY_OAUTH, type NetlifyOAuthConfig } from './netlify-oauth';
 
 export const NETLIFY_API = 'https://api.netlify.com/api/v1';
 
@@ -65,6 +66,8 @@ export interface NetlifyAdapterOptions {
   probe?: HttpsProbe;
   /** Whether `name`, a subdomain, has a DNS zone of its own, where no CNAME can go: asked of DNS unless a test says. */
   ownsZone?: (name: string) => Promise<boolean>;
+  /** Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633): NETLIFY_OAUTH unless a test gives its own. */
+  oauth?: NetlifyOAuthConfig;
 }
 
 /** A name with an SOA record of its own and no CNAME. A lookup that fails says no: most subdomains have no zone. */
@@ -204,7 +207,9 @@ const MESSAGES = {
 function failure(e: unknown, notFound = MESSAGES.siteGone): HostingError {
   if (e instanceof HostingError) return e;
   if (e instanceof NetlifyHttpError) {
-    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
+    // The token itself refused (revoked, or a sign-in removed from the account's authorized applications): a sign-in's
+    // connection says to sign in again in place of this (controller.ts, hostingAccess).
+    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected, { tokenRefused: true });
     if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.forbidden);
     if (e.status === 404) return new HostingError('not-found', notFound);
     if (e.status === 429) return new HostingError('failed', e.retryAfterMs !== null && e.retryAfterMs > 10 * 60_000 ? `Netlify is limiting requests: it takes a few deployments a minute and up to 100 a day. Try again in about ${waitFor(e.retryAfterMs)}.` : MESSAGES.rateLimited);
@@ -393,11 +398,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const api = (token: string, path: string, signal?: AbortSignal, extra: Partial<CallOptions> = {}) => call(token, path, { signal, timeoutMs: requestMs, attempts: 3, ...extra });
 
   /** Who the token belongs to, as the editor names the connection: their name, or their email. */
-  async function owner(token: string, signal?: AbortSignal): Promise<{ user?: string }> {
+  async function owner(token: string, signal?: AbortSignal): Promise<{ user?: string; userId: string }> {
     const user = await api(token, '/user', signal);
     if (!isRecord(user) || !str(user.id)) throw new HostingError('failed', 'Netlify’s answer could not be read. Try again in a few minutes.');
     const named = str(user.full_name) ?? str(user.email);
-    return named ? { user: named } : {};
+    // The user's ID: who a sign-in is for, whatever their name (credentials.ts keeps one sign-in per user, #2633).
+    return { ...(named ? { user: named } : {}), userId: user.id as string };
   }
 
   async function accounts(token: string, signal?: AbortSignal): Promise<NetlifyAccount[]> {
@@ -422,6 +428,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   return {
     id: 'netlify',
     capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    // Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633), only where it is switched on.
+    // A Netlify sign-in's token does not expire and cannot be revoked by the app, so there is no renew or revoke.
+    ...createNetlifyOAuth(options.oauth ?? NETLIFY_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}) }),
 
     async addDomain(token, target, name, signal) {
       const siteId = domainTarget(target);
@@ -485,7 +494,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async listSites(token, signal) {
       try {
-        const who = await owner(token, signal);
+        const { user } = await owner(token, signal);
+        const who = user ? { user } : {};
         const teams = await accounts(token, signal);
         const bySlug = new Map(teams.map((a) => [a.slug, a.id]));
         const ids = new Set(teams.map((a) => a.id));

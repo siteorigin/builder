@@ -34,7 +34,7 @@ const HOSTS = {
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
-const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker' };
+const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker', folder: 'folder' };
 
 /** Text as one line of inline code, with nothing in it that could end the span. */
 const code = (text: string): string => `\`${text.replace(/[`\r\n]+/g, ' ').trim()}\``;
