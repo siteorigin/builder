@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { cleanMapping, mappingProblem, sourceDocProblem } from '@shared/sources';
 import { mapRecord, MappingError, mappingFieldsProblem, shapeConverted } from '../../src/main/sources/mapping';
-import { recordImages, recordProblem, type FieldKinds, type NormalizedRecord } from '../../src/main/sources/protocol';
+import { recordImages, recordProblem, type FieldKinds, type ListKind, type NormalizedRecord } from '../../src/main/sources/protocol';
 import { planIsEmpty, planSourceSync, syncOperations } from '../../src/main/sources/reconcile';
 import { recordHash } from '../../src/main/sources/hash';
 import { fieldKinds } from '../../src/main/sources/sync';
@@ -136,7 +136,7 @@ describe('reading a list field’s rows from a record', () => {
     expect(fails(Array.from({ length: 51 }, (_, i) => ({ ...ada, member_key: i })))).toBe('record 1’s members at acf.team_members has more than 50 rows, the most the field holds');
     expect(map(post(Array.from({ length: 50 }, (_, i) => ({ ...ada, member_key: i })))).values!.members).toHaveLength(50);
     // The field's own most, where it holds fewer.
-    const three = { ...kinds(), members: { ...(kinds().members as object), max: 3 } } as FieldKinds;
+    const three: FieldKinds = { ...kinds(), members: { ...(kinds().members as ListKind), max: 3 } };
     expect(() => map(post([1, 2, 3, 4].map((i) => ({ ...ada, member_key: i }))), MAPPING, three)).toThrow('has more than 3 rows');
     expect(fails([{ ...ada, headshot: `https://cdn.example/${'a'.repeat(4100)}.png` }])).toBe('record 1’s members row 1’s photo at headshot is not a picture’s web address');
   });
