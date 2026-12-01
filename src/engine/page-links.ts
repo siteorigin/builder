@@ -2,6 +2,7 @@ import type { LinkValue, OwnerRef, PropSchema, ProjectState } from '@shared/type
 import { labelKeyFor } from '@generator/checks';
 import { allTrees } from './tree';
 import { effectiveItem } from '@shared/page-teasers';
+import { listCellDefaults, listCellLabel, listFieldCells } from '@shared/list-field';
 
 /** What holds a stored link: the header, footer, a page or a component, a collection's field defaults (as its layout), or a collection entry's text and fields. */
 export type LinkHolder = OwnerRef | { kind: 'entry'; id: string; collectionId: string };
@@ -149,16 +150,25 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
   }
   for (const p of Object.values(state.pages)) if (p.id !== pageId) collect(p.seo, { kind: 'page', id: p.id }, p.title, 'Page settings');
   for (const c of Object.values(state.collections ?? {})) {
-    // Only the text and link and rich text fields hold links: other custom fields are plain values, whatever they are
-    // named, so each field's value is read by its kind and never the values as a whole.
-    const linking = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'link' || f?.type === 'richtext');
-    for (const [, f] of linking) collect(f.default, { kind: 'template', id: c.settings.id }, `${c.settings.name} (default)`, f.label);
+    // Only the text and link and rich text fields hold links, and a list field's link and rich text cells (#2935):
+    // other custom fields and cells are plain values, whatever they are named, so each field's value is read by its
+    // kind and never the values as a whole.
+    const linking = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'link' || f?.type === 'richtext' || f?.type === 'list');
+    for (const [, f] of linking) {
+      const where = `${c.settings.name} (default)`;
+      if (f.type !== 'list') collect(f.default, { kind: 'template', id: c.settings.id }, where, f.label);
+      else for (const [key, cell] of listCellDefaults(f, ['link', 'richtext'])) collect(cell.default, { kind: 'template', id: c.settings.id }, where, `${f.label} › ${cell.label || key}`);
+    }
     for (const e of Object.values(c.entries)) {
       if (kind === 'entry' && ids.has(e.id)) continue;
       const owner: LinkHolder = { kind: 'entry', id: e.id, collectionId: c.settings.id };
       const where = `${typeof e.title === 'string' ? e.title : e.id} (${c.settings.name})`;
       collect(e.body, owner, where, 'Entry text');
-      for (const [name, f] of linking) if (e.values && Object.hasOwn(e.values, name)) collect(e.values[name], owner, where, f.label);
+      for (const [name, f] of linking) {
+        if (!e.values || !Object.hasOwn(e.values, name)) continue;
+        if (f.type !== 'list') collect(e.values[name], owner, where, f.label);
+        else for (const cell of listFieldCells(f, e.values[name], ['link', 'richtext'])) collect(cell.value, owner, where, listCellLabel(f, cell));
+      }
     }
   }
   return out;
