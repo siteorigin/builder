@@ -8,6 +8,7 @@ import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
 import type { ImageEdit } from './image-edit';
+import type { ArchivePreset } from './archive-presets';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -1983,6 +1984,12 @@ export interface CollectionDoc {
    * (its share of the index or of one category, page by page). Absent: the ready-made cards. Archives only.
    */
   archiveTemplate?: NodeTree;
+  /**
+   * The ready-made layout the index and its category and tag archives take, with its shared options (see
+   * shared/archive-presets.ts). Absent: Featured first. Kept while the collection has a layout of its own, which
+   * shows instead. Archives only.
+   */
+  archivePreset?: ArchivePreset;
   /**
    * The controls every page of the collection's index gives visitors (see shared/collection-browse.ts), which work in
    * their own browser over every published entry. Absent: none. With the ready-made cards, or in the index's own

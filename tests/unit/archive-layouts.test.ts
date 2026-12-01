@@ -1,0 +1,253 @@
+/**
+ * The Layout choice of a collection's index (#2621): the ready-made layouts its index and archives can take, written as
+ * plain Svelte and CSS, what each shows, and a layout of its own never discarded without being asked to.
+ */
+import { describe, expect, it } from 'vitest';
+import { compile } from 'svelte/compiler';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { validateOperation } from '@shared/ops';
+import { ARCHIVE_LAYOUTS, resolveArchivePreset, type ArchivePreset } from '@shared/archive-presets';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { validateState } from '@engine/validate';
+import { generateProject, publishedState } from '@generator/index';
+
+const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+
+const PHOTO: AssetRecord = {
+  id: 'a_kiln',
+  name: 'Kiln',
+  file: 'static/assets/kiln-1a2b3c4d.jpg',
+  mime: 'image/jpeg',
+  bytes: 10,
+  width: 1200,
+  height: 800,
+  hash: 'h',
+  kind: 'image',
+  createdAt: '2026-01-01',
+  description: 'The studio kiln',
+  variants: [{ width: 480, file: 'static/assets/kiln-1a2b3c4d-480w.jpg' }]
+} as AssetRecord;
+
+const post = (entryId: string, title: string, publishedAt: string, extra: Record<string, unknown> = {}): EditOperation =>
+  ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId,
+    title,
+    publishedAt,
+    draft: false,
+    body: [`${title} body.`],
+    excerpt: `${title} in short.`,
+    author: 'Mara Quinn',
+    featuredImage: PHOTO.id,
+    terms: { categories: ['news'] },
+    ...extra
+  }) as EditOperation;
+
+/** Four published posts with pictures, newest first: Delta, Charlie, Bravo, Alpha. */
+function blog(): ProjectState {
+  const start = createStarterState('business', 'Riverside Studio', false);
+  start.site.language = 'en-GB';
+  start.assets.assets[PHOTO.id] = PHOTO;
+  return run(
+    start,
+    { type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+    post('en_alpha', 'Alpha', '2026-01-01'),
+    post('en_bravo', 'Bravo', '2026-02-01'),
+    post('en_charlie', 'Charlie', '2026-03-01'),
+    post('en_delta', 'Delta', '2026-04-01')
+  );
+}
+
+const set = (s: ProjectState, archivePreset: ArchivePreset | null, more: Record<string, unknown> = {}) => run(s, { type: 'collection.update', collectionId: 'posts', archivePreset, ...more } as EditOperation);
+
+const INDEX = 'src/routes/blog/+page.svelte';
+const files = (s: ProjectState) => generateProject(publishedState(s));
+const index = (s: ProjectState, file = INDEX) => files(s).get(file)!;
+const markup = (source: string) => source.slice(0, source.indexOf('<style>'));
+const style = (source: string) => source.slice(source.indexOf('<style>'));
+/** What the build of the exported project says of the page's styles. */
+const unused = (source: string) => compile(source, { generate: 'server' }).warnings.filter((w) => w.code === 'css_unused_selector').map((w) => w.message);
+const order = (source: string) => [...markup(source).matchAll(/class="so-archive__(?:title|post-title)"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
+const count = (source: string, pattern: RegExp) => [...source.matchAll(pattern)].length;
+
+describe('the index layout choice', () => {
+  it('is Featured first when nothing is chosen, with the lead on the first page of the index alone', () => {
+    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2 } as EditOperation);
+    expect(resolveArchivePreset(s.collections.posts.settings)).toMatchObject({ chosen: 'featured', layout: 'featured', columns: 3, shape: '3/2' });
+    // Choosing it by name writes the same pages.
+    expect([...files(set(s, { layout: 'featured' }))]).toEqual([...files(s)]);
+    const first = index(s);
+    expect(count(markup(first), /so-archive__card--lead/g)).toBe(1);
+    expect(markup(first)).toContain('<ul class="so-archive__grid">');
+    for (const other of ['src/routes/blog/page/2/+page.svelte', 'src/routes/blog/category/news/+page.svelte']) {
+      expect(index(s, other), other).not.toContain('so-archive__card--lead');
+      expect(index(s, other), other).toContain('<ul class="so-archive__grid">');
+    }
+  });
+
+  const LIST: Record<(typeof ARCHIVE_LAYOUTS)[number], RegExp> = {
+    standard: /<ul class="so-archive__list so-archive__list--narrow">/,
+    'image-left': /<ul class="so-archive__list">/,
+    'image-right': /<ul class="so-archive__list">/,
+    alternating: /<ul class="so-archive__list">/,
+    grid: /<ul class="so-archive__grid">/,
+    masonry: /<ul class="so-archive__masonry">/,
+    featured: /<ul class="so-archive__grid">/,
+    full: /<ul class="so-archive__list so-archive__list--narrow">/,
+    text: /<ul class="so-archive__list so-archive__list--narrow">/
+  };
+
+  it.each(ARCHIVE_LAYOUTS)('writes %s as plain Svelte and CSS, on the index and its archives', (layout) => {
+    const s = set(blog(), { layout, show: { readMore: true } }, { pageSize: 3 });
+    expect(validateState(s).filter((i) => i.severity === 'error')).toEqual([]);
+    const out = files(s);
+    for (const file of [INDEX, 'src/routes/blog/page/2/+page.svelte', 'src/routes/blog/category/news/+page.svelte']) {
+      const source = out.get(file)!;
+      expect(source, file).toMatch(LIST[layout]);
+      expect(unused(source), file).toEqual([]);
+      expect(source, file).not.toMatch(/data-so-|\.siteorigin|siteorigin-builder/);
+      // The site's own tokens style it.
+      expect(style(source), file).toContain('var(--so-');
+    }
+    const first = out.get(INDEX)!;
+    // Every post once, newest first, whatever the layout.
+    expect(order(first)).toEqual(['Delta', 'Charlie', 'Bravo']);
+    expect(first.includes('so-archive__card--lead')).toBe(layout === 'featured');
+  });
+
+  it('keeps one post with a picture, and one without, free of unused styles in every layout', () => {
+    const start = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 } as EditOperation, post('en_words', 'Words', '2026-05-01', { featuredImage: undefined, terms: {}, body: [] }));
+    for (const layout of ARCHIVE_LAYOUTS) {
+      const s = set(start, { layout, columns: 4, imageShape: '1/1' });
+      for (const [file, source] of files(s)) if (file.startsWith('src/routes/blog/') && file.endsWith('+page.svelte') && source.includes('class="so-archive"')) expect(unused(source), `${layout} ${file}`).toEqual([]);
+    }
+  });
+
+  it('puts the picture first and beside the text only from tablets, on the side the layout names', () => {
+    const sides = (layout: ArchivePreset['layout'], language?: string) => {
+      const s = language ? run(set(blog(), { layout }), { type: 'collection.update', collectionId: 'posts', language } as EditOperation) : set(blog(), { layout });
+      const source = [...files(s)].find(([file, text]) => file.endsWith('blog/+page.svelte') && text.includes('so-archive__list'))![1];
+      return { source, flipped: [...markup(source).matchAll(/<article class="so-archive__card so-archive__card--side( so-archive__card--flip)?">\s*<div class="so-archive__media"><SoImage [^\n]*<\/div>\s*<div class="so-archive__text">/g)].map((m) => !!m[1]) };
+    };
+    expect(sides('image-left').flipped).toEqual([false, false, false, false]);
+    expect(sides('image-right').flipped).toEqual([true, true, true, true]);
+    expect(sides('alternating').flipped).toEqual([false, true, false, true]);
+    // Left and right are the screen's own, in text running either way; alternating starts where reading starts.
+    expect(sides('image-left', 'ar').flipped).toEqual([true, true, true, true]);
+    expect(sides('image-right', 'ar').flipped).toEqual([false, false, false, false]);
+    expect(sides('alternating', 'ar').flipped).toEqual([false, true, false, true]);
+    // Side by side only within the wide-screen query: below it the card stays the column it is, picture on top.
+    const css = style(sides('alternating').source);
+    expect(css).toMatch(/@media \(min-width: 768px\) \{\s*\.so-archive__card--side \{\s*display: grid;/);
+    expect(count(css, /grid-template-columns: minmax\(0, [23]fr\)/g)).toBe(2);
+    expect(css).not.toMatch(/\n\t\.so-archive__card--side \{/);
+  });
+
+  it('lays out Grid and Masonry in the columns chosen, cropping pictures to one shape or none', () => {
+    const grid = index(set(blog(), { layout: 'grid', columns: 4, imageShape: '1/1' }));
+    expect(markup(grid)).toContain('<ul class="so-archive__grid so-archive__grid--4">');
+    expect(style(grid)).toMatch(/@media \(min-width: 1280px\) \{\s*\.so-archive__grid--4 \{\s*grid-template-columns: repeat\(4,/);
+    expect(style(grid)).toContain('aspect-ratio: 1 / 1;');
+    expect(grid).toContain('(min-width: 1280px) 25vw');
+    const masonry = index(set(blog(), { layout: 'masonry', columns: 2, imageShape: '1/1' }));
+    expect(markup(masonry)).toContain('<ul class="so-archive__masonry so-archive__masonry--2">');
+    expect(style(masonry)).toContain('break-inside: avoid;');
+    // Uncropped: no rule gives its pictures a shape.
+    expect(masonry).toContain('class="so-archive__photo"');
+    expect(style(masonry)).not.toContain('aspect-ratio');
+    // Standard's pictures are wide unless told otherwise.
+    expect(style(index(set(blog(), { layout: 'standard' })))).toContain('aspect-ratio: 16 / 9;');
+  });
+
+  it('shows each part of a post only while the layout is asked to', () => {
+    const shown = (preset: ArchivePreset) => {
+      const m = markup(index(set(blog(), preset)));
+      return ['excerpt', 'meta', 'category', 'more'].filter((part) => m.includes(`so-archive__${part}"`)).concat(/<time /.test(m) ? ['date'] : [], m.includes('Mara Quinn') ? ['author'] : []);
+    };
+    expect(shown({ layout: 'grid' })).toEqual(['excerpt', 'meta', 'category', 'date', 'author']);
+    expect(shown({ layout: 'grid', show: { excerpt: false, date: false, author: false, categories: false } })).toEqual([]);
+    expect(shown({ layout: 'grid', show: { date: false, readMore: true } })).toEqual(['excerpt', 'meta', 'category', 'more', 'author']);
+    // Text only is a title, date and excerpt, and has no pictures whatever else it is asked to show.
+    expect(shown({ layout: 'text' })).toEqual(['excerpt', 'meta', 'date']);
+    expect(index(set(blog(), { layout: 'text', imageShape: '1/1' }))).not.toMatch(/SoImage|so-archive__image|aspect-ratio/);
+    // Read more is a cue: the title's link stays each post's one link.
+    const more = markup(index(set(blog(), { layout: 'grid', show: { readMore: true, categories: false } })));
+    expect(more).toContain('<span class="so-archive__more" aria-hidden="true">{"Read more"}</span>');
+    expect(count(more, /<a href=\{resolve\("\/blog\/delta\/"\)\}>/g)).toBe(1);
+  });
+
+  it('shows each post whole in Full post, its headings a level down and its section links leading to its page', () => {
+    const body = [
+      { type: 'h2', spans: [{ text: 'Firing' }] },
+      { type: 'h4', spans: [{ text: 'Cooling' }] },
+      { type: 'p', spans: [{ text: 'See ' }, { text: 'the schedule', link: { type: 'anchor', target: 'schedule' } }] },
+      { type: 'image', assetId: PHOTO.id, alt: 'Shelves', caption: 'The shelves' }
+    ];
+    const s = set(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_delta', body } as EditOperation), { layout: 'full' });
+    const source = index(s);
+    const m = markup(source);
+    expect(source).toContain("import SoRichText from");
+    expect(count(m, /<article class="so-archive__post">/g)).toBe(4);
+    expect(m).toContain('<h2 class="so-archive__post-title"><a href={resolve("/blog/delta/")}>{"Delta"}</a></h2>');
+    expect(m).toContain('"type":"h3"');
+    expect(m).toContain('"type":"h5"');
+    expect(m).not.toContain('"type":"h2"');
+    expect(m).toContain('/blog/delta/#schedule');
+    expect(m).toContain('The shelves');
+    expect(m).toContain('Alpha body.');
+    // The whole post is there: no excerpt of it, and no card covering its links.
+    expect(m).not.toMatch(/so-archive__(excerpt|more|card)\b/);
+    expect(style(source)).toContain(':global(.so-article-body .so-rich__figure)');
+    expect(style(source)).not.toContain('::after');
+    expect(unused(source)).toEqual([]);
+    expect(files(s).get('src/lib/siteorigin/runtime/RichText.svelte')).toContain('<h5>');
+  });
+
+  it('falls back to Standard for Full post while the entries have no text of their own', () => {
+    const s = run(
+      createStarterState('business', 'Riverside Studio', false),
+      { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/', hasBody: false, archivePreset: { layout: 'full' } } as EditOperation,
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_one', title: 'One', excerpt: 'A short account.', draft: false } as EditOperation
+    );
+    expect(resolveArchivePreset(s.collections.projects.settings)).toMatchObject({ chosen: 'full', layout: 'standard' });
+    const source = index(s, 'src/routes/projects/+page.svelte');
+    expect(source).toContain('<ul class="so-archive__list so-archive__list--narrow">');
+    expect(source).toContain('<article class="so-archive__card">');
+    expect(source).toContain('A short account.');
+    expect(source).not.toContain('SoRichText');
+    // The choice stays, and takes effect once entries have text.
+    const written = run(s, { type: 'collection.update', collectionId: 'projects', hasBody: true } as EditOperation);
+    expect(resolveArchivePreset(written.collections.projects.settings).layout).toBe('full');
+  });
+
+  it('goes back to the default with null', () => {
+    const s = set(set(blog(), { layout: 'text' }), null);
+    expect(s.collections.posts.settings.archivePreset).toBeUndefined();
+    expect(index(s)).toContain('so-archive__card--lead');
+  });
+
+  it('replaces a layout of the collection’s own only when the same change lets it go', () => {
+    const designed = run(blog(), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    expect(() => set(designed, { layout: 'grid' })).toThrow(/layout of its own/);
+    expect(() => set(blog(), { layout: 'grid' }, { archiveTemplate: 'start' })).toThrow(/layout of its own/);
+    const switched = set(designed, { layout: 'grid' }, { archiveTemplate: null });
+    expect(switched.collections.posts.settings.archiveTemplate).toBeUndefined();
+    expect(index(switched)).toContain('<ul class="so-archive__grid">');
+    // A choice made before designing is kept behind the design, and shows again without it.
+    const kept = run(set(blog(), { layout: 'text' }), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    expect(kept.collections.posts.settings.archivePreset).toEqual({ layout: 'text' });
+    expect(index(kept)).not.toContain('so-archive__list');
+  });
+
+  it('refuses a choice it does not know, and reports a damaged one', () => {
+    for (const archivePreset of [{ layout: 'carousel' }, { layout: 'grid', columns: 5 }, { layout: 'grid', imageShape: '2/1' }, { layout: 'grid', show: { title: false } }, { layout: 'grid', gap: 1 }])
+      expect(validateOperation({ type: 'collection.update', collectionId: 'posts', archivePreset }).ok, JSON.stringify(archivePreset)).toBe(false);
+    const s = structuredClone(blog());
+    s.collections.posts.settings.archivePreset = { layout: 'carousel' } as never;
+    expect(validateState(s).map((i) => i.message).join(' ')).toMatch(/index layout/);
+    expect(resolveArchivePreset(s.collections.posts.settings).layout).toBe('featured');
+  });
+});

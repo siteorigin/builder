@@ -465,6 +465,8 @@ export const RICHTEXT_SVELTE = `<script>
 				<h3>{@render inline(block.spans)}</h3>
 			{:else if block.type === 'h4'}
 				<h4>{@render inline(block.spans)}</h4>
+			{:else if block.type === 'h5'}
+				<h5>{@render inline(block.spans)}</h5>
 			{:else if block.type === 'blockquote'}
 				<blockquote>{@render inline(block.spans)}</blockquote>
 			{:else if block.type === 'pre'}

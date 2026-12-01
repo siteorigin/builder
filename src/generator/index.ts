@@ -5879,7 +5879,7 @@ export function emitArchiveLayout(state: ProjectState, collectionId: string, ent
 }
 
 /** The class of an entry's own text on its page, which ARTICLE_STYLE styles. */
-const ARTICLE_BODY_CLASS = 'so-article-body';
+export const ARTICLE_BODY_CLASS = 'so-article-body';
 
 /** The rich texts of a collection's layout that show an entry's own text (`{ $entry: 'body' }`), by node ID. */
 function articleBodyIds(collection: { settings: { template?: unknown } }): Set<string> {
@@ -5929,8 +5929,7 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
  * column's width), its section headings with room above them and close to what they introduce, and its pictures with
  * a caption. The rules reach the entry's own text alone (ARTICLE_BODY_CLASS), not a text section of its layout.
  */
-const ARTICLE_STYLE = `<style>
-	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
+export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
 		max-inline-size: 56ch;
 	}
 	:global(.so-rich.so-article-body > :is(h3, h4)) {
@@ -6007,7 +6006,9 @@ const ARTICLE_STYLE = `<style>
 		border: 0;
 		border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
 	}
-</style>
+`;
+const ARTICLE_STYLE = `<style>
+${ARTICLE_RULES}</style>
 `;
 
 /** Is the page a draft, left out of the website? The Home page never is, whatever its document says. */
