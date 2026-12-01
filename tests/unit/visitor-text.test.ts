@@ -417,8 +417,9 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
         // The names a screen reader hears, from the accessibility tree.
         expect(await menuName(page)).toBe(menu);
         await expect(page.getByRole('link', { name: skip, exact: true }).count()).resolves.toBe(1);
-        // The menu button sits at the end of the header's row: on the left when the page runs right to left.
-        expect(read.toggleSide).toBe(dir === 'rtl' ? 'left' : 'right');
+        // The menu button sits at the end of the header's row: on the left, as the header is the site's Arabic one and
+        // runs right to left on every page, the English one too (issue #2841).
+        expect(read.toggleSide).toBe('left');
         expect(read.overflow).toBeLessThanOrEqual(0);
         // Opening the menu shows the navigation, named in the page's language. The button keeps its name (the browser
         // says whether the menu is open) and closes it again.
@@ -426,14 +427,14 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
         await expect(page.getByRole('navigation', { name: nav, exact: true }).count()).resolves.toBe(1);
         await expect(page.locator('.so-header__menu[open]').count()).resolves.toBe(1);
         expect(await menuName(page)).toBe(menu);
-        // The button beside About shows the links under it, indented from the start edge of the page: the right
-        // when it runs right to left.
+        // The button beside About shows the links under it, indented from the start edge of the Arabic header: the
+        // right.
         await page.getByRole('button', { name: submenu, exact: true }).click();
         const [left, right] = await page.locator('.so-header__sub').evaluate((el) => {
           const style = (globalThis as unknown as { getComputedStyle: (e: unknown) => { paddingLeft: string; paddingRight: string } }).getComputedStyle(el);
           return [style.paddingLeft, style.paddingRight];
         });
-        const [start, end] = dir === 'rtl' ? [right, left] : [left, right];
+        const [start, end] = [right, left];
         expect([route, end]).toEqual([route, '0px']);
         expect(parseFloat(start), route).toBeGreaterThan(0);
         await page.locator('.so-header__toggle').click();
@@ -557,18 +558,22 @@ describe.skipIf(!browserInstalled)('English wording on a page in Swedish or Urdu
     try {
       await page.setContent(`<!doctype html><html lang="sv" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
       await page.addScriptTag({ content: script });
-      const english = (en: string | null, link: string, side: string) => ({ skip: en, skipSide: side, nav: null, name: en, submenu: [['About', null], [' submenu', en]], link: [link], nameHidden: true });
+      const english = (en: string | null, link: string, side: string, skip = en) => ({ skip, skipSide: side, nav: null, name: en, submenu: [['About', null], [' submenu', en]], link: [link], nameHidden: true });
       const steps: Array<[string, string, string | null, ReturnType<typeof english>]> = [
         // route, the page's language, the menu button's mark (the author's Swedish "Menu" is Swedish), the rest
         [site.routes.home, 'sv', null, english('en', 'sv', 'left')],
-        [site.routes.ur, 'ur', 'en', english('en', 'ur', 'right')],
-        // English on an English page is the page's own language: nothing is marked.
-        [site.routes.en, 'en-GB', null, english(null, 'en-GB', 'left')],
+        // The Swedish header says it is Swedish on the Urdu and English pages, its links with it (issue #2841).
+        [site.routes.ur, 'ur', 'en', english('en', 'sv', 'right')],
+        // English on an English page is the page's own language: the skip link is not marked. Inside the Swedish
+        // header, the wording in the page's English says so.
+        [site.routes.en, 'en-GB', 'en-gb', english('en-gb', 'sv', 'left', null)],
         [site.routes.home, 'sv', null, english('en', 'sv', 'left')]
       ];
       for (const [route, lang, menu, rest] of steps) {
         await page.evaluate((id) => (globalThis as unknown as { go: (id: string) => void }).go(id), route);
         expect([route, await page.evaluate(READ_LANGUAGES)]).toEqual([route, { html: lang, menu, ...rest }]);
+        // Reading the skip link's side focused it, which shows it over the header's row: put it away again.
+        await page.locator('.so-skip-link').blur();
         // What a screen reader is told stays the same words: the marks change only the language they are said in.
         expect(await menuName(page)).toBe('Menu');
         await expect(page.getByRole('link', { name: 'Skip to content', exact: true }).count()).resolves.toBe(1);
@@ -675,12 +680,14 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
     const ur = read(page(site.routes.ur));
     expect({ ...ur, nav: ur.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden" lang="en">Menu</span>' });
     const en = read(page(site.routes.en));
+    // The skip link is in the page's own English. The header is the site's Swedish one and says so (issue #2841), so
+    // its wording in the page's English says that.
     expect({ ...en, nav: en.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({
       skip: '<a class="so-skip-link" href="#main" data-search-ignore="">Skip to content</a>',
-      menu: '<span class="so-visually-hidden">Menu</span>',
+      menu: '<span class="so-visually-hidden" lang="en-gb">Menu</span>',
       nav: '<nav id="so-site-nav" aria-labelledby="ID">',
-      name: '<span id="ID" hidden="">Main</span>',
-      submenu: '<span class="so-visually-hidden">About submenu</span>'
+      name: '<span id="ID" hidden="" lang="en-gb">Main</span>',
+      submenu: '<span class="so-visually-hidden">About<span lang="en-gb"> submenu</span></span>'
     });
     // The navigation's name is an ID no author's anchor can take.
     expect(en.nav).toMatch(/aria-labelledby="so-nav-name:[^"]+"/);
