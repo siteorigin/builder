@@ -404,7 +404,17 @@ describe('change descriptions', () => {
     expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
     expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
     expect(viewOf(/^Changed the details of “Office” in the library$/)).toEqual({ kind: 'assets', assetId: 'as_office' });
-    expect(viewOf(/^Changed the project brief$/)).toEqual({ kind: 'brief' });
+    // At its field in Site settings' Project group (#2897): the summary here.
+    expect(viewOf(/^Changed the project brief$/)).toEqual({ kind: 'brief', field: 'description' });
+  });
+
+  it('links a change to the working notes, or to the handover note, to its own field (#2897)', () => {
+    const { state } = project();
+    const { changes } = run(state, [() => [{ type: 'brief.update', notes: 'Prefers short headings.' }], () => [{ type: 'handover.update', note: 'Hi Ana!' }]]);
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      ['Changed the project brief', { kind: 'brief', field: 'notes' }],
+      ['Changed the handover note', { kind: 'brief', field: 'handover' }]
+    ]);
   });
 
   it('links library files added, replaced and removed to Assets (#2046)', () => {

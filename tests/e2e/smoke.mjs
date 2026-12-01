@@ -51,8 +51,8 @@ assert.deepEqual(samples.filter((a) => 'originalName' in a).map((a) => a.id), []
 
 step('the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964)');
 const dockTabs = win.locator('#editor-dock > .dock-tabs > [role="tab"]');
-assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-inspect', 'dock-tab-styles', 'dock-tab-project']);
-assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['Inspector', 'Site styles', 'Project']);
+assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-inspect', 'dock-tab-styles']);
+assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['Inspector', 'Site styles']);
 const selectedTab = () => win.locator('#editor-dock > .dock-tabs > [role="tab"][aria-selected="true"]').getAttribute('id');
 assert.equal(await selectedTab(), 'dock-tab-inspect', 'a new window opens on the Inspector');
 // A new project shows the Inspector alone; the default window has no room for the AI beside it, so the AI takes its place.
@@ -77,14 +77,14 @@ const icons = () =>
       const style = getComputedStyle(document.querySelector(sel));
       return { colour: style.color, shown: style.display !== 'none' };
     };
-    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('#dock-tab-styles svg'), project: icon('#dock-tab-project svg') };
+    return { want, ai: icon('.toolbar .ai-toggle svg'), styles: icon('#dock-tab-styles svg') };
   });
 const appearance = await win.evaluate(() => document.documentElement.dataset.appearance ?? null);
 for (const theme of ['light', 'dark']) {
   await win.evaluate((t) => (document.documentElement.dataset.appearance = t), theme);
   const c = await icons();
   assert.equal(c.ai.colour, c.want, `the AI icon is in the accent colour (${theme})`);
-  for (const view of ['styles', 'project']) assert.notEqual(c[view].colour, c.want, `the ${view} icon stays plain (${theme})`);
+  for (const view of ['styles']) assert.notEqual(c[view].colour, c.want, `the ${view} icon stays plain (${theme})`);
 }
 await win.evaluate((a) => (a === null ? delete document.documentElement.dataset.appearance : (document.documentElement.dataset.appearance = a)), appearance);
 
@@ -100,9 +100,10 @@ async function key(name, tab, message) {
   });
 }
 await key('ArrowRight', 'dock-tab-styles');
-await key('End', 'dock-tab-project');
 await key('ArrowRight', 'dock-tab-inspect', 'Right from the last view wraps to the Inspector');
-await key('ArrowLeft', 'dock-tab-project', 'Left from the Inspector wraps to the last view');
+await key('ArrowLeft', 'dock-tab-styles', 'Left from the Inspector wraps to the last view');
+await key('Home', 'dock-tab-inspect');
+await key('End', 'dock-tab-styles');
 await key('Home', 'dock-tab-inspect');
 
 step('select the hero, then its heading');
@@ -129,9 +130,9 @@ await win.waitForSelector('.editor');
 await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles', 'the saved view is kept'));
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
 
-step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI tab too) opens the Inspector');
+step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI and Project tabs too) opens the Inspector');
 const workspaceFile = join(projectDir, '.siteorigin', 'workspace.json');
-for (const [saved, opens] of [['project', 'dock-tab-project'], ['outline', 'dock-tab-inspect'], ['chat', 'dock-tab-inspect']]) {
+for (const [saved, opens] of [['styles', 'dock-tab-styles'], ['project', 'dock-tab-inspect'], ['outline', 'dock-tab-inspect'], ['chat', 'dock-tab-inspect']]) {
   assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
   await win.waitForSelector('.welcome');
   writeFileSync(workspaceFile, JSON.stringify({ ...JSON.parse(readFileSync(workspaceFile, 'utf8')), rightTab: saved }));

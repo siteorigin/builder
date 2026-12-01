@@ -74,11 +74,11 @@ for (const [name, enter] of WORKSPACES) {
     });
 
     it('stays hidden on leaving when it was hidden on entering', () => {
-      setState({ dockOpen: false, rightTab: 'project' });
+      setState({ dockOpen: false, rightTab: 'styles' });
       setState(enter);
       expect(dock()).toMatchObject({ open: false, aside: false });
       setState({ leftTab: 'pages' });
-      expect(dock()).toEqual({ open: false, aside: false, yielded: false, tab: 'project' });
+      expect(dock()).toEqual({ open: false, aside: false, yielded: false, tab: 'styles' });
     });
 
     it('shows when the author asks for it inside the workspace, and stays as they leave it', () => {
@@ -112,12 +112,12 @@ for (const [name, enter] of WORKSPACES) {
 
 describe('the right panel between workspaces', () => {
   it('stays aside from the SEO view into the writer, and comes back as the writer is left', () => {
-    setState({ rightTab: 'project' });
+    setState({ rightTab: 'styles' });
     setState({ leftTab: 'seo', seoSubject: about });
     setState({ leftTab: 'posts', post: spring, postView: 'write' });
     expect(dock()).toMatchObject({ open: false, aside: true });
     setState({ leftTab: 'assets' });
-    expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'project' });
+    expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'styles' });
   });
 
   it('comes back for a post previewed in the site, which is on the canvas, and steps aside again for the writer', () => {

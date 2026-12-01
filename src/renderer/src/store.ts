@@ -64,9 +64,9 @@ export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo' | 'site';
 const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'site'];
 export type { PostRef };
-export type RightTab = 'inspect' | 'styles' | 'project';
+export type RightTab = 'inspect' | 'styles';
 /** Every view of the right panel, in the order the dock shows them: the Inspector first, as the view a new window opens on. The AI has a column of its own (#2895). */
-export const RIGHT_TABS: readonly RightTab[] = ['inspect', 'styles', 'project'];
+export const RIGHT_TABS: readonly RightTab[] = ['inspect', 'styles'];
 /** The view remembered from an earlier opening, or the Inspector when there is none or it names a view this version does not have. */
 export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'inspect';
 /**

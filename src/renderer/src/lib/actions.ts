@@ -47,7 +47,7 @@ import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
-import { openSiteSettings } from './site-settings';
+import { openProjectSettings, openSiteSettings } from './site-settings';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1983,7 +1983,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
     case 'versions':
       return chatDialog({ kind: 'history', tab: 'versions' });
     case 'project_brief':
-      return setState({ rightTab: 'project', dockOpen: true });
+      return void openProjectSettings('description');
     case 'export':
       return chatDialog({ kind: 'export' });
     case 'client_review':

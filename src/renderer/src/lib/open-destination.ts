@@ -1,6 +1,6 @@
 import type { ChatChangeView, EditorDestination, SiteDetailsField, SiteStylesSection } from '@shared/api';
 import { isSiteDetailsField } from '@shared/site-settings';
-import { openSiteSettings } from './site-settings';
+import { openProjectSettings, openSiteSettings } from './site-settings';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -212,14 +212,14 @@ const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {
 
 /**
  * Show where a site-level change from a result card is seen (see lib/result changeTarget), in the project it was
- * offered in: Site styles at its section, a colour in its palette, or another style's row; Assets at a file; or the
- * Project brief.
+ * offered in: Site styles at its section, a colour in its palette, or another style's row; Assets at a file; or Site
+ * settings' Project group at the brief's field or the handover note (#2897).
  */
 export function openChangeView(view: ChatChangeView, opening: string) {
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return;
-  if (view.kind === 'brief') return setState({ rightTab: 'project', dockOpen: true });
-  // The to-do list, scrolled into view in the Project tab (#1928).
+  if (view.kind === 'brief') return void openProjectSettings(view.field ?? 'description');
+  // The to-do list, shown in Notes & tasks (#1928, #2890).
   if (view.kind === 'tasks') return showProjectTasks(false);
   if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : showLibrary(opening);
   // Site settings at the group, at the field the change named (#2894).

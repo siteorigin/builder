@@ -215,7 +215,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     { name: 'the panel closed', patch: `{ dockOpen: false, aiOpen: false, rightTab: 'inspect' }` },
     { name: 'the AI column in its place', patch: `{ dockOpen: false, dockYielded: true, aiOpen: true, rightTab: 'inspect' }` },
     { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
-    { name: 'the Project tab showing', patch: `{ dockOpen: true, rightTab: 'project' }` },
+    { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
     { name: 'the Inspector already open', patch: `{ dockOpen: true, rightTab: 'inspect' }` }
   ])
     it(`offers Inspect in a row's menu, which shows that element in the Inspector and moves focus there, from ${from.name} (#1586)`, async () => {
@@ -237,7 +237,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   it('acts on the row its menu names when the selection has moved on, and not at all once that element has gone (#1586)', async () => {
     await standInInspector();
-    await store(`{ dockOpen: true, rightTab: 'project' }`);
+    await store(`{ dockOpen: true, rightTab: 'styles' }`);
     const named = await sections().nth(1).getAttribute('data-node');
     const other = await sections().nth(2).getAttribute('data-node');
     await sections().nth(1).click({ button: 'right' });
@@ -251,7 +251,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await storeRead('[s.selection?.nodeId, s.layerSet]')).toEqual([named, null]);
 
 
-    await store(`{ rightTab: 'project', selection: null }`);
+    await store(`{ rightTab: 'styles', selection: null }`);
     await sections().nth(1).click({ button: 'right' });
     await inspectItem().waitFor();
     // Taken out of the project while the menu is open.
@@ -265,12 +265,12 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     })()`);
     await inspectItem().click();
     await page.waitForTimeout(100);
-    expect(await storeRead('[s.rightTab, s.selection]')).toEqual(['project', null]);
+    expect(await storeRead('[s.rightTab, s.selection]')).toEqual(['styles', null]);
     expect(await focusedLabel()).not.toBe('First field');
   });
 
   it('stops waiting to move focus once another element is picked (#1586)', async () => {
-    await store(`{ dockOpen: true, rightTab: 'project' }`);
+    await store(`{ dockOpen: true, rightTab: 'styles' }`);
     // An element with no sections, as an empty slot has: only its name, until another is selected.
     const named = await sections().nth(1).getAttribute('data-node');
     await page.evaluate(`(() => {
@@ -294,7 +294,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   it('inspects an element picked in a repeated item that can’t be told from here, and stays in the site’s preview (#1586)', async () => {
     await standInInspector();
-    await store(`{ mode: 'preview', rightTab: 'project' }`);
+    await store(`{ mode: 'preview', rightTab: 'styles' }`);
     // A part of a placed component whose list the design holds, named by an item that list doesn't hold, as an entry
     // layout's list that leaves out its own entry names one.
     // The Services grid as a design drawn from data, with a card's title named by an item its list doesn't hold, as an
@@ -312,7 +312,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
   it('leaves a post’s preview for Inspect, since the Inspector shows only the post there (#1586)', async () => {
     await standInInspector();
     const node = await sections().nth(1).getAttribute('data-node');
-    await store(`{ mode: 'preview', postView: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, rightTab: 'project' }`);
+    await store(`{ mode: 'preview', postView: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, rightTab: 'styles' }`);
     await sections().nth(1).click({ button: 'right' });
     // Chosen with the keyboard.
     await inspectItem().focus();

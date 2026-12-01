@@ -194,7 +194,7 @@ function onlyMessageChanged(was: unknown, now: unknown): boolean {
 }
 /** A task's title as a change names it: its first words, when it is long. */
 const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
-/** Where a change to the to-do list opens: the Project tab. */
+/** Where a change to the to-do list opens: Notes & tasks (#2890). */
 const TASKS_LINK = { view: { kind: 'tasks' } } as const;
 /** "a", "a and b", "a, b and c". */
 export function joinWords(items: string[]): string {
@@ -886,11 +886,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`, collectionLink(op.collectionId));
       case 'brief.update':
         // Never what it says: the brief is the author's own.
-        return plain(op, 'Changed the project brief', view({ kind: 'brief' }));
+        // Linked to the field it changed, in Site settings' Project group (#2897): the notes, else the summary.
+        return plain(op, 'Changed the project brief', view({ kind: 'brief', field: op.notes !== undefined && op.description === undefined ? 'notes' : 'description' }));
       case 'handover.update':
         // Never sent by a run: the session refuses it from one.
-        return plain(op, 'Changed the handover note', view({ kind: 'brief' }));
-      // The to-do list (#1928): each task by its title, linked to the Project tab, where the list is.
+        return plain(op, 'Changed the handover note', view({ kind: 'brief', field: 'handover' }));
+      // The to-do list (#1928): each task by its title, linked to Notes & tasks, where the list is.
       case 'task.add':
         return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);
       // Ticked off and opened again, or a note cleared and rewritten, in one run: the card says where the task ended up.

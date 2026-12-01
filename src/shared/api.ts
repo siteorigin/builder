@@ -1134,7 +1134,7 @@ export interface ChatChange {
   owner?: OwnerRef;
   /** The raw operation types behind this change: technical detail, shown only in Developer mode. */
   operations?: string[];
-  /** Where a change with no element, page or collection to show is seen: a section of Site styles, Assets or the Project brief. */
+  /** Where a change with no element, page or collection to show is seen: a section of Site styles, Assets or Site settings' Project group. */
   view?: ChatChangeView;
 }
 
@@ -1158,8 +1158,14 @@ export type SiteStylesSection =
   | 'site-visitor-text'
   | 'site-not-found';
 
-/** The groups of the Site settings workspace (#2894). */
-export type SiteSettingsGroup = 'details';
+/**
+ * The groups of the Site settings workspace (#2894): the website's own Site details, and Project (#2897), the
+ * project's private brief, handover note and design lock, which never reach the website.
+ */
+export type SiteSettingsGroup = 'details' | 'project';
+
+/** What Site settings' Project group holds, each reached by its own control there (#2897). */
+export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
 export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
@@ -1171,9 +1177,10 @@ export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' |
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
-  | { kind: 'siteSettings'; group: SiteSettingsGroup; field?: SiteDetailsField }
+  | { kind: 'siteSettings'; group: 'details'; field?: SiteDetailsField }
   | { kind: 'assets'; assetId?: string }
-  | { kind: 'brief' }
+  /** Site settings' Project group (#2897), at `field`: the project summary when none is named. */
+  | { kind: 'brief'; field?: ProjectSettingsField }
   /** The project's to-do list (#1928): there whatever the change did, a removed task included. */
   | { kind: 'tasks' };
 

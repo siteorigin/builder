@@ -1,6 +1,7 @@
 /**
  * The welcome card for a handed-over project (#2406): the note its author left for whoever opens it next, shown once
- * on this computer when the project opens (useHandoverWelcome), and again whenever asked from the Project panel. It
+ * on this computer when the project opens (useHandoverWelcome), and again whenever asked from Site settings' Project
+ * group (#2897), where the note is kept. It
  * offers the three things a new owner most likely came to do: edit the site, connect an AI provider, export it.
  */
 import { useEffect, useRef } from 'react';
@@ -10,6 +11,7 @@ import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { getState, setState, useStore } from '../store';
 import { handoverCardOnOpen, markHandoverDocSeen } from '../lib/handover-seen';
 import { isRemoteOpening } from '../lib/remote-snapshot';
+import { openProjectSettings } from '../lib/site-settings';
 import { Modal } from './ui';
 import './HandoverCard.css';
 
@@ -108,7 +110,13 @@ export function HandoverCard() {
             <span>To publish there rather than make a second site, connect {HOSTING_PROVIDER_LABELS[published.provider]} under Export › Publish and choose it.</span>
           </div>
         )}
-        <p className="handover-later">You’ll find it again under Project, in the panel on the right.</p>
+        {/* Where the note is kept (#2897): the card closes, and Site settings opens at it. */}
+        <p className="handover-later">
+          You’ll find it again in Site settings, under Project.{' '}
+          <button type="button" className="link-btn handover-find" onClick={() => void openProjectSettings('handover')}>
+            Show it there
+          </button>
+        </p>
         <div className="handover-actions" role="group" aria-label="Get started">
           <button
             className="action-card"

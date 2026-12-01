@@ -102,7 +102,7 @@ const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.clos
 const editing = (p: Page) => p.evaluate('(({ selection, rightTab, dockOpen, modal }) => ({ selection, rightTab, dockOpen, modal }))(window.store.getState())');
 const EDITING = { selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenuId }, rightTab: 'inspect', dockOpen: true, modal: null };
 const shown = (p: Page) => p.evaluate<[string, string | undefined]>('[window.store.getState().pageId, window.store.getState().selection?.nodeId]');
-const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'project', dockOpen: false, selection: null })");
+const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'styles', dockOpen: false, selection: null })");
 const openCommands = (p: Page) => p.evaluate("window.store.setState({ modal: { kind: 'cmdk' } })");
 const search = (p: Page) => p.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
 const headerCommand = (p: Page) => p.getByRole('option', { name: /Edit header menu/ });

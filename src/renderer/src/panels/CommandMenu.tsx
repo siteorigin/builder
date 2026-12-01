@@ -31,7 +31,7 @@ import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode } from '../lib/content-mode';
-import { openSiteSettings } from '../lib/site-settings';
+import { openProjectSettings, openSiteSettings } from '../lib/site-settings';
 import type { SiteDetailsField } from '@shared/api';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
@@ -41,7 +41,7 @@ import type { ContentField } from '../lib/find-content';
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
  * whose changes it refuses too.
  */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:site', 'settings:site']);
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
 
 interface Cmd {
   id: string;
@@ -298,7 +298,11 @@ export function CommandMenu() {
       // Each of Site styles' site sections opens from here (#1858), the way Redirects does (#1809): its section opens at a
       // redirect being written, else at Add redirect, which a site with none still has.
       ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site styles`, group: 'View', icon: c.icon, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection(c.section, { focus: c.focus }))) })),
-      { id: 'brief', label: 'Project brief', keywords: 'description notes client audience goals private', action: 'Open the Project tab', group: 'Project', icon: <NotebookPen />, run: () => setState({ rightTab: 'project', dockOpen: true }) },
+      // The project's private brief, handover note and design lock (#2897), in Site settings' Project group.
+      { id: 'brief', label: 'Project brief', keywords: 'project summary description working notes ai client audience goals private', action: 'Open Project summary in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('description') },
+      { id: 'brief-notes', label: 'AI working notes', keywords: 'project brief notes ai reads instructions client audience goals private', action: 'Open AI working notes in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('notes') },
+      { id: 'handover', label: 'Handover note', keywords: 'client welcome handover note hand over private', action: 'Open Handover note in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('handover') },
+      { id: 'content-mode', label: 'Lock design (Content mode)', keywords: 'content mode lock unlock design protect client editing', action: 'Open the design lock in Site settings', group: 'Project', icon: <ShieldCheck />, run: () => void openProjectSettings('contentMode') },
       // The project's to-do list (#1927, #2890), in the status bar's Notes & tasks popover: shown, or ready for a new task.
       { id: 'tasks', label: 'Project tasks', keywords: 'to-do todo list checklist follow-up work remaining private', action: 'Open the to-do list in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(false) },
       ...(snap.readOnly ? [] : [{ id: 'add-task', label: 'Add a project task…', keywords: 'to-do todo new task checklist follow-up reminder', action: 'Type a new task in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(true) }]),

@@ -2,7 +2,7 @@
  * The project's to-do list from Chat (#1928): the author's own requests read its open tasks as background and the whole
  * list with read_project, and update_project_tasks adds, ticks off, reopens, notes and removes tasks only when the
  * author's own message asks, with only the actions it asks for. Each change lands through the project's grant check,
- * is named on the result card with a link to the Project tab, and is one undoable History step.
+ * is named on the result card with a link to Notes & tasks, and is one undoable History step.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -300,7 +300,7 @@ describe('update_project_tasks in a run (#1928)', () => {
     expect(items[0].note).toBe('Pricing and Home both have them.');
     expect(items[1].target).toEqual({ kind: 'site', field: 'socialImage' });
     expect(result.changes.map((c: { taskId: string }) => c.taskId)).toEqual(items.map((t) => t.id));
-    // The card names each task and opens the Project tab, even for a task that has since gone.
+    // The card names each task and opens Notes & tasks, even for a task that has since gone.
     const changes = env.changes();
     expect(changes.map((c) => c.label)).toEqual(['Added task “Replace the placeholder customer quotes”', 'Added task “Set a sharing image”']);
     for (const c of changes) {

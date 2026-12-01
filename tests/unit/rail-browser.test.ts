@@ -159,7 +159,8 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     ['a viewer', 'viewer', false, ['Pages', 'Layers', 'Insert'], ['Site settings']],
     ['a collaborator', 'collaborator', false, ['Pages', 'Layers', 'Insert'], WORKSPACES],
     ['a copy editor', 'copy-editor', false, ['Pages', 'Layers'], ['Content', 'SEO']],
-    ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], ['Content', 'SEO']]
+    // Site settings stays in Content mode, with only its Project group (#2897).
+    ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], WORKSPACES]
   ] as const)('keeps what %s has today, in its group', async (_who, role, contentOn, tools, spaces) => {
     await offer(role, contentOn);
     expect(await names('Page tools')).toEqual(tools);
@@ -264,7 +265,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
 
   it('never turns the right panel, and opens or closes it only as a workspace steps it aside and back', async () => {
     for (const dockOpen of [true, false]) {
-      for (const rightTab of ['chat', 'inspect', 'styles', 'project']) {
+      for (const rightTab of ['chat', 'inspect', 'styles']) {
         await show({ leftTab: null, dockOpen, rightTab });
         // Each twice: the second press hides what the first opened. A workspace's first press puts the panel aside for
         // it (#2899), and its second, leaving it, brings the panel back as it was.

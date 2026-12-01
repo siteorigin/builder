@@ -11,6 +11,8 @@
   .ssv-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   /* One readable column, wider than the right panel's, so long addresses and lists of profiles fit on a line. */
   .ssv-group { max-width: 640px; margin: 24px auto 64px; padding: 0 24px; display: flex; flex-direction: column; gap: 16px; }
+  /* The groups one after the other, each from its own heading. */
+  .ssv-group + .ssv-group { margin-top: -32px; }
   .ssv-group-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
   .ssv-group-title:focus:not(:focus-visible) { outline: none; }
   .ssv-group-description { margin: -10px 0 0; font-size: 13px; color: var(--text-2); line-height: 1.45; }
