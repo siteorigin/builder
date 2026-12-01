@@ -10,6 +10,7 @@
  * project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
+import { parse as parseSvelte } from 'svelte/compiler';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
@@ -183,6 +184,73 @@ function isBrowserGuard(test: Node | undefined): boolean {
     return side(test.left as Node) || side(test.right as Node);
   }
   return false;
+}
+
+/** What a component that touches a browser-only object while its page renders on the server is told. */
+export const BROWSER_GLOBAL_MESSAGE = 'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.';
+
+/** Is an identifier in this place a reference to a variable, rather than a property name or a label? */
+const isReference = (parent: Node | null, key: string) =>
+  !(
+    (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) ||
+    ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') && key === 'key' && !parent.computed) ||
+    ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label')
+  );
+
+/** A function called where it is written (an IIFE, or `$derived.by`'s): its body runs as the page renders, not later. */
+const runsWhereWritten = (parent: Node | null, key: string) => {
+  if (parent?.type !== 'CallExpression' && parent?.type !== 'NewExpression') return false;
+  if (key === 'callee') return true;
+  const callee = parent.callee as Node;
+  return key === 'arguments' && callee.type === 'MemberExpression' && (callee.object as Node).type === 'Identifier' && (callee.object as Node).name === '$derived' && nameOf(callee.property as Node, callee.computed) === 'by';
+};
+
+/**
+ * The first browser-only object (window, document, localStorage, …) a component's code touches while its page renders
+ * on the server, where it is not defined, so the page cannot be prerendered: in its scripts or its markup, outside any
+ * function that runs later (an event handler, onMount, $effect) and any browser-only guard (`typeof window !==
+ * 'undefined'`, `browser`). Null when there is none.
+ */
+function browserGlobalAt(ast: Node): Node | null {
+  let found: Node | null = null;
+  const visit = (node: unknown, deferred: number, parent: Node | null, key: string) => {
+    if (found || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, deferred, parent, key);
+      return;
+    }
+    const n = node as Node;
+    if (typeof n.type !== 'string') return;
+    if (n.type === 'Identifier') {
+      if (deferred === 0 && BROWSER_ONLY.has(n.name as string) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      return;
+    }
+    const fn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
+    const later = deferred + (fn && !runsWhereWritten(parent, key) ? 1 : 0);
+    // Children whose code runs only in the browser.
+    const guarded = (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') && isBrowserGuard(n.test as Node) ? 'consequent' : n.type === 'LogicalExpression' && n.operator === '&&' && isBrowserGuard(n.left as Node) ? 'right' : null;
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], later + (k === guarded ? 1 : 0), n, k);
+  };
+  visit(ast.module, 0, null, 'module');
+  visit(ast.instance, 0, null, 'instance');
+  visit(ast.fragment, 0, null, 'fragment');
+  return found;
+}
+
+/**
+ * The line of the first browser-only object a component's source touches while its page renders on the server (see
+ * browserGlobalAt), worked out from the syntax alone, at once: null when there is none or the source does not parse
+ * (the code checks say why).
+ */
+export function browserGlobalLine(source: string): number | null {
+  let ast: Node;
+  try {
+    ast = parseSvelte(source, { modern: true }) as unknown as Node;
+  } catch {
+    return null;
+  }
+  const at = browserGlobalAt(ast);
+  return at ? source.slice(0, at.start ?? 0).split('\n').length : null;
 }
 
 export interface CheckOptions {
@@ -510,7 +578,6 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     return attr === 'href' || attr === 'xlink:href' ? tag === undefined || tag === 'a' || tag === 'area' : attr === 'cite';
   };
 
-  let browserWarned = false;
   /**
    * Visit every node. `deferred` counts enclosing functions and browser-only guards (code that does not
    * run while the page renders on the server); `key` is the property of `parent` holding this node; `scope`
@@ -618,11 +685,6 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
           else if (GLOBAL_OBJECTS.has(name) && !(parent?.type === 'MemberExpression' && key === 'object') && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof'))
             forbid('global object access', n);
         }
-        // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
-        if (!browserWarned && deferred === 0 && BROWSER_ONLY.has(name) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) {
-          browserWarned = true;
-          add('warning', 'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.', n);
-        }
         break;
       }
       case 'RegularElement':
@@ -683,6 +745,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   };
   visit(ast.instance, 0, null, 'instance', []);
   visit(ast.fragment, 0, null, 'fragment', []);
+  // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
+  const browserOnly = browserGlobalAt(ast);
+  if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);

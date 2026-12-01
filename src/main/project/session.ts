@@ -58,7 +58,7 @@ import { packFileInfo, readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, SiteIconMaker, siteIconRecord, type IconInput } from './site-icons';
 import { ownServerHook } from './server-hook';
 import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
-import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
+import { browserGlobalLine, checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
 import { isWebMcpForm } from '@shared/webmcp';
 import { isAppCodePath } from '@shared/code-workspace';
 import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, sideChanges, stepChanges, type DocVersions } from './turn-review';
@@ -1003,6 +1003,32 @@ interface EditedSource {
   path: string;
   problem: boolean;
   message: string;
+}
+
+/** What each code definition's source says of browser-only objects touched while its page renders (see browserGlobalLine), worked out once per definition. */
+const browserGlobalLines = new WeakMap<ComponentDefinition, number | null>();
+
+/**
+ * The project's own code components that touch a browser-only object (window, document, localStorage) while their page
+ * renders on the server (#2823): saving one is allowed, but the site cannot be prerendered while it does, so it stays in
+ * Project health until the code uses it inside onMount or $effect, or behind a browser check. Placed or not, since
+ * placing it is a click away. Theme components are the theme's to keep.
+ */
+export function browserGlobalDiagnostics(state: ProjectState): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const def of Object.values(state.components)) {
+    if (def.kind !== 'code' || def.owner !== 'project' || typeof def.source !== 'string') continue;
+    let line = browserGlobalLines.get(def);
+    if (line === undefined) browserGlobalLines.set(def, (line = browserGlobalLine(def.source)));
+    if (line === null) continue;
+    out.push({
+      severity: 'warning',
+      code: 'CODE_BROWSER_GLOBAL',
+      owner: { kind: 'component', id: def.id },
+      message: `${def.name}: Its code uses a browser-only object (window, document, localStorage) on line ${line} while the page is built, so pages that show it cannot be prerendered. Use it inside onMount or $effect, or behind a typeof window check.`
+    });
+  }
+  return out;
 }
 
 export class ProjectSession extends EventEmitter {
@@ -4685,7 +4711,7 @@ export class ProjectSession extends EventEmitter {
 
   /** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */
   private problemsOf(state: ProjectState): Diagnostic[] {
-    return this.memo(state, 'diagnostics', (st) => joinValidation(this.coreOf(st), adviceValidation(st, this.validation)));
+    return this.memo(state, 'diagnostics', (st) => [...joinValidation(this.coreOf(st), adviceValidation(st, this.validation)), ...browserGlobalDiagnostics(st)]);
   }
 
   /** Problems that stop a state from being saved. */
