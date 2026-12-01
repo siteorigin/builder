@@ -17,7 +17,7 @@ import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
-import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
+import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
@@ -1567,7 +1567,7 @@ export function PostsPanel() {
         )}
         {previewing && post && (
           <div className="posts-previewing" role="status">
-            <span>Showing the {entryNounLower(state.collections[post.collectionId])} as visitors see it.</span>
+            <span>{previewShowingNote(state.collections[post.collectionId], postAt(state, post)?.draft !== false)}</span>
             <button className="btn btn-sm btn-primary" onClick={() => setState({ postView: 'write' })}>
               <ArrowLeft aria-hidden="true" /> Back to writing
             </button>
