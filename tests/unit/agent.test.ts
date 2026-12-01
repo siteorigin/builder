@@ -1752,14 +1752,13 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     'Open en_bastide01',
     'Open the hero section',
     'Make the button blue, then scroll to the testimonials section',
-    // The Project group's fields by their names in Site settings (#2897).
+    // The Project brief by its summary's name in Site settings (#2897).
     'Open the project summary',
-    'Show me my AI working notes',
-    'Open the handover note'
+    'Take me to the Project summary'
   ])('hears "%s" as opening something in the editor', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(true);
   });
-  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery', 'Write a publish date for the post'])('hears "%s" as no request to open anything', (text) => {
+  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery', 'Write a publish date for the post', 'Add to my working notes that we open on Saturdays'])('hears "%s" as no request to open anything', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(false);
   });
   it('hears an entry by its title, and a collection by what one entry is called', () => {

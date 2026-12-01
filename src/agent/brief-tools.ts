@@ -50,7 +50,7 @@ export const BRIEF_RUN_LABEL = 'AI: Update project brief';
 const BRIEF_LABEL = 'Update the project brief';
 
 /** The brief, its description or its notes, by name. "A brief intro" is not the brief. */
-const NAME = String.raw`(?:(?:my|our|the|this)\s+)?(?:project(?:['’]s)?\s+(?:brief|description|summary|notes?)|working\s+notes?|brief['’]s\s+(?:description|notes?)|(?<=\b(?:my|our|the|this)\s+)brief\b(?!\s+(?:intro|introduction|summary|overview|bio|biography|history|paragraph|sentence|line|blurb|tagline|text|copy|message|section|description|explanation|look|note|mention|answer|reply|version|list|caption|statement|story|title|heading|headline|cta)\b))`;
+const NAME = String.raw`(?:(?:my|our|the|this)\s+)?(?:project(?:['’]s)?\s+(?:brief|description|summary(?!\s+(?:section|block|card|box|page|paragraph|heading|text|copy|slide|panel|area|part|row|column)s?\b)|notes?)|working\s+notes?|brief['’]s\s+(?:description|notes?)|(?<=\b(?:my|our|the|this)\s+)brief\b(?!\s+(?:intro|introduction|summary|overview|bio|biography|history|paragraph|sentence|line|blurb|tagline|text|copy|message|section|description|explanation|look|note|mention|answer|reply|version|list|caption|statement|story|title|heading|headline|cta)\b))`;
 /** A change to what something says. */
 const VERBS = 'update|add|note|record|remember|save|put|include|append|change|edit|set|write|rewrite|replace|amend|mention|store|fill|clear|empty|wipe|remove|delete|fix|correct|revise|tweak|adjust|expand|extend|reword|overwrite|reset';
 const VERB = String.raw`\b(?:${VERBS})\b`;
@@ -95,7 +95,7 @@ const EDITS_BRIEF = new RegExp(
   'i'
 );
 /** The description of the brief by name, not a page's or a section's. */
-const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+(?:description|summary)|brief(?:['’]s)?\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
+const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+(?:description|summary(?!\s+(?:section|block|card|box|page|paragraph|heading|text|copy|slide|panel|area|part|row|column)s?\b))|brief(?:['’]s)?\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
 /** Something to remember about the project, without naming the brief: asked to remember a fact ("remember that we…"),
  *  or to remember it for good, either way round. "Remember to keep the hero short" is about this request. */
 const REMEMBER = String.raw`\b(?:remember|keep\s+in\s+mind|make\s+a\s+note|take\s+note|note\s+down)\b`;
