@@ -2914,6 +2914,17 @@ export const INTERACTIONS: Interaction[] = [
   },
   // ---- settings ----
   {
+    id: 'settings.ai-column-overflow',
+    area: 'settings',
+    intent: 'Show or hide the AI column from a host’s narrowest toolbar',
+    start: 'Hosting a live session in a window too narrow for the AI toggle beside the live Share pill',
+    routes: ['item:Toolbar:Show AI', 'item:Toolbar:Hide AI'],
+    outcome: 'The AI toggle leaves the bar for More, which shows the AI’s running state; Show AI and Hide AI there open and close the AI column, focus goes to More when the column hides, and the toggle comes back to the bar when a view covers the canvas or outside a session',
+    scenario: 'unit fixtures · hosting state',
+    proof: [{ test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit', step: "offers a host's AI from More where the overflow toolbar has no room for its toggle (#2895)" }],
+    gaps: []
+  },
+  {
     id: 'settings.provider',
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
