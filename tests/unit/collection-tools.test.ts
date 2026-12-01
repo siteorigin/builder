@@ -820,6 +820,36 @@ describe('posts in an AI turn', () => {
     await env.session.close();
   });
 
+  it('tells a question that a filtered, oldest-first list of posts is built in, with no code or Developer mode (#2816)', async () => {
+    const env = await setup([() => finish('Answered.')]);
+    await env.send('How can I make an issue page that automatically lists published posts tagged issue-12, oldest first? Explain supported options without editing.', { mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    const system = env.adapter.requests[0].system;
+    expect(system).toMatch(/read-only question/);
+    expect(system).toMatch(/keeps itself up to date from posts or another collection is built in and needs no code or Developer mode/);
+    expect(system).toMatch(/choosing A collection for where it shows its items from/);
+    expect(system).toMatch(/filters \(a category or tag, a date, any field\), Order by \(a field such as the date\) with Direction Ascending for oldest first or Descending for newest first/);
+    expect(system).toMatch(/Drafts are always left out/);
+    expect(system).toMatch(/A collection loop repeats its elements for each entry chosen the same way/);
+    expect(system).toMatch(/ready-made blog list and grid sections choose only a category or tag and how many/);
+    await env.session.close();
+  });
+
+  it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
+    const env = await setup([
+      (req) => {
+        expect(req.system).toMatch(/one post/);
+        expect(req.system).toMatch(/A page, or a list of posts on one that keeps itself up to date \(filtered by category, tag or any field, sorted oldest or newest first, drafts left out\), is built in and needs no code or Developer mode/);
+        expect(req.system).toMatch(/come once the author allows more\. Ask with request_clarification \(widenScope: true\), then build it; never answer that it cannot be done or needs code/);
+        expect(req.tools.map((t) => t.name)).not.toContain('connect_collection_list');
+        return [call('w1', 'request_clarification', { question: 'Building /issue-12/ needs changes beyond this post. May I build the page?', widenScope: true })];
+      },
+      (req) => (expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections'])), finish('Allowed.'))
+    ]);
+    await env.send('Build /issue-12/ with a short heading and a list of published issue-12 posts, oldest first.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['Yes, allow changes across the whole site']);
+    expect(env.events.flatMap((e) => e.message?.questions ?? []).length).toBeGreaterThan(0);
+    await env.session.close();
+  });
+
   it('keeps a request sent from an open post to that post until the author allows more', async () => {
     const env = await setup([
       () => [call('r1', 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })],
