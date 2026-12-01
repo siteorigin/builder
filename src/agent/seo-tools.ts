@@ -99,7 +99,7 @@ const SEARCH_ARG = z
 export const SITE_SEO_ARGS = z
   .object({
     description: text(TEXT_LIMITS.siteDescription),
-    baseUrl: text(200).describe('Public URL, or a "/folder" alone.'),
+    baseUrl: text(200).describe('Public URL or /folder.'),
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
     favicon: image('Browser tab icon assetId.'),
