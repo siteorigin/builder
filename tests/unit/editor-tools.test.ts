@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
-import type { InstanceNode } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { asksAboutStopping, asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
@@ -19,10 +19,12 @@ import { ProjectSession } from '../../src/main/project/session';
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-async function sessionFor() {
+async function sessionFor(change?: (state: ProjectState) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'so-editor-tools-'));
   dirs.push(dir);
-  return ProjectSession.create(dir, structuredClone(createStarterState('business', 'Studio', false)));
+  const state = structuredClone(createStarterState('business', 'Studio', false));
+  change?.(state);
+  return ProjectSession.create(dir, state);
 }
 
 /** The author renames Home, as the editor would: their own History step. */
@@ -323,6 +325,66 @@ describe('A question about reviewing with others is grounded in what Builder off
     expect(system).not.toContain('Reviewing the site with others');
     expect(system).not.toContain('About reviewing with others');
     expect(system).not.toContain('Builder imports no feedback file');
+  });
+});
+
+describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
+  const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
+  const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+  const source = { schemaVersion: 1, id: 'cms', name: 'CMS', adapter: 'rest', collectionId: 'posts', config: { url: 'https://example.com/posts' } };
+  const systemFor = async (text: string, capabilities: Partial<ModelCapabilities>, withSource: boolean) => {
+    const session = await sessionFor(withSource ? (state) => void (state.sources = { cms: source }) : undefined);
+    const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
+    const base = adapter.capabilities.bind(adapter);
+    adapter.capabilities = () => ({ ...base(), ...capabilities });
+    await run(text, { mode: 'ask' });
+    return adapter.requests[0].system.replace(/\s+/g, ' ');
+  };
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s on a project with a source that npm run sync regenerates the pages without Builder', async (_name, capabilities) => {
+    const system = await systemFor('Explain the current path from external data changes to rebuilt pages and export. Can sync alone regenerate all pages in this version?', capabilities, true);
+    expect(system).toMatch(/Sync now on the (synced )?collection in Content/);
+    expect(system).toMatch(/Publish to web/);
+    expect(system).toMatch(/Export files/);
+    expect(system).toContain('`npm run sync`');
+    expect(system).toContain('scripts/sync-sources.mjs');
+    expect(system).toContain('`npm run sync && npm run build`');
+    for (const file of [/index and archive pages|pages, archives/, /sitemap/, /rss/i, /llms\.txt/, /Markdown copies/]) expect(system).toMatch(file);
+    expect(system).toContain('(`${secret:contentful-token}` is `CONTENTFUL_TOKEN`)');
+    expect(system).toMatch(/full size until (the project is next opened in Builder|Builder next opens the project)/);
+  });
+
+  it('tells a larger model that a sync writes every file or none and never to say it only refreshes data', async () => {
+    const system = await systemFor('Summarize which steps were autonomous commands and what would block a fully unattended CMS pipeline.', native, true);
+    expect(system).toContain('A sync writes every file or none');
+    expect(system).toContain('Never say that a sync only refreshes the data or that pages can be regenerated only in Builder.');
+  });
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('leaves npm run sync out of %s on a project with no source', async (_name, capabilities) => {
+    const system = await systemFor('How do I publish my site?', capabilities, false);
+    expect(system).not.toContain('npm run sync');
+  });
+
+  it.each([
+    ['a question', native],
+    ['a question to a constrained local model', constrained]
+  ] as const)('tells %s which files are generated and where custom code goes, not Component Studio', async (_name, capabilities) => {
+    const system = await systemFor('Explain which files or components are generated and which supported locations are intended for my custom code.', capabilities, false);
+    expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
+    expect(system).toMatch(/generated comment|starts with a comment/);
+    expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
+    expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site styles|`src\/routes\/api\/`, made in Site styles under API endpoints/);
+    expect(system).toMatch(/`src\/hooks\.server\.ts`[^.]*`siteoriginHandle`[^.]*`sequence\(\)`/);
+    expect(system).toMatch(/Custom code for head snippets and CSS|head snippets and CSS in Site styles under Custom code/);
+    expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
+    expect(system).toMatch(/Component Studio[^.]*(is not where code goes|not code)/);
+    expect(system).not.toMatch(/(code|Svelte) (goes|belongs) in Component Studio/);
   });
 });
 
