@@ -323,6 +323,13 @@
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
+  /* The shown host's free plan (#2663), above its controls, and the links to its plans and to a free account. */
+  .host-plan { margin: 0 0 8px; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .host-plan > span { margin-inline-end: 6px; }
+  .host-plan-recommended { display: block; margin-bottom: 2px; font-weight: 600; color: var(--accent-text); }
+  .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+  .host-plan-link > svg { flex: none; }
+  .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 2px; }
   /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
   .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-mode-control > .field { margin: 0; }

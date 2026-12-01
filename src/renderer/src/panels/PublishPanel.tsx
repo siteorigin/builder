@@ -20,6 +20,7 @@ import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
+import { HostPlan } from '../components/HostPlan';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { ExportNoteLine } from './ExportNoteLine';
@@ -672,6 +673,8 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
         </div>
         {/* A host whose controls are used stays shown, though disconnecting it would leave another to show by default. */}
         <div className="publish-host" data-testid="publish-host" data-host={shown} onFocusCapture={() => setChosen(shown)}>
+          {/* Above the host's controls, so it is said while the connections are still unread, or couldn't be. */}
+          <HostPlan provider={shown} />
           {Panel && shownConnection ? (
             <Panel
               connection={shownConnection}

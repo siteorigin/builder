@@ -164,9 +164,9 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingStatus()).toEqual({
       ok: true,
       connections: [
-        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } },
+        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } },
         { provider: 'netlify', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
-        { provider: 'cloudflare', available: false, connected: false, capabilities: { targets: {} } }
+        { provider: 'vercel', available: false, connected: false, capabilities: { targets: {} } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.
