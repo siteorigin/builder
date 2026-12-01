@@ -979,6 +979,10 @@ describe('a list field in the schema dialog (#2939)', () => {
     const kept = { ...row, schema: { ...row.schema, titleField: 'done' } as FieldRow['schema'], cells: [{ name: 'heading', schema: heading.schema }, { name: 'done', schema: done.schema }] };
     expect(rowTitleKey(rowWithCells(kept, rowCells(kept)))).toBe('done');
     expect(titleChoices(kept).map((c) => c.name)).toEqual(['heading', 'done']);
+    // Another title chosen meanwhile, the saved one stays among the choices to go back to.
+    const other = { ...kept, savedTitle: 'done', schema: { ...kept.schema, titleField: 'heading' } as FieldRow['schema'] };
+    expect(titleChoices(other).map((c) => c.name)).toEqual(['heading', 'done']);
+    expect(titleChoices({ ...other, savedTitle: undefined }).map((c) => c.name)).toEqual(['heading']);
   });
 
   it('does not count a field moved and moved back as a change, and refuses more fields than a row holds', () => {

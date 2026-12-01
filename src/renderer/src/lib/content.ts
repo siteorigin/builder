@@ -353,6 +353,8 @@ export interface FieldRow {
    * names a cell by its row key (its name, or its key while it is new) until then.
    */
   cells?: CellRow[];
+  /** A list's title as saved: still offered among the choices whatever its kind, while the author tries others. */
+  savedTitle?: string;
 }
 
 /** One cell of a list field as the schema dialog edits it: named after its label once saved, like a field. */
@@ -493,7 +495,7 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     fields: Object.entries(s.fields ?? {}).map(([name, schema]) => ({
       name,
       schema: structuredClone(schema),
-      ...(schema.type === 'list' ? { cells: cellRowsOf(schema) } : {})
+      ...(schema.type === 'list' ? { cells: cellRowsOf(schema), ...(schema.titleField ? { savedTitle: schema.titleField } : {}) } : {})
     })),
     taxonomies: Object.entries(s.taxonomies ?? {}).map(([id, t]) => ({
       id,
@@ -590,7 +592,7 @@ export const TITLE_CELL_TYPES: readonly ListCellType[] = ['string', 'number', 'e
 /** The cells a row's title can be chosen from: those that can title one, and the one it already is (a project can hold any). */
 export const titleChoices = (row: FieldRow): CellRow[] => {
   const t = rowTitleKey(row);
-  return rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type) || cellKeyOf(c) === t);
+  return rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type) || cellKeyOf(c) === t || (!c.added && c.name === row.savedTitle));
 };
 
 /** The row key the cells' title is chosen by: the cell's name, or its key while it is new; none when its cell has gone. */
