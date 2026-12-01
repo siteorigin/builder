@@ -334,7 +334,7 @@ describe('collections', () => {
     expect(next.collections.posts.entries.en_odd.values).toEqual({ type: 'page', target: contact.id, anchor: 'original' });
   });
 
-  it('keeps links in an entry’s text to pages and entries, and refuses entry links outside text', () => {
+  it('keeps links in an entry’s text to pages and entries, and in link fields outside text (#2764)', () => {
     let s = blog();
     const about = pageAt(s, '/about/');
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [our studio](/about/), the [spring post](entry:en_spring) and [this](/blog/spring-open-studio/).'] });
@@ -347,14 +347,17 @@ describe('collections', () => {
     expect(linkToTarget(links[1], s.pages)).toBe('entry:en_spring');
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](entry:en_nothing)'] }])).toThrow(/entry "en_nothing" does not exist/);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[gone](/blog/nothing/)'] }])).toThrow(/no page or entry has the route/);
-    // A link field outside an entry (a button's) cannot hold one: it has no way to choose one yet.
+    // A link field outside an entry (a button's) holds one too, by its ID, and only to an entry still there.
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring' } }])).toThrow(/only be made in text, or in an entry's fields/);
+    const linked = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring', query: '?ref=nav' } });
+    expect((linked.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink).toEqual({ type: 'entry', target: 'en_spring', query: '?ref=nav' });
+    expect(normalizeLink('entry:en_spring', s, 'Link')).toEqual({ type: 'entry', target: 'en_spring' });
+    expect(() => apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: 'entry:en_nothing' }])).toThrow(/entry "en_nothing" does not exist/);
     // The website sends such a link to the entry's page, at its current address (#393).
     expect(resolveLink({ type: 'entry', target: 'en_spring' }, { state: s } as never)).toEqual({ href: '/blog/spring-open-studio/' });
     // Structured blocks, list items included, are held to the same rule as text: any text can hold one (#2278).
     const list = [{ type: 'ul', items: [[{ text: 'Spring', link: { type: 'entry', target: 'en_spring' } }]] }];
-    expect(normalizeRichText(list, s, 'Text', undefined, { entries: true })).toEqual(list);
+    expect(normalizeRichText(list, s, 'Text', undefined, { article: true })).toEqual(list);
     expect(normalizeRichText(list, s, 'Text')).toEqual(list);
     expect(normalizeRichText('[Read](entry:en_spring?ref=home)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Read', link: { type: 'entry', target: 'en_spring', query: '?ref=home' } }] }]);
     expect(() => normalizeRichText('[Read](entry:en_nothing)', s, 'Text')).toThrow(/entry "en_nothing" does not exist/);
@@ -365,11 +368,13 @@ describe('collections', () => {
     expect(JSON.stringify(own.state.collections.posts.entries.en_launch.body)).toContain('{"type":"entry","target":"en_launch"}');
     const moved = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'hours', body: ['[Here](/blog/hours/)'] });
     expect(JSON.stringify(moved.collections.posts.entries.en_winter.body)).toContain('{"type":"entry","target":"en_winter"}');
-    // A link to an entry hand-written into a page is reported: the page could neither show nor keep it.
+    // A link to an entry hand-written into a page is kept while the entry is there, and reported once it is gone.
     const hand = structuredClone(s);
     const handHeader = hand.site.shell.header.nodes[hand.site.shell.header.rootIds[0]] as InstanceNode;
     handHeader.props.ctaLink = { type: 'entry', target: 'en_spring' };
-    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry, which only text can link to/);
+    expect(validateState(hand).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+    handHeader.props.ctaLink = { type: 'entry', target: 'en_nothing' };
+    expect(validateState(hand).find((d) => d.code === 'LINK_BROKEN')?.message).toMatch(/a collection entry that no longer exists/);
   });
 
   it('keeps a page’s text links to entries and terms’ archives, reads them back from the page, and keeps them to the terms (#2278)', () => {
@@ -463,9 +468,23 @@ describe('collections', () => {
     const copy = pasted.pages[about.id].nodes[pasted.pages[about.id].rootIds.at(-1)!] as InstanceNode;
     expect((copy.props.body as RichText).flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : [])).slice(2)).toEqual([{ type: 'collection', target: 'posts' }, { type: 'collection', target: 'posts' }]);
     const gone = run(s, { type: 'node.remove', owner: { kind: 'page', id: about.id }, nodeId: textOf(s).node.id }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
-    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to an entry/);
+    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
     // An entry the text links to is guarded like any other link to it.
     expect(entryLinkUses(s, 'en_spring').map((u) => u.owner)).toEqual([{ kind: 'page', id: about.id }]);
+  });
+
+  it('refuses to paste a copied button whose entry was removed since it was copied (#2764)', () => {
+    let s = blog();
+    const about = pageAt(s, '/about/');
+    const owner = { kind: 'page' as const, id: about.id };
+    s = run(s, { type: 'node.insert', owner, parentId: null, primitive: 'button', newNodeId: 'n_read' }, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } });
+    const clip = captureClipboard(s, about.id, 'n_read');
+    s = run(s, { type: 'node.setContent', owner, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
+    const copied = captureClipboard(s, about.id, 'n_read');
+    const pasted = applyOperations(s, [{ type: 'node.paste', clipboardId: copied.id, toOwner: owner }], { clipboards: [copied] }).state.pages[about.id];
+    expect(pasted.nodes[pasted.rootIds.at(-1)!]).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter', query: '?ref=about', newTab: true } });
+    const gone = run(s, { type: 'node.remove', owner, nodeId: 'n_read' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' });
+    expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
   });
 
   it('guards links to an entry it removes, or points them at a replacement entry or page', () => {

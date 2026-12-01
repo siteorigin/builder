@@ -398,7 +398,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           // together or not at all: the draft then saves them one at a time, to say which was refused.
           const bodies: RichText[] = [];
           try {
-            for (const { body } of steps) bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { entries: true }));
+            for (const { body } of steps) bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { article: true }));
           } catch (e) {
             return { kind: 'failed', message: e instanceof EngineError ? e.message.replace(/^The post’s text: /, '') : undefined, refused: true };
           }

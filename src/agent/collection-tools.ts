@@ -545,7 +545,7 @@ function blockEditValue(edit: NonNullable<UpsertEntryArgs['blockEdit']>, body: R
   if (pictureIn(edit.text) !== null) return issue('blockEdit changes text alone: send the block without a picture, and add a picture with body');
   const store = (v: unknown): RichText | string => {
     try {
-      return normalizeRichText(v, state, 'the block', undefined, { entries: true });
+      return normalizeRichText(v, state, 'the block', undefined, { article: true });
     } catch (e) {
       return (e as Error).message;
     }

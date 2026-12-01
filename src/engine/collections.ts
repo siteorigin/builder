@@ -595,9 +595,9 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
     case 'gallery':
       return galleryValue(state, v, label, stored);
     case 'link':
-      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { entries: true });
+      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label);
     case 'richtext':
-      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs, { entries: true, article: false });
+      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs);
     default:
       return normalizeScalar(schema, v, state, label, stored) as CollectionFieldValue;
   }
@@ -1370,7 +1370,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
     entry.values = values;
   }
   if (op.body !== undefined) {
-    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { entries: true });
+    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true });
     if (body.length && !collectionHasBody(c.settings)) fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
     entry.body = body;
   }
@@ -1402,7 +1402,7 @@ function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable
   // Asked to be described, or its description taken away, a picture that says something needs words.
   if (!next.decorative && !next.alt && (edit.alt !== undefined || edit.decorative === false)) fail(`${label}: picture ${body.filter(isImageBlock).indexOf(picture) + 1} in its text needs a description, or mark it decorative.`);
   // The library, and the description's and caption's lengths, checked as any picture's are.
-  const [stored] = normalizeRichText([next], state, `${label} text`, undefined, { entries: true });
+  const [stored] = normalizeRichText([next], state, `${label} text`, undefined, { article: true });
   const out = body.map((b, i) => (i === edit.block ? stored : b));
   // Longer words still keep the whole text within an article's length, counted as a whole text is.
   if (richTextChars(out) > MAX_ENTRY_CHARS) fail(`${label} text: text is too long: it is longer than ${MAX_ENTRY_CHARS} characters.`);

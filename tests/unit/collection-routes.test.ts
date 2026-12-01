@@ -66,6 +66,77 @@ describe('collection entries on the website', () => {
     expect(files.has('src/routes/blog/glazing-evenings/+page.svelte')).toBe(true);
   });
 
+  it('links a page button, a section, the header and its navigation to an entry by its current address (#2764)', () => {
+    let s = blog();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const header = { kind: 'shell' as const, id: 'header' };
+    const headerId = s.site.shell.header.rootIds[0];
+    const hero = s.pages[s.site.homePageId].rootIds.find((id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId === 'foundation.hero.split')!;
+    const navItem = ((s.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ id: string }>)[0].id;
+    s = run(
+      s,
+      { type: 'node.insert', owner: home, parentId: null, primitive: 'button', newNodeId: 'n_read' },
+      { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } },
+      // The text form an AI or a paste writes: the entry by its ID, with a query.
+      { type: 'instance.setProp', owner: home, nodeId: hero, prop: 'primaryLink', value: 'entry:en_winter?ref=hero' },
+      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring', newTab: true } },
+      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'links', itemId: navItem, field: 'link', value: { type: 'entry', target: 'en_winter' } }
+    );
+    expect(s.pages[s.site.homePageId].nodes.n_read).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter' } });
+    expect((s.pages[s.site.homePageId].nodes[hero] as InstanceNode).props.primaryLink).toEqual({ type: 'entry', target: 'en_winter', query: '?ref=hero' });
+    expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN' || d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    // Each link as Home and the shared layout render it.
+    const rendered = (state: ProjectState) => {
+      const files = generateProject(state);
+      return { home: files.get('src/routes/+page.svelte')!, layout: files.get('src/routes/+layout.svelte')! };
+    };
+    const navLinks = (layout: string) => /links=\{(\[.*?\])\}/s.exec(layout)?.[1] ?? '';
+    let { home: homeFile, layout } = rendered(s);
+    expect(homeFile).toContain('<SoLink link={{"href":"/blog/winter-workshop/"}}');
+    expect(homeFile).toContain('primaryLink={{"href":"/blog/winter-workshop/?ref=hero"}}');
+    expect(layout).toContain('ctaLink={{"href":"/blog/spring-open-studio/","newTab":true}}');
+    expect(navLinks(layout)).toContain('{"href":"/blog/winter-workshop/"}');
+    // A new slug and a moved collection are followed without touching the links.
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'glazing-evenings' }, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    expect((s.pages[s.site.homePageId].nodes.n_read as { link: unknown }).link).toEqual({ type: 'entry', target: 'en_winter' });
+    ({ home: homeFile, layout } = rendered(s));
+    expect(homeFile).toContain('<SoLink link={{"href":"/journal/glazing-evenings/"}}');
+    expect(homeFile).toContain('primaryLink={{"href":"/journal/glazing-evenings/?ref=hero"}}');
+    expect(layout).toContain('ctaLink={{"href":"/journal/spring-open-studio/","newTab":true}}');
+    expect(navLinks(layout)).toContain('{"href":"/journal/glazing-evenings/"}');
+    // Only the old address's redirects still name it.
+    expect([...generateProject(s)].filter(([, t]) => t.includes('/blog/winter-workshop/')).map(([f]) => f)).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/_redirects']);
+    // The entry only the header's button links to can't be deleted from under it; with a replacement, the link follows.
+    expect(() => run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' })).toThrow();
+    const replaced = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_winter' });
+    expect((replaced.site.shell.header.nodes[headerId] as InstanceNode).props.ctaLink).toEqual({ type: 'entry', target: 'en_winter', newTab: true });
+  });
+
+  it('stops the website export at a page button or header link to a draft entry until it is published (#2764)', () => {
+    let s = blog();
+    const home = { kind: 'page' as const, id: s.site.homePageId };
+    const headerId = s.site.shell.header.rootIds[0];
+    s = run(
+      s,
+      { type: 'node.insert', owner: home, parentId: null, primitive: 'button', newNodeId: 'n_read' },
+      { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_secret' } },
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_secret' } }
+    );
+    const drafts = validateState(s).filter((d) => d.code === 'LINK_TO_DRAFT');
+    expect(drafts.map((d) => [d.owner, d.nodeId, d.severity])).toEqual(expect.arrayContaining([[home, 'n_read', 'error'], [{ kind: 'shell', id: 'header' }, headerId, 'error']]));
+    expect(drafts.every((d) => d.severity === 'error' && /Secret plans/.test(d.message))).toBe(true);
+    expect(draftLinksStop(s)).not.toBeNull();
+    // The website never shows a link to the draft: the button shows its words alone.
+    expect(resolveLink({ type: 'entry', target: 'en_secret' }, { state: publishedState(s) })).toBeNull();
+    const published = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false });
+    expect(validateState(published).filter((d) => d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    expect(draftLinksStop(published)).toBeNull();
+    // A deleted entry, as a hand edit leaves the link, is a broken link.
+    const hand = structuredClone(published);
+    delete hand.collections.posts.entries.en_secret;
+    expect(validateState(hand).filter((d) => d.code === 'LINK_BROKEN' && /a collection entry that no longer exists/.test(d.message)).map((d) => [d.owner, d.nodeId])).toEqual(expect.arrayContaining([[home, 'n_read'], [{ kind: 'shell', id: 'header' }, headerId]]));
+  });
+
   it('leaves draft entries out of the website, its sitemap and links to them', () => {
     let s = blog();
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [the plans](entry:en_secret).'] });

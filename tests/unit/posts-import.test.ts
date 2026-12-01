@@ -2575,11 +2575,11 @@ describe('what a link between imported posts says after its file (#1545)', () =>
 
     const written = richTextToMarkdown(first.body, after.pages);
     expect(written).toContain(`(<entry:${intake.id}?file=a%2Fb&t=(1)>)`);
-    expect(normalizeRichText(written, after, 'Body', undefined, { entries: true })).toEqual(first.body);
+    expect(normalizeRichText(written, after, 'Body', undefined, { article: true })).toEqual(first.body);
     expect(articleLinks(after).link(linkToTarget(spans(first.body)[0].link!, after.pages), false, [])).toEqual(link);
     for (const query of ['x=1', '?x#y', 5])
-      expect(() => normalizeLink({ ...link, query }, after, 'Link', { entries: true })).toThrow(/query/);
-    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { entries: true })).toThrow(/does not exist/);
+      expect(() => normalizeLink({ ...link, query }, after, 'Link')).toThrow(/query/);
+    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
 
     expect(siteHref(after, '/', `/blog/café/${link.query}`)).toBe(`./blog/caf%C3%A9/${link.query}`);
     expect(siteHref({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } }, '/', `/blog/café/${link.query}`)).toBe(`https://example.com/blog/caf%C3%A9/${link.query}`);

@@ -110,7 +110,7 @@ function EntryValueField({
   // entry gave takes it back to its default.
   const blank = schema.type === 'number' && !given && (value === 0 || value === undefined || value === null);
   const shown = blank ? '' : value;
-  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} clearable={given} state={state} entries onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} clearable={given} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
 }
 
 /**
