@@ -323,6 +323,11 @@
   .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
   .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
   .publish-host-status strong { color: var(--text); }
+  /* Static site or Full site (#2525): Site settings › Deployment, with why an option is unavailable under it. */
+  .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .publish-mode-control > .field { margin: 0; }
+  .publish-mode .field-hint { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; }
+  .publish-mode-reason { color: var(--text-2); }
   /* A host's own controls (#2499): its mark and connection, then its account and sites. The mark is drawn in the
      text's colour, so it follows the appearance. */
   .host-mark { flex: none; display: block; }
@@ -351,7 +356,6 @@
   .host-panel-problem > svg { flex: none; margin-top: 2px; }
   .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
   .host-panel-status:empty { display: none; }
-  .publish-node { align-items: flex-start; }
   /* Netlify's controls (#2500): who is connected, the token, the site chosen and a new one. */
   .publish-netlify { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); }
   .publish-netlify-head { display: flex; align-items: center; gap: 10px; color: var(--text); }

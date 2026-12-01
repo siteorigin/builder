@@ -2157,13 +2157,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put the website online at its host, straight from the editor',
     start: 'Business site, a host connected and the site it publishes to chosen',
     routes: ['toolbar:Publish', 'menu:File > Publish…', 'dialog:Publish › Publish to web', 'dialog:Publish › Publish', 'dialog:Publish › Cancel publish', 'dialog:Publish › Open live site', 'dialog:Publish › Copy URL'],
-    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; a Node.js server opens on Export files and Publish to web says to export it',
+    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web chooses Static site or Full site as Site settings › Deployment does (an edit, undone like any other), offers Full site only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a full site to a target chosen for one, to a receipt',
     scenario: 'Business starter · fake Netlify (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a Node.js server opens on Export files, and Publish to web says to export it' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Full site is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'an endpoint that needs a server makes Static site unavailable, naming it' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
       { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
