@@ -42,7 +42,7 @@ import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
+import { newPageAt, pageParents, pageRows, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -1445,8 +1445,7 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   // draws it there and not apart from it; a page inside none (or in one not listed) goes last.
   const order = state.site.pageOrder;
   const after = op.afterPageId ? order.indexOf(op.afterPageId) : -1;
-  const parent = pageAncestors(state, route)[0];
-  const at = after >= 0 ? after + 1 : parent ? sectionEndIn(state, order, parent) : -1;
+  const at = after >= 0 ? after + 1 : newPageAt(Object.values(state.pages), order, route);
   if (at >= 0) order.splice(at, 0, id);
   else order.push(id);
   const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
@@ -1705,14 +1704,6 @@ function pageAncestors(state: ProjectState, route: string): string[] {
   return out;
 }
 
-/** Where the section of the page `id` ends in `order`: past the pages listed straight after it inside it; -1 when it is not listed. */
-function sectionEndIn(state: ProjectState, order: readonly string[], id: string): number {
-  let end = order.indexOf(id) + 1;
-  if (!end) return -1;
-  while (end < order.length && routeWithin(state.pages[order[end]]?.route ?? '', state.pages[id].route)) end++;
-  return end;
-}
-
 /**
  * A page that moved into another page's folder is listed with that page's section, and the pages inside it follow
  * it there in their order: listed where it was, it would sit inside a section it is no longer in, and the Pages list
@@ -1734,7 +1725,7 @@ function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[
   const ids = order.filter((id) => moving.has(id));
   const block = pageRows(Object.fromEntries(ids.map((id) => [id, state.pages[id]])), ids).map((r) => r.id);
   const rest = order.filter((id) => !moving.has(id));
-  const sectionEnd = (id: string) => sectionEndIn(state, rest, id);
+  const sectionEnd = (id: string) => sectionEndOf(rest, (x) => state.pages[x]?.route, id);
   let at: number;
   if (stays) at = order.slice(0, order.indexOf(pageId)).filter((id) => !moving.has(id)).length;
   else {

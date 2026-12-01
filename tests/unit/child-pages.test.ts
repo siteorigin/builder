@@ -278,6 +278,15 @@ describe('where a new page is listed (#2693)', () => {
     expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Hannah', 'Marcus', 'History', 'Board', 'Contact']);
   });
 
+  it('lists it where its parent’s section ends, not after a page of that section listed apart from it', () => {
+    const s = create(fresh(), [{ pageId: 'pg_detach01', title: 'Detached', route: '/about/detached/' }]);
+    // Detached listed apart, after Contact.
+    s.site.pageOrder = [...s.site.pageOrder.filter((id) => id !== 'pg_detach01'), 'pg_detach01'];
+    // A page named to follow that is not listed counts as none named.
+    const after = create(s, [{ pageId: 'pg_hannah01', title: 'Hannah', route: '/about/hannah-wells/', afterPageId: 'pg_missing1' }]);
+    expect(titles(after)).toEqual(['Home', 'About', 'Hannah', 'Contact', 'Detached']);
+  });
+
   it('lists a top-level page, or one whose folder has no page, last, and keeps to the page named to follow', () => {
     const s = fresh();
     const about = byTitle(s, 'About').id;
