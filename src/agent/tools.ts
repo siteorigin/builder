@@ -1576,6 +1576,7 @@ export function asksToShowPage(text: string, state?: ProjectState): boolean {
   if (asksToOpenPage(text, state)) return true;
   if (!GO_TO.test(text)) return false;
   const named = namedIn(text);
+  if (Object.keys(state?.pages ?? {}).some((id) => text.includes(id))) return true;
   const words = (v: unknown) => (typeof v === 'string' ? v.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !COMMON_TITLE_WORDS.has(w.toLowerCase())) : []);
   return Object.values(state?.pages ?? {}).some((p) => !!p && [...words(p.title), ...words(typeof p.route === 'string' ? p.route.split('/').filter(Boolean).at(-1) : '')].some(named));
 }

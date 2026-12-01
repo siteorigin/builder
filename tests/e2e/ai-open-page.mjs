@@ -29,6 +29,12 @@ try {
   const pageRow = (title) => pagesPanel().locator('[data-page]', { hasText: title }).first();
   const fold = (title) => pagesPanel().locator(`button.page-fold[aria-label$=" of ${title}"]`);
   const title = () => win.locator('.toolbar .project-title').innerText();
+  /** Whether the canvas's frame has loaded the page at this address. */
+  const canvasAt = (route) => win.frames().some((f) => f !== win.mainFrame() && f.url().startsWith('http') && new URL(f.url()).pathname.endsWith(route));
+  /** What the model was sent in a request, with the tool results' own quotes unescaped. */
+  const sent = (post) => JSON.stringify(post.body.messages).replaceAll('\\"', '"');
+  /** Wait for the replies scripted for one request to have been asked for. */
+  const answered = (count) => eventually(async () => assert.ok(posts().length >= count), 30000);
 
   step('a site with Sofia two levels down, under Team and Staff, both folded away in Pages, viewed on Home');
   await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'business', sampleImages: false });
@@ -39,9 +45,12 @@ try {
   await pageRow('Home').click();
   await eventually(async () => assert.match(await title(), /Home/));
   await pageRow('Staff').waitFor();
+  await eventually(async () => assert.ok(canvasAt('/')));
   await fold('Staff').click();
+  await eventually(async () => assert.equal(await pageRow('Sofia Rossi').count(), 0, 'Sofia is folded away under Staff'));
+  assert.equal(await fold('Staff').getAttribute('aria-expanded'), 'false');
   await fold('Team').click();
-  await eventually(async () => assert.equal(await pageRow('Sofia Rossi').count(), 0, 'Sofia is folded away'));
+  await eventually(async () => assert.equal(await pageRow('Staff').count(), 0, 'and Staff under Team'));
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'false');
 
   step('a question asks to open her page; the assistant opens it with set_preview');
@@ -54,11 +63,13 @@ try {
   await message().fill('Open Sofia’s profile; do not edit.');
   await message().press('Enter');
   await log().getByText('Answered · site unchanged').waitFor({ timeout: 30000 });
-  assert.ok(JSON.stringify(posts()[0].body.response_format).includes('"set_preview"'), 'the question is offered set_preview');
-  assert.match(JSON.stringify(posts()[1].body.messages), /\\"ok\\":true/, 'the editor opened the page');
+  assert.match(JSON.stringify(posts()[0].body.response_format), /"set_preview"[\s\S]*"page"/, 'the question is offered set_preview, with its page');
+  assert.ok(sent(posts()[1]).includes('"changed":["page"]'), 'the editor says it opened the page');
+  assert.ok(sent(posts()[1]).includes(`"page":{"id":"${sofia.id}","title":"Sofia Rossi","route":"/team/staff/sofia/"}`), 'and names it');
 
   step('the canvas shows Sofia, and Pages unfolds Team and Staff with her row selected');
   await eventually(async () => assert.match(await title(), /Sofia Rossi/));
+  await eventually(async () => assert.ok(canvasAt('/team/staff/sofia/'), 'the canvas loads her page'), 20000);
   await eventually(async () => assert.match((await pageRow('Sofia Rossi').getAttribute('class')) ?? '', /\bselected\b/));
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'true');
   assert.equal(await fold('Staff').getAttribute('aria-expanded'), 'true');
@@ -68,14 +79,35 @@ try {
   assert.deepEqual(after.state, before.state);
   await win.screenshot({ path: join(SHOTS, 'ai-open-page.png') });
 
-  step('a page the site does not have leaves the editor where it is');
-  server.script(envelopeReply('set_preview', { page: 'pg_nowhere' }, 'Opening the page'), envelopeReply('finish', { message: 'There is no such page.' }));
-  await message().fill('Open the Nowhere page');
+  step('folded away again while she is open, an edit request to show her unfolds Team once more');
+  await fold('Team').click();
+  await eventually(async () => assert.equal(await pageRow('Sofia Rossi').count(), 0));
+  await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
+  let asked = posts().length;
+  server.script(envelopeReply('set_preview', { page: 'Sofia Rossi' }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
+  await message().fill('Show me Sofia Rossi');
   await message().press('Enter');
-  await eventually(async () => assert.equal((await log().getByText('Answered · site unchanged').count()) >= 2, true), 30000);
-  assert.match(JSON.stringify(posts().at(-1).body.messages), /No page has the ID, route or title/);
+  await answered(asked + 2);
+  assert.ok(sent(posts()[asked + 1]).includes('"changed":[]'), 'she was already open');
+  await eventually(async () => assert.match((await pageRow('Sofia Rossi').getAttribute('class')) ?? '', /\bselected\b/));
+  assert.equal(await fold('Team').getAttribute('aria-expanded'), 'true');
+  assert.equal(await fold('Staff').getAttribute('aria-expanded'), 'true');
+
+  step('a page the site does not have leaves the editor where it is');
+  asked = posts().length;
+  server.script(envelopeReply('set_preview', { page: 'pg_nowhere', viewport: 'phone' }, 'Opening the page'), envelopeReply('finish', { message: 'There is no such page.' }));
+  await message().fill('Open the Nowhere page on a phone');
+  await message().press('Enter');
+  await answered(asked + 2);
+  assert.ok(sent(posts()[asked + 1]).includes('"code":"INVALID_ARGUMENT"'));
+  assert.match(sent(posts()[asked + 1]), /No page has the ID, route or title \W*pg_nowhere/);
+  await eventually(async () => assert.equal(await win.locator('.dock-tab .live').count(), 0), 30000);
   assert.match(await title(), /Sofia Rossi/, 'the page shown stays');
-  assert.equal((await snapshot()).revision, before.revision);
+  assert.ok(canvasAt('/team/staff/sofia/'));
+  const last = await snapshot();
+  assert.equal(last.revision, before.revision, 'no request changed the site');
+  assert.deepEqual(last.history, before.history);
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

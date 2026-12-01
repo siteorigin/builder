@@ -659,18 +659,25 @@ describe('Chat switches the preview controls (#1405)', () => {
   it('hears a page asked for by one word of its title or address, and nothing else', () => {
     const state = structuredClone(createStarterState('business', 'Studio', false));
     const home = state.pages[state.site.homePageId];
-    state.pages.pg_sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/sofia-r/' };
-    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to sofia-r', 'show me Rossi']) expect(asksToShowPage(t, state), t).toBe(true);
+    state.pages.pg_sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/atelier/' };
+    // A word of the title, the last part of the address alone, or the page's ID.
+    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to the atelier', 'show me Rossi', 'Open pg_sofia']) expect(asksToShowPage(t, state), t).toBe(true);
     for (const t of ['Change the heading on the Sofia Rossi page', 'Open our contacts list', 'Make the Sofia link open in a new tab', 'Open the menu']) expect(asksToShowPage(t, state), t).toBe(false);
   });
 
   it('refuses a page the site does not have, or one beside studio, before the editor is asked anything', async () => {
     const session = await sessionFor();
-    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'pg_nothere' })], () => [call('c2', 'set_preview', { page: 'Home', studio: { sample: 'long' } })], () => finish('There is no such page.')]);
-    await run('Open the Nowhere page', { mode: 'ask' });
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { page: 'pg_nothere', viewport: 'phone' })],
+      () => [call('c2', 'set_preview', { page: 'Home', studio: { sample: 'long' } })],
+      () => [call('c3', 'set_preview', { page: 'Home', studio: { variants: [{ axis: 'tone', option: 'muted' }] } })],
+      () => finish('There is no such page.')
+    ]);
+    await run('Open the Nowhere page at phone width', { mode: 'ask' });
+    // Not even the width asked beside it reaches the editor.
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(resultOf(adapter, 'c1').error.message).toContain('No page has the ID, route or title "pg_nothere"');
-    expect(resultOf(adapter, 'c2')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
+    for (const id of ['c2', 'c3']) expect(resultOf(adapter, id), id).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
     expect(editor.asked).toEqual([]);
   });
 

@@ -138,9 +138,18 @@ describe('The page the canvas shows (#2747)', () => {
 
   it('lists nothing changed for the page already shown, and still unfolds its row', () => {
     nested();
-    store.setState({ pageId: 'pg_sofia', pageReveal: null });
+    const selection = { owner: { kind: 'page', id: 'pg_sofia' }, nodeId: 'n_kept' };
+    store.setState({ pageId: 'pg_sofia', pageReveal: null, selection });
     expect(applyPreviewControl({ pageId: 'pg_sofia' })).toMatchObject({ now: { page: { id: 'pg_sofia' } }, changed: [], refused: [] });
-    expect(store.getState().pageReveal).toEqual({ opening: 'w1', pageId: 'pg_sofia' });
+    // What the author had selected there stays selected.
+    expect(store.getState()).toMatchObject({ pageReveal: { opening: 'w1', pageId: 'pg_sofia' }, selection });
+  });
+
+  it('opens the page again over Component Studio, even when it is the page shown', () => {
+    nested();
+    store.setState({ pageId: 'pg_sofia', definitionMode: { definitionId: 'x' } });
+    expect(applyPreviewControl({ pageId: 'pg_sofia' })).toMatchObject({ changed: ['page'] });
+    expect(store.getState()).toMatchObject({ pageId: 'pg_sofia', definitionMode: null });
   });
 });
 
