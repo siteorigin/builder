@@ -16,6 +16,7 @@ import { api, getState, useStore } from '../store';
 import { openEditorDestination } from '../lib/open-destination';
 import { ChoiceField, Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
+import { announceHostingTarget } from '../lib/hosting-target-event';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
@@ -25,12 +26,15 @@ import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { ExportNoteLine } from './ExportNoteLine';
 import { noteSiteOnline } from './FirstSteps';
+import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
   connection: HostingConnection;
   /** The project's target, when it is a site at this host. */
   binding: HostingBinding | null;
+  /** The way the website goes out (#2525): a site chosen here is chosen for it, and a target chosen the other way isn't in use. */
+  mode: HostingPublishMode;
   /** Nothing may change while a publish or an export runs. */
   disabled: boolean;
   /** Read the connections and the target again, after connecting or disconnecting: done once they are shown. */
@@ -295,6 +299,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     setChoosing((n) => n + 1);
     try {
       const r = await api.project.hostingSetBinding(target);
+      if (r.ok) announceHostingTarget();
       if (r.ok && live.current === at) {
         setBinding(r.binding);
         // What the last publish came to was said of the target as it was.
@@ -484,7 +489,7 @@ function FirstPublishSteps({ host, form, disabled, onLeave }: { host: string; fo
         </li>
         {form && (
           <li>
-            <strong>{form === 'contact' ? 'Send a test enquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
+            <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from the form on the live site, and check that it reaches you.
           </li>
         )}
         <li>
@@ -531,7 +536,7 @@ export interface PublishModeChoice {
  * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
  * naming those notes for the Publish button; `locked` while any job runs.
  */
-export function PublishPanel({ hosting, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: () => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+export function PublishPanel({ hosting, env, envDisabled, choice, unavailable, describedBy, locked, onPublish, publishRef, outcomeRef }: { hosting: HostingState; env: HostingEnvState; envDisabled: boolean; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: () => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem, outcome } = hosting;
   const [chosen, setChosen] = useState<HostingProviderId | null>(null);
   const [working, setWorking] = useState(false);
@@ -549,8 +554,9 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
   const staticBlocked = choice.staticRoutes.length > 0;
   const fullOff = fullSiteUnavailable(shown, shownConnection, connections ? '' : problem);
   // A target of the right kind is chosen with the host's own controls; a host without them yet here can't be (#2499–#2501).
-  // Those controls choose a static site's target so far (NetlifyPanel, CloudflarePanel), so a full site's isn't chosen there yet.
-  const pickable = !!binding && !!HOST_PANELS[binding.provider] && mode === 'static';
+  // A Netlify site or Vercel project takes either way, so its controls choose one for the way it goes out (#2526);
+  // Cloudflare's controls choose a Pages project, a static site's, so a full site's Worker isn't chosen there yet (#2530).
+  const pickable = !!binding && !!HOST_PANELS[binding.provider] && (mode === 'static' || HOSTING_PROVIDER_KINDS[binding.provider].includes('site'));
   const modeWord = (m: HostingPublishMode) => (m === 'full' ? 'full' : 'static');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
   const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
@@ -576,12 +582,13 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
     <div className="publish-panel">
       <p className="export-intro">Put your website online at a host, straight from SiteOrigin Builder. It runs there without SiteOrigin Builder.</p>
       <section className="publish-mode" data-testid="publish-mode" data-mode={mode}>
-        <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked}>
+        {/* Not while a host's controls change the target: one they choose is chosen for the way it goes out now (#2526). */}
+        <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
           <ChoiceField<HostingPublishMode>
             label="Publish as"
             full
             value={mode}
-            onChange={(m) => !choice.disabled && !choice.saving && !locked && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
+            onChange={(m) => !choice.disabled && !choice.saving && !locked && !working && !hosting.held && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
             options={[
               { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
               { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
@@ -630,6 +637,12 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
             ) : (
               <strong>{outcome.message}</strong>
             )}
+            {/* A publish that didn't go live leaves the variables set from this dialog as they were set (#2526). */}
+            {outcome.kind !== 'live' && env.changed.length > 0 && (
+              <span className="export-note-line" data-testid="publish-env-kept">
+                {keptText(env.changed, env.host)}
+              </span>
+            )}
             {outcome.kind === 'failed' &&
               outcome.warnings.map((w, i) => (
                 <span className="export-note-line" key={i}>
@@ -656,12 +669,13 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
               </strong>
               <span id={`${targetId}-state`}>{targetState}</span>
             </span>
-            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || choice.saving || hosting.held || !hosting.publishable || (mode === 'static' && staticBlocked) || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...describedBy].join(' ')} onClick={onPublish}>
+            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked ? [`${targetId}-static`] : []), ...describedBy].join(' ')} onClick={onPublish}>
               {hosting.busy ? 'Publishing…' : 'Publish'}
             </button>
           </div>
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
           {binding.receipt && live?.receipt.deployId !== binding.receipt.deployId && <LiveReceipt receipt={binding.receipt} title="Live site" line={`Published ${publishedOn(binding.receipt.publishedAt)}`} />}
+          <PublishEnvSection env={env} disabled={locked || envDisabled} />
         </section>
       )}
       <section className="publish-hosts" aria-labelledby={`${targetId}-hosts`} data-testid="publish-hosts">
@@ -679,8 +693,9 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
           {Panel && shownConnection ? (
             <Panel
               connection={shownConnection}
+              mode={mode}
               binding={binding?.provider === shown ? binding : null}
-              disabled={locked || hosting.held}
+              disabled={locked || hosting.held || choice.saving}
               refresh={() => {
                 setChosen(shown);
                 return hosting.refresh();

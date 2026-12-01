@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
 import { assetsIgnore, DEFAULT_COMPATIBILITY_DATE, importGraph, ownImport, serverPartOf, unavailableModule, workerName } from '../../src/main/hosting/cloudflare-workers';
 import { deployBuilt } from '../../src/main/hosting/publish';
-import { HostingError, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
+import { HostingError, HostingUnreachable, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 
@@ -136,7 +136,7 @@ const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build()
 };
 
 /** What `p` rejects with, as the author would be told it (and as it would be written anywhere). */
-async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; serialized: string }> {
+async function failure(p: Promise<unknown>): Promise<{ code: string; message: string; remedy: boolean; serialized: string }> {
   const e = await p.then(
     () => {
       throw new Error('expected a failure');
@@ -145,7 +145,7 @@ async function failure(p: Promise<unknown>): Promise<{ code: string; message: st
   );
   expect(e).toBeInstanceOf(HostingError);
   const h = e as HostingError;
-  return { code: h.code, message: h.message, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
+  return { code: h.code, message: h.message, remedy: h.remedy, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
 }
 
 const dirs: string[] = [];
@@ -215,6 +215,59 @@ describe('Cloudflare Workers', () => {
     expect(unknown).toMatchObject({ code: 'failed', message: expect.stringContaining('Refresh the list of Workers before making it again') });
     // Sent once: the upload replaces a Worker by its name, so one that may have been made is not made again.
     expect(cf.requests.filter(isScriptPut)).toHaveLength(1);
+  });
+});
+
+describe('checking a Worker before a publish builds (#2652)', () => {
+  const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+  const signal = () => new AbortController().signal;
+  const rejected = async (p: Promise<unknown>): Promise<HostingError> => {
+    const e = await p.then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(e).toBeInstanceOf(HostingError);
+    expect((e as Error).message).not.toContain(TOKEN);
+    return e as HostingError;
+  };
+
+  it('reads the Worker’s route once, which a Worker with its route off has too', async () => {
+    const { cf, adapter } = await withWorker();
+    await adapter.checkTarget!(TOKEN, target, signal());
+    expect(cf.requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /accounts/${ACCOUNT}/workers/scripts/bookshop/subdomain`]);
+  });
+
+  it('says a connection that failed outright as unreachable, a refused token, a Worker gone and a token without Workers', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.hook = () => {
+      throw new TypeError('fetch failed');
+    };
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toBeInstanceOf(HostingUnreachable);
+    cf.hook = null;
+    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('connect again') });
+    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named gone') });
+    cf.workersDenied.add(ACCOUNT);
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Workers Scripts') });
+    cf.workersDenied.clear();
+    // Cloudflare's own code for a missing Worker, whatever the status it comes with.
+    cf.hook = () => refusal(400, 10007, 'This Worker does not exist on your account.');
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
+    cf.hook = () => refusal(500, 10013, 'Internal error');
+    const before = cf.requests.length;
+    const busy = await rejected(adapter.checkTarget!(TOKEN, target, signal()));
+    expect(busy.code).toBe('failed');
+    expect(busy).not.toBeInstanceOf(HostingUnreachable);
+    expect(cf.requests.length - before).toBe(1);
+  });
+
+  it('calls the request off with the publish', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.hook = () => new Promise<Response>(() => undefined);
+    const off = new AbortController();
+    const check = adapter.checkTarget!(TOKEN, target, off.signal);
+    await expect.poll(() => cf.requests.length).toBe(1);
+    off.abort();
+    expect(await rejected(check)).toMatchObject({ code: 'cancelled' });
   });
 });
 
@@ -611,9 +664,13 @@ describe('a Worker’s secrets', () => {
       expect(refused.serialized).not.toContain(value);
     }
 
-    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it.
-    cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? refusal(400, 10214, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
-    expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', message: expect.stringContaining('uploaded but never deployed') });
+    // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it. Said as the
+    // remedy the Publish dialog shows as it is (#2526), each code once; the same refusal while listing is no write to remedy.
+    for (const code of [10214, 10215]) {
+      cf.hook = (r) => (r.path.endsWith('/secrets') ? refusal(400, code, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
+      expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('API_KEY: the Worker’s latest version was uploaded but never deployed') });
+      expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({ remedy: false });
+    }
 
     cf.hook = (r) => {
       if (r.path.endsWith('/secrets') && r.method === 'PUT') throw new TypeError('socket hang up');
@@ -630,7 +687,7 @@ describe('a Worker’s secrets', () => {
       cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? new Response('Refused', { status }) : undefined);
       expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET)), String(status)).toMatchObject({ code: 'outcome-unknown' });
     }
-    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(9);
+    expect(cf.requests.filter((r) => r.path.endsWith('/secrets') && r.method === 'PUT')).toHaveLength(10);
 
     cf.hook = null;
     cf.workers.get(ACCOUNT)!.delete('bookshop');

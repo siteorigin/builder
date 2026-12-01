@@ -5,6 +5,9 @@
  * Node.js again without the variable. Each output must hold the prerendered page as a static file and the endpoint,
  * the server hook and the old address's redirect as server code; the Vercel and Netlify functions are called in Node,
  * and the Cloudflare one is checked as a Worker with static assets (it runs only in workerd).
+ *
+ * Then as each host builds it from the Git repository (#2661), with nothing but the variable that host sets: the server
+ * again, and the same website as a static one, in the form each host serves with no settings.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,13 +31,13 @@ const PAGE = 'Harbour fixture page';
 const ENDPOINT = 'harbour-endpoint';
 const HOOK = 'x-harbour-hook';
 
-/** The generator's own files for a server site under /venue that keeps an old address: its paths.json and redirect. */
-function generated(): Map<string, string> {
+/** The generator's own files for a site under `path` that keeps an old address: its paths.json and, on a server, redirect. */
+function generated(deployTarget: 'node' | 'static' = 'node', path = '/venue'): Map<string, string> {
   const s = createStarterState('business', 'Harbour Lane', false);
   const ops = [
-    { type: 'site.update', baseUrl: 'https://harbour.example/venue' },
+    { type: 'site.update', baseUrl: `https://harbour.example${path}` },
     { type: 'redirect.add', from: '/old/', to: '/contact/' },
-    { type: 'site.update', deployTarget: 'node' }
+    { type: 'site.update', deployTarget }
   ] as const;
   return generateProject(applyOperations(s, [...ops]).state) as Map<string, string>;
 }
@@ -136,15 +139,40 @@ function expectServerCode(got: Awaited<ReturnType<typeof answers>>) {
   expect(got['/venue/old/?from=probe']).toMatchObject({ status: 301, location: '/venue/contact/?from=probe', hook: 'on' });
 }
 
+/** What each host sets while it builds a website from its repository. */
+const HOSTS = { vercel: { VERCEL: '1' }, netlify: { NETLIFY: 'true' }, pages: { CF_PAGES: '1' }, workers: { WORKERS_CI: '1' } } as const;
+const OUTPUTS = ['build', '.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare'];
+
 let site = '';
+const put = (rel: string, text: string) => {
+  mkdirSync(dirname(join(site, rel)), { recursive: true });
+  writeFileSync(join(site, rel), text);
+};
+const clear = () => {
+  for (const out of OUTPUTS) rmSync(join(site, out), { recursive: true, force: true });
+};
+
+/** The project's own `npm run build` with `extra` in its environment, from no earlier output. */
+async function npmBuild(extra: Record<string, string>) {
+  await Promise.all(running);
+  clear();
+  return run([npmCli, 'run', 'build', '--silent'], site, buildEnv(extra), BUILD_MS);
+}
+
+/** What `wrangler deploy` would upload from the project as the build left it, short of uploading it (no account needed). */
+async function dryDeploy() {
+  const dry = await run([join(site, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', join(site, '.wrangler-dry')], site, projectEnv({ WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(site, '.wrangler-logs'), CI: '1' }), PROBE_MS);
+  expect(dry.code, dry.out).toBe(0);
+  expect(dry.out).toContain('--dry-run: exiting now.');
+  return dry.out;
+}
+
 /**
  * Build the fixture for `host` (Node.js when none) with its own `npm run build`, as its README says, after clearing every
  * host's output and once whatever an earlier test left running has stopped; say what it printed.
  */
 async function build(host?: ServerHost) {
-  await Promise.all(running);
-  for (const out of ['build', '.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) rmSync(join(site, out), { recursive: true, force: true });
-  const { code, out } = await run([npmCli, 'run', 'build', '--silent'], site, buildEnv(host ? { [SERVER_HOST_VARIABLE]: host } : {}), BUILD_MS);
+  const { code, out } = await npmBuild(host ? { [SERVER_HOST_VARIABLE]: host } : {});
   expect(code, out).toBe(0);
   return out;
 }
@@ -153,10 +181,6 @@ beforeAll(async () => {
   site = realpathSync(mkdtempSync(join(tmpdir(), 'so-host-build-')));
   cpSync(STARTER, site, { recursive: true });
   const files = generated();
-  const put = (rel: string, text: string) => {
-    mkdirSync(dirname(join(site, rel)), { recursive: true });
-    writeFileSync(join(site, rel), text);
-  };
   put('src/lib/siteorigin/paths.json', files.get('src/lib/siteorigin/paths.json')!);
   put('src/routes/old/+page.js', files.get('src/routes/old/+page.js')!);
   put('src/app.html', '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8" />%sveltekit.head%</head>\n<body><div>%sveltekit.body%</div></body>\n</html>\n');
@@ -281,5 +305,123 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
     for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);
+  }, CASE_MS);
+});
+
+describe('a server, as each host builds it from the repository', () => {
+  it.each([
+    ['vercel', '.vercel/output/functions', '.vercel/output/static'],
+    ['netlify', '.netlify/v1/functions/sveltekit-render.mjs', 'build'],
+    ['workers', '.svelte-kit/cloudflare/worker/index.js', '.svelte-kit/cloudflare/client']
+  ] as const)('builds with %s’s own adapter, from its variable alone', async (host, written, files) => {
+    const { code, out } = await npmBuild(HOSTS[host]);
+    expect(code, out).toBe(0);
+    expect(existsSync(join(site, written))).toBe(true);
+    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(existsSync(join(site, 'build/index.js'))).toBe(false);
+    if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
+  }, CASE_MS);
+
+  it('stops on Cloudflare Pages, saying where to import it instead', async () => {
+    const { code, out } = await npmBuild(HOSTS.pages);
+    expect(code).not.toBe(0);
+    expect(out).toContain('import the repository into Cloudflare Workers instead');
+  }, CASE_MS);
+});
+
+describe('a static website, as each host builds it from the repository', () => {
+  const paths = (path: string) => put('src/lib/siteorigin/paths.json', generated('static', path).get('src/lib/siteorigin/paths.json')!);
+  const read = (rel: string) => readFileSync(join(site, rel), 'utf8');
+
+  beforeAll(async () => {
+    await Promise.all(running);
+    // A static website has no endpoint, and its old address no module that redirects on a server.
+    for (const dir of ['src/routes/api', 'src/routes/old']) rmSync(join(site, dir), { recursive: true, force: true });
+    put('src/routes/404.html/+page.js', "export const trailingSlash = 'never';\n");
+    put('src/routes/404.html/+page.svelte', '<h1>Nothing at this address</h1>\n');
+    put('static/_headers', '/*\n  X-Harbour: on\n');
+    put('static/_redirects', '/venue/older/ /venue/contact/ 301\n');
+  });
+
+  /** The website under /venue in `root`: its files at that sub-path, the host's rules and a not-found page at the top. */
+  function expectMounted(root: string) {
+    expect(read(`${root}/venue/index.html`)).toContain(PAGE);
+    expect(existsSync(join(site, root, 'venue/_app'))).toBe(true);
+    expect(existsSync(join(site, root, 'venue/robots.txt'))).toBe(true);
+    expect(read(`${root}/_headers`)).toContain('X-Harbour');
+    expect(read(`${root}/_redirects`)).toContain('/venue/older/');
+    for (const rules of ['_headers', '_redirects']) expect(existsSync(join(site, root, 'venue', rules)), rules).toBe(false);
+    expect(read(`${root}/404.html`)).toContain('Nothing at this address');
+  }
+
+  /** Vercel's Build Output API: its config, and the route that answers a missing address with the not-found page. */
+  function vercelConfig() {
+    const config = JSON.parse(read('.vercel/output/config.json'));
+    expect(config.version).toBe(3);
+    expect(config.routes.at(-1)).toEqual({ src: '/.*', status: 404, dest: '/404.html' });
+    expect(existsSync(join(site, '.vercel/output/functions'))).toBe(false);
+    expect(existsSync(join(site, 'build'))).toBe(false);
+    return config;
+  }
+
+  it('is adapter-static’s zero-config output on Vercel', async () => {
+    paths('');
+    const { code, out } = await npmBuild(HOSTS.vercel);
+    expect(code, out).toBe(0);
+    expect(vercelConfig().overrides['404.html']).toEqual({ path: '404.html' });
+    expect(read('.vercel/output/static/index.html')).toContain(PAGE);
+    expect(read('.vercel/output/static/404.html')).toContain('Nothing at this address');
+  }, CASE_MS);
+
+  it('keeps a sub-path’s files at that sub-path on Vercel', async () => {
+    paths('/venue');
+    const { code, out } = await npmBuild(HOSTS.vercel);
+    expect(code, out).toBe(0);
+    const config = vercelConfig();
+    expectMounted('.vercel/output/static');
+    // Every override names a file that is there, at the address it was given.
+    for (const file of Object.keys(config.overrides)) expect(existsSync(join(site, '.vercel/output/static', file)), file).toBe(true);
+    expect(config.overrides['venue/404.html']).toEqual({ path: 'venue/404.html' });
+  }, CASE_MS);
+
+  it.each([
+    ['netlify', 'build'],
+    ['pages', '.svelte-kit/cloudflare'],
+    ['workers', 'build']
+  ] as const)('is written where %s looks', async (host, root) => {
+    paths('/venue');
+    const { code, out } = await npmBuild(HOSTS[host]);
+    expect(code, out).toBe(0);
+    expectMounted(root);
+    expect(existsSync(join(site, '.vercel'))).toBe(false);
+    // Only Workers Builds, which deploys with Wrangler, is left a configuration for it.
+    expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
+    if (host !== 'workers') return;
+    expect(JSON.parse(read('.wrangler/deploy/wrangler.json'))).toMatchObject({ name: 'siteorigin-site', previews: {}, assets: { directory: '../../build', not_found_handling: '404-page' } });
+    expect(await dryDeploy()).toContain(`from the assets directory ${join(site, 'build')}`);
+    // The name of the Worker the repository was imported as, which Workers Builds gives the build.
+    const named = await npmBuild({ ...HOSTS.workers, WRANGLER_CI_OVERRIDE_NAME: 'harbour-lane' });
+    expect(named.code, named.out).toBe(0);
+    expect(JSON.parse(read('.wrangler/deploy/wrangler.json')).name).toBe('harbour-lane');
+  }, CASE_MS + BUILD_MS);
+
+  it.each([
+    ['netlify', 'build'],
+    ['pages', '.svelte-kit/cloudflare'],
+    ['workers', 'build']
+  ] as const)('is written at the top of %s’s folder when the website has no sub-path', async (host, root) => {
+    paths('');
+    const { code, out } = await npmBuild(HOSTS[host]);
+    expect(code, out).toBe(0);
+    expect(read(`${root}/index.html`)).toContain(PAGE);
+    expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
+  }, CASE_MS);
+
+  it('is written to build/ as it is, on no host', async () => {
+    paths('/venue');
+    const { code, out } = await npmBuild({});
+    expect(code, out).toBe(0);
+    expect(read('build/index.html')).toContain(PAGE);
+    for (const other of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, other)), other).toBe(false);
   }, CASE_MS);
 });

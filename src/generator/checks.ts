@@ -2,7 +2,7 @@
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
 import { hasBackgroundImage } from '@shared/background-image';
-import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
+import type { Binding, Collection, CollectionDoc, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isBindingRef, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
 import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
@@ -11,7 +11,8 @@ import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
 import { publicUrl } from '@shared/public-url';
-import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
+import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
@@ -3496,7 +3497,7 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
   const showsTextOf = parts ? parts.shared('entryShowsText', () => new Map<string, boolean>()) : new Map<string, boolean>();
   const showsText = (a: (typeof articles)[number]) => {
     const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
-    if (!showsTextOf.has(key)) showsTextOf.set(key, showsBody(a.collection, a.article()));
+    if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
     return showsTextOf.get(key)!;
   };
   const textLinks = parts ? parts.shared('entryTextLinks', () => published.map((e) => entryTextLinks(e.entry.body))) : published.map((e) => entryTextLinks(e.entry.body));
@@ -3768,8 +3769,8 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
               : null;
       if (to) found.push({ owner: { kind: 'entry', id: entry.id }, nodeId: '', label, key: `body:${i}`, inText: true, ...to });
     }
-    // Text the entry's layout does not show links nowhere on the website.
-    if (found.length && showsBody(collection, entryArticle(state, collection, entry))) draftLinks.push(...found);
+    // Text the website shows nowhere links nowhere.
+    if (found.length && websiteShowsText(state, collection, entry)) draftLinks.push(...found);
   }
   return { published, drafts, publishedEntries, draftEntries, draftLinks };
 }
@@ -3851,8 +3852,8 @@ function linksOfSite(state: ProjectState): SiteLink[] {
     const links = entryTextLinks(entry.body)
       .map((l, i) => ({ ...l, key: `body:${i}` }))
       .filter(({ link }) => leads(link));
-    // Text the entry's layout does not show links nowhere on the website.
-    if (!links.length || !showsEntryText(live, collection, entry)) continue;
+    // Text the website shows nowhere links nowhere.
+    if (!links.length || !websiteShowsText(live, collection, entry)) continue;
     for (const { link, label, key } of links) {
       const pageId = pageOf(link);
       out.push({ owner: { kind: 'entry', id: entry.id }, nodeId: '', key, entryId: entry.id, link, label, inText: true, ...(pageId ? { pageId } : {}) });
@@ -4433,6 +4434,16 @@ export function entryArticle(state: ProjectState, collection: Collection, entry:
   const tree = materializeTemplate(state, collection, entry, entryNeighbours(state, collection.settings.id, entry.id), { body: opts.body === true });
   entryTrees.set(tree, { collectionId: collection.settings.id, entryId: entry.id });
   return tree;
+}
+
+/** Whether a collection's index shows each entry whole (Full post), its text with it. */
+function indexShowsText(settings: CollectionDoc): boolean {
+  return hasArchivePages(settings) && !hasArchiveLayout(settings) && resolveArchivePreset(settings).layout === 'full';
+}
+
+/** Whether visitors can read a published entry's text on the website: on its own page, or whole on its collection's index. */
+export function websiteShowsText(state: ProjectState, collection: Collection, entry: EntryDoc): boolean {
+  return indexShowsText(collection.settings) || showsEntryText(state, collection, entry);
 }
 
 /** Whether an entry's page shows its text: its collection's layout places the entry's text. */

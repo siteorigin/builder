@@ -260,7 +260,8 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
     // Phone styles count wherever they are written: a component styled for phones may be placed later in the run.
     if (isPhoneScoped(op)) reach.phone = true;
     // A collection's index given its own layout, in place of the ready-made cards, is unmeasured like a change to it (#1408).
-    if (op.type === 'collection.update' && op.archiveTemplate !== undefined) reach.unreachable.add('index');
+    // So is another ready-made layout for it.
+    if (op.type === 'collection.update' && (op.archiveTemplate !== undefined || op.archivePreset !== undefined)) reach.unreachable.add('index');
     // A rename relabels the shared header's and footer's links to its index (#1792): with the state it led to, when
     // their menus changed; without it, while they link to the index.
     if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = true;

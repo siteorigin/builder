@@ -2,7 +2,7 @@
 // slide opened in the inspector is brought into view in its list on the canvas, at desktop and phone widths. The
 // exported site is then used at a 1280px desktop and a 390px phone: stepped by its Previous and Next buttons and by the
 // keyboard, scrolled by trackpad and swiped by touch, at once for a visitor who asks for reduced motion, printed as a
-// stack and read without JavaScript, never wider than the page. The website is opened in a headless browser.
+// stack and read without JavaScript, wrapped into rows, never wider than the page. The website is opened in a headless browser.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -321,7 +321,7 @@ try {
     await context.close();
   }
 
-  step('without JavaScript every slide is still reachable, and no buttons are offered');
+  step('without JavaScript every slide shows, wrapped into rows, and no buttons are offered');
   {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
     const page = await context.newPage();
@@ -333,18 +333,42 @@ try {
     // The page as the server wrote it: the list's tab stop is the script's, once it has measured that it scrolls (#2334).
     assert.equal(await ul.getAttribute('tabindex'), null, 'no tab stop the script has not measured');
     assert.equal(await ul.getAttribute('aria-label'), 'Three at a time', 'and the list is named by its heading');
-    const lastShows = async () => {
-      const [t, r] = await Promise.all([ul.boundingBox(), c.locator('li').last().boundingBox()]);
-      return r.x >= t.x - 1 && r.x + r.width <= t.x + t.width + 1;
-    };
-    assert.equal(await lastShows(), false, 'the last slide starts out of sight');
-    const box = await ul.boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    for (let i = 0; i < 8 && !(await lastShows()); i++) {
-      await page.mouse.wheel(400, 0);
-      await page.waitForTimeout(250);
+    // Nothing to scroll, so nothing for focus to be clipped by (#2613).
+    for (const dir of ['ltr', 'rtl']) {
+      await page.evaluate((dir) => (document.documentElement.dir = dir), dir);
+      for (const width of [320, 390, 667, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const at = `${dir} at ${width}px`;
+        const laid = await ul.evaluate((list) => {
+          const box = list.getBoundingClientRect();
+          const inside = (el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+          };
+          return {
+            slides: [...list.children].filter(inside).length,
+            rows: new Set([...list.children].map((li) => Math.round(li.getBoundingClientRect().top))).size,
+            sideways: list.scrollWidth - list.clientWidth > 1 || document.documentElement.scrollWidth > innerWidth
+          };
+        });
+        assert.deepEqual(laid, { slides: 5, rows: width >= 1024 ? 2 : width >= 768 ? 3 : 5, sideways: false }, `${at}: every slide shows, in rows`);
+        // The one linked slide, reached by the keyboard from either side: Shift+Tab from after it, Tab from before it.
+        const link = c.locator('li').nth(1).locator('a');
+        for (const [away, back] of [['Tab', 'Shift+Tab'], ['Shift+Tab', 'Tab']]) {
+          await link.focus();
+          await page.keyboard.press(away);
+          // Out of sight, so the keyboard's own scroll is what brings it back.
+          await page.evaluate((to) => scrollTo({ top: to, behavior: 'instant' }), away === 'Tab' ? 1e6 : 0);
+          await page.keyboard.press(back);
+          assert.equal(await link.evaluate((a) => a === document.activeElement), true, `${at}: ${back} reaches the slide`);
+          // The page may glide to it, so wait for it to arrive.
+          await eventually(async () => {
+            const [l, t] = await Promise.all([link.boundingBox(), ul.boundingBox()]);
+            assert.ok(l.x >= t.x - 1 && l.x + l.width <= t.x + t.width + 1 && l.y >= -1 && l.y + l.height <= 845, `${at}: ${back} shows the whole slide ${JSON.stringify([l, t])}`);
+          });
+        }
+      }
     }
-    assert.equal(await lastShows(), true, 'scrolling the list reaches the last slide');
     await context.close();
   }
 

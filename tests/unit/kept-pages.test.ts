@@ -31,6 +31,11 @@ const until = async (ok: () => boolean, ms = 3000) => {
   for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await sleep(10);
   expect(ok()).toBe(true);
 };
+/**
+ * Every picture asked for has been taken, and what it kept written: a slow runner takes as long as it needs, so the
+ * record is read once the work is done rather than after a set number of tries.
+ */
+const idle = (kept: KeptPages) => until(() => !kept.busy, 20_000);
 
 /** A project folder whose files were last changed a minute ago. */
 function folder(): string {
@@ -83,7 +88,7 @@ describe('picturing the page the editor shows', () => {
     const { kept, store, dir, project, shots } = setup();
     kept.want(project.opening, home);
     await until(() => shots.length === 1);
-    for (let i = 0; i < 50 && !(await store.record(dir)); i++) await sleep(20);
+    await idle(kept);
     const r = await store.record(dir);
     expect(r?.page).toMatchObject({ ...home, pixelWidth: 1280, pixelHeight: 760, token: createHash('sha256').update('picture of /').digest('hex') });
     expect(r?.build).toBe('build-1');
@@ -208,11 +213,10 @@ describe('picturing the page the editor shows', () => {
     });
     s.kept.want(s.project.opening, home);
     await until(() => s.shots.length === 1);
-    for (let i = 0; i < 50 && !(await s.store.record(s.dir)); i++) await sleep(10);
+    await idle(s.kept);
     expect(Object.values((await s.store.record(s.dir))!.inputs).some((i) => i.trusted)).toBe(false);
     s.kept.want(s.project.opening, home);
-    // While it is replaced, nothing is kept for a moment.
-    for (let i = 0; i < 100 && !Object.values((await s.store.record(s.dir))?.inputs ?? {}).some((x) => x.trusted); i++) await sleep(10);
+    await idle(s.kept);
     // The same picture, with stats the next opening can trust.
     expect(s.shots.length).toBe(1);
     expect(Object.values((await s.store.record(s.dir))!.inputs).filter((i) => i.hash !== '-').every((i) => i.trusted)).toBe(true);
@@ -228,8 +232,7 @@ describe('picturing the page the editor shows', () => {
   it('keeps the page’s remembered element for its next opening, for the opening it is of only', async () => {
     const s = setup();
     s.kept.want(s.project.opening, home);
-    for (let i = 0; i < 300 && !(await s.store.record(s.dir)); i++) await sleep(10);
-    await sleep(50);
+    await idle(s.kept);
     s.kept.place(`${s.dir}#0`, home, { key: 'home/x', fits: true });
     s.kept.place(s.project.opening, { ...home, pageId: 'gone' }, { key: 'gone/x', fits: true });
     await sleep(50);

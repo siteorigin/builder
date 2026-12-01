@@ -19,7 +19,7 @@ import { asksForCollection, executeTool, toolsForRun, type ToolHost } from '@age
 import { checkAuthority, requestAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
-import { layoutGlance, projectSummary } from '@agent/context';
+import { collectionsSummary, layoutGlance, projectSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -1322,5 +1322,40 @@ describe('in an AI turn', () => {
     expect(env.session.historyInfo().entries.slice(groups).map((e) => e.runId)).toEqual([runId]);
     expect((await env.session.undoGroup(runId)).ok).toBe(true);
     expect(env.session.state.collections).toEqual(before.collections);
+  });
+});
+
+describe('define_collection archivePreset (#2621)', () => {
+  const made = async () => {
+    const run = host(studio());
+    expect((await tool(run.h, 'define_collection', { action: 'create', collectionId: 'posts' })).ok).toBe(true);
+    return run;
+  };
+
+  it('chooses the index’s ready-made layout, says it in read_project, and goes back with null', async () => {
+    const { h, now } = await made();
+    const chosen = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: { layout: 'grid', columns: 4, show: { author: false } } });
+    expect(chosen.content).toMatchObject({ ok: true, archivePreset: { layout: 'grid', columns: 4, show: { author: false } } });
+    expect(now().collections.posts.settings.archivePreset).toEqual({ layout: 'grid', columns: 4, show: { author: false } });
+    expect(collectionsSummary(now())).toMatchObject([{ id: 'posts', archivePreset: { layout: 'grid', columns: 4 } }]);
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: null })).ok).toBe(true);
+    expect(now().collections.posts.settings.archivePreset).toBeUndefined();
+  });
+
+  it('never replaces a design of the index’s own, which only the author gives up', async () => {
+    const { h, now } = await made();
+    const designed = applyOperations(now(), [{ type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation]).state;
+    const run = host(designed);
+    const refused = await tool(run.h, 'define_collection', { action: 'update', collectionId: 'posts', archivePreset: { layout: 'grid' } });
+    expect(refused.content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/only the author|Only the author/) } });
+    expect(run.now().collections.posts.settings).toEqual(designed.collections.posts.settings);
+  });
+
+  it('is offered to a request that names only the index layout', async () => {
+    const state = (await made()).now();
+    for (const text of ['Set the index layout to Masonry', 'Change the layout of the index to a grid', 'Change the layout on the index to a grid', 'Use Masonry on the index', 'Make the index text only']) expect(asksForCollection(text, state), text).toBe(true);
+    for (const text of ['Change the layout of this section', 'Give the grid a higher z-index', 'Make these cards a grid']) expect(asksForCollection(text, state), text).toBe(false);
+    // Nothing to lay out in a project with no collection.
+    expect(asksForCollection('Use Masonry on the index', studio())).toBe(false);
   });
 });
