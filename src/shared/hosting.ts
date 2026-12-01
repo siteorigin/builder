@@ -349,6 +349,8 @@ export type HostingErrorCode =
   | 'not-connected'
   /** The provider refused the token. */
   | 'auth-rejected'
+  /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
+  | 'untrusted-server'
   /** The project has no deployment target. */
   | 'not-bound'
   /** The site, account, deployment or domain is not at the provider. */
