@@ -497,4 +497,19 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await page.evaluate("document.activeElement.blur(); const s = document.createElement('style'); s.textContent = '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }'; document.head.append(s)");
     await expect.poll(focusedClass).toContain('toolbar-page');
   });
+  it('closes the Project menu when its button stops drawing, and lands on the Page menu', async () => {
+    await projectMenu().focus();
+    await page.keyboard.press('Enter');
+    await page.locator('[role="menu"]').waitFor();
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+    await expect.poll(focusedClass).toContain('toolbar-page');
+  });
+
+  it('gives an App menu already open the project’s rows once the Project menu stops drawing', async () => {
+    await openMenu(mark());
+    expect(await menuRows()).not.toContain('Version history…');
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+  });
 });

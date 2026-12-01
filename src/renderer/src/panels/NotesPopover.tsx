@@ -71,7 +71,7 @@ export function NotesControl({ compact }: { compact?: boolean }) {
       if (mode === 'trigger') {
         trigger.current?.focus();
       } else if (!document.activeElement || document.activeElement === document.body) {
-        for (const q of ['.posts-writer :is(input, textarea, [contenteditable="true"], button):not(:disabled)', '.canvas[tabindex], .canvas [tabindex]', '.toolbar button.toolbar-page']) {
+        for (const q of ['.post-writer :is(input, textarea, [contenteditable="true"], button):not(:disabled)', '.canvas[tabindex], .canvas [tabindex]', '.toolbar button.toolbar-page', '.toolbar button.toolbar-project', '.toolbar .toolbar-mark']) {
           const el = [...document.querySelectorAll<HTMLElement>(q)].find((n) => !n.closest('[inert]'));
           if (el) { el.focus(); if (document.activeElement === el) return; }
         }

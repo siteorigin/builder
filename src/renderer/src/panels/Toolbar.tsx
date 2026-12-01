@@ -97,6 +97,7 @@ export function Toolbar() {
   const held = useStore((s) => s.heldEdits.some((h) => h.phase !== 'applying'));
   const menu = useMenu();
   const appRows = useRef<MenuItem[]>([]);
+  const appMenuRows = useRef<MenuItem[]>([]);
   const projectRows = useRef<MenuItem[]>([]);
   const pageRows = useRef<MenuItem[]>([]);
   const moreRows = useRef<MenuItem[]>([]);
@@ -151,6 +152,10 @@ export function Toolbar() {
   const header = useRef<HTMLElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusAfterMenu = useRef(false);
+  // Whether the Project menu is drawn: a narrow column lets it go (Toolbar.css), and the App menu then carries its rows.
+  const [projectDrawn, setProjectDrawn] = useState(true);
+  // Its own menu, open when it went, closed with it: focus then goes on to the crumbs that are drawn.
+  const crumbAfterMenu = useRef(false);
   const closeIfTriggerGone = menu.closeIfTriggerGone;
   // Only a control that still owned focus is recovered: a click or focus anywhere outside the toolbar (and its
   // menus) forgets it, so a control vanishing later never pulls focus back from the page.
@@ -216,10 +221,21 @@ export function Toolbar() {
     closeIfTriggerGone();
   }, [tier, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    if (menu.isOpen || !focusAfterMenu.current) return;
+    if (menu.isOpen) return;
+    if (crumbAfterMenu.current) {
+      crumbAfterMenu.current = false;
+      crumbTarget(header.current)?.focus();
+    }
+    if (!focusAfterMenu.current) return;
     focusAfterMenu.current = false;
     replacement()?.focus();
   }, [menu.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeMenu = menu.close;
+  useLayoutEffect(() => {
+    if (projectDrawn || !header.current?.querySelector('button.toolbar-project[aria-expanded="true"]')) return;
+    crumbAfterMenu.current = true;
+    closeMenu();
+  }, [projectDrawn, closeMenu]);
   // The status is a button while it leads somewhere (the AI panel, held edits, Project health). When it settles
   // back to plain text a keyboard user on it lands on the page switcher beside it, not on the page body. So does one
   // on the Page menu when a workspace that is not a page (SEO, Content) puts its name in the menu's place.
@@ -242,7 +258,11 @@ export function Toolbar() {
   useLayoutEffect(() => {
     const crumbs = header.current?.querySelector('.toolbar-crumbs');
     if (!crumbs || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => leaveHiddenCrumb(header.current, focused.current));
+    const observer = new ResizeObserver(() => {
+      const project = header.current?.querySelector('button.toolbar-project');
+      setProjectDrawn(!project || project.getClientRects().length > 0);
+      leaveHiddenCrumb(header.current, focused.current);
+    });
     // The crumbs and each of their parts: a part that stops drawing reports its size going to nothing.
     for (const el of [crumbs, ...crumbs.children]) observer.observe(el);
     return () => observer.disconnect();
@@ -404,10 +424,8 @@ export function Toolbar() {
     ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
   ];
   // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions.
-  const appItems = (): MenuItem[] => {
-    const project = header.current?.querySelector<HTMLElement>('button.toolbar-project');
-    return project && project.getClientRects().length === 0 ? [...appRows.current, { separator: true }, ...projectRows.current] : appRows.current;
-  };
+  // Read again while the menu is open, so one open when the Project menu goes takes its rows on.
+  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, ...projectRows.current] : appRows.current;
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
@@ -445,7 +463,7 @@ export function Toolbar() {
         </button>
         {/* App › Project › Page (#2888): the mark opens the App menu, the project's name its own menu, and the page's
             name the site's pages. */}
-        <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" title={remoteShell ? 'App: leave the live session, or App settings' : 'App: your projects, live sessions and App settings'} onClick={(e) => menu.openAt(e.currentTarget, appItems, 'App')}>
+        <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" title={remoteShell ? 'App: leave the live session, or App settings' : 'App: your projects, live sessions and App settings'} onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}>
           {/* Addo on the button's own face, 2px clear of its edge. */}
           <AppMark size={24} tile={false} />
         </button>
@@ -485,7 +503,7 @@ export function Toolbar() {
               </button>
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
-              <span className="toolbar-page" title={seo ? 'The SEO view: Edit or Preview goes back to the page' : `${placeName}, in Content`}>
+              <span className="toolbar-page" title={seo ? 'The SEO view: Esc goes back to the page' : `${placeName}, in Content`}>
                 {place}
               </span>
             )}
