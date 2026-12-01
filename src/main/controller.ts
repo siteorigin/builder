@@ -8564,6 +8564,14 @@ export class Controller {
     return { provider, available: !!adapter, connected: accounts.length > 0, accounts, capabilities: this.hostingCapabilities(provider), ...(adapter?.signIn ? { browserSignIn: true as const, ...notice } : {}) };
   }
 
+  /**
+   * Every team ID a host named, sorted: what a Netlify sign-in's grant is a digest of (#2633). All of them, not only
+   * those that can be shown, so the same grant gives the same digest whatever the teams are called.
+   */
+  private static teamIds(accounts: unknown): string[] {
+    return (Array.isArray(accounts) ? accounts : []).map((a) => (a as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === 'string').sort();
+  }
+
   /** Whether `v` is a connection ID as a call may name one: left out, or one the credential file could hold. */
   private static connectionIdOk(v: unknown): v is string | undefined {
     return v === undefined || (typeof v === 'string' && HOSTING_CONNECTION_ID_RE.test(v));
@@ -8691,7 +8699,7 @@ export class Controller {
       // user's (another SSO team) is another connection. Kept as a digest, never the IDs themselves.
       const grant =
         auth.kind === 'netlify-oauth' && opaqueOk(checked.userId) && !holdsSecretValue(checked.userId, secrets)
-          ? { grant: createHash('sha256').update(JSON.stringify([checked.userId, accounts.map((a) => a.id).sort()])).digest('hex') }
+          ? { grant: createHash('sha256').update(JSON.stringify([checked.userId, Controller.teamIds(checked.accounts)])).digest('hex') }
           : {};
       const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(o.replace !== undefined ? { replace: o.replace } : {}), ...grant });
       return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), connectionId: kept.id, accounts, ...user };
