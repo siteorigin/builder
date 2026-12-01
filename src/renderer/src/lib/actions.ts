@@ -1871,27 +1871,6 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   return true;
 }
 
-/** The toolbar's Mode choices (#1583): the canvas's two modes, and the SEO view in the canvas's place. */
-export type ToolbarMode = 'edit' | 'preview' | 'seo';
-
-/** What the toolbar's Mode toggle shows as chosen: SEO while the view is open, else the canvas's mode. */
-export const toolbarMode = (s: { workspace: string | null; mode: 'edit' | 'preview' }): ToolbarMode => (s.workspace === 'seo' ? 'seo' : s.mode);
-
-/**
- * Choose one of the toolbar's Mode options. SEO opens the SEO view on the document it last chose. Edit or Preview, from
- * the view, leaves it as every other way out does (the sidebar back on the panel it replaced), then sets the mode: the
- * view first, so a post writer it gives back previews its post as Preview chosen there does.
- */
-export function chooseMode(choice: ToolbarMode) {
-  if (choice === 'seo') return void openSeoView();
-  leaveSeoView();
-  // The writer back in front with the mode already Preview (chosen on another panel) shows no preview yet: Preview is
-  // asked of it again from Edit, as the writer's own Preview asks it (Editor's post-preview subscriber).
-  const s = getState();
-  if (choice === 'preview' && s.mode === 'preview' && activeWorkspace(s) === 'write') setMode('edit');
-  setMode(choice);
-}
-
 /**
  * The Search & sharing settings beside a document (the Inspector's for a page, the post writer's for a post), as Open
  * in SEO view sees them: `leave` leaves the field being typed in, so its own control saves what it holds or keeps it as

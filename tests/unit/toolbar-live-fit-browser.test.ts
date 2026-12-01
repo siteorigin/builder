@@ -281,7 +281,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     }
     expect((await fit(1440, host())).tier).toBe('compact');
     expect((await fit(1640, host())).tier).toBe('full');
-    // Beside the Mode group's third option (#1583), a host's toolbar at the 1100px minimum keeps Zoom, Settings and
+    // A host's toolbar at the 1100px minimum keeps Zoom, Settings and
     // Preview colors in its More menu.
     expect((await fit(1100, host(), 'dual')).tier).toBe('overflow');
     await page!.getByRole('button', { name: 'More', exact: true }).click();
@@ -293,13 +293,13 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       for (const width of widths(TOOLBAR_FULL_MIN.local)) await fitsAt(width, TOOLBAR_FULL_MIN.local, {}, palettes);
     }
     expect((await fit(1440)).tier).toBe('full');
-    // The Mode group reads Edit, Preview and SEO in full (#1583), and below it shows their icons alone, each as narrow
-    // as a device option.
-    const seo = () => page!.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'SEO', exact: true });
-    expect(await seo().innerText()).toBe('SEO');
+    // The Mode group reads Edit and Preview in full (#2887), and below it shows their icons alone, each as narrow as a
+    // device option.
+    const preview = () => page!.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'Preview', exact: true });
+    expect(await preview().innerText()).toBe('Preview');
     const compact = await fit(1100, {}, 'dual');
     expect(compact.tier).toBe('compact');
-    expect(await seo().innerText()).toBe('');
-    expect(Math.round((await seo().boundingBox())!.width)).toBe(28);
+    expect(await preview().innerText()).toBe('');
+    expect(Math.round((await preview().boundingBox())!.width)).toBe(28);
   });
 });

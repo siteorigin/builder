@@ -8,7 +8,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // The renderer's modules sit outside the node tsconfig's file list, so they are loaded by a path built at run time.
 const EDITOR = '../../src/renderer/src/Editor';
 const STORE = '../../src/renderer/src/store';
-const ACTIONS = '../../src/renderer/src/lib/actions';
 const WORKSPACE = '../../src/renderer/src/lib/workspace';
 const SESSION = '../../src/renderer/src/lib/remote-session';
 const POSTS = '../../src/renderer/src/lib/posts';
@@ -29,7 +28,6 @@ let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let getState: () => Shown;
 let setState: (patch: Record<string, unknown>) => void;
 let leaveSeoView: () => void;
-let chooseMode: (choice: 'edit' | 'preview' | 'seo') => void;
 let activeWorkspace: (s: Shown) => string | null;
 let waitingPreview: (s: Shown & { workspaceKey: string }, askedIn: string) => string;
 let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: string | null) => boolean;
@@ -40,7 +38,6 @@ beforeAll(async () => {
   vi.stubGlobal('window', win);
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState, leaveSeoView } = await import(/* @vite-ignore */ STORE));
-  ({ chooseMode } = await import(/* @vite-ignore */ ACTIONS));
   ({ activeWorkspace } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused } = await import(/* @vite-ignore */ SESSION));
   ({ waitingPreview } = await import(/* @vite-ignore */ POSTS));
@@ -82,17 +79,6 @@ describe('the SEO view through the sidebar’s changes', () => {
     expect(getState()).toMatchObject({ workspace: 'seo', seoSubject: null });
     handleShortcut('Escape', false, false);
     expect(getState()).toMatchObject({ leftTab: 'assets', workspace: null });
-  });
-
-  it('is left by Edit or Preview in the toolbar with its list hidden, back on the panel it replaced', () => {
-    for (const choice of ['edit', 'preview'] as const) {
-      setState({ mode: 'edit', leftTab: 'layers' });
-      setState({ leftTab: 'seo' });
-      sidebarKey();
-      expect(getState()).toMatchObject({ leftTab: null, workspace: 'seo' });
-      chooseMode(choice);
-      expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null, mode: choice });
-    }
   });
 
   it('is left by another list or by its own rail button, never by hiding the sidebar', () => {

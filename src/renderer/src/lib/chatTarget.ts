@@ -6,6 +6,7 @@
  * The chips show it and the message is sent with it, from one place.
  */
 import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
+import { entryNoun, inSentence, postEntryNoun } from '@shared/collections';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
 import { NEW_STUDIO, type DefinitionMode } from './studio';
@@ -26,8 +27,8 @@ export interface ComposerScope {
   /** The other layers selected together with `selection` in Layers (#2064), in their list's order: the next message
    *  limited to the selection is about all of them. Absent for one element. */
   additionalSelections?: ElementRef[];
-  /** The post open in the Posts workspace (written or previewed), while it is: the next message is about it alone. */
-  post?: { collectionId: string; entryId: string; title: string } | null;
+  /** The entry open in Content (written or previewed), while it is: the next message is about it alone. */
+  post?: { collectionId: string; entryId: string; title: string; noun?: string } | null;
   /**
    * The Posts writer is in front with no post open: no page shows, so nothing on the page out of sight under it is
    * offered. A change goes to the whole site, from the home page (#1424), and a question reads the site.
@@ -110,7 +111,10 @@ export function composerScope(state: ProjectState, view: { pageId: string | null
   const page = p ? { id: p.id, title: p.title } : null;
   // The writer covers the canvas: a selection or design behind it is never what the message is about.
   const entry = postAt(state, view.post);
-  if (entry && view.post) return { page, component: null, selection: null, selectionLabel: null, post: { collectionId: view.post.collectionId, entryId: view.post.entryId, title: postTitle(entry.title) } };
+  if (entry && view.post) {
+    const noun = entryNoun(state.collections[view.post.collectionId]);
+    return { page, component: null, selection: null, selectionLabel: null, post: { collectionId: view.post.collectionId, entryId: view.post.entryId, title: postTitle(entry.title), noun } };
+  }
   if (view.writer) return { page: null, component: null, selection: null, selectionLabel: null, empty: true };
   // So does the SEO view with no page or post chosen: nothing on the page out of sight under it is the target.
   if (view.seo) return { page: null, component: null, selection: null, selectionLabel: null, empty: true, seo: structuredClone(view.seo) };
@@ -209,13 +213,19 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
   const wide = !!opts.wide && !opts.ask && !!targetKey(scope);
   // A post names itself: no selection or component, and no scope unless the whole site was chosen, so nothing on the
   // page under the writer is its target.
-  if (scope.post)
+  if (scope.post) {
+    const noun =
+      typeof scope.post.noun === 'string' && scope.post.noun.trim()
+        ? scope.post.noun.trim()
+        : Object.hasOwn(state.collections ?? {}, scope.post.collectionId)
+          ? entryNoun(state.collections[scope.post.collectionId])
+          : undefined;
     return {
       pageId: page ? page.id : home,
       pageTitle: page ? page.title : (state.pages[home]?.title ?? ''),
       selection: null,
       selectionLabel: null,
-      post: { ...scope.post },
+      post: { ...scope.post, ...(noun ? { noun } : {}) },
       ...(wide ? { scope: 'site' as const } : {}),
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
@@ -224,6 +234,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
+  }
   // A layout names itself too, so the page behind it is never its target.
   if (scope.template)
     return {
@@ -314,10 +325,10 @@ export function seoViewName(seo: unknown): string | null {
   return v.view === 'archive' && typeof v.title === 'string' ? v.title.trim() || 'Untitled archive' : null;
 }
 
-export function targetOf(ctx?: ChatContext | null): string {
+export function targetOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (!ctx) return '';
   // A transcript is read back from disk: a malformed post is left out.
-  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `Post · ${postTitle(ctx.post.title)}`;
+  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `${postEntryNoun(ctx.post, state)} · ${postTitle(ctx.post.title)}`;
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return layoutName(ctx.template);
   const seo = seoViewName(ctx.seo);
   if (seo) return seo;
@@ -362,7 +373,8 @@ function retryTarget(
     const p = ctx.post as unknown as Record<string, unknown> | null;
     const post = p && typeof p === 'object' && typeof p.collectionId === 'string' && typeof p.entryId === 'string' ? { collectionId: p.collectionId, entryId: p.entryId } : null;
     const there = !!post && !!postAt(state, post);
-    return { ...leave, definitionMode: null, selection: null, scope, missing: there ? null : post ? `The post “${postTitle(p!.title)}”` : 'The post', post: there ? post : null };
+    const noun = inSentence(postEntryNoun(p, state));
+    return { ...leave, definitionMode: null, selection: null, scope, missing: there ? null : post ? `The ${noun} “${postTitle(p!.title)}”` : `The ${noun}`, post: there ? post : null };
   }
   // A request about a collection's layout goes back to that layout, shown on the entry it was, while the collection has
   // it. One read back damaged is still a layout's request: the author opens a layout or page, never the one behind it.

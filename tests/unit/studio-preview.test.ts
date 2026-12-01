@@ -22,7 +22,6 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   openComponentStudio: (id: string) => boolean;
   setStudioView: (patch: Record<string, unknown>) => void;
   setMode: (mode: 'edit' | 'preview') => void;
-  chooseMode: (choice: 'edit' | 'preview' | 'seo') => void;
   leaveStudio: () => void;
   leaveStudioToEdit: () => void;
 };
@@ -58,12 +57,13 @@ describe('Preview in Component Studio', () => {
     expect(store.getState()).toMatchObject({ mode: 'edit', selection: chosen, definitionMode: { definitionId: def.id, studio: { sample: 'empty', variants: { tone: 'inverse' }, states: { open: true } } } });
   });
 
-  it('keeps it open from the toolbar, also coming from the SEO view over it', () => {
-    actions.chooseMode('preview');
+  it('keeps it open from the toolbar, also once the SEO view over it is left', () => {
+    actions.setMode('preview');
     expect(store.getState().definitionMode?.studio).toBeTruthy();
-    actions.chooseMode('edit');
+    actions.setMode('edit');
     store.setState({ leftTab: 'seo' });
-    actions.chooseMode('preview');
+    (store as unknown as { leaveSeoView: () => void }).leaveSeoView();
+    actions.setMode('preview');
     expect(store.getState().mode).toBe('preview');
     expect(store.getState().definitionMode?.studio).toBeTruthy();
   });

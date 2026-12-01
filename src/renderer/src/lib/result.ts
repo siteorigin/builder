@@ -1,7 +1,7 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
 import type { ChatChange, ChatChangeView, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { hasArchivePages, hasDetailPages } from '@shared/collections';
+import { entryNoun, hasArchivePages, hasDetailPages, inSentence, postEntryNoun, withArticle } from '@shared/collections';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { styleSection } from '@engine/tokens';
 import { buttonStyleIds } from '@shared/button-styles';
@@ -279,10 +279,20 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   // Requests saved before messages carried a context were about the whole site.
   if (!ctx) return { ctx: { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '', selection: null, selectionLabel: null, viewport } };
   // A request about a post carries on with that post, whichever one is open now, while its collection still has it.
+  let repairedPost: ChatContext['post'] | undefined;
   if (ctx.post !== undefined) {
     const post = ctx.post as unknown as Record<string, unknown> | null;
     const ok = !!post && typeof post === 'object' && typeof post.collectionId === 'string' && typeof post.entryId === 'string' && typeof post.title === 'string';
-    if (!ok || !postAt(state, { collectionId: post.collectionId as string, entryId: post.entryId as string })) return { error: `${ok ? `The post “${postTitle(post.title)}”` : 'That post'} is no longer in the site. Open a post, then ${next}.` };
+    if (!ok || !postAt(state, { collectionId: post.collectionId as string, entryId: post.entryId as string })) {
+      const noun = inSentence(postEntryNoun(post, state));
+      return { error: `${ok ? `The ${noun} “${postTitle(post.title)}”` : `That ${noun}`} is no longer in the site. Open ${withArticle(noun)}, then ${next}.` };
+    }
+    // A malformed optional noun on a live entry is repaired from the live collection so resend succeeds.
+    if (post.noun !== undefined && typeof post.noun !== 'string') {
+      const collectionId = post.collectionId as string;
+      const col = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+      repairedPost = { collectionId, entryId: post.entryId as string, title: post.title as string, noun: entryNoun(col) };
+    }
   }
   // So does a request about a collection's layout, while the collection still has it (#679).
   if (ctx.template !== undefined) {
@@ -328,7 +338,7 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
     if (ref?.kind === 'document') return { error: `The document “${ref.name}” is no longer in Assets. Attach the files you want, then ${next}.` };
     return { error: `${ref?.name ? `The image “${ref.name}”` : 'An image attached to that request'} is no longer in Assets. Attach the images you want, then ${next}.` };
   }
-  return { ctx: { ...structuredClone(ctx), ...page } };
+  return { ctx: { ...structuredClone(ctx), ...page, ...(repairedPost ? { post: repairedPost } : {}) } };
 }
 
 const safeExists = (state: ProjectState, ref: ElementRef) => {

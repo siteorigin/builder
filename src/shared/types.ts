@@ -669,9 +669,10 @@ export interface DividerNode extends NodeBase {
  * (`$archive`, in a collection's archive layout only). Inside a collection loop, `{ $item: field }` reads a field of
  * the entry (see shared/collection-rows.ts): `title`, `field.<name>`, `featuredImage`, `entryLink`, `terms.<taxonomy>`...
  * A query's loop with `browse: true` lets visitors search, filter and sort the entries it shows (as a connected list's
- * does, see ListConnection), the query alone deciding which those are.
+ * does, see ListConnection), the query alone deciding which those are; `empty` is what it shows in place of its rows
+ * while the query finds none (see ListConnection.empty).
  */
-export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true } | { $archive: true };
+export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true };
 
 /** The list property a repeat shows, or undefined for a collection loop. */
 export function repeatProp(node: { list?: unknown }): string | undefined {
@@ -780,6 +781,11 @@ export interface ListConnection {
    * Absent: they cannot. Kept apart from the query, so it never changes which entries show.
    */
   browse?: true;
+  /**
+   * What visitors read in the list's place while its query finds no published entry (#2870): plain text, kept per
+   * placement, so each language's page says it in its own words. Absent: the list shows nothing, as it always has.
+   */
+  empty?: string;
 }
 
 /** A slot outlet's fallback: what its design shows while a placement gives the slot nothing (none for a list damaged by hand). */

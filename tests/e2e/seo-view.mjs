@@ -1,7 +1,7 @@
 // The SEO view (#700): a rail entry opens a workspace in the canvas's place, listing every page in the site's page order
 // and every post by collection, drafts included. Choosing one shows it as the view's document. The canvas stays loaded
 // underneath, out of reach: no key acts on what is selected there, the toolbar and the Inspector name the view, and
-// leaving it (the rail entry again, another panel, Edit or Preview) brings the canvas back as it was; hiding and showing
+// leaving it (the rail entry again, another panel, Close SEO view) brings the canvas back as it was; hiding and showing
 // the sidebar only hides and shows the view's own list (#2886). The chosen
 // document survives switching away and back, falls back cleanly when it is deleted, and no window is ever shown.
 // With nothing chosen the view shows the overview (#707): every page and post with where it stands in search results,
@@ -24,8 +24,11 @@ const apply = async (operations, label) => {
   assert.ok(r.ok, `${label}: ${JSON.stringify(r.error ?? r)}`);
 };
 const rail = (id) => win.locator(`.rail [data-rail="${id}"]`);
-/** The toolbar's Mode toggle: Edit, Preview and SEO (#1583). */
-const modeButton = (name) => win.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name, exact: true });
+/** The toolbar's Mode switch: Edit and Preview, only while the canvas shows (#2887). */
+const modeGroup = win.getByRole('radiogroup', { name: 'Mode', exact: true });
+const modeButton = (name) => modeGroup.getByRole('radio', { name, exact: true });
+/** The canvas's own controls in the toolbar: the Mode switch, the width presets and field, and zoom (#2887). */
+const canvasControls = async () => ({ mode: await modeGroup.count(), presets: await win.getByRole('radiogroup', { name: 'Preview width', exact: true }).count(), width: await win.getByLabel('Preview width in pixels').count(), zoom: await win.locator('.toolbar .zoom-btn').count() });
 const holder = win.locator('.seo-view-holder');
 const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
@@ -84,9 +87,7 @@ await eventually(async () => assert.equal(await placeShown.innerText(), 'SEO', '
 await eventually(async () => assert.equal(await inspected.innerText(), 'SEO', 'and so does the Inspector'));
 assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, 'nothing in the Inspector changes the page under the view');
 assert.ok(!(await inspector.innerText()).includes(sectionName), 'Home’s section is out of the Inspector');
-for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isDisabled(), true, `${name} waits while the view covers the canvas`);
-assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', 'the toolbar’s Mode toggle has SEO chosen');
-for (const name of ['Edit', 'Preview']) assert.equal(await modeButton(name).isDisabled(), false, `${name} stays ready to leave the view`);
+assert.deepEqual(await canvasControls(), { mode: 0, presets: 0, width: 0, zoom: 0 }, 'the canvas’s own controls, the Mode switch with them, leave the toolbar while the view covers it');
 assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the section under the view');
 await noWindowShown('opening the view');
 
@@ -796,51 +797,30 @@ assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Ho
 assert.equal(await win.getByRole('radio', { name: 'Edit', exact: true }).isDisabled(), false, 'the mode can change again');
 assert.equal(await crumbs.count(), 1, 'and the status bar leads to the section again');
 
-step('the toolbar’s Mode toggle opens the view, and Edit or Preview leaves it for the canvas in that mode (#1583)');
-// The rail entry left the view with the sidebar; Layers is the panel the view replaces this time.
-await rail('layers').click();
-await modeButton('SEO').click();
-await eventually(async () => assert.equal(await holder.isVisible(), true, 'SEO opens the view'));
+step('the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)');
+assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back with the canvas');
+assert.deepEqual(await modeGroup.getByRole('radio').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), ['Edit', 'Preview']);
+await rail('seo').click();
+await eventually(async () => assert.equal(await holder.isVisible(), true));
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'on the document it had chosen'));
-assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true');
-assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', 'the rail agrees');
-for (const name of ['Edit', 'Preview']) assert.doesNotMatch((await modeButton(name).getAttribute('title')) ?? '', /covers the canvas/, `${name} has its own tooltip`);
-await modeButton('Preview').click();
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'Preview leaves the view'));
-assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true', 'for the canvas in Preview');
-await eventually(async () => assert.equal(await win.locator('.preview-pill').isVisible(), true, 'the page is previewed'));
-assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true', 'with the sidebar back on the panel the view replaced');
-assert.equal(await canvasInert(), false);
-assert.equal(await frameKept(), true, 'the same preview');
-await modeButton('SEO').click();
-await eventually(async () => assert.equal(await holder.isVisible(), true));
-await modeButton('Edit').click();
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'Edit leaves the view'));
-assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'for the canvas in Edit');
-assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
-await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home’s section is selected again'));
-// The command menu leaves it the same way.
-await modeButton('SEO').click();
-await eventually(async () => assert.equal(await holder.isVisible(), true));
+assert.equal(await modeGroup.count(), 0, 'no Mode switch over the view');
+await win.keyboard.press(`${MOD}+K`);
+await cmdk.waitFor();
+await win.keyboard.type('Switch to');
+await eventually(async () => assert.ok((await cmdk.getByRole('option').count()) > 0, 'the menu lists what matches'));
+assert.equal(await cmdk.getByRole('option', { name: /^Switch to (editing|preview)/ }).count(), 0, 'nor a command to switch modes');
+await win.keyboard.press('Escape');
+await cmdk.waitFor({ state: 'detached' });
+await rail('seo').click();
+await eventually(async () => assert.equal(await holder.isVisible(), false));
 await win.keyboard.press(`${MOD}+K`);
 await cmdk.waitFor();
 await win.keyboard.type('Switch to preview');
-await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to preview/ }).getAttribute('aria-selected'), 'true'));
-await win.keyboard.press('Enter');
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'Switch to preview leaves the view'));
-assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true');
-assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
-await modeButton('SEO').click();
-await eventually(async () => assert.equal(await holder.isVisible(), true));
-await win.keyboard.press(`${MOD}+K`);
-await cmdk.waitFor();
-await win.keyboard.type('Switch to editing');
-await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to editing/ }).getAttribute('aria-selected'), 'true'));
-await win.keyboard.press('Enter');
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'Switch to editing leaves the view'));
-assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true');
-assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
-await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'with Home’s section selected again'));
+await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to preview/ }).count(), 1, 'with the canvas back, the command is offered again'));
+await win.keyboard.press('Escape');
+await cmdk.waitFor({ state: 'detached' });
+assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'the canvas is in Edit');
+await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'with Home’s section selected'));
 
 step('the chosen document survives switching away and back, another panel leaves the view, and hiding the sidebar does not (#2886)');
 await rail('seo').click();
@@ -859,7 +839,7 @@ const seoHeld = async (how, listShown) => {
   if (listShown) assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', `${how}: on the SEO list, not Pages`);
   assert.equal(await holder.isVisible(), true, `${how}: the view stays`);
   assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', `${how}: on the same post`);
-  assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', `${how}: the Mode toggle still has SEO`);
+  assert.equal(await modeGroup.count(), 0, `${how}: no Mode switch, the canvas is still covered`);
   assert.equal(await canvasInert(), true, `${how}: the canvas stays out of reach`);
   assert.equal(await frameKept(), true, `${how}: the preview is still the one it was`);
 };
@@ -894,32 +874,39 @@ await eventually(async () => assert.equal(await placeShown.innerText(), 'About',
 await eventually(async () => assert.equal(await sidebar.isVisible(), true, 'the sidebar shows again'));
 assert.equal(await rail('pages').getAttribute('aria-pressed'), 'true', 'with the Pages list beside it');
 
-step('Preview chosen while a post is written, then the SEO view opened before it saves: the mode goes back to Edit');
+step('Preview in site chosen in the writer, then the SEO view opened before it saves: the preview never begins');
 await rail('posts').click();
 await win.locator('.post-row', { hasText: 'Spring open studio' }).click({ position: { x: 48, y: 12 } });
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows the post'));
-// Left alone, Preview from the toolbar previews the post once the writer has saved it.
-await modeButton('Preview').click();
+assert.equal(await modeGroup.count(), 0, 'no Mode switch over the writer');
+await win.keyboard.press(`${MOD}+K`);
+await cmdk.waitFor();
+await cmdk.getByRole('combobox').fill('Switch to');
+await eventually(async () => assert.ok((await cmdk.getByRole('option').count()) > 0, 'the menu lists what matches'));
+assert.equal(await cmdk.getByRole('option', { name: /^Switch to (editing|preview)/ }).count(), 0, 'nor a command to switch modes over the writer');
+await win.keyboard.press('Escape');
+await cmdk.waitFor({ state: 'detached' });
+// Left alone, the writer's Preview in site previews the post once the writer has saved it, with the canvas's controls.
+await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await win.locator('.posts-previewing').isVisible(), true, 'the post is previewed'));
+await eventually(async () => assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back for the preview'));
+assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true');
 await win.locator('.posts-previewing').getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'back in the writer'));
-await eventually(async () => assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true'));
 // Now both in one task, so the view opens while the writer's save for the preview is still on its way.
 const writingAtClick = await win.evaluate(() => {
-  document.querySelector('.toolbar [aria-label="Mode"] [aria-label="Preview"]').click();
+  [...document.querySelectorAll('.post-writer-holder button')].find((b) => b.textContent.trim() === 'Preview in site').click();
   const writing = !document.querySelector('.post-writer-holder').hidden;
   document.querySelector('.rail [data-rail="seo"]').click();
   return writing;
 });
-assert.equal(writingAtClick, true, 'Preview was chosen from the writer');
+assert.equal(writingAtClick, true, 'Preview in site was chosen from the writer');
 await eventually(async () => assert.equal(await holder.isVisible(), true, 'the view is open'));
-await eventually(async () => assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', 'the view is the toggle’s choice'));
-await eventually(async () => assert.equal(await win.locator('.canvas-holder .canvas.edit-mode').count(), 1, 'the post’s preview never began, so the canvas under the view is in Edit again'));
+await eventually(async () => assert.equal(await win.locator('.canvas-holder .canvas.edit-mode').count(), 1, 'the post’s preview never began, so the canvas under the view is in Edit'));
 await rail('posts').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer is back'));
-assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'with Edit chosen');
-assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'false', 'with Preview ready to choose again');
-assert.equal(await modeButton('Preview').isDisabled(), false);
+assert.equal(await win.locator('.posts-previewing').count(), 0, 'with no preview begun');
+assert.equal(await win.getByRole('button', { name: 'Preview in site' }).isEnabled(), true, 'and Preview in site ready to choose again');
 
 step('a post’s search settings edited in the view with the writer open on it (#703)');
 const writerHolder = win.locator('.post-writer-holder');
@@ -1022,6 +1009,7 @@ await win.keyboard.type('SEO panel');
 await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Show the SEO panel/ }).getAttribute('aria-selected'), 'true'));
 await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await holder.isVisible(), true, 'the command menu opens the view'));
+assert.deepEqual(await canvasControls(), { mode: 0, presets: 0, width: 0, zoom: 0 }, 'over a Preview too, the canvas’s controls leave the toolbar');
 // The pill sits where the view is drawn: what is painted there is the view, never the pill (the canvas is inert, so
 // it is told apart by its own paint, not by hit-testing).
 const pillBox = await win.locator('.preview-pill').boundingBox();
@@ -1144,10 +1132,10 @@ assert.equal(await holder.isVisible(), true, 'the view stays');
 assert.equal(await description.inputValue(), 'Wheel and hand-building classes by the river.', 'with what was typed');
 assert.equal(await description.evaluate((el) => el === document.activeElement), true, 'still focused');
 assert.notEqual((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'and not saved by hiding the list');
-// Left for the canvas with the description still focused (Edit pressed without taking focus), it is saved once, as a
-// click away would save it.
-await modeButton('Edit').evaluate((el) => el.click());
-await eventually(async () => assert.equal(await holder.isVisible(), false, 'Edit leaves the view'));
+// Left for the canvas with the description still focused (another rail entry pressed without taking focus), it is saved
+// once, as a click away would save it.
+await rail('pages').evaluate((el) => el.click());
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'another rail entry leaves the view'));
 await eventually(async () => assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved'));
 assert.equal(await latest(), 'Change page description (About)');
 await allSaved();
@@ -1180,7 +1168,7 @@ await canonical.press('Enter');
 await eventually(async () => assert.equal((await aboutPage()).seo.canonical, original, 'the canonical URL saves'));
 assert.equal(await latest(), 'Change canonical URL (About)');
 await canonical.fill('journal.example/about');
-await modeButton('Edit').evaluate((el) => el.click());
+await rail('pages').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false));
 await eventually(async () => assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address'));
 assert.match(await fieldAlert(inspField('canonical')).innerText(), /Not saved/, 'with why it is not saved');

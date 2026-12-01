@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
-import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, SourceDoc } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, InstanceNode, ProjectState, RepeatNode, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -728,6 +728,43 @@ describe('connect_collection_list', () => {
     const selected = toolsForRun({ state: now(), selection: { owner: owner as never, nodeId: homeGrid(now()) }, capabilities: native, codeEnabled: false, definitionOps: false, selectionPart: false });
     expect(selected.tools.map((t) => t.name)).toContain('connect_collection_list');
     expect(toolsForRun({ state: now(), selection: { owner: owner as never, nodeId: homeGrid(now()) }, capabilities: native, codeEnabled: false, definitionOps: false, selectionPart: true }).tools.map((t) => t.name)).not.toContain('connect_collection_list');
+  });
+
+  it('sets, keeps, changes alone and clears what a list says while its query finds nothing (#2870)', async () => {
+    const { h, now } = host(team());
+    const owner = { kind: 'page', id: now().site.homePageId };
+    const grid = () => now().pages[now().site.homePageId].nodes[homeGrid(now())] as InstanceNode;
+    const query = { collectionId: 'team', sort: [{ field: 'title' }] };
+    const fields = [{ itemField: 'title', entryField: 'title' }];
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query, fields, browse: true, empty: ' Aucun membre pour le moment. ' })).ok).toBe(true);
+    expect(grid().listSources?.items).toEqual({ query, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
+    // A new query keeps it, as it keeps browsing; the message alone changes only the message, the whole query kept.
+    const next = { collectionId: 'team', where: [{ field: 'title', op: 'exists' }], sort: [{ field: 'title', direction: 'desc' }], limit: 4 };
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', query: next, fields })).ok).toBe(true);
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true, empty: 'Aucun membre pour le moment.' });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: 'No one yet.' })).ok).toBe(true);
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true, empty: 'No one yet.' });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: '' })).ok).toBe(true);
+    expect(grid().listSources?.items).toEqual({ query: next, fields: { title: 'title' }, browse: true });
+    // Not with disconnect, and not alone on a list that shows no collection.
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', disconnect: true, empty: 'x' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/disconnect takes no query, fields, browse or empty/) } });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', disconnect: true })).ok).toBe(true);
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: homeGrid(now()), prop: 'items', empty: 'x' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/name the collection whose entries the list shows/) } });
+  });
+
+  it("sets a collection loop's message alone, and refuses one on a loop over the index page's entries (#2870)", async () => {
+    const s = applyOperations(team(), [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: true }, archiveTemplate: 'start' }] as EditOperation[]).state;
+    const owner = { kind: 'archive' as const, id: 'team' };
+    const loop = Object.values(s.collections.team.settings.archiveTemplate!.nodes).find((n) => n.kind === 'repeat')!.id;
+    const { h, now } = host(s, { kind: 'template', owner, label: 'the Team index layout' });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/say which entries the loop repeats/) } });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, archivePage: true, empty: 'Nothing here yet.' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/always has some to show/) } });
+    const query = { collectionId: '$current', sort: [{ field: 'title' }], limit: 3 };
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, query, browse: true })).ok).toBe(true);
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: 'Nothing here yet.' })).ok).toBe(true);
+    expect((now().collections.team.settings.archiveTemplate!.nodes[loop] as RepeatNode).list).toEqual({ $query: query, browse: true, empty: 'Nothing here yet.' });
+    expect((await tool(h, 'connect_collection_list', { owner, nodeId: loop, empty: '' })).ok).toBe(true);
+    expect((now().collections.team.settings.archiveTemplate!.nodes[loop] as RepeatNode).list).toEqual({ $query: query, browse: true });
   });
 
   it("changes which entries a collection loop repeats, and returns an index loop to the index page's own", async () => {

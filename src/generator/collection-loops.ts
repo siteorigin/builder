@@ -74,7 +74,7 @@ export function connectedListItems(state: ProjectState, def: ComponentDefinition
 
 /**
  * A connected list as connectedListItems reads it, with the collection and the entries its items show, one for each
- * item in order, and whether visitors browse them.
+ * item in order, whether visitors browse them, and what it says while it shows none (#2870).
  */
 export function connectedList(
   state: ProjectState,
@@ -83,7 +83,7 @@ export function connectedList(
   prop: string,
   place: LoopPlace = {},
   opts: { onDay?: boolean } = {}
-): { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean; today?: OnDay } | undefined {
+): { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean; today?: OnDay; empty?: string } | undefined {
   const raw = own(node.listSources, prop);
   if (raw === undefined) return undefined;
   const schema = own(def.properties, prop);
@@ -107,7 +107,7 @@ export function connectedList(
       ...(most !== undefined ? { top: most } : {}),
       ...(groups ? { sub: items.map(isSubItem) } : {})
     };
-    return { items, collection, entries, browse: connection.browse === true, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) } };
+    return { items, collection, entries, browse: connection.browse === true, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) }, ...(connection.empty ? { empty: connection.empty } : {}) };
   }
   const found = collection ? queriedEntries(state, connection.query, here) : [];
   let entries = max === undefined ? found : found.slice(0, max);
@@ -122,7 +122,7 @@ export function connectedList(
       entries = entries.slice(0, end);
     }
   }
-  return { items, collection, entries, browse: connection.browse === true };
+  return { items, collection, entries, browse: connection.browse === true, ...(connection.empty ? { empty: connection.empty } : {}) };
 }
 
 /** The collection and entries a loop shows where it is written. */

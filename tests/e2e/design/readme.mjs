@@ -334,7 +334,7 @@ await openRail('Pages');
 await pause(600);
 
 // ---- 7. SEO: the overview, then Home's search result ----
-await win.locator('.toolbar [aria-label="SEO"], .toolbar button', { hasText: 'SEO' }).first().click();
+await win.locator('.rail [data-rail="seo"]').click();
 await win.locator('.seo-view .seo-ov').waitFor();
 await pause(900);
 await shot('seo-overview', '.seo-view .seo-ov-table');
