@@ -244,6 +244,10 @@ export type HostingPublishResult =
       receipt: HostingReceipt;
       /** False when the provider confirmed the deployment but the project could not record it. */
       receiptSaved: boolean;
+      /** The project had no receipt for this target before: its first publish there. */
+      firstPublish: boolean;
+      /** The form the website as it went live shows: a contact form before a signup form, or null. */
+      form: 'contact' | 'signup' | null;
       warnings: string[];
       notes: ExportNote[];
       /** Pages the browser check could not open before the website went live (ExportResult.browserCheck). */
@@ -261,6 +265,8 @@ export type HostingPublishResult =
       message: string;
       receipt: HostingReceipt;
       receiptSaved: boolean;
+      firstPublish: boolean;
+      form: 'contact' | 'signup' | null;
       warnings: string[];
       notes: ExportNote[];
       laterEdits?: true;
