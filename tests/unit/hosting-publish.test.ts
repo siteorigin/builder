@@ -526,8 +526,9 @@ describe('publishing straight to a host', () => {
     expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'failed' });
 
     // Another site chosen while the host answers is not given the old one's address.
+    expect(await c.hostingCreateSite('netlify', 'team_books', 'other')).toMatchObject({ ok: true, site: { id: 'site-2' } });
     answer = async () => {
-      await c.hostingSetBinding(netlifySite('site-9', 'other'));
+      await c.hostingSetBinding(netlifySite('site-2', 'other'));
       return 'https://books.example/';
     };
     expect(await c.hostingProductionUrl()).toMatchObject({ ok: false, code: 'not-bound' });
