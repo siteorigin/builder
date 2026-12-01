@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNetlifyAdapter, NETLIFY_API, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
-import { HostingError, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
+import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { BOOT, ENTRY, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
@@ -456,6 +456,65 @@ describe('Netlify: what a site serves (#2656)', () => {
     expect(net.uploads).toHaveLength(needed - 1);
     expect(net.requests.some((r) => r.method === 'POST' && r.path.endsWith('/cancel'))).toBe(true);
     expect([...net.deploys.values()].every((d) => !d.published_at)).toBe(true);
+  });
+});
+
+describe('Netlify: checking the target before a publish builds (#2652)', () => {
+  const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+  const signal = () => new AbortController().signal;
+
+  it('asks for the site once, and resolves when the token reaches it in its team', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    await a.checkTarget!(TOKEN, target, signal());
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /sites/site_1']);
+  });
+
+  it('says a connection that failed outright as unreachable, once, and a slow answer as nothing definite', async () => {
+    const net = fakeNetlify();
+    net.intercept = () => 'lost';
+    const { a } = adapter(net);
+    const offline = await failing(a.checkTarget!(TOKEN, target, signal()));
+    expect(offline).toBeInstanceOf(HostingUnreachable);
+    expect(offline.message).toBe('Netlify could not be reached. Check your internet connection, then try again.');
+    expect(net.requests).toHaveLength(1);
+    net.intercept = () => 'hang';
+    const slow = await failing(adapter(net, { requestMs: 20 }).a.checkTarget!(TOKEN, target, signal()));
+    expect(slow).not.toBeInstanceOf(HostingUnreachable);
+    expect(slow.code).toBe('failed');
+    // An answer cut off on the way came from Netlify, so it was reached.
+    net.intercept = () => 'cut-off';
+    const cut = await failing(a.checkTarget!(TOKEN, target, signal()));
+    expect(cut).not.toBeInstanceOf(HostingUnreachable);
+    expect(cut.code).toBe('failed');
+  });
+
+  it('calls the request off with the publish, without waiting for it to time out', async () => {
+    const net = fakeNetlify();
+    net.intercept = () => 'hang';
+    const off = new AbortController();
+    const check = adapter(net).a.checkTarget!(TOKEN, target, off.signal);
+    await expect.poll(() => net.requests.length).toBe(1);
+    off.abort();
+    expect(await failing(check)).toMatchObject({ code: 'cancelled' });
+  });
+
+  it('says a refused token, a site that is gone and a site now in another team, and nothing definite for a busy Netlify', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    expect(await failing(a.checkTarget!('nfp_revoked', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Connect Netlify again') });
+    expect(await failing(a.checkTarget!(TOKEN, { ...target, siteId: 'site_gone' }, signal()))).toMatchObject({ code: 'not-found' });
+    // Another site than the one asked for is not it; the same site joined to its team by slug alone still is.
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_other', name: 'other' } } : undefined);
+    expect(await failing(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', account_id: 'acc_unlisted', account_slug: 'bookshop-team' } } : undefined);
+    await a.checkTarget!(TOKEN, target, signal());
+    net.intercept = () => ({ status: 503 });
+    const before = net.requests.length;
+    const busy = await failing(a.checkTarget!(TOKEN, target, signal()));
+    expect(busy).toMatchObject({ code: 'failed' });
+    expect(busy).not.toBeInstanceOf(HostingUnreachable);
+    expect(net.requests.length - before).toBe(1);
   });
 });
 

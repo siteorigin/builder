@@ -16,6 +16,7 @@ import { api, getState, useStore } from '../store';
 import { openEditorDestination } from '../lib/open-destination';
 import { ChoiceField, Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
+import { announceHostingTarget } from '../lib/hosting-target-event';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
@@ -330,6 +331,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       setChoosing((n) => n + 1);
       try {
         const r = options ? await api.project.hostingSetBinding(target, options) : await api.project.hostingSetBinding(target);
+        if (r.ok) announceHostingTarget();
         if (live.current !== at) return r;
         // A site serving what this project did not put there waits on the author, named with what it serves (#2656).
         if (!r.ok && r.code === 'live-elsewhere' && target) setPendingTarget({ target, live: r.live, message: r.message });

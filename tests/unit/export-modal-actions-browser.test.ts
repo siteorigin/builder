@@ -2230,6 +2230,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await row('studio-site.pages.dev').getByRole('button', { name: 'Choose studio-site' }).count()).toBe(1);
     });
 
+    it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {
+      await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.', warnings: [] })");
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
     it('holds Publish while another project of the account is being chosen', async () => {
       await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();

@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
 import { assetsIgnore, DEFAULT_COMPATIBILITY_DATE, importGraph, ownImport, serverPartOf, unavailableModule, workerName } from '../../src/main/hosting/cloudflare-workers';
 import { deployBuilt } from '../../src/main/hosting/publish';
-import { HostingError, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
+import { HostingError, HostingUnreachable, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 
@@ -215,6 +215,59 @@ describe('Cloudflare Workers', () => {
     expect(unknown).toMatchObject({ code: 'failed', message: expect.stringContaining('Refresh the list of Workers before making it again') });
     // Sent once: the upload replaces a Worker by its name, so one that may have been made is not made again.
     expect(cf.requests.filter(isScriptPut)).toHaveLength(1);
+  });
+});
+
+describe('checking a Worker before a publish builds (#2652)', () => {
+  const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+  const signal = () => new AbortController().signal;
+  const rejected = async (p: Promise<unknown>): Promise<HostingError> => {
+    const e = await p.then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(e).toBeInstanceOf(HostingError);
+    expect((e as Error).message).not.toContain(TOKEN);
+    return e as HostingError;
+  };
+
+  it('reads the Worker’s route once, which a Worker with its route off has too', async () => {
+    const { cf, adapter } = await withWorker();
+    await adapter.checkTarget!(TOKEN, target, signal());
+    expect(cf.requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /accounts/${ACCOUNT}/workers/scripts/bookshop/subdomain`]);
+  });
+
+  it('says a connection that failed outright as unreachable, a refused token, a Worker gone and a token without Workers', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.hook = () => {
+      throw new TypeError('fetch failed');
+    };
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toBeInstanceOf(HostingUnreachable);
+    cf.hook = null;
+    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('connect again') });
+    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named gone') });
+    cf.workersDenied.add(ACCOUNT);
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Workers Scripts') });
+    cf.workersDenied.clear();
+    // Cloudflare's own code for a missing Worker, whatever the status it comes with.
+    cf.hook = () => refusal(400, 10007, 'This Worker does not exist on your account.');
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
+    cf.hook = () => refusal(500, 10013, 'Internal error');
+    const before = cf.requests.length;
+    const busy = await rejected(adapter.checkTarget!(TOKEN, target, signal()));
+    expect(busy.code).toBe('failed');
+    expect(busy).not.toBeInstanceOf(HostingUnreachable);
+    expect(cf.requests.length - before).toBe(1);
+  });
+
+  it('calls the request off with the publish', async () => {
+    const { cf, adapter } = await withWorker();
+    cf.hook = () => new Promise<Response>(() => undefined);
+    const off = new AbortController();
+    const check = adapter.checkTarget!(TOKEN, target, off.signal);
+    await expect.poll(() => cf.requests.length).toBe(1);
+    off.abort();
+    expect(await rejected(check)).toMatchObject({ code: 'cancelled' });
   });
 });
 

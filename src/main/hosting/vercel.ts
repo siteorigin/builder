@@ -26,7 +26,7 @@
  * word that it called the deployment off, makes it definite; anything short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 
@@ -121,7 +121,11 @@ class VercelHttpError extends Error {
 
 /** Vercel could not be reached, or did not answer in time: what it did with the request is not known. */
 class VercelTransportError extends Error {
-  constructor(readonly timedOut: boolean) {
+  /** `answered`: Vercel answered, but the answer was cut off on the way, so it was reached. */
+  constructor(
+    readonly timedOut: boolean,
+    readonly answered = false
+  ) {
     super(timedOut ? 'Vercel did not answer in time' : 'Vercel could not be reached');
   }
 }
@@ -314,7 +318,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (res.ok) {
           const by = stopped();
           if (by) throw by;
-          throw new VercelTransportError(timeout.aborted);
+          throw new VercelTransportError(timeout.aborted, true);
         }
       }
       let parsed: unknown = null;
@@ -344,8 +348,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
 
   const api = (token: string, path: string, signal?: AbortSignal, extra: Partial<CallOptions> = {}) => call(token, path, { signal, timeoutMs: requestMs, attempts: 3, ...extra });
 
-  async function userOf(token: string, signal?: AbortSignal, deadline?: AbortSignal): Promise<VercelUser> {
-    const got = await api(token, '/v2/user', signal, deadline ? { deadline } : {});
+  async function userOf(token: string, signal?: AbortSignal, deadline?: AbortSignal, attempts = 3): Promise<VercelUser> {
+    const got = await api(token, '/v2/user', signal, { attempts, ...(deadline ? { deadline } : {}) });
     const u = isRecord(got) && isRecord(got.user) ? got.user : null;
     if (!u || !str(u.id)) throw new HostingError('failed', MESSAGES.unreadable);
     return { id: u.id as string, name: str(u.username) ?? str(u.name) ?? str(u.email) ?? 'Personal account', defaultTeamId: str(u.defaultTeamId) };
@@ -388,9 +392,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
    * The query that puts a request in account `accountId`'s scope: a team's ID, or nothing for the user's own scope.
    * Vercel's team IDs start `team_`; anything else is looked up, as only the user's own ID stands for no team.
    */
-  async function scopeOf(token: string, accountId: string, signal?: AbortSignal, deadline?: AbortSignal): Promise<string> {
+  async function scopeOf(token: string, accountId: string, signal?: AbortSignal, deadline?: AbortSignal, attempts = 3): Promise<string> {
     if (accountId.startsWith('team_')) return `teamId=${encodeURIComponent(accountId)}`;
-    const user = await userOf(token, signal, deadline);
+    const user = await userOf(token, signal, deadline, attempts);
     if (user.id !== accountId) return `teamId=${encodeURIComponent(accountId)}`;
     // The user's own scope is gone once the account has a default team: a request with no team would go to that team.
     if (user.defaultTeamId) throw new HostingError('not-found', MESSAGES.personalGone);
@@ -554,6 +558,18 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const created = isRecord(d) ? (typeof d.ready === 'number' ? d.ready : typeof d.createdAt === 'number' ? d.createdAt : null) : null;
         return { deployId, deployedAt: created !== null && Number.isFinite(created) ? new Date(created).toISOString() : null, url: productionUrl(domains, null) };
       } catch (e) {
+        throw failure(e, token);
+      }
+    },
+
+    async checkTarget(token, target, signal) {
+      try {
+        const scope = await scopeOf(token, target.accountId, signal, undefined, 1);
+        const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), { signal, timeoutMs: requestMs, attempts: 1 });
+        // The project the author chose, in the account they chose it in, as a deployment finds it.
+        if (isRecord(got) && ((str(got.id) && got.id !== target.siteId) || (str(got.accountId) && got.accountId !== target.accountId))) throw new HostingError('not-found', MESSAGES.projectGone);
+      } catch (e) {
+        if (e instanceof VercelTransportError && !e.timedOut && !e.answered) throw new HostingUnreachable(MESSAGES.unreachable);
         throw failure(e, token);
       }
     },
