@@ -501,6 +501,9 @@ interface PendingPostImport {
  */
 type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
 
+/** What a publish to Netlify says when a page it sent has a form for Netlify Forms (#2500). */
+const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (publish again if it was off), and once the website is live, send a message from it to check that it arrives.';
+
 /** A website published straight to a host (#2492, #2522): the way it is published, and where the built website goes. */
 interface DeployRun {
   mode: HostingPublishMode;
@@ -8313,6 +8316,11 @@ export class Controller {
     return (Array.isArray(accounts) ? accounts : []).filter((a): a is HostingAccount => !!a && clean(a.id) && clean(a.name)).map((a) => ({ id: a.id, name: a.name }));
   }
 
+  /** Who a token belongs to as the editor is sent it: nothing when the provider's adapter does not say, or it holds a secret. */
+  private shownUser(user: unknown, secrets: readonly string[]): { user?: string } {
+    return opaqueOk(user) && !holdsSecretValue(user, secrets) ? { user } : {};
+  }
+
   /** A site as the editor is sent it: of a kind `provider` has, and never with a secret in it. */
   private shownSite(provider: HostingProviderId, site: unknown, secrets: readonly string[]): HostingSite | null {
     const clean = (v: unknown) => opaqueOk(v) && !holdsSecretValue(v, secrets);
@@ -8343,13 +8351,13 @@ export class Controller {
       const typed = typeof token === 'string' ? token.trim() : '';
       if (!hostingTokenOk(typed)) return { ok: false, code: 'invalid', message: 'That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.' };
       if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
-      let accounts: HostingAccount[];
       try {
-        accounts = this.shownAccounts((await adapter.verifyToken(typed)).accounts, [typed]);
+        const checked = await adapter.verifyToken(typed);
+        const accounts = this.shownAccounts(checked.accounts, [typed]);
         // A publish to this provider that began while the token was checked keeps the token it started with.
         if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
         await this.hostingCredentials.set(provider, typed);
-        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.connected()), accounts };
+        return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.connected()), accounts, ...this.shownUser(checked.user, [typed]) };
       } catch (e) {
         return this.hostingFailed(e, [typed]);
       }
@@ -8392,7 +8400,7 @@ export class Controller {
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, [access.token])).filter((site): site is HostingSite => !!site);
-      return { ok: true, accounts: this.shownAccounts(listed?.accounts, [access.token]), sites };
+      return { ok: true, accounts: this.shownAccounts(listed?.accounts, [access.token]), sites, ...this.shownUser(listed?.user, [access.token]) };
     } catch (e) {
       return this.hostingFailed(e, [access.token]);
     }
@@ -9380,6 +9388,9 @@ export class Controller {
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
       try {
+        // Netlify takes the form's messages only once its form detection is on, which is off for a new site. Said
+        // with a publish that fails too, so it does not claim the website is live.
+        if (netlifyForms && opts.deploy.provider === 'netlify') warn(NETLIFY_FORMS_NOTE);
         return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
       } finally {
         if (node) await keepTools();

@@ -279,6 +279,8 @@ const HOSTING_BRIDGE = `
   });
   window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
   window.__connected = ['netlify'];
+  window.__teams = [{ id: 'acc-1', name: 'Test team' }];
+  window.__sites = [{ id: 'site-1', name: 'test-studio', accountId: 'acc-1', kind: 'site', url: 'https://test-studio.netlify.app/' }, { id: 'site-2', name: 'other-site', accountId: 'acc-1', kind: 'site', url: 'https://other-site.netlify.app/' }];
   window.__publishes = [];
   window.__calls = [];
   window.__cancelAnswer = 'requested';
@@ -292,6 +294,11 @@ const HOSTING_BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
+    : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, accounts: window.__teams, user: 'Sam Example' }))
+    : key === 'hostingDisconnect' ? async () => (window.__connected = [], { ok: true, accounts: [] })
+    : key === 'hostingListSites' ? async () => window.__listAnswer ?? { ok: true, user: 'Sam Example', accounts: window.__teams, sites: window.__sites }
+    : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
+    : key === 'hostingSetBinding' ? (target) => new Promise((resolve) => { window.__calls.push(['bind', target]); window.__settleBind = () => resolve({ ok: true, binding: (window.__binding = { id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
@@ -1740,9 +1747,138 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Vercel', 'Netlify', 'Cloudflare']);
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
-    expect(await page.getByTestId('publish-host').innerText()).toContain('Connected.');
+    await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     await hosts.getByRole('radio', { name: 'Vercel' }).click();
     expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+
+  // Netlify's own controls (#2500).
+  const netlify = () => page.getByTestId('publish-netlify');
+  const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+
+  it('connects a Netlify token, which it does not keep, chooses a site and disconnects', async () => {
+    await open({ setup: 'window.__binding = null; window.__connected = [];' });
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
+    const field = netlify().getByLabel('Personal access token');
+    expect(await field.getAttribute('type')).toBe('password');
+    await netlify().getByRole('button', { name: /Create a token in Netlify/ }).click();
+    expect(await calls('open')).toEqual([['open', 'https://app.netlify.com/user/applications#personal-access-tokens']]);
+    await page.evaluate("window.__connectAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token.' }");
+    await field.fill('nfp_refused_token_value');
+    await field.press('Enter');
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('Netlify refused the token.');
+    expect(await field.inputValue()).toBe('');
+    await page.evaluate('window.__connectAnswer = undefined');
+    await field.fill('  nfp_good_token_value_123  ');
+    await field.press('Enter');
+    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
+    expect((await calls('connect')).at(-1)).toEqual(['connect', 'nfp_good_token_value_123']);
+    expect(await netlify().getByLabel('Personal access token').count()).toBe(0);
+    // The focus goes on to the site, and nothing is chosen until the author says so.
+    const picker = netlify().getByLabel('Site', { exact: true });
+    await expect.poll(() => page.evaluate(`document.activeElement?.tagName === 'SELECT'`)).toBe(true);
+    const use = netlify().getByRole('button', { name: 'Use this site' });
+    expect(await use.getAttribute('aria-disabled')).toBe('true');
+    await picker.selectOption('site-2');
+    expect(await calls('bind')).toEqual([]);
+    await use.click();
+    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static' });
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify');
+    await netlify().getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Not connected');
+    // The host stays in view, and the focus goes to the token field.
+    await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('holds Publish while another site is being chosen', async () => {
+    await open();
+    await netlify().getByLabel('Site', { exact: true }).selectOption('site-2');
+    await netlify().getByRole('button', { name: 'Use this site' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('makes a site once however often it is asked, and selects it without choosing it', async () => {
+    await open();
+    await netlify().getByLabel('Subdomain (optional)').fill('new-shop');
+    const create = netlify().getByRole('button', { name: /Creat/ });
+    await create.click();
+    await create.click({ force: true });
+    expect(await calls('create')).toEqual([['create', 'netlify', 'acc-1', 'new-shop']]);
+    await page.evaluate("window.__settleCreate({ ok: false, code: 'invalid', message: 'Netlify already has a site named new-shop.' })");
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('already has a site named new-shop');
+    expect(await netlify().getByLabel('Subdomain (optional)').inputValue()).toBe('new-shop');
+    await create.click();
+    await page.evaluate("window.__settleCreate({ ok: true, site: { id: 'site-3', name: 'new-shop', accountId: 'acc-1', kind: 'site', url: 'https://new-shop.netlify.app/' } })");
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).inputValue()).toBe('site-3');
+    expect(await calls('bind')).toEqual([]);
+  });
+
+  it('holds Publish once Netlify refuses the saved token, on whichever host is shown, until it is replaced', async () => {
+    await open({ setup: "window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked.' };" });
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' }).click();
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+    await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
+    await netlify().getByRole('button', { name: 'Replace token' }).click();
+    await page.evaluate('window.__listAnswer = undefined');
+    await netlify().getByLabel('Personal access token').fill('nfp_new_token_value_1234');
+    await netlify().getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).count()).toBe(1);
+  });
+
+  it('shows the Netlify mark in the text’s colour in light and dark', async () => {
+    await open();
+    const mark = netlify().locator('svg.netlify-mark');
+    expect(await mark.getAttribute('viewBox')).toBe('0 0 24 24');
+    expect(await mark.getAttribute('aria-hidden')).toBe('true');
+    expect(await netlify().getByRole('heading', { name: 'Netlify' }).count()).toBe(1);
+    const colours: string[] = [];
+    for (const appearance of ['light', 'dark']) {
+      await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
+      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('svg.netlify-mark'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
+      expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(15);
+      expect(fill).toBe(text);
+      colours.push(fill);
+    }
+    expect(colours[0]).not.toBe(colours[1]);
+  });
+
+  it('keeps the host shown while a site is made, and keeps every site when it is made', async () => {
+    await open();
+    await netlify().getByLabel('Subdomain (optional)').fill('new-shop');
+    await netlify().getByRole('button', { name: 'Create site' }).click();
+    const vercel = page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' });
+    await expect.poll(() => vercel.isDisabled()).toBe(true);
+    // Netlify's list does not have the new site yet.
+    await page.evaluate("window.__settleCreate({ ok: true, site: { id: 'site-3', name: 'new-shop', accountId: 'acc-1', kind: 'site', url: null } })");
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).locator('option:not([disabled])').allInnerTexts()).toEqual(['new-shop', 'test-studio (publishing here)', 'other-site']);
+    await expect.poll(() => vercel.isDisabled()).toBe(false);
+  });
+
+  it('asks for a new token once a publish is refused', async () => {
+    await open();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] })");
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+    // Netlify listing its sites again says nothing of a deploy it refused.
+    const hosts = page.getByTestId('publish-hosts');
+    await hosts.getByRole('radio', { name: 'Vercel' }).click();
+    await hosts.getByRole('radio', { name: 'Netlify' }).click();
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).count()).toBe(1);
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 });
