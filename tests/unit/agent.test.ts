@@ -5900,6 +5900,28 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(context).toContain('the text it shows (primaryLabel, secondaryLabel)');
   });
 
+  it('styles the picture inside the selected Container of a Split hero without asking to widen (#2739)', async () => {
+    let session!: ProjectSession;
+    let heroId = '';
+    const env = await setup([
+      () => [call('s1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setStyle', owner: { kind: 'page', id: homeId(session.state) }, nodeId: heroId, partId: 'media', scope: 'base', property: 'objectFit', value: 'contain' }] })],
+      () => finish('The whole picture shows now.')
+    ]);
+    session = env.session;
+    heroId = await place(session, 'hero.split');
+    const { result } = await env.run('show the whole image without cropping', partSelection(session.state, heroId, 'container', 'Container in Split hero'));
+    expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true });
+    const media = (session.state.pages[homeId(session.state)].nodes[heroId] as InstanceNode).overrides?.media;
+    expect(JSON.stringify(media)).toContain('"objectFit":"contain"');
+    expect(result?.status).toBe('completed');
+    const turn = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message;
+    expect(turn?.questions ?? []).toEqual([]);
+    // The style tool offers the parts inside the container, and the model is told it may style them.
+    const tool = env.adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
+    expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['container', 'media']));
+    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (actions, eyebrow, heading, lead, media)');
+  });
+
   it('refuses text outside the selected part, telling the model why and the author in plain words', async () => {
     let session!: ProjectSession;
     let heroId = '';

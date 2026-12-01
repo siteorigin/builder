@@ -4,7 +4,8 @@ import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCh
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
-import { refLabel } from '../lib/model';
+import { refLabel, resolveRef } from '../lib/model';
+import { selectsWholePlacement } from '@shared/part-selection';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
@@ -335,8 +336,9 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
   const inComponent = typeof ctx.component?.name === 'string';
   if (ctx.mode !== 'ask' && !ctx.selectionLabel && !inComponent && ctx.pageTitle) return ctx.scope === 'page' ? `This page · ${ctx.pageTitle}` : `Whole site · from ${ctx.pageTitle}`;
-  // A part of a placed component can change the whole placement (agent/scope.ts), which is the real boundary. One in
-  // the shared header or footer reaches every page, so it is named by that, as the Layers panel names it.
+  // An element inside a placed component is limited by the placement, or by the part of it selected (agent/scope.ts),
+  // which is the real boundary. One in the shared header or footer reaches every page, so it is named by that, as the
+  // Layers panel names it.
   if (ctx.mode !== 'ask' && ctx.selection && !inComponent) {
     const boundary = boundaryOf(state, ctx.selection);
     const shell = ctx.selection.owner?.kind === 'shell' ? (ctx.selection.owner.id === 'footer' ? 'Shared footer' : 'Shared header') : null;
@@ -348,13 +350,31 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
 }
 
 /**
- * The placed component an element inside it is limited to, by name: the outermost placement on the page, as the agent
- * scopes it. Null for an element that is not inside a placement, or one that can no longer be found.
+ * Whether an element inside a placed component is one of its parts, which the agent limits an edit to, rather than the
+ * whole placement (agent/scope.ts authorityFor, by the same test). False for one not inside a placement, or gone.
+ */
+export function selectsPart(state: ProjectState | undefined, selection: ElementRef | null | undefined): boolean {
+  if (!state || !selection || !Array.isArray(selection.instancePath) || !selection.instancePath.length) return false;
+  try {
+    const placement = resolveRef(state, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] }).node;
+    const def = placement?.kind === 'instance' && Object.hasOwn(state.components, placement.definitionId) ? state.components[placement.definitionId] : undefined;
+    const nested = selection.instancePath.length > 1;
+    return !!def && !selectsWholePlacement(def, { regionNodeId: selection.instancePath[1] ?? selection.nodeId, ...(!nested && selection.partId ? { partId: selection.partId } : {}), nested });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What an element inside a placed component is limited to, by name, as the agent scopes it: the outermost placement
+ * on the page, or the part of it selected, named with that placement ("Container in Split hero", #2739). Null for an
+ * element that is not inside a placement, or one that can no longer be found.
  */
 export function boundaryOf(state: ProjectState | undefined, selection: ElementRef | null | undefined): string | null {
   if (!state || !selection || !Array.isArray(selection.instancePath) || !selection.instancePath.length) return null;
   try {
-    return refLabel(state, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] });
+    const placement = refLabel(state, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] });
+    return selectsPart(state, selection) ? `${refLabel(state, selection)} in ${placement}` : placement;
   } catch {
     return null;
   }
@@ -1101,11 +1121,13 @@ export function Chat() {
       { focusLast, above: true }
     );
   };
-  // The element a message is limited to, named as the agent limits it: an element inside a placed component, by that component.
+  // The element a message is limited to, named as the agent limits it: an element inside a placed component, by that
+  // component, or by the part of it selected.
   const boundary = boundaryOf(st, scope.selection);
+  const partOnly = selectsPart(st, scope.selection);
   /** What the next message may change (Edit) or is about (Ask), shown as one chip whose menu holds the other choices.
-   *  An element inside a placed component is limited by that component (agent/scope.ts), so it is named by it. A
-   *  question changes nothing, so it is about the selection or the page, never "the whole site". */
+   *  An element inside a placed component is limited by that component, or the part of it selected (agent/scope.ts),
+   *  so it is named by it. A question changes nothing, so it is about the selection or the page, never "the whole site". */
   type ScopeChoice = { value: ChatEditScope | 'wide'; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
   // An edit is limited by the containing placement; a question is about the element itself.
   const selName = askMode ? selLabel : (boundary ?? selLabel);
@@ -1148,7 +1170,7 @@ export function Chat() {
     : page
       ? [
           ...(selLabel && selName
-            ? [{ value: 'selection' as const, label: selName, description: more ? (askMode ? 'The selected layers' : 'Only these layers') : askMode ? 'The selected element' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho} on ${page.title}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${groupWho}`, chip: selName, where: page.title }]
+            ? [{ value: 'selection' as const, label: selName, description: more ? (askMode ? 'The selected layers' : 'Only these layers') : askMode ? 'The selected element' : partOnly ? 'Only this part of the component' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho} on ${page.title}` : partOnly ? `Only ${boundary}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${groupWho}`, chip: selName, where: page.title }]
             : []),
           { value: 'page' as const, label: 'This page', description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
           ...(askMode ? [] : [{ value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }])

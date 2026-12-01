@@ -19,6 +19,7 @@ import { bindingSites } from '@engine/schema';
 import { sourceHash, walkOperations } from '@engine/apply';
 import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
+import { selectsWholePlacement } from '@shared/part-selection';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
@@ -50,6 +51,8 @@ export interface CodePartTexts {
   keep?: string[];
   /** Lists the part is shown once per item of: without one item selected, it reaches none of their fields. */
   perItem?: string[];
+  /** The other parts its code shows only inside it (#2739): their styles stay inside the part. */
+  parts?: string[];
 }
 
 /** Whether Builder's `has()` says a value is there (runtime util.js): text with more than spaces, a non-empty list, a set link or picture. */
@@ -205,6 +208,8 @@ export interface PartReach {
   repeated: boolean;
   /** The declared slots the part renders: content placed in them is inside it. */
   slots: Set<string>;
+  /** A code component's other parts shown only inside the part, which it may style (a managed one's are its `nodes`). */
+  parts?: Set<string>;
 }
 
 const NOTHING: PartReach = { props: new Set(), itemFields: new Map(), nodes: new Set(), repeated: false, slots: new Set() };
@@ -212,9 +217,10 @@ const NOTHING: PartReach = { props: new Set(), itemFields: new Map(), nodes: new
 /**
  * What a part of a code component shows (#1416), which has no tree to say: the text its code marks inside it, as read
  * from the code the request started with (`texts`), among the properties and list fields the component still declares
- * as text the canvas can type over (`inst`: the placement, whose lists filled from a collection show the entries' text).
- * Without that reading, or once the code has changed, the part reaches nothing but its own styles. A part picked in
- * one item of a list is shown once per item.
+ * as text the canvas can type over (`inst`: the placement, whose lists filled from a collection show the entries' text),
+ * and the styles of the parts its code shows only inside it (#2739), which a part picked in one item never reaches: its
+ * code may show them for every item. Without that reading, or once the code has changed, the part reaches nothing but
+ * its own styles. A part picked in one item of a list is shown once per item.
  */
 export function codePartReach(def: ComponentDefinition, part: { partId?: string; itemId?: string }, texts: CodePartTexts | undefined, inst?: GraphNode): PartReach {
   if (!texts || !part.partId || def.kind !== 'code' || typeof def.source !== 'string' || sourceHash(def.source) !== texts.sourceHash) return NOTHING;
@@ -233,7 +239,8 @@ export function codePartReach(def: ComponentDefinition, part: { partId?: string;
     else itemFields.set(path.prop, (itemFields.get(path.prop) ?? new Set()).add(path.field));
   }
   const own = Object.hasOwn(def.parts, part.partId) ? def.parts[part.partId] : undefined;
-  return { props, itemFields, nodes: new Set(), repeated: !!own?.list || part.itemId !== undefined, slots: new Set() };
+  const parts = new Set(part.itemId === undefined && own ? (texts.parts ?? []).filter((p) => p !== 'root' && p !== part.partId && Object.hasOwn(def.parts, p)) : []);
+  return { props, itemFields, nodes: new Set(), repeated: !!own?.list || part.itemId !== undefined, slots: new Set(), parts };
 }
 
 export function partReach(def: ComponentDefinition, regionNodeId: string): PartReach {
@@ -321,12 +328,10 @@ function selectedPart(state: ProjectState, authority: Extract<Authority, { kind:
   }
   const def = inst?.kind === 'instance' ? state.components[inst.definitionId] : undefined;
   if (!def || inst?.kind !== 'instance') return null;
-  // A code component's root part is the placement itself.
-  if (!part.nested && !def.tree && part.partId === 'root') return null;
+  // A code component's root part is the placement itself, and so is only the first top-level node of a managed one.
+  if (selectsWholePlacement(def, part)) return null;
   if (part.nested) return { def, inst, reach: NOTHING, part };
   if (!def.tree) return { def, inst, reach: codePartReach(def, part, part.texts, inst), part };
-  // Only the first top-level node is the placement itself; another is a part like any other.
-  if (def.tree.rootIds[0] === part.regionNodeId) return null;
   return { def, inst, reach: partReach(def, part.regionNodeId), part };
 }
 
@@ -342,7 +347,7 @@ function outsidePart(state: ProjectState, op: EditOperation, sel: NonNullable<Re
     case 'node.resetStyles': {
       const partId = op.partId ?? 'root';
       const own = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
-      if (partId !== part.partId && !(own && reach.nodes.has(own.nodeId))) return `${op.type} styles a part of ${label} other than the selected one.`;
+      if (partId !== part.partId && !(own && reach.nodes.has(own.nodeId)) && !reach.parts?.has(partId)) return `${op.type} styles a part of ${label} other than the selected one.`;
       // With one item selected, a part shown for every item is styled for that item alone: its shared style is every item's.
       // A code component's part picked in one item stays that item's: if its code no longer repeats it, styling it
       // would reach every item, which needs the user's approval.
