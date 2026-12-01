@@ -46,7 +46,7 @@ function backToEdit() {
 function openColors() {
   if (!getState().snapshot) return;
   openSiteStyles();
-  requestAnimationFrame(() => openSection('tok-basics', { focus: '[data-color-pick] input' }));
+  requestAnimationFrame(() => openSection('tok-basics', { focus: 'button[data-color-pick]' }));
 }
 
 function go(id: FirstStepId) {
