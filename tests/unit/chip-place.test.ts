@@ -22,6 +22,18 @@ describe('the selection chip', () => {
     expect(chipLeft(900, 300, 1000)).toBe(700);
   });
 
+  it('stays within the part of a wider-than-canvas frame in view (#2741)', () => {
+    // Scrolled so the frame's first 300 px are off the canvas's left edge: a selection there is not followed off it.
+    expect(chipLeft(40, 200, 1280, { left: 300, right: 900 })).toBe(300);
+    // Nor off the right edge, however far the selection runs on.
+    expect(chipLeft(1100, 200, 1280, { left: 300, right: 900 })).toBe(700);
+    // A selection in view keeps its place.
+    expect(chipLeft(500, 200, 1280, { left: 300, right: 900 })).toBe(500);
+    // The frame's own edges still bound it, and a view wider than the chip's room never pushes it past them.
+    expect(chipLeft(1200, 200, 1280, { left: 1000, right: 1500 })).toBe(1080);
+    expect(chipLeft(10, 200, 1280, { left: -30, right: 600 })).toBe(10);
+  });
+
   it('is drawn above the page frame, never on it', () => {
     // The canvas parks it its own height and a gap above the frame's top edge: nothing of it reaches the page.
     const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
@@ -29,7 +41,7 @@ describe('the selection chip', () => {
     expect(canvas).not.toMatch(/chipPlacement|placement === 'inside'/);
     // Both chips (selected, and text being typed) line up with the selection and may be as wide as the frame: a
     // collection layout's band has a row of its own, so nothing else shares the strip.
-    expect(canvas.match(/chipLeft\(box\.left, w, frameWidth\)/g)).toHaveLength(1);
+    expect(canvas.match(/chipLeft\(box\.left, w, frameWidth, view\)/g)).toHaveLength(1);
     expect(canvas.match(/maxWidth: frameWidth \}/g)).toHaveLength(2);
     // The height the canvas parks it by is the height the stylesheet draws it at.
     expect(readFileSync('src/renderer/src/panels/Canvas.css', 'utf8')).toMatch(new RegExp(`\\.ov-chip \\{[^}]*height: ${CHIP_H}px;`));
