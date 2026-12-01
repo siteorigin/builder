@@ -1,7 +1,7 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -30,7 +30,7 @@ import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
 import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
-import { followsPageOrder } from '@engine/header-order';
+import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/ListText';
@@ -775,6 +775,15 @@ export function PagesPanel() {
               ? { label: 'Publish page', icon: <Globe />, hint: 'Include in website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: false }], `Publish page ${st.pages[id].title}`) }
               : { label: 'Make draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`) }
           ]),
+      // The header menu of the page's language: its link is added or taken out here, as one step.
+      ...(canEdit
+        ? [(() => {
+            const inMenu = pageHeaderMenu(st, st.pages[id]);
+            return inMenu.linked
+              ? { label: 'Remove from header menu', icon: <Menu />, hint: inMenu.removeBlocked ?? undefined, disabled: !!inMenu.removeBlocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: false }], `Remove page ${st.pages[id].title} from the header menu`) }
+              : { label: 'Add to header menu', icon: <Menu />, hint: inMenu.blocked ?? undefined, disabled: !!inMenu.blocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: true }], `Add page ${st.pages[id].title} to the header menu`) };
+          })()]
+        : []),
       ...(!guest && useStore.getState().settings?.developerMode ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }] : []),
       ...(canEdit
         ? [

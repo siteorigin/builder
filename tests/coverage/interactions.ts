@@ -548,6 +548,19 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.header-menu',
+    area: 'pages',
+    intent: 'Add a page to the header menu, or take it out, from the page’s options',
+    start: 'Business site with a page in the header menu and one outside it',
+    routes: ['item:Pages:Add to header menu', 'item:Pages:Remove from header menu'],
+    outcome: 'A page outside the menu offers Add to header menu and one in it Remove from header menu; either is one operation that puts the link where a new page’s goes or takes it out, keeping the links under it, the footer and other languages’ menus; a draft, a full, locked or minimum menu, or one filled from elsewhere is refused with the reason',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'adds a page to the header menu from its options, and offers to take out one that is in it (#2720)' },
+      { test: 'tests/unit/page-header-menu.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'pages.home',
     area: 'pages',
     intent: 'Make another page the home page',

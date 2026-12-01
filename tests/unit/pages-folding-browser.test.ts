@@ -539,6 +539,21 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(listed);
     }));
 
+  it('adds a page to the header menu from its options, and offers to take out one that is in it (#2720)', () =>
+    withPanel(async (page) => {
+      const sent = () => page.evaluate<unknown>(`window.calls.at(-1)?.operations`);
+      await row(page, 'About').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Remove from header menu' }).waitFor();
+      expect(await page.getByRole('menuitem', { name: 'Add to header menu' }).count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await row(page, 'Journal').focus();
+      await page.keyboard.press('Shift+F10');
+      expect(await page.getByRole('menuitem', { name: 'Remove from header menu' }).count()).toBe(0);
+      await page.getByRole('menuitem', { name: 'Add to header menu' }).click();
+      await expect.poll(sent).toEqual([{ type: 'page.setHeaderMenu', pageId: idOf('Journal'), inMenu: true }]);
+    }));
+
   it('expands and collapses every section from the Pages options, and remembers both over a reload', () =>
     withPanel(async (page, reload) => {
       await bulk(page, 'Collapse all');
