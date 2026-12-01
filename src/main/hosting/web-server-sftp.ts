@@ -101,8 +101,9 @@ export const connectSftp: WebServerConnector = (target, signal) =>
       }
       });
     } catch (e) {
-      // A private key that can't be read (or its passphrase is wrong) is refused before anything is sent.
-      settle(new WebServerError('invalid', `The private key could not be used: ${reasonOf(e, secrets)}.`, 'authenticate'));
+      // Settings ssh2 refuses outright, a private key it can't read (or a wrong passphrase) among them.
+      const key = !!target.privateKey && /key|passphrase/i.test((e as Error).message ?? '');
+      settle(new WebServerError('invalid', key ? `The private key could not be used: ${reasonOf(e, secrets)}.` : `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`, key ? 'authenticate' : 'connect'));
     }
   });
 
@@ -124,7 +125,8 @@ function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: 
       if (closed || gone()) return reject(new ConnectionLost('the connection was closed'));
       const settle = (e: unknown, v?: T) => {
         if (!waiting.delete(fail)) return;
-        if (e) reject(closed || gone() ? new ConnectionLost(reasonOf(e, secrets)) : e);
+        // ssh2 answers requests still waiting when only the SFTP channel closes with this, before its close event.
+        if (e) reject(closed || gone() || /no response from server/i.test((e as Error).message ?? '') ? new ConnectionLost(reasonOf(e, secrets)) : e);
         else resolve(v as T);
       };
       const fail = (e: Error) => settle(e);
@@ -184,9 +186,12 @@ function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: 
           const chunk = bytes.subarray(at, at + WRITE_CHUNK);
           await call<void>((cb) => sftp.write(handle, chunk, 0, chunk.length, offset + at, cb as never));
         }
-      } finally {
+      } catch (e) {
         await call<void>((cb) => sftp.close(handle, cb as never)).catch(() => {});
+        throw e;
       }
+      // A server may report a write it couldn't finish only when the file is closed.
+      await call<void>((cb) => sftp.close(handle, cb as never));
     },
     async remove(path) {
       await call<void>((cb) => sftp.unlink(path, cb as never));

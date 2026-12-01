@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { PUBLISH_RECORD, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
@@ -481,6 +481,42 @@ describe('the upload against a folder in memory', () => {
     const result = await run(m.remote, build({ 'about.html': 'about' }));
     expect(result.deleted).toBe(0);
     expect(m.files.get('about.html')?.bytes.toString()).toBe('about');
+  });
+
+  it('deletes the old spelling of a page renamed only in case on a server that heeds case', async () => {
+    const m = memoryFolder();
+    await run(m.remote, build({ 'About.html': 'about' }));
+    const result = await run(m.remote, build({ 'about.html': 'about' }));
+    expect(result.deleted).toBe(1);
+    expect([...m.files.keys()].sort()).toEqual([PUBLISH_RECORD, 'about.html']);
+  });
+
+  it('takes the record moved aside when the drop left no other, and refuses one it cannot read', async () => {
+    const m = memoryFolder();
+    await run(m.remote, build({ 'a.html': 'a', 'b.html': 'b' }));
+    // Dropped after the record was moved aside and before its new one, half written, was renamed into place.
+    m.files.set(PUBLISH_RECORD_ASIDE, { path: PUBLISH_RECORD_ASIDE, bytes: m.files.get(PUBLISH_RECORD)!.bytes });
+    m.files.delete(PUBLISH_RECORD);
+    m.seed(`${PUBLISH_RECORD}.part`, '{"version":1,"fi');
+    expect(await run(m.remote, build({ 'b.html': 'b' }))).toMatchObject({ deleted: 1 });
+    expect(m.files.has('a.html')).toBe(false);
+
+    const n = memoryFolder({ unreadable: new Set([`${PUBLISH_RECORD}.part`]) });
+    await run(n.remote, build({ 'a.html': 'a' }));
+    n.files.set(`${PUBLISH_RECORD}.part`, { path: `${PUBLISH_RECORD}.part`, bytes: n.files.get(PUBLISH_RECORD)!.bytes });
+    n.files.delete(PUBLISH_RECORD);
+    const e = (await run(n.remote, build({ 'b.html': 'b' })).catch((x: unknown) => x)) as WebServerError;
+    expect(e.step).toBe('folder');
+    expect(n.files.has('b.html')).toBe(false);
+  });
+
+  it('uploads nothing through a folder that is a link', async () => {
+    const m = memoryFolder({ links: new Set(['docs']) });
+    m.dirs.set('docs', 'docs');
+    const e = (await run(m.remote, build({ 'docs/guide.html': 'guide' })).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e.step).toBe('upload');
+    expect([...m.files.keys()].filter((k) => k.startsWith('docs/'))).toEqual([]);
   });
 
   it('does not delete through a folder that has become a link', async () => {

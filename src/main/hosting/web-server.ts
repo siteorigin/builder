@@ -153,6 +153,7 @@ const DIGEST = /^[0-9a-f]{64}$/;
  * file it replaces, moved aside on a server that won't rename over a file.
  */
 const TEMP_NAME = /^\.(.+)\.([0-9a-f]{16})\.so-(part|old)$/;
+const TEMP_NAME_ANY_CASE = new RegExp(TEMP_NAME.source, 'i');
 
 export const tempPathOf = (path: string, id: string, kind: 'part' | 'old' = 'part'): string => {
   const dir = posix.dirname(path);
@@ -195,11 +196,9 @@ const pathOk = (v: unknown): v is string =>
   v.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
 
 /** Whether `path` is a name Builder keeps for itself: its record, or a temporary file. */
-const ROOT_NAMES = new Set([PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]);
-const reserved = (path: string) => {
-  const parts = path.split('/');
-  return ROOT_NAMES.has(parts[0]) || parts.some((p) => TEMP_NAME.test(p));
-};
+const RECORD_NAMES = new Set([PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]);
+/** Whether `path` uses a name Builder keeps for itself in any part, in any case (a server may ignore case). */
+const reserved = (path: string) => path.split('/').some((p) => RECORD_NAMES.has(p.toLowerCase()) || TEMP_NAME_ANY_CASE.test(p));
 /** A map by path with no prototype, so that no path (`__proto__`) is anything but a key. */
 const byPath = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
 
@@ -291,6 +290,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       remote = await connect(target, signal);
     } catch (e) {
       if (signal.aborted) throw cancelled(state.live);
+      if (state.live && e instanceof WebServerError && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} The connection had dropped while files were going into place, so some of the new version may already be on the server: publish again to finish it.`, e.step);
       throw e;
     }
     const onAbort = () => remote.close();
@@ -316,7 +316,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
           e.step ?? 'upload'
         );
       }
-      throw new WebServerError('failed', `The upload failed: ${reason}.`, 'upload');
+      throw new WebServerError(state.live ? 'outcome-unknown' : 'failed', `The upload failed: ${reason}.${state.live ? ' Some of the new version may already be on the server: publish again to finish it.' : ''}`, 'upload');
     } finally {
       signal.removeEventListener('abort', onAbort);
       remote.close();
@@ -368,26 +368,35 @@ async function uploadOnce(
     const root = await listing('.');
     if (root === null) fail('folder', `The folder ${folder} could not be opened on the server`);
     const recordEntry = root!.get(PUBLISH_RECORD);
-    const tempEntry = root!.get(PUBLISH_RECORD_TEMP);
-    // A server that can't rename over a file deletes the record before renaming its new one into place, so a record
-    // found only under its temporary name is the latest, when it reads whole.
-    const source = recordEntry?.type === 'file' ? PUBLISH_RECORD : !recordEntry && tempEntry?.type === 'file' ? PUBLISH_RECORD_TEMP : null;
     if (recordEntry && recordEntry.type !== 'file') fail('folder', `The folder ${folder} has a ${PUBLISH_RECORD} that is not a file, so Builder can't tell which files it put there`);
-    if (source) {
-      const bytes = await remote.read(at(source));
-      // A record the listing shows but the server won't hand over can't be read as no record: that would forget files.
-      if (!bytes && source === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read from the server. So no file was changed`);
-      const parsed = bytes ? parsePublishRecord(bytes) : 'it is gone';
-      if (typeof parsed === 'string') {
-        if (source === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`);
-      } else {
-        record = parsed;
-        if (source === PUBLISH_RECORD_TEMP) {
-          // Put in place before anything else is written, so the next record written never overwrites the only copy.
-          await remote.rename(at(PUBLISH_RECORD_TEMP), at(PUBLISH_RECORD));
-          root!.delete(PUBLISH_RECORD_TEMP);
-          root!.set(PUBLISH_RECORD, tempEntry!);
-        }
+    /**
+     * The record under `name`, or null when there is none or it doesn't read as one. One the listing shows but the
+     * server won't hand over fails the upload: reading it as no record would forget the files it lists.
+     */
+    const readRecord = async (name: string): Promise<PublishRecord | null> => {
+      if (root!.get(name)?.type !== 'file') return null;
+      const bytes = await remote.read(at(name));
+      if (!bytes) fail('folder', `Builder's record of the files it put in ${folder} (${name}) can't be read from the server. So no file was changed`);
+      const parsed = parsePublishRecord(bytes!);
+      if (typeof parsed !== 'string') return parsed;
+      if (name === PUBLISH_RECORD) fail('folder', `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`);
+      return null;
+    };
+    const current = await readRecord(PUBLISH_RECORD);
+    if (current) record = current;
+    else {
+      // A server that can't rename over a file has the record moved aside (.old) before the new one (.part) is renamed
+      // into place: a drop between leaves the newer one under its temporary name or, when that didn't read whole, the
+      // older one aside. Whichever reads is put in place before anything else is written, so the next record written
+      // never overwrites the only copy.
+      for (const name of [PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]) {
+        const found = await readRecord(name);
+        if (!found) continue;
+        record = found;
+        await remote.rename(at(name), at(PUBLISH_RECORD));
+        root!.set(PUBLISH_RECORD, root!.get(name)!);
+        root!.delete(name);
+        break;
       }
     }
     // The record moved aside by an earlier attempt is not needed once the record is in place.
@@ -430,8 +439,21 @@ async function uploadOnce(
       const bytes = await remote.read(at(path));
       return !!bytes && sha256(bytes) === digest;
     } catch (e) {
-      return fail('upload', `${path}, from an earlier upload, could not be read`, e);
+      if (e instanceof ConnectionLost) return fail('upload', `${path} could not be read`, e);
+      // One the server won't hand over is not taken as having anything.
+      return false;
     }
+  };
+  /**
+   * Whether no folder on the way to `path` is anything but a plain folder (a link, say), so nothing is written, renamed
+   * or deleted outside the target folder. A folder not there yet is made as one.
+   */
+  const plainWay = async (path: string) => {
+    for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) {
+      const type = (await listing(posix.dirname(dir)))?.get(posix.basename(dir))?.type;
+      if (type !== undefined && type !== 'dir') return false;
+    }
+    return true;
   };
   if (record.pending) {
     for (const [path, put] of Object.entries(record.pending.puts)) {
@@ -447,6 +469,7 @@ async function uploadOnce(
       const asideEntry = await entryOf(aside);
       if (asideEntry?.type !== 'file') continue;
       if (await entryOf(path)) leftovers.add(aside);
+      else if (!(await plainWay(path))) fail('upload', `A folder on the way to ${path} is no longer a plain folder, so the file an earlier upload moved aside there was not put back`);
       else {
         // Moved aside, and the connection dropped before its new file took its place: it goes back first.
         try {
@@ -478,6 +501,7 @@ async function uploadOnce(
       continue;
     }
     if (live && live.type !== 'file') fail('upload', `The server has a folder or link at ${f.path}, where the website has a file, so it was not uploaded`);
+    if (!(await plainWay(f.path))) fail('upload', `A folder on the way to ${f.path} is a link or a file on the server, so nothing was uploaded through it`);
     const earlier = staged.get(f.path);
     const cut = partial.get(f.path);
     if (earlier && earlier.sha256 === f.sha256 && earlier.size === f.size) {
@@ -496,7 +520,7 @@ async function uploadOnce(
   for (const { put } of partial.values()) leftovers.add(put.temp);
   const deletes: string[] = [];
   for (const path of Object.keys(owned)) if (!wanted.has(path)) deletes.push(path);
-  for (const temp of [...leftovers]) if (!(await entryOf(temp))) leftovers.delete(temp);
+  for (const temp of [...leftovers]) if (!(await entryOf(temp)) || !(await plainWay(temp))) leftovers.delete(temp);
   const putCount = Object.keys(puts).length;
   progress.total = putCount;
   progress.done = putCount - toSend.length;
@@ -582,20 +606,21 @@ async function uploadOnce(
   for (const [path, put] of Object.entries(puts)) {
     // Counted before the rename is asked for: a rename that lands with its reply lost is found in place next attempt.
     state.placed.add(path);
-    const existed = (await entryOf(path))?.type === 'file';
+    // Any file there, in any case: a server that ignores case refuses to rename over it under another spelling too.
+    const dir = await listing(posix.dirname(path));
+    const folded = posix.basename(path).toLowerCase();
+    const existed = [...(dir?.entries() ?? [])].some(([name, e]) => e.type === 'file' && name.toLowerCase() === folded);
     await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
   }
-  // A server that ignores case has a file the build still wants at a path differing only in case: it is the new one.
-  const wantedFolded = new Set([...wanted].map((p) => p.toLowerCase()));
-  /** Whether each folder on the way to `path` is a plain folder, so a deletion can't follow a link out of the site. */
-  const plainWay = async (path: string) => {
-    for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) {
-      if ((await listing(posix.dirname(dir)))?.get(posix.basename(dir))?.type !== 'dir') return false;
-    }
-    return true;
-  };
+  const wantedFolded = new Map([...wanted].map((p) => [p.toLowerCase(), p]));
   for (const path of deletes) {
-    if (wantedFolded.has(path.toLowerCase())) continue;
+    const spelling = wantedFolded.get(path.toLowerCase());
+    if (spelling) {
+      // The build has it under another case. A server that ignores case shows one file now, the new one, which is not
+      // to be deleted; one that heeds case shows both, and the old one goes as any other.
+      const fresh = await step(`The folder of ${path} could not be read`, () => remote.list(at(posix.dirname(path))));
+      if (!fresh?.has(posix.basename(path)) || !fresh.has(posix.basename(spelling))) continue;
+    }
     const live = await entryOf(path);
     if (live?.type !== 'file') continue;
     if (!(await plainWay(path))) {
