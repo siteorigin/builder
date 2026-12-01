@@ -17,6 +17,7 @@ import { pastedImageFiles } from '../lib/chatDrafts';
 import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
@@ -503,9 +504,9 @@ export function RemoteChat() {
           </span>
         ) : (
           <span className="run-actions">
+            <Tooltip state={runAsk ? 'Stops this question' : 'Stops this request and undoes its changes'}>
             <button
               className="btn btn-sm btn-ghost run-stop"
-              title={runAsk ? 'Stop this question' : 'Stop this request and undo its changes'}
               onClick={() => {
                 const id = running.runId;
                 focusComposer();
@@ -526,6 +527,7 @@ export function RemoteChat() {
             >
               <Square fill="currentColor" aria-hidden="true" /> {runAsk ? 'Stop' : 'Stop and undo'}
             </button>
+            </Tooltip>
           </span>
         )}
       </div>
@@ -554,11 +556,13 @@ export function RemoteChat() {
   return (
     <div className="chat remote-chat">
       {/* Whose AI this is and how much of it is left, said once, quietly, above the requests. */}
-      <div className="remote-chat-head" title="Your requests run on the host’s computer, using their AI provider and its quota.">
-        <Sparkles aria-hidden="true" />
-        <span className="remote-chat-owner">Runs on the host’s AI</span>
-        <span className={`remote-chat-left${spent ? ' spent' : ''}`}>{leftText}</span>
-      </div>
+      <Tooltip state="Your requests run on the host’s computer, using their AI provider and its quota.">
+        <div className="remote-chat-head">
+          <Sparkles aria-hidden="true" />
+          <span className="remote-chat-owner">Runs on the host’s AI</span>
+          <span className={`remote-chat-left${spent ? ' spent' : ''}`}>{leftText}</span>
+        </div>
+      </Tooltip>
       <div className="chat-body">
         {log}
         {jumpRow}
@@ -724,10 +728,10 @@ export function RemoteChat() {
           {!asking && current && (
             <div className="composer-context">
               {!ask && choices.length > 1 ? (
+                <Tooltip label="Change what the AI may change" state={current.title}>
                 <button
                   type="button"
                   className={`chip scope-chip${tone}`}
-                  title={`${current.title}. Change what the AI may change`}
                   aria-label={scopeName}
                   {...scopeMenu.triggerProps()}
                   onClick={(e) => openScopeMenu(e.currentTarget)}
@@ -742,23 +746,26 @@ export function RemoteChat() {
                   {current.where && <span className="scope-where ellipsis">{current.where}</span>}
                   <ChevronDown className="caret" aria-hidden="true" />
                 </button>
+                </Tooltip>
               ) : (
-                <span className={`chip scope-chip${tone}`} title={current.title}>
-                  <span className="sr-only">{ask ? 'Your question is about: ' : 'What the AI may change: '}</span>
-                  {current.icon}
-                  <span className="ellipsis">{current.chip}</span>
-                  {current.where && <span className="scope-where ellipsis">{current.where}</span>}
-                </span>
+                <Tooltip state={current.title}>
+                  <span className={`chip scope-chip${tone}`}>
+                    <span className="sr-only">{ask ? 'Your question is about: ' : 'What the AI may change: '}</span>
+                    {current.icon}
+                    <span className="ellipsis">{current.chip}</span>
+                    {current.where && <span className="scope-where ellipsis">{current.where}</span>}
+                  </span>
+                </Tooltip>
               )}
             </div>
           )}
           <div className="composer-foot">
             {!asking && (
               // Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away.
+              <Tooltip label="Change mode" state={ask ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
               <button
                 type="button"
                 className={`btn btn-sm btn-ghost composer-mode${ask ? ' ask' : ''}`}
-                title={ask ? 'Ask: a read-only question. The AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}
                 aria-label={`What your next request does: ${ask ? 'Ask, a read-only question' : 'Edit'}`}
                 {...modeMenu.triggerProps()}
                 onClick={(e) => openModeMenu(e.currentTarget)}
@@ -772,16 +779,21 @@ export function RemoteChat() {
                 {ask ? 'Ask' : 'Edit'}
                 <ChevronDown className="caret" aria-hidden="true" />
               </button>
+              </Tooltip>
             )}
             <span className="grow" />
             {asking ? (
-              <button className="send-btn" disabled={!answerText.trim() || answerPending === answerKey} title={answerPending === answerKey ? 'Sending your answer…' : 'Send answer'} aria-label={answerPending === answerKey ? 'Sending your answer' : 'Send answer'} onClick={(e) => e.detail <= 1 && (answer(answerText), focusComposer())}>
-                <ArrowUp aria-hidden="true" />
-              </button>
+              <Tooltip label={answerPending === answerKey ? 'Sending your answer…' : 'Send answer'}>
+                <button className="send-btn" disabled={!answerText.trim() || answerPending === answerKey} aria-label={answerPending === answerKey ? 'Sending your answer' : 'Send answer'} onClick={(e) => e.detail <= 1 && (answer(answerText), focusComposer())}>
+                  <ArrowUp aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : (
-              <button className="send-btn" disabled={!canSend} title={sendTitle} aria-label={canSend || !running ? 'Send' : 'Send (available when the current request finishes)'} onClick={(e) => e.detail <= 1 && (void send(), focusComposer())}>
-                <ArrowUp aria-hidden="true" />
-              </button>
+              <Tooltip label="Send" state={sendTitle === 'Send' ? undefined : sendTitle}>
+                <button className="send-btn" disabled={!canSend} aria-label={canSend || !running ? 'Send' : 'Send (available when the current request finishes)'} onClick={(e) => e.detail <= 1 && (void send(), focusComposer())}>
+                  <ArrowUp aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

@@ -46,6 +46,7 @@ import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
 import { CopyText } from '../components/CopyText';
@@ -67,9 +68,11 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
   };
   return (
     // Not draggable: a link dropped on a browser would open there without the confirmation.
-    <a className="md-link" href={href} title={href} draggable={false} onDragStart={(e) => e.preventDefault()} onClick={open} onAuxClick={(e) => e.button === 1 && open(e)}>
-      {children}
-    </a>
+    <Tooltip label={href}>
+      <a className="md-link" href={href} draggable={false} onDragStart={(e) => e.preventDefault()} onClick={open} onAuxClick={(e) => e.button === 1 && open(e)}>
+        {children}
+      </a>
+    </Tooltip>
   );
 }
 
@@ -265,10 +268,12 @@ function TokenCount({ usage }: { usage: NonNullable<NonNullable<ChatMessage['res
     ? usage.turns.map((t, i) => (t ? `Step ${i + 1}: ${t.inputTokens.toLocaleString()} in${t.cachedInputTokens !== undefined ? ` (${t.cachedInputTokens.toLocaleString()} from cache)` : ''}, ${t.outputTokens.toLocaleString()} out` : `Step ${i + 1}: not reported`)).join('\n')
     : undefined;
   return (
-    <span className="result-usage" title={turns}>
-      {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens
-      {usage.cachedInputTokens !== undefined && `, ${usage.cachedInputTokens.toLocaleString()} from cache`}
-    </span>
+    <Tooltip label={turns ? 'Tokens by step' : undefined} state={turns}>
+      <span className="result-usage">
+        {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens
+        {usage.cachedInputTokens !== undefined && `, ${usage.cachedInputTokens.toLocaleString()} from cache`}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -1317,10 +1322,10 @@ export function Chat() {
   // changes between requests, so it gets the room; the provider is in its name and title. It opens the model menu in
   // place: the composer chooses the model, and Settings only sets the providers up (#954).
   const modelButton = next ? (
+    <Tooltip label="Change AI model" state={`Next message: ${recipientText(next)}`}>
     <button
       type="button"
       className="btn btn-sm btn-ghost composer-model"
-      title={`Next message: ${recipientText(next)}. Change AI provider or model`}
       aria-label={`${pending && runModelShown ? 'Next: ' : 'Next message: '}${next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change AI provider or model`}
       {...modelMenu.triggerProps()}
       onClick={(e) => openModelMenu(e.currentTarget)}
@@ -1338,6 +1343,7 @@ export function Chat() {
       </span>
       <ChevronDown className="caret" aria-hidden="true" />
     </button>
+    </Tooltip>
   ) : null;
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
   // Write with AI's request for the message box, once the box is ready (see writePageWithAi and chatFocusStep).
@@ -1943,17 +1949,21 @@ export function Chat() {
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
       {conversation && (
         <div className="chat-head">
-          <span className="chat-title" title={title}>
-            {title}
-          </span>
+          <Tooltip label={title}>
+            <span className="chat-title">{title}</span>
+          </Tooltip>
           {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear
               history. A request goes on in its own thread meanwhile. */}
-          <button className="icon-btn sm" title="Earlier conversations" aria-label="Earlier conversations" {...menu.triggerProps()} onClick={(e) => void openHistory(e.currentTarget)} disabled={clearingHistory || sending || !conversation}>
-            <History />
-          </button>
-          <button className="icon-btn sm" title="New conversation" aria-label="New conversation" disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured} onClick={() => show(api.ai.newConversation())}>
-            <Plus />
-          </button>
+          <Tooltip label="Earlier conversations">
+            <button className="icon-btn sm" aria-label="Earlier conversations" {...menu.triggerProps()} onClick={(e) => void openHistory(e.currentTarget)} disabled={clearingHistory || sending || !conversation}>
+              <History />
+            </button>
+          </Tooltip>
+          <Tooltip label="New conversation">
+            <button className="icon-btn sm" aria-label="New conversation" disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured} onClick={() => show(api.ai.newConversation())}>
+              <Plus />
+            </button>
+          </Tooltip>
         </div>
       )}
       {managing && managing.opening === snap.workspaceKey && (
@@ -2122,18 +2132,19 @@ export function Chat() {
               </button>
             )}
             {anyRunStatus !== 'stopping' && (
-              <button
-                className="btn btn-sm btn-ghost run-stop"
-                title={anyRunMode === 'ask' ? 'Stop that question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop that request and undo its changes'}
-                onClick={() => {
-                  // That request only, and its thread as it is now: the request may end before the thread opens.
-                  const id = runThreadId;
-                  if (anyRunId) stopRun(anyRunId);
-                  toRunThread(id);
-                }}
-              >
-                <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
-              </button>
+              <Tooltip state={anyRunMode === 'ask' ? 'Stops that question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops that request and undoes its changes'}>
+                <button
+                  className="btn btn-sm btn-ghost run-stop"
+                  onClick={() => {
+                    // That request only, and its thread as it is now: the request may end before the thread opens.
+                    const id = runThreadId;
+                    if (anyRunId) stopRun(anyRunId);
+                    toRunThread(id);
+                  }}
+                >
+                  <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                </button>
+              </Tooltip>
             )}
           </span>
         </div>
@@ -2178,17 +2189,18 @@ export function Chat() {
             </span>
           ) : (
             <span className="run-actions">
-              <button
-                className="btn btn-sm btn-ghost run-stop"
-                title={runMode === 'ask' ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
-                onClick={() => {
-                  // This request only: one that ended meanwhile is not followed by another being stopped.
-                  if (activeRunId) stopRun(activeRunId);
-                  focusComposer();
-                }}
-              >
-                <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
-              </button>
+              <Tooltip state={runMode === 'ask' ? 'Stops this question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops this request and undoes its changes'}>
+                <button
+                  className="btn btn-sm btn-ghost run-stop"
+                  onClick={() => {
+                    // This request only: one that ended meanwhile is not followed by another being stopped.
+                    if (activeRunId) stopRun(activeRunId);
+                    focusComposer();
+                  }}
+                >
+                  <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                </button>
+              </Tooltip>
             </span>
           )}
         </div>
@@ -2207,9 +2219,11 @@ export function Chat() {
               {handed.held ? 'Waiting to send' : 'About to send'}: {handed.text}
             </span>{' '}
             {handed.held && (
-              <button className="link" disabled={running || sending || !conversation} title={running ? 'Available when the current request finishes' : undefined} onClick={() => sendHanded(handed)}>
-                Send
-              </button>
+              <Tooltip state={running ? 'Available when the current request finishes' : undefined}>
+                <button className="link" disabled={running || sending || !conversation} onClick={() => sendHanded(handed)}>
+                  Send
+                </button>
+              </Tooltip>
             )}{' '}
             <button className="link" disabled={sending} onClick={() => setState({ chatRequest: null })}>
               Discard
@@ -2231,18 +2245,17 @@ export function Chat() {
             <span className="queued-target">{queuedTarget(queued.context)}</span>
             <span className="queued-actions">
               {queued.held && (
-                <button
-                  className="link"
-                  disabled={!queueIdle || !configured || !!queued.sending || !!queued.editing}
-                  title={running || aiBusy ? 'Available when the current request finishes' : !queueIdle ? 'Available in a moment' : undefined}
-                  onClick={() => sendQueued(queued, false)}
-                >
-                  Send now
-                </button>
+                <Tooltip state={running || aiBusy ? 'Available when the current request finishes' : !queueIdle ? 'Available in a moment' : undefined}>
+                  <button className="link" disabled={!queueIdle || !configured || !!queued.sending || !!queued.editing} onClick={() => sendQueued(queued, false)}>
+                    Send now
+                  </button>
+                </Tooltip>
               )}
-              <button className="link" disabled={!!queued.sending || !!queued.editing || !!asking} title={asking ? 'Answer the question first' : undefined} onClick={() => void editQueued(queued)}>
-                Edit
-              </button>
+              <Tooltip state={asking ? 'Answer the question first' : undefined}>
+                <button className="link" disabled={!!queued.sending || !!queued.editing || !!asking} onClick={() => void editQueued(queued)}>
+                  Edit
+                </button>
+              </Tooltip>
               <button className="link" disabled={!!queued.sending || !!queued.editing} onClick={() => cancelQueued(queued)}>
                 Cancel
               </button>
@@ -2256,9 +2269,11 @@ export function Chat() {
           {notice.leavesComputer ? <TriangleAlert /> : <Info />}
           <span>
             <span id={noticeId}>{switchNoticeText(notice)}</span>{' '}
-            <button className="link" disabled={clearingHistory || sending} title="Start a new conversation with your unsent message, without the earlier ones" onClick={startFresh}>
-              Start fresh
-            </button>
+            <Tooltip state="Starts a new conversation with your unsent message, without the earlier ones">
+              <button className="link" disabled={clearingHistory || sending} onClick={startFresh}>
+                Start fresh
+              </button>
+            </Tooltip>
           </span>
         </div>
       )}
@@ -2282,9 +2297,11 @@ export function Chat() {
                   !notice && (
                     <>
                       {' '}
-                      <button className="link" disabled={clearingHistory || sending} title="Start a new conversation with your unsent message, without the earlier ones" onClick={startFresh}>
-                        Start fresh
-                      </button>
+                      <Tooltip state="Starts a new conversation with your unsent message, without the earlier ones">
+                        <button className="link" disabled={clearingHistory || sending} onClick={startFresh}>
+                          Start fresh
+                        </button>
+                      </Tooltip>
                     </>
                   )
                 )}
@@ -2573,10 +2590,10 @@ export function Chat() {
               {scopeNow && (
                 <>
                 {scopeChoices.length > 1 ? (
+                  <Tooltip label={askMode ? 'Change what the question is about' : 'Change what the AI may change'} state={scopeNow.title}>
                   <button
                     type="button"
                     className={`chip scope-chip${scopeTone}${keepWhere}`}
-                    title={`${scopeNow.title}. Change what ${askMode ? 'your question is about' : 'the AI may change'}`}
                     aria-label={scopeName}
                     {...scopeMenu.triggerProps()}
                     onClick={(e) => openScopeMenu(e.currentTarget)}
@@ -2591,13 +2608,16 @@ export function Chat() {
                     {scopeNow.where && <span className="scope-where ellipsis">{scopeNow.where}</span>}
                     <ChevronDown className="caret" aria-hidden="true" />
                   </button>
+                  </Tooltip>
                 ) : (
-                  <span id={scope.empty && !askMode ? `${headroomId}-scope` : undefined} className={`chip scope-chip${scopeTone}${keepWhere}`} title={scopeNow.title}>
-                    <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
-                    {scopeNow.icon}
-                    <span className="ellipsis">{scopeNow.chip}</span>
-                    {scopeNow.where && <span className="scope-where ellipsis">{scopeNow.where}</span>}
-                  </span>
+                  <Tooltip state={scopeNow.title}>
+                    <span id={scope.empty && !askMode ? `${headroomId}-scope` : undefined} className={`chip scope-chip${scopeTone}${keepWhere}`}>
+                      <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
+                      {scopeNow.icon}
+                      <span className="ellipsis">{scopeNow.chip}</span>
+                      {scopeNow.where && <span className="scope-where ellipsis">{scopeNow.where}</span>}
+                    </span>
+                  </Tooltip>
                 )}
                 </>
               )}
@@ -2627,10 +2647,10 @@ export function Chat() {
           <div className="composer-foot">
             {!asking && (
               // Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away.
+              <Tooltip label="Change mode" state={askMode ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
               <button
                 type="button"
                 className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
-                title={askMode ? 'Ask: a read-only question. The AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}
                 aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
                 {...modeMenu.triggerProps()}
                 onClick={(e) => openModeMenu(e.currentTarget)}
@@ -2644,12 +2664,14 @@ export function Chat() {
                 {askMode ? 'Ask' : 'Edit'}
                 <ChevronDown className="caret" aria-hidden="true" />
               </button>
+              </Tooltip>
             )}
             {!asking && modelButton}
             <span className="grow" />
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
               // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
-              <button type="button" className="icon-btn sm composer-attach" title="Answer with an image" aria-label="Answer with an image" {...attachMenu.triggerProps()}
+              <Tooltip label="Answer with an image">
+              <button type="button" className="icon-btn sm composer-attach" aria-label="Answer with an image" {...attachMenu.triggerProps()}
                 onClick={(e) => answerImages(e.currentTarget, asking)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -2659,11 +2681,13 @@ export function Chat() {
               >
                 <ImagePlus />
               </button>
+              </Tooltip>
             )}
             {!asking && (
               // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
               // Assets is a click further for browsing.
-              <button type="button" className="icon-btn sm composer-attach" title="Attach text files, or images and documents from Assets" aria-label="Attach files" {...attachMenu.triggerProps()}
+              <Tooltip label="Attach files" state="Text files, or images and documents from Assets">
+              <button type="button" className="icon-btn sm composer-attach" aria-label="Attach files" {...attachMenu.triggerProps()}
                 onClick={(e) => addImages(e.currentTarget)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -2673,31 +2697,37 @@ export function Chat() {
               >
                 <Paperclip />
               </button>
+              </Tooltip>
             )}
             {asking ? (
-              <button
-                className="send-btn"
-                disabled={!answerText.trim()}
-                title="Send answer"
-                aria-label="Send answer"
-                onClick={(e) => {
-                  // The second click of a double click would land on Send once the question is answered.
-                  if (e.detail > 1) return;
-                  void answer(asking, answerText, true);
-                  focusComposer();
-                }}
-              >
-                <ArrowUp />
-              </button>
+              <Tooltip label="Send answer">
+                <button
+                  className="send-btn"
+                  disabled={!answerText.trim()}
+                  aria-label="Send answer"
+                  onClick={(e) => {
+                    // The second click of a double click would land on Send once the question is answered.
+                    if (e.detail > 1) return;
+                    void answer(asking, answerText, true);
+                    focusComposer();
+                  }}
+                >
+                  <ArrowUp />
+                </button>
+              </Tooltip>
             ) : runHere ? (
               // While this conversation's request runs, the message is queued to go after it (#1998).
-              <button className="send-btn queue-btn" disabled={!draft.trim() || sending || waiting || dropping || !!queued} title={queued ? 'A follow-up is already queued' : dropping ? 'Available once the dropped files are added' : 'Queue to send when this request finishes'} onClick={(e) => e.detail <= 1 && queueDraft()}>
-                <Clock aria-hidden="true" /> Queue
-              </button>
+              <Tooltip state={queued ? 'A follow-up is already queued' : dropping ? 'Available once the dropped files are added' : 'Sends when this request finishes'}>
+                <button className="send-btn queue-btn" disabled={!draft.trim() || sending || waiting || dropping || !!queued} onClick={(e) => e.detail <= 1 && queueDraft()}>
+                  <Clock aria-hidden="true" /> Queue
+                </button>
+              </Tooltip>
             ) : (
-              <button className="send-btn" disabled={running || !draft.trim() || sending || switching} title={running ? 'You can send once the request in the other conversation finishes' : 'Send'} aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
-                <ArrowUp />
-              </button>
+              <Tooltip label="Send" state={running ? 'You can send once the request in the other conversation finishes' : undefined}>
+                <button className="send-btn" disabled={running || !draft.trim() || sending || switching} aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
+                  <ArrowUp />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -2750,10 +2780,12 @@ function MentionedText({ text }: { text: string }) {
     if (s.start > at) out.push(text.slice(at, s.start));
     const kind = MENTION_KIND_NAMES[s.mention.kind];
     out.push(
-      <span key={i} className="mention-chip" title={`${kind}: ${s.mention.label}`}>
-        @{s.mention.label}
-        <span className="sr-only"> ({kind.toLowerCase()})</span>
-      </span>
+      <Tooltip key={i} label={kind}>
+        <span className="mention-chip">
+          @{s.mention.label}
+          <span className="sr-only"> ({kind.toLowerCase()})</span>
+        </span>
+      </Tooltip>
     );
     at = s.end;
   });
@@ -3104,9 +3136,11 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
         </span>
       </span>
       {/* Held, not disabled, while the chooser is open: the button keeps focus for when it closes. */}
-      <button className="btn btn-sm" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-label={`Save ${file.name}…`} title={`Save this ${format} file`}>
-        <Download aria-hidden="true" /> Save…
-      </button>
+      <Tooltip state={`Save this ${format} file`}>
+        <button className="btn btn-sm" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-label={`Save ${file.name}…`}>
+          <Download aria-hidden="true" /> Save…
+        </button>
+      </Tooltip>
     </li>
   );
 }
@@ -3130,7 +3164,7 @@ export function Locations({ list }: { list: FieldLocation[] }) {
         return (
           <li key={i}>
             <span className="location-path">{l.path.join(' → ')}</span>
-            <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in ${at.label === 'inspector' ? 'the Inspector' : at.label}`}>
+            <button className="btn btn-sm" onClick={() => openLocation(l)}>
               {at.icon} Open in {at.label}
             </button>
           </li>

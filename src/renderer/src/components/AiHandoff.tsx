@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { openSeoChat } from '../lib/actions';
 import type { SeoHandoff } from '../lib/seoHandoff';
 import { aiRunning } from '../lib/blocked';
+import { Tooltip } from './Tooltip';
 import { aiHandoffOffered, guestAiWaits } from '../lib/remote-session';
 
 /**
@@ -22,13 +23,13 @@ export function AiHandoffButton({ label, request, disabled, describedBy, classNa
   const pending = useRef(false);
   if (!offered) return null;
   return (
+    <Tooltip label={iconOnly ? label : undefined} state={guestWaits ?? (working ? aiRunning(runStatus, 'use this') : 'Opens the AI panel with this request in the message box, ready to send')}>
     <button
       type="button"
       className={className ?? (iconOnly ? 'icon-btn' : 'btn btn-sm')}
       disabled={disabled || working || !!guestWaits}
       aria-describedby={describedBy}
       aria-label={iconOnly ? label : undefined}
-      title={guestWaits ?? (working ? aiRunning(runStatus, 'use this') : `${iconOnly ? `${label}: open` : 'Open'} the AI panel with this request in the message box, ready to send`)}
       onClick={() => {
         if (pending.current) return;
         let r: ReturnType<typeof request>;
@@ -47,5 +48,6 @@ export function AiHandoffButton({ label, request, disabled, describedBy, classNa
     >
       <Sparkles aria-hidden /> {!iconOnly && label}
     </button>
+    </Tooltip>
   );
 }

@@ -42,6 +42,7 @@ const ENTRY = [
   '      h("button", { id: "plain" }, "Plain"),',
   '      h(Combo),',
   '      h(Tooltip, { label: "Edit with AI", shortcut: "askAi" }, button("ai", "Edit with AI")),',
+  '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
   '      h("p", { id: "note" }, "Alpha’s own note")),',
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
@@ -234,6 +235,18 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.locator('#alpha').tap();
     await wait(times.delay * 3);
     expect(await win('clicks')).toEqual(['beta', 'alpha']);
+    expect(await tip().count()).toBe(0);
+  });
+
+  it('shows no bubble for a control with nothing to say', async () => {
+    await hover('quiet');
+    await wait(times.delay * 3);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await page.locator('#quiet').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('quiet');
     expect(await tip().count()).toBe(0);
   });
 

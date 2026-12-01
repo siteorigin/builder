@@ -161,6 +161,8 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
   const me = entry.current;
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   const keys = shortcut ? controlShortcut(shortcut, api.platform, askAi) : undefined;
+  // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble.
+  const empty = !label && !keys && !state;
 
   useEffect(() => {
     if (!shownNow) return;
@@ -181,6 +183,7 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
     focusing.current = false;
     const el = trigger.current;
     if (next) {
+      if (empty) return;
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || el?.getAttribute('aria-expanded') === 'true') return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
