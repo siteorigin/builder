@@ -267,9 +267,10 @@ export interface CloudflareClient {
   retried<T>(path: string, o: CallOptions): Promise<Envelope<T>>;
   /**
    * Every item of a list, read a page at a time: one that does not end within MAX_PAGES pages is refused, never cut.
-   * `path` may carry a query of its own (`/zones?name=…`), which each page keeps.
+   * `path` may carry a query of its own (`/zones?name=…`), which each page keeps; `size`, the items asked for in a page, for a list that takes
+   * fewer to a page than most (a Pages project's domains, 25).
    */
-  listAll(path: string, o: CallOptions, what: string): Promise<unknown[]>;
+  listAll(path: string, o: CallOptions, what: string, size?: number): Promise<unknown[]>;
   /** An account's path, or `not-found` for an ID that is no account's. */
   accountPath(accountId: string): string;
   /** The accounts `token` reaches. */
@@ -334,11 +335,11 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
     }
   }
 
-  async function listAll(path: string, o: CallOptions, what: string): Promise<unknown[]> {
+  async function listAll(path: string, o: CallOptions, what: string, size = PAGE_SIZE): Promise<unknown[]> {
     const items: unknown[] = [];
     let previous = '';
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const { result, info } = await retried<unknown>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&per_page=${PAGE_SIZE}`, o);
+      const { result, info } = await retried<unknown>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&per_page=${size}`, o);
       if (!Array.isArray(result)) throw new HostingError('failed', `Cloudflare’s list of ${what} could not be read. Try again.`);
       if (!result.length) return items;
       const seen = JSON.stringify(result);
@@ -352,7 +353,7 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
       if (count !== null && items.length >= count) return items;
       if (pages !== null ? page >= pages : perPage !== null && result.length < perPage) return items;
     }
-    throw new HostingError('failed', `There are more ${what} than can be listed here (over ${MAX_PAGES * PAGE_SIZE}).`);
+    throw new HostingError('failed', `There are more ${what} than can be listed here (over ${MAX_PAGES * size}).`);
   }
 
   const accountPath = (accountId: string) => {

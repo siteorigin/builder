@@ -119,6 +119,62 @@ describe('Cloudflare Pages custom domains', () => {
       needsManagedDns: false
     });
     expect(cf.zones[0].records.map((r) => r.type)).toEqual(['NS']);
+
+    // The name handed on itself is the apex of a zone kept elsewhere: Pages takes it only with that zone on the account.
+    expect(await adapter.addDomain(TOKEN, TARGET, 'eu.example.com')).toEqual({ name: 'eu.example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
+    expect(cf.zones[0].records.map((r) => r.type)).toEqual(['NS']);
+  });
+
+  it('treats a partial zone, whose DNS is kept elsewhere, as outside DNS', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', type: 'partial' }] });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'www.example.com')).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: PAGES_DEV }] });
+    expect(cf.zones[0].records).toEqual([]);
+  });
+
+  it('keeps a domain whose record was made though Cloudflare’s reply was lost or refused it as made already, and reports a record gone since', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    const zone = cf.zones[0];
+    const made = (name: string) => zone.records.push({ id: `rec-${name}`, type: 'CNAME', name, content: PAGES_DEV, proxied: true });
+    // The reply to the record's request is lost after Cloudflare made it.
+    cf.hook = (req) => {
+      if (req.method !== 'POST' || !req.path.includes('dns_records')) return undefined;
+      made('www.example.com');
+      throw new TypeError('fetch failed');
+    };
+    expect(await adapter.addDomain(TOKEN, TARGET, 'www.example.com')).toMatchObject({ status: 'verifying', records: [] });
+    // Another add of the same domain made it first, and Cloudflare refuses a second.
+    cf.hook = (req) => {
+      if (req.method !== 'POST' || !req.path.includes('dns_records')) return undefined;
+      made('shop.example.com');
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 81053, message: 'An A, AAAA, or CNAME record with that host already exists.' }] }), { status: 400 });
+    };
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com')).toMatchObject({ status: 'verifying', records: [] });
+    expect(attached()).toEqual(['www.example.com', 'shop.example.com']);
+    expect(zone.records.map((r) => r.name)).toEqual(['www.example.com', 'shop.example.com']);
+
+    // The record removed in Cloudflare since: the domain is reported as needing it again.
+    cf.hook = null;
+    cf.domainStates = [PENDING_TO_ACTIVE[0]];
+    zone.records = zone.records.filter((r) => r.name !== 'shop.example.com');
+    expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com')).toEqual({ name: 'shop.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.example.com', value: PAGES_DEV }], needsManagedDns: false });
+  });
+
+  it('lists every domain of the project, 25 to a page, each as far along as Cloudflare has it', async () => {
+    const { adapter, cf } = setup({ apex: () => false });
+    const live = { status: 'active', verification: { status: 'active' }, validation: { status: 'active' } };
+    const names = Array.from({ length: 27 }, (_, i) => `site${String(i).padStart(2, '0')}.bookshop.example`);
+    cf.domains.set(
+      `${ACCOUNT}/bookshop`,
+      names.map((name, i) => ({ name, states: i === 0 ? [PENDING_TO_ACTIVE[0]] : i === 1 ? [PENDING_TO_ACTIVE[1]] : [live], read: 0 }))
+    );
+    const listed = await adapter.listDomains(TOKEN, TARGET);
+    expect(listed.map((d) => d.name)).toEqual(names);
+    expect(listed.slice(0, 3)).toEqual([
+      { name: names[0], status: 'waiting-dns', records: [{ type: 'CNAME', name: names[0], value: PAGES_DEV }], needsManagedDns: false },
+      { name: names[1], status: 'issuing-certificate', records: [], needsManagedDns: false },
+      { name: names[2], status: 'live', records: [], needsManagedDns: false }
+    ]);
+    expect(cf.requests.filter((r) => r.path.includes('/domains?')).map((r) => r.path.split('?')[1])).toEqual(['page=1&per_page=25', 'page=2&per_page=25']);
   });
 
   it('reports an apex without its zone on the account as needing its DNS there, and adds its record once the zone is', async () => {

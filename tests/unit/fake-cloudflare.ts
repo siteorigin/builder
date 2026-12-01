@@ -56,6 +56,8 @@ export interface FakeZone {
   account: string;
   /** `pending` until its name servers are Cloudflare's: active when not said. */
   status?: 'active' | 'pending';
+  /** `partial` when its DNS is kept elsewhere and only some names are sent to Cloudflare (a CNAME setup): full when not said. */
+  type?: 'full' | 'partial';
   records: { id: string; type: string; name: string; content: string; proxied: boolean }[];
 }
 
@@ -282,17 +284,25 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** The zone a name is in, on `account`: its own, or its nearest parent's. */
   const zoneFor = (name: string, account: string) => cf.zones.filter((z) => z.account === account && (name === z.name || name.endsWith(`.${z.name}`))).sort((a, b) => b.name.length - a.name.length)[0] ?? null;
 
-  function domainsAnswer(req: FakeRequest, account: string, project: string, rest: string): Response {
+  function domainsAnswer(req: FakeRequest, account: string, project: string, rest: string, query: URLSearchParams): Response {
     const key = `${account}/${project}`;
     const list = cf.domains.get(key) ?? [];
     cf.domains.set(key, list);
     const zone = (name: string) => zoneFor(name, account)?.id ?? null;
-    if (!rest && req.method === 'GET') return envelope(list.map((d) => domainOf(d, zone(d.name))), { page: 1, per_page: 50, count: list.length, total_count: list.length, total_pages: 1 });
+    if (!rest && req.method === 'GET') {
+      // Cloudflare lists at most 25 domains to a page, and refuses to be asked for more.
+      if (Number(query.get('per_page') ?? 25) > 25) return refusal(400, 8000024, 'per_page must be at most 25.');
+      return page(
+        list.map((d) => domainOf(d, zone(d.name))),
+        query,
+        true
+      );
+    }
     if (!rest && req.method === 'POST') {
       const name = String((req.json as { name?: unknown })?.name ?? '');
       if (!/^[a-z0-9.-]+$/.test(name)) return refusal(400, 8000039, 'The custom domain name is not valid.');
-      if (list.some((d) => d.name === name)) return refusal(409, 8000018, 'You have already added this custom domain. Select another custom domain or check your project configuration.');
-      for (const [k, other] of cf.domains) if (k !== key && other.some((d) => d.name === name)) return refusal(409, 8000018, 'Domain is unavailable');
+      if (list.some((d) => d.name === name)) return refusal(400, 8000018, 'You have already added this custom domain. Select another custom domain or check your project configuration.');
+      for (const [k, other] of cf.domains) if (k !== key && other.some((d) => d.name === name)) return refusal(400, 8000018, 'Domain is unavailable');
       const d = { name, states: cf.domainStates, read: 0 };
       list.push(d);
       return envelope(domainOf(d, zone(name)));
@@ -315,7 +325,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   function zonesAnswer(req: FakeRequest, path: string, query: URLSearchParams): Response {
     if (path === '/zones' && req.method === 'GET') {
       const visible = cf.zoneRead ? cf.zones.filter((z) => (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
-      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', account: { id: z.account, name: z.account } })), query, true);
+      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: z.account } })), query, true);
     }
     const m = path.match(/^\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
     const zone = m ? cf.zones.find((z) => z.id === m[1]) : undefined;
@@ -403,7 +413,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (rest === '/domains' && req.method === 'GET' && cf.pagesDomains.has(found.name)) return envelope(cf.pagesDomains.get(found.name));
       if (rest === '/domains' || rest.startsWith('/domains/')) {
         if (cf.readOnly.has(m[1]) && req.method !== 'GET') return denied();
-        return domainsAnswer(req, m[1], found.name, rest.slice('/domains'.length));
+        return domainsAnswer(req, m[1], found.name, rest.slice('/domains'.length), query);
       }
       if (cf.readOnly.has(m[1]) && (rest === '/upload-token' || req.method === 'POST')) return denied();
       if (rest === '/upload-token') {
