@@ -157,6 +157,14 @@ export interface HostingProviderAdapter {
   getDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
   /** Detach `name` from the target. Removing one the target does not have is done already, and does nothing. */
   removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Whether `token` still reaches the target, asked before a publish builds anything (#2652): one quick request, never
+   * tried again, that resolves when the target is there and the token may publish to it. Throws HostingUnreachable when
+   * the provider could not be reached at all, `auth-rejected` when it refuses the token or the permission publishing
+   * needs, and `not-found` when it has no such target in that account; anything else it throws decides nothing, and the
+   * upload says what it finds.
+   */
+  checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */
@@ -182,5 +190,16 @@ export class UnconfirmedAddressError extends HostingError {
     readonly hostUrl: string | null
   ) {
     super(cause.code, cause.message);
+  }
+}
+
+/**
+ * A request that got no answer at all because the connection failed (offline, the provider's address not found), as
+ * against one that was too slow: said with the adapter's own message, as any `failed` is.
+ */
+export class HostingUnreachable extends HostingError {
+  constructor(message: string) {
+    super('failed', message);
+    this.name = 'HostingUnreachable';
   }
 }

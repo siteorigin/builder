@@ -58,7 +58,7 @@ vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await origina
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { HostingError, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
@@ -370,6 +370,122 @@ describe('publishing straight to a host', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
     expect(progress.map((p) => p.stage)).not.toContain('finalize');
     expect(stagingLeft()).toEqual([]);
+  });
+
+  describe('asks the host whether the token still reaches the target before building (#2652)', () => {
+    const OFFLINE = 'Netlify could not be reached. Check your internet connection, then try again.';
+
+    it('stops at once when the host cannot be reached, with its offline message, building nothing', async () => {
+      const { c, host, binding, progress } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingUnreachable(OFFLINE);
+      };
+      expect(await publish(c, 'p')).toEqual({ ok: false, code: 'failed', message: OFFLINE, warnings: [] });
+      expect(host.checked).toEqual([{ accountId: 'team_books', kind: 'site', siteId: binding.siteId }]);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(progress.map((p) => p.stage)).toEqual(['prepare']);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+      expect(stagingLeft()).toEqual([]);
+    });
+
+    it('stops at once when the host refuses the saved token, saying to connect again without the token', async () => {
+      const { c, host, binding } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingError('auth-rejected', `Netlify refused the token ${TOKEN}: it may have been revoked or expired. Connect Netlify again with a new personal access token.`);
+      };
+      const r = await publish(c, 'p');
+      expect(r).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringContaining('Connect Netlify again') });
+      expect(JSON.stringify(r)).not.toContain(TOKEN);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+      // A token revoked since it was saved: the fake host refuses it for real.
+      host.duringCheck = null;
+      await c.hostingCredentials.set('netlify', `${TOKEN}revoked`);
+      expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'auth-rejected' });
+      expect(env.builds).toBe(0);
+    });
+
+    it('stops at once when the target is no longer at the host, naming it', async () => {
+      const { c, host, binding } = await bound();
+      host.sites.splice(0);
+      const r = await publish(c, 'p');
+      expect(r).toEqual({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.', warnings: [] });
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+    });
+
+    it('builds anyway when the host is slow to answer, calls the check off, and lets the upload say what it finds', async () => {
+      const { c, host, binding } = await bound();
+      c.hostingTargetCheckMs = 30;
+      let asked: AbortSignal | null = null;
+      // Answers only once it is called off, and then with a refusal that comes too late to count.
+      host.duringCheck = (signal) => {
+        asked = signal;
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new HostingError('auth-rejected', 'Too late.')), { once: true }));
+      };
+      host.duringUpload = async (request) => {
+        expect(request.signal.aborted).toBe(false);
+        throw new HostingError('auth-rejected', 'Netlify refused the token at the upload.');
+      };
+      expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token at the upload.' });
+      expect(asked!.aborted).toBe(true);
+      expect(env.builds).toBe(1);
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+
+      // A host that never answers at all, even when called off: the build still goes ahead, and the publish goes live.
+      host.duringCheck = () => new Promise<void>(() => undefined);
+      host.duringUpload = null;
+      expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+      expect(env.builds).toBe(2);
+    });
+
+    it('builds anyway on any other answer, such as the host being busy', async () => {
+      const { c, host } = await bound();
+      host.duringCheck = async () => {
+        throw new HostingError('failed', 'Netlify could not do that (error 503). Try again in a few minutes.');
+      };
+      expect(await publish(c, 'p')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+      host.duringCheck = async () => {
+        throw new TypeError('not what a host says');
+      };
+      expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+      expect(env.builds).toBe(2);
+    });
+
+    it('is called off while the host is asked, without waiting for the host or the deadline, building nothing', async () => {
+      const { c, host } = await bound();
+      c.hostingTargetCheckMs = 60_000;
+      let asked: AbortSignal | null = null;
+      // A host that never answers, even once called off.
+      host.duringCheck = (signal) => ((asked = signal), new Promise<void>(() => undefined));
+      const run = publish(c, 'p');
+      await vi.waitFor(() => expect(asked).not.toBeNull());
+      expect(asked!.aborted).toBe(false);
+      expect(c.hostingCancel('p')).toBe('requested');
+      expect(await run).toMatchObject({ ok: false, code: 'cancelled' });
+      expect(asked!.aborted).toBe(true);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+    });
+
+    it('ends when the project closes while the host is asked, building and uploading nothing', async () => {
+      const { c, host } = await bound();
+      c.hostingTargetCheckMs = 60_000;
+      let asked: AbortSignal | null = null;
+      let refuse!: () => void;
+      host.duringCheck = (signal) => ((asked = signal), new Promise<void>((_, reject) => (refuse = () => reject(new HostingError('auth-rejected', 'Too late.')))));
+      const run = publish(c, 'p');
+      await vi.waitFor(() => expect(asked).not.toBeNull());
+      await c.closeProject();
+      expect(await run).toMatchObject({ ok: false, code: 'closed' });
+      expect(asked!.aborted).toBe(true);
+      refuse();
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+    });
   });
 
   it('is called off before the upload: nothing is sent, nothing recorded, and a second publish meanwhile is refused', async () => {

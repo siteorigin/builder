@@ -70,10 +70,10 @@ import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf, siteAddress } from './hosting/publish';
+import { checkTarget, TARGET_CHECK_MS } from './hosting/target-check';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
-  HOSTING_PROVIDER_LABELS,
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
@@ -88,6 +88,7 @@ import {
   type HostingSetEnvResult,
   type HostingTargetKind,
   HOSTING_CANCELLED,
+  HOSTING_PROVIDER_LABELS,
   HOSTING_PROVIDERS,
   hostingTokenOk,
   isHostingProvider,
@@ -8325,6 +8326,8 @@ export class Controller {
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
+  /** How long a publish waits for the host to say whether the token still reaches the target (#2652): tests shorten it. */
+  hostingTargetCheckMs = TARGET_CHECK_MS;
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
@@ -8807,6 +8810,16 @@ export class Controller {
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');
+      // The host is asked first whether the token still reaches the target (#2652), so being offline, a revoked token
+      // or a deleted site is said at once, not after the build. A host slow to answer holds the build a few seconds at
+      // most: then it goes ahead, and the upload says what it finds.
+      const refused = await checkTarget(access.adapter, access.token, { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId }, signal, this.hostingTargetCheckMs);
+      if (signal.aborted || this.session !== s) return stopped();
+      if (refused)
+        return fail(
+          refused.code,
+          redact(refused.code === 'not-found' ? `${HOSTING_PROVIDER_LABELS[bound.provider]} no longer has ${bound.siteName}, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.` : refused.message)
+        );
       // The website offers every copy of the images just added, as the website export does (#979).
       await untilCalledOff(this.copiesMade(), signal);
       if (signal.aborted || this.session !== s) return stopped();
