@@ -63,7 +63,7 @@ import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type Gi
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
-import { HostingError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
+import { HostingError, UnconfirmedAddressError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
@@ -8667,8 +8667,12 @@ export class Controller {
         receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, built ? { ...confirmed, smoke: interrupted } : confirmed);
         // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
         // deploy did not name, or one it named that is not serving yet. A host that does not say it now, or a project
-        // closed meanwhile, keeps the address the deployment was confirmed at, kept above.
-        const address = await this.readHostAddress(access.adapter, access.token, bound, secretValues, run.closed.signal).catch(() => null);
+        // closed meanwhile, keeps the address the deployment was confirmed at, kept above; one that cannot check a custom
+        // domain gives its own address, as the deployment's may be that domain, not serving yet.
+        const address = await this.readHostAddress(access.adapter, access.token, bound, secretValues, run.closed.signal).catch((e: unknown) => {
+          const own = e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null;
+          return own && !holdsSecretValue(own, secretValues) ? own : null;
+        });
         const moved = !!address && address !== confirmed.url;
         if (moved) confirmed = { ...confirmed, url: address };
         let receipt = confirmed;

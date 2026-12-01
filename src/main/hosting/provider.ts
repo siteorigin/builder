@@ -125,7 +125,8 @@ export interface HostingProviderAdapter {
   /**
    * The HTTPS address visitors reach the target at (#2640), asked without publishing anything: a custom domain that is
    * verified and serving HTTPS, else the host's own subdomain for it; null when it has neither. A domain still pending
-   * is never the answer. Throws HostingError when the host does not say, so no answer is mistaken for another.
+   * is never the answer. Throws HostingError when the host does not say, so no answer is mistaken for another:
+   * UnconfirmedAddressError when it said the host's own address but a custom domain could not be checked.
    */
   readProductionUrl?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null>;
   /**
@@ -150,5 +151,18 @@ export class HostingError extends Error {
   ) {
     super(message);
     this.name = 'HostingError';
+  }
+}
+
+/**
+ * A target's custom domain could not be checked (readProductionUrl), so which address visitors use is not known;
+ * `hostUrl` is the host's own address for the target, which serves it either way.
+ */
+export class UnconfirmedAddressError extends HostingError {
+  constructor(
+    cause: HostingError,
+    readonly hostUrl: string | null
+  ) {
+    super(cause.code, cause.message);
   }
 }

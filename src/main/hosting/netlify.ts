@@ -18,8 +18,8 @@
  * short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
-import { hostName } from './production-address';
+import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { redactSecrets } from '../sources/redact';
@@ -54,6 +54,8 @@ export interface NetlifyAdapterOptions {
   concurrency?: number;
   /** Netlify's function runtime, put in each function's bundle: the one the app ships, unless a test gives another. */
   bootstrap?: () => Promise<NetlifyBootstrap>;
+  /** Whether a custom domain answers over HTTPS (production-address.ts). */
+  probe?: HttpsProbe;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -264,6 +266,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const cleanupMs = options.cleanupMs ?? 5_000;
   const retryWaitMs = options.retryWaitMs ?? 30_000;
   const concurrency = Math.max(1, options.concurrency ?? 4);
+  const probe = options.probe ?? httpsProbe();
   const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
 
   /**
@@ -423,11 +426,15 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     },
 
     async readProductionUrl(token, target, signal) {
+      let fallback: string | null = null;
       try {
         const path = `/sites/${encodeURIComponent(target.siteId)}`;
         const site = await api(token, path, signal);
         if (!isRecord(site) || !str(site.name)) throw new HostingError('failed', MESSAGES.noAddress);
-        const fallback = NETLIFY_SITE_NAME_RE.test(site.name as string) ? `https://${site.name as string}.netlify.app/` : null;
+        // The site's own address as Netlify names it (a team may have its own form of it), else the one its name makes.
+        const given = hostName(site.default_domain);
+        const named = given?.endsWith('.netlify.app') ? given : NETLIFY_SITE_NAME_RE.test(site.name as string) ? `${site.name as string}.netlify.app` : null;
+        fallback = named && `https://${named}/`;
         // The primary domain, the one the site's other names lead to.
         const own = hostName(site.custom_domain);
         if (!own || own.endsWith('.netlify.app')) return fallback;
@@ -440,9 +447,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           if (e instanceof NetlifyHttpError && e.status === 404) return fallback;
           throw e;
         }
-        return certificateCovers(certificate, own) ? `https://${own}/` : fallback;
+        // The certificate stays when the domain's DNS is taken away, so the name is asked too.
+        return certificateCovers(certificate, own) && (await firstServing([own], probe, signal)) ? `https://${own}/` : fallback;
       } catch (e) {
-        throw failure(e);
+        throw new UnconfirmedAddressError(failure(e), fallback);
       }
     },
 

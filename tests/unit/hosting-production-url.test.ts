@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCloudflareAdapter } from '../../src/main/hosting/cloudflare';
 import { createNetlifyAdapter } from '../../src/main/hosting/netlify';
-import { httpsProbe } from '../../src/main/hosting/production-address';
+import { firstServing, httpsProbe } from '../../src/main/hosting/production-address';
 import type { EnvTarget } from '../../src/main/hosting/provider';
 import { createVercelAdapter } from '../../src/main/hosting/vercel';
 import { fakeCloudflare, refusal } from './fake-cloudflare';
@@ -135,9 +135,9 @@ describe('Netlify', () => {
   const target: EnvTarget = { accountId: 'acc_books', kind: 'site', siteId: 'site_1' };
   const site = (custom: string | null) => ({ id: 'site_1', name: 'bookshop', custom_domain: custom, ssl_url: `https://${custom ?? 'bookshop.netlify.app'}` });
   const certificate = (domains: string[], expires = '2999-01-01T00:00:00Z') => ({ state: 'issued', domains, expires_at: expires });
-  function read(routes: Record<string, unknown>) {
+  function read(routes: Record<string, unknown>, serving = ['books.example', 'www.books.example']) {
     const api = fakeApi(API, routes);
-    return createNetlifyAdapter({ fetch: api.fetch, sleep: async () => undefined }).readProductionUrl!(TOKEN, target);
+    return createNetlifyAdapter({ fetch: api.fetch, sleep: async () => undefined, probe: fakeProbe(serving).probe }).readProductionUrl!(TOKEN, target);
   }
 
   it('answers with its netlify.app address when it has no custom domain', async () => {
@@ -159,8 +159,16 @@ describe('Netlify', () => {
     expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': cert })).toBe('https://bookshop.netlify.app/');
   });
 
-  it('fails when the certificate cannot be read', async () => {
-    await expect(read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': new Response('{}', { status: 403 }) })).rejects.toMatchObject({ code: 'auth-rejected' });
+  it('passes over a certified domain that no longer answers', async () => {
+    expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(['books.example']) }, [])).toBe('https://bookshop.netlify.app/');
+  });
+
+  it('takes the site’s own address as Netlify names it', async () => {
+    expect(await read({ '/sites/site_1': { ...site(null), default_domain: 'bookshop--books-team.netlify.app' } })).toBe('https://bookshop--books-team.netlify.app/');
+  });
+
+  it('fails when the certificate cannot be read, saying the site’s own address', async () => {
+    await expect(read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': new Response('{}', { status: 403 }) })).rejects.toMatchObject({ code: 'auth-rejected', hostUrl: 'https://bookshop.netlify.app/' });
   });
 });
 
@@ -201,13 +209,23 @@ describe('Vercel', () => {
     expect(await setup([vercelDomain, pending], opts).read()).toBe('https://bookshop.vercel.app/');
   });
 
-  it('fails when the domain’s configuration cannot be read', async () => {
+  it('fails when the domain’s configuration cannot be read, saying the project’s own address', async () => {
     const { read } = setup([domain('other.example')]);
-    await expect(read()).rejects.toMatchObject({ code: 'not-found' });
+    await expect(read()).rejects.toMatchObject({ code: 'not-found', hostUrl: 'https://bookshop.vercel.app/' });
   });
 });
 
 describe('the HTTPS check', () => {
+  it('asks the other names after one that gave no answer, and fails only when none serves', async () => {
+    const probe = async (name: string) => {
+      if (name === 'slow.example') throw new Error('no answer');
+      return name === 'ok.example';
+    };
+    expect(await firstServing(['slow.example', 'ok.example'], probe)).toBe('ok.example');
+    await expect(firstServing(['slow.example', 'pending.example'], probe)).rejects.toThrow('no answer');
+    expect(await firstServing(['pending.example'], probe)).toBeNull();
+  });
+
   it('takes any answer as serving, following no redirect and sending nothing of the author’s', async () => {
     const asked: [string, RequestInit][] = [];
     const probe = httpsProbe((async (url: string, init: RequestInit) => (asked.push([url, init]), new Response(null, { status: 404 }))) as typeof fetch);
@@ -216,10 +234,10 @@ describe('the HTTPS check', () => {
     expect(asked[0][1].headers).toBeUndefined();
   });
 
-  it('takes a refused certificate or no answer in time as not serving, and stops when it is called off', async () => {
+  it('takes a refused certificate as not serving, says no answer in time settles nothing, and stops when called off', async () => {
     expect(await httpsProbe((async () => Promise.reject(new TypeError('fetch failed'))) as typeof fetch)('books.example')).toBe(false);
     const hang = ((_: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch;
-    expect(await httpsProbe(hang, 5)('books.example')).toBe(false);
+    await expect(httpsProbe(hang, 5)('books.example')).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('did not answer in time') });
     const stop = new AbortController();
     const asked = httpsProbe(hang)('books.example', stop.signal);
     stop.abort(new Error('closed'));

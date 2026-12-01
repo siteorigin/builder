@@ -24,7 +24,7 @@
  */
 import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, UnconfirmedAddressError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -214,16 +214,18 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
    */
   async function pagesAddress(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
     const path = projectPath(target.accountId, target.siteId);
+    let hostUrl: string | null = null;
     try {
       const project = projectOf((await retried<unknown>(path, { auth: token, signal })).result);
       if (!project || project.name !== target.siteId) throw new HostingError('failed', 'Cloudflare’s reply about the project could not be read. Try again.');
+      hostUrl = siteUrl(project.subdomain);
       // Answered in one page: a project has at most a few hundred domains, and this list takes no paging.
       const domains = (await retried<unknown>(`${path}/domains`, { auth: token, signal })).result;
       if (!Array.isArray(domains)) throw new HostingError('failed', 'Cloudflare’s list of the project’s domains could not be read. Try again.');
       const own = byLength(domains.flatMap((d) => activeDomain(d) ?? []));
-      return siteUrl(own[0] ?? project.subdomain);
+      return own.length ? siteUrl(own[0]) : hostUrl;
     } catch (e) {
-      throw hostingErrorOf(e, 'read the Pages project’s address', 'Cloudflare has no such Pages project in this account. Choose its site again.');
+      throw new UnconfirmedAddressError(hostingErrorOf(e, 'read the Pages project’s address', 'Cloudflare has no such Pages project in this account. Choose its site again.'), hostUrl);
     }
   }
 

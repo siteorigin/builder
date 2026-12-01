@@ -38,7 +38,7 @@ import { parse as parseModule } from 'acorn';
 import { HOSTING_CANCELLED, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
-import { byLength, hostName, type HttpsProbe } from './production-address';
+import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
   assetKey,
@@ -793,7 +793,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         const host = hostName(d.hostname);
         return host && !host.endsWith('.workers.dev') ? [host] : [];
       });
-      for (const host of byLength(own)) if (await probe(host, signal)) return siteUrl(host);
+      const custom = await firstServing(byLength(own), probe, signal);
+      if (custom) return siteUrl(custom);
       const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
       if (!isObject(route)) throw new HostingError('failed', unreadable);
       if (route.enabled !== true) return null;

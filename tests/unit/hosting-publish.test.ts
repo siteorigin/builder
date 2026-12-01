@@ -57,7 +57,7 @@ vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await origina
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { HostingError } = await import('../../src/main/hosting/provider');
+const { HostingError, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
@@ -506,6 +506,13 @@ describe('publishing straight to a host', () => {
     expect(await c.hostingProductionUrl()).toEqual({ ok: false, code: 'failed', message: 'The host did not answer.' });
     const again = await publish(c, 'p2');
     expect(again).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: expect.stringContaining('netlify.app') } });
+
+    // One that cannot check a custom domain gives its own address, in place of the deployment's.
+    answer = async () => {
+      throw new UnconfirmedAddressError(new HostingError('failed', 'The domain could not be checked.'), 'https://bookshop-own.netlify.app/');
+    };
+    expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { url: 'https://bookshop-own.netlify.app/' } });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { url: 'https://bookshop-own.netlify.app/' } } });
 
     answer = async () => null;
     expect(await c.hostingProductionUrl()).toEqual({ ok: true, url: null });

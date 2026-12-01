@@ -4,16 +4,20 @@
  * certificate is in place.
  */
 
-/** How long a name is given to answer over HTTPS. */
-const PROBE_MS = 5_000;
+import { HostingError } from './provider';
 
-/** Whether `hostname` answers over HTTPS with a certificate for it; rejects only when `signal` is aborted. */
+/** How long a name is given to answer over HTTPS. */
+const PROBE_MS = 8_000;
+
+/**
+ * Whether `hostname` answers over HTTPS with a certificate for it. Rejects when `signal` is aborted, and when the name
+ * gave no answer in time, which says neither.
+ */
 export type HttpsProbe = (hostname: string, signal?: AbortSignal) => Promise<boolean>;
 
 /**
  * Asks for the name's front page without following it anywhere and with nothing of the author's: any answer at all means
- * the connection and its certificate are good; no connection, a refused certificate or no answer in time means it is
- * not serving yet.
+ * the connection and its certificate are good; no connection or a refused certificate means it is not serving yet.
  */
 export function httpsProbe(get: typeof fetch = (input, init) => fetch(input, init), timeoutMs = PROBE_MS): HttpsProbe {
   return async (hostname, signal) => {
@@ -25,9 +29,28 @@ export function httpsProbe(get: typeof fetch = (input, init) => fetch(input, ini
       return true;
     } catch {
       signal?.throwIfAborted();
+      if (timeout.aborted) throw new HostingError('failed', `${hostname} did not answer in time, so the site’s address could not be confirmed. Try again in a few minutes.`);
       return false;
     }
   };
+}
+
+/**
+ * The first of `names` that answers over HTTPS, or null when none does. One that gave no answer in time does not stop
+ * the others being asked, but with none serving it leaves the answer unknown, and its failure is thrown.
+ */
+export async function firstServing(names: readonly string[], probe: HttpsProbe, signal?: AbortSignal): Promise<string | null> {
+  let unknown: unknown = null;
+  for (const name of names) {
+    try {
+      if (await probe(name, signal)) return name;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      unknown ??= e;
+    }
+  }
+  if (unknown) throw unknown;
+  return null;
 }
 
 /** `v` as a host name, lower-cased, or null when it is none (an address, a wildcard, a name with no dot). */
