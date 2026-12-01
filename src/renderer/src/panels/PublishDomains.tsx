@@ -36,6 +36,8 @@ export interface PublishDomainsProps {
   onUseAsPublicUrl(url: string): void;
   /** A domain was removed from the target: refresh the target's live production address. */
   onDomainRemoved?(): void;
+  /** Whether a domain removal is in flight, so Publish waits until it finishes and refreshes the live address. */
+  onRemovingChange?(removing: boolean): void;
 }
 
 /** What the most recent completed check found for a domain, with when it finished. */
@@ -73,7 +75,7 @@ function checkSummary(d: HostingDomain, provider: HostingProviderId, host: strin
     case 'waiting-dns':
       if (d.needsManagedDns && usingWww) return `Use ${usingWww} for this site.`;
       if (d.needsManagedDns) return `${host} still needs to manage this domain’s DNS.`;
-      if (waitsForTxt(d)) return writable ? `${host} still needs the TXT record to verify ownership.` : `${host} still lists the TXT record as needed.`;
+      if (provider === 'netlify' && waitsForTxt(d)) return writable ? `${host} still needs the TXT record to verify ownership.` : `${host} still lists the TXT record as needed.`;
       if (d.records.length > 0) return `${host} hasn’t seen the ${d.records.length === 1 ? 'record' : 'records'} yet.`;
       return `${host} is still setting up DNS.`;
     case 'verifying':
@@ -105,6 +107,8 @@ export interface HostingDomainsState {
   missingCheck: (DomainCheckResult & { name: string }) | null;
   /** The most recent manual check completion, for live-region announcements even when nothing changed. */
   lastManual: (DomainCheckResult & { name: string }) | null;
+  /** The most recent confirmed domain removal, for combining removal with sibling status announcements. */
+  lastRemoved: { name: string; seq: number } | null;
   check(name?: string): void;
   add(name: string): Promise<boolean>;
   remove(name: string): Promise<boolean>;
@@ -116,7 +120,7 @@ export interface HostingDomainsState {
  * again on a timer while a domain is on its way, never while a publish is under way, and as the app comes back into
  * focus.
  */
-export function useHostingDomains(opening: string | undefined, binding: HostingBinding | null, active: boolean, busy: boolean, writable: boolean, onRemoved?: () => void): HostingDomainsState {
+export function useHostingDomains(opening: string | undefined, binding: HostingBinding | null, active: boolean, busy: boolean, writable: boolean, onRemoved?: () => void, onRemovingChange?: (removing: boolean) => void): HostingDomainsState {
   const key = active && opening && binding ? `${opening}\n${binding.id}` : '';
   const provider: HostingProviderId = binding?.provider ?? 'netlify';
   const host = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
@@ -131,6 +135,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const [removeErrors, setRemoveErrors] = useState<Record<string, string>>({});
   const [missingCheck, setMissingCheck] = useState<HostingDomainsState['missingCheck']>(null);
   const [lastManual, setLastManual] = useState<HostingDomainsState['lastManual']>(null);
+  const [lastRemoved, setLastRemoved] = useState<HostingDomainsState['lastRemoved']>(null);
   const scope = useRef(key);
   scope.current = key;
   const providerNow = useRef(provider);
@@ -143,6 +148,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   writableNow.current = writable;
   const onRemovedRef = useRef(onRemoved);
   onRemovedRef.current = onRemoved;
+  const onRemovingChangeRef = useRef(onRemovingChange);
+  onRemovingChangeRef.current = onRemovingChange;
   // Each read's number: one overtaken by a later read, add, or remove is dropped.
   const reads = useRef(0);
   const checkSeq = useRef(0);
@@ -153,6 +160,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const checkingNow = useRef<string | null>(null);
   // One synchronous mutation guard shared by add and remove, tagged by operation number so a stale call never clears a newer scope.
   const mutatingNow = useRef(false);
+  const removingNow = useRef(false);
   const mutatingOp = useRef(0);
   // The section's life for one target: an answer, add, or remove from before the target last changed or the section
   // went (and came back, for the same target) changes nothing and asks nothing more.
@@ -161,6 +169,18 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const stop = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+  }, []);
+
+  /** Record a timed interruption result if a row's manual Check now is cut short by publish, add, or another row's remove. */
+  const interruptCheck = useCallback((reason: string, skipName?: string) => {
+    const interrupted = checkingNow.current;
+    checkingNow.current = null;
+    setChecking(null);
+    if (interrupted && interrupted !== skipName) {
+      const result: DomainCheckResult = { at: new Date().toISOString(), seq: ++checkSeq.current, text: reason };
+      setChecks((now) => ({ ...now, [interrupted]: result }));
+      setLastManual({ name: interrupted, ...result });
+    }
   }, []);
 
   /** `manualName`: Check now for that row ('' for a section retry), or null for an automatic check. `fresh`: restart the backoff timer. */
@@ -182,9 +202,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       try {
         const r: HostingDomainsResult | null = await api.project.hostingDomains(bindingId).catch(() => null);
         if (!current()) return;
-        const completedAt = new Date().toISOString();
-        const seq = ++checkSeq.current;
         if (!r?.ok) {
+          const completedAt = new Date().toISOString();
+          const seq = ++checkSeq.current;
           setProblem((r && typeof r.message === 'string' && r.message) || 'The domains at the host could not be read.');
           step.current = fresh ? 0 : Math.min(step.current + 1, DOMAIN_CHECK_DELAYS_MS.length - 1);
           if (manualName) {
@@ -196,7 +216,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           let list = r.domains;
           const txtFailed = new Set<string>();
           // A domain waiting for its TXT record is looked at again by asking after it, by the editor holding the project.
-          for (const d of list.filter(waitsForTxt)) {
+          // A manual check on one row only follows up that row's TXT check, leaving other rows to polling.
+          const txtTargets = manualName ? list.filter((d) => d.name === manualName && waitsForTxt(d)) : list.filter(waitsForTxt);
+          for (const d of txtTargets) {
             // Not once a publish has begun, or the project became read-only.
             if (busyNow.current || !writableNow.current) break;
             const c: HostingDomainResult | null = await api.project.hostingCheckDomain({ bindingId, name: d.name }).catch(() => null);
@@ -209,6 +231,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
               setNotes((now) => ({ ...now, [d.name]: (c && c.message) || `${d.name} could not be checked.` }));
             }
           }
+          const completedAt = new Date().toISOString();
+          const seq = ++checkSeq.current;
           // A domain past its TXT check, as the host lists it now, leaves what an earlier check of it said.
           const past = list.filter((d) => !waitsForTxt(d)).map((d) => d.name);
           if (past.length) setNotes((now) => (past.some((name) => name in now) ? Object.fromEntries(Object.entries(now).filter(([name]) => !past.includes(name))) : now));
@@ -266,6 +290,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     setRemoveErrors({});
     setMissingCheck(null);
     setLastManual(null);
+    setLastRemoved(null);
     setChecking(null);
     setAdding(null);
     setRemoving(null);
@@ -274,6 +299,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     step.current = 0;
     checkingNow.current = null;
     mutatingNow.current = false;
+    if (removingNow.current) {
+      removingNow.current = false;
+      onRemovingChangeRef.current?.(false);
+    }
     if (key) void read(null, true);
     return () => {
       reads.current++;
@@ -281,6 +310,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       mutatingOp.current++;
       checkingNow.current = null;
       mutatingNow.current = false;
+      if (removingNow.current) {
+        removingNow.current = false;
+        onRemovingChangeRef.current?.(false);
+      }
       stop();
     };
   }, [key, read, stop]);
@@ -289,19 +322,12 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const wasBusy = useRef(busy);
   useEffect(() => {
     if (busy) {
-      const interrupted = checkingNow.current;
       reads.current++;
       stop();
-      checkingNow.current = null;
-      setChecking(null);
-      if (interrupted) {
-        const result: DomainCheckResult = { at: new Date().toISOString(), seq: ++checkSeq.current, text: 'Stopped while publishing.' };
-        setChecks((now) => ({ ...now, [interrupted]: result }));
-        setLastManual({ name: interrupted, ...result });
-      }
+      interruptCheck('Stopped while publishing.');
     } else if (wasBusy.current && scope.current && !mutatingNow.current) void read(null, true);
     wasBusy.current = busy;
-  }, [busy, read, stop]);
+  }, [busy, read, stop, interruptCheck]);
 
   // Back from the registrar or the host's dashboard: read again at once.
   useEffect(() => {
@@ -333,9 +359,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       setMissingCheck((prev) => (prev?.name === name ? null : prev));
       // A read or check on its way was asked before this domain was added.
       reads.current++;
-      checkingNow.current = null;
-      setChecking(null);
       stop();
+      interruptCheck('Stopped while adding a domain.');
       try {
         const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
         if (scope.current !== at || e !== epoch.current) return false;
@@ -361,7 +386,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         }
       }
     },
-    [read, stop]
+    [read, stop, interruptCheck]
   );
 
   const remove = useCallback(
@@ -372,14 +397,15 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const op = ++mutatingOp.current;
       mutatingNow.current = true;
+      removingNow.current = true;
+      onRemovingChangeRef.current?.(true);
       setRemoving(name);
       setRemoveErrors(({ [name]: _gone, ...rest }) => rest);
       setMissingCheck((prev) => (prev?.name === name ? null : prev));
       // A read or check on its way was asked before this domain was removed.
       reads.current++;
-      checkingNow.current = null;
-      setChecking(null);
       stop();
+      interruptCheck('Stopped while removing a domain.', name);
       try {
         const r: HostingRemoveDomainResult = await api.project.hostingRemoveDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
         if (scope.current !== at || e !== epoch.current) return false;
@@ -393,6 +419,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
             seen.current = signature(next);
             return next;
           });
+          setLastRemoved({ name, seq: ++checkSeq.current });
+          // Start the live-address refresh before releasing Publish, so Publish never reads the removed domain.
           onRemovedRef.current?.();
         } else {
           setRemoveErrors((now) => ({ ...now, [name]: r.message || `${name} could not be removed. Try again.` }));
@@ -401,13 +429,15 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       } finally {
         if (op === mutatingOp.current && scope.current === at && e === epoch.current) {
           mutatingNow.current = false;
+          removingNow.current = false;
+          onRemovingChangeRef.current?.(false);
           setRemoving(null);
           // Reconcile with what the host actually has now, and restart the timer if anything is still waiting.
           void read(null, true);
         }
       }
     },
-    [read, stop]
+    [read, stop, interruptCheck]
   );
 
   return {
@@ -422,6 +452,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     removeErrors: key ? removeErrors : {},
     missingCheck: key ? missingCheck : null,
     lastManual: key ? lastManual : null,
+    lastRemoved: key ? lastRemoved : null,
     check,
     add,
     remove
@@ -436,7 +467,7 @@ function statusOf(d: HostingDomain, provider: HostingProviderId, host: string, u
       if (d.needsManagedDns) return { label: `Waiting for ${host} to manage DNS`, tone: 'wait', text: `${host} can serve ${d.name} only once ${host} manages its DNS. Choose how to go on below.` };
       return d.records.length
         ? {
-            label: waitsForTxt(d) || d.records.length === 1 ? `Waiting for ${host} to see the record` : `Waiting for ${host} to see the records`,
+            label: (provider === 'netlify' && waitsForTxt(d)) || d.records.length === 1 ? `Waiting for ${host} to see the record` : `Waiting for ${host} to see the records`,
             tone: 'wait',
             text: `Add ${d.records.length === 1 ? 'this record' : 'these records'} where ${d.name}’s DNS is managed, usually the company you registered it with. DNS changes can take a few minutes, and up to 48 hours to reach everyone.`
           }
@@ -687,7 +718,7 @@ function DomainRow({
 }
 
 /** The Your own domain section of the bound host's card. */
-export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
+export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved, onRemovingChange }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -698,43 +729,63 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const supported = reachable && !!connection?.capabilities.targets[binding!.kind]?.domains;
   const writable = !readOnly;
   const scopeKey = supported && opening && binding ? `${opening}\n${binding.id}` : '';
-  const state = useHostingDomains(opening, binding, supported, hosting.busy, writable, onDomainRemoved);
+  const state = useHostingDomains(opening, binding, supported, hosting.busy, writable, onDomainRemoved, onRemovingChange);
   const hostLabel = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const provider: HostingProviderId = binding?.provider ?? 'netlify';
 
-  // Live region always mounted: announces manual check results (even same-minute repeats) and automatic status changes.
+  // Live region always mounted: announces manual check results (even same-minute repeats), removals, and status changes.
   const [announce, setAnnounce] = useState('');
   const lastSaid = useRef('');
+  const pendingSay = useRef('');
   const announceRaf = useRef(0);
   const focusRaf = useRef(0);
   const say = useCallback((message: string) => {
     cancelAnimationFrame(announceRaf.current);
+    pendingSay.current = '';
     if (message && message === lastSaid.current) {
+      pendingSay.current = message;
       setAnnounce('');
-      announceRaf.current = requestAnimationFrame(() => setAnnounce(message));
     } else {
       lastSaid.current = message;
       setAnnounce(message);
     }
   }, []);
+  // Only schedule the repeat announcement frame after the empty live-region commit has landed in the DOM.
+  useEffect(() => {
+    if (announce !== '' || !pendingSay.current) return;
+    const msg = pendingSay.current;
+    announceRaf.current = requestAnimationFrame(() => {
+      if (pendingSay.current !== msg) return;
+      pendingSay.current = '';
+      setAnnounce(msg);
+    });
+  }, [announce]);
   useEffect(
     () => () => {
       cancelAnimationFrame(announceRaf.current);
       cancelAnimationFrame(focusRaf.current);
+      pendingSay.current = '';
     },
     []
   );
 
   const said = useRef<Map<string, string> | null>(null);
   const lastManualSeq = useRef(0);
+  const lastRemovedSeq = useRef(0);
   useEffect(() => {
     const list = state.domains;
     const manual = state.lastManual;
+    const removedItem = state.lastRemoved;
     const isNewManual = !!manual && manual.seq !== lastManualSeq.current;
     if (isNewManual) lastManualSeq.current = manual.seq;
+    const isNewRemoved = !!removedItem && removedItem.seq !== lastRemovedSeq.current;
+    if (isNewRemoved) lastRemovedSeq.current = removedItem.seq;
+    const removed = isNewRemoved ? `${removedItem.name} removed.` : null;
 
     if (!list) {
       said.current = null;
+      pendingSay.current = '';
+      cancelAnimationFrame(announceRaf.current);
       if (isNewManual) {
         say(`${manual.name}: Checked at ${clock(manual.at)}: ${manual.text}`);
       } else {
@@ -745,18 +796,30 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     }
 
     const before = said.current;
-    const next = new Map(list.map((d) => [d.name, `${d.status}\n${!!wwwInstead(d, list)}`]));
+    const next = new Map(list.map((d) => [d.name, statusOf(d, provider, hostLabel, wwwInstead(d, list)).label]));
     said.current = next;
     const moved = before ? list.filter((d) => before.get(d.name) !== next.get(d.name)) : [];
 
     if (isNewManual) {
       const manualText = `${manual.name}: Checked at ${clock(manual.at)}: ${manual.text}`;
-      const others = moved.filter((d) => d.name !== manual.name).map((d) => `${d.name}: ${statusOf(d, provider, hostLabel, wwwInstead(d, list)).label}.`);
-      say([manualText, ...others].join(' '));
-    } else if (moved.length) {
-      say(moved.map((d) => `${d.name}: ${statusOf(d, provider, hostLabel, wwwInstead(d, list)).label}.`).join(' '));
+      const others = moved.filter((d) => d.name !== manual.name).map((d) => `${d.name}: ${next.get(d.name)}.`);
+      say([removed, manualText, ...others].filter(Boolean).join(' '));
+    } else if (removed || moved.length) {
+      say([removed, ...moved.map((d) => `${d.name}: ${next.get(d.name)}.`)].filter(Boolean).join(' '));
     }
-  }, [state.domains, state.lastManual, provider, hostLabel, say]);
+  }, [state.domains, state.lastManual, state.lastRemoved, provider, hostLabel, say]);
+
+  // Recover focus if Check now discovers that a focused domain row disappeared.
+  useEffect(() => {
+    if (!state.missingCheck) return;
+    cancelAnimationFrame(focusRaf.current);
+    focusRaf.current = requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const root = sectionRef.current;
+      const nextTarget = root?.querySelector<HTMLButtonElement>('[data-testid="publish-domain-check"]') ?? inputRef.current;
+      nextTarget?.focus();
+    });
+  }, [state.missingCheck]);
 
   // Keep latest values in refs so an open Remove confirmation checks live state before sending IPC.
   const scopeRef = useRef(scopeKey);
@@ -770,12 +833,17 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const domainsRef = useRef(state.domains);
   domainsRef.current = state.domains;
   const askingRef = useRef<string | null>(null);
+  const askingDomainRef = useRef<string | null>(null);
 
-  // Withdraw an open Remove confirmation if the target changes, the project becomes read-only, or the section unmounts.
+  // Withdraw an open Remove confirmation and cancel pending frames if the target changes or the section unmounts.
   useEffect(
     () => () => {
+      pendingSay.current = '';
+      cancelAnimationFrame(announceRaf.current);
+      cancelAnimationFrame(focusRaf.current);
       if (askingRef.current) withdrawConfirm(askingRef.current);
       askingRef.current = null;
+      askingDomainRef.current = null;
     },
     [scopeKey]
   );
@@ -783,8 +851,16 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     if ((!writable || hosting.busy) && askingRef.current) {
       withdrawConfirm(askingRef.current);
       askingRef.current = null;
+      askingDomainRef.current = null;
     }
   }, [writable, hosting.busy]);
+  useEffect(() => {
+    if (askingRef.current && askingDomainRef.current && state.domains && !state.domains.some((d) => d.name === askingDomainRef.current)) {
+      withdrawConfirm(askingRef.current);
+      askingRef.current = null;
+      askingDomainRef.current = null;
+    }
+  }, [state.domains]);
 
   const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
   const contentOn = useStore((s) => contentMode(s.snapshot));
@@ -836,18 +912,25 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             ? `This removes the custom domain ${d.name} from the ${binding.siteName} Worker on Cloudflare.`
             : `This removes ${d.name} from ${binding.siteName} on ${host}.`;
     const details: ConfirmDetail[] = [];
-    if (binding.provider === 'netlify' && !txtOnly) {
-      details.push({ kind: 'note', text: 'If this is the primary domain and the site has other custom domains, Netlify makes one of them primary.' });
+    if (binding.provider === 'netlify') {
+      details.push({
+        kind: 'note',
+        text: txtOnly
+          ? 'If Netlify has already attached it and this is the primary domain with other custom domains, Netlify makes one of them primary.'
+          : 'If this is the primary domain and the site has other custom domains, Netlify makes one of them primary.'
+      });
     }
     if (binding.provider === 'cloudflare' && binding.kind === 'pages') {
       details.push({ kind: 'note', text: 'Manage its DNS records separately in your DNS settings.' });
     }
-    if (!txtOnly) {
-      details.push({
-        kind: 'lose',
-        text: d.status === 'live' ? `Visitors at https://${d.name} will stop reaching this site.` : `Visitors may lose access at ${d.name} if it is already in use.`
-      });
-    }
+    details.push({
+      kind: 'lose',
+      text: txtOnly
+        ? `If Netlify has already attached it, visitors may lose access at ${d.name}.`
+        : d.status === 'live'
+          ? `Visitors at https://${d.name} will stop reaching this site.`
+          : `Visitors may lose access at ${d.name} if it is already in use.`
+    });
     if (sameDomainAsUrl(saved, d.name)) {
       details.push({ kind: 'risk', text: 'This address is set as the website’s Public URL. After removing it, update the Public URL and publish again.' });
     }
@@ -855,6 +938,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
 
     const ask = `publish-domain-remove-${++removeAskSeq}`;
     askingRef.current = ask;
+    askingDomainRef.current = d.name;
     const answer = await confirmDialog({
       title: `Remove ${d.name}?`,
       body,
@@ -866,7 +950,10 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       icon: 'delete',
       key: ask
     });
-    if (askingRef.current === ask) askingRef.current = null;
+    if (askingRef.current === ask) {
+      askingRef.current = null;
+      askingDomainRef.current = null;
+    }
     if (answer !== true) return;
     // Recheck scope, permissions, busy state, and row presence after confirmation.
     const currentList = domainsRef.current ?? [];
@@ -874,13 +961,12 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const removedIndex = currentList.findIndex((x) => x.name === d.name);
     const ok = await state.remove(d.name);
     if (!ok || scopeRef.current !== at) return;
-    say(`${d.name} removed.`);
-    // If removing the row dropped focus out of the section, land on the next surviving row's action or the domain field.
+    // Only recover focus if unmounting the row dropped focus to document.body (never steal focus if the author tabbed away).
     cancelAnimationFrame(focusRaf.current);
     focusRaf.current = requestAnimationFrame(() => {
       const root = sectionRef.current;
       if (!root) return;
-      if (document.activeElement && document.activeElement !== document.body && root.contains(document.activeElement)) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
       const buttons = root.querySelectorAll<HTMLButtonElement>('[data-testid="publish-domain-remove"]');
       const nextTarget = buttons[Math.min(removedIndex, buttons.length - 1)] ?? inputRef.current;
       nextTarget?.focus();

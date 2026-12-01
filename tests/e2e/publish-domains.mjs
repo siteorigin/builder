@@ -114,12 +114,14 @@ try {
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), ['harbour-lane.netlify.app']));
   assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), /up to 48 hours/);
   assert.match(await section.getByTestId('publish-domains-auto').innerText(), /checks again automatically/);
-  // An unchanged Check now beside the record still reports when it checked and what it found.
+
+  step('Check now reports a timed result beside the record even when nothing changed');
   const beforeManual = Number(await domain(WWW).getByTestId('publish-domain-checked').getAttribute('data-check'));
   await domain(WWW).getByRole('button', { name: `Check now for ${WWW}` }).click();
   await eventually(async () => {
     const seq = Number(await domain(WWW).getByTestId('publish-domain-checked').getAttribute('data-check'));
     assert.ok(seq > beforeManual, 'Check now recorded a new check');
+    assert.match(await section.getByTestId('publish-domains-announce').innerText(), new RegExp(`${WWW.replace(/\./g, '\\.')}: Checked at .+: Netlify hasn’t seen the record yet\\.`));
   }, 4000, 100);
   assert.match(await domain(WWW).getByTestId('publish-domain-checked').innerText(), /Checked at .+: Netlify hasn’t seen the record yet\./);
 
@@ -161,14 +163,30 @@ try {
   await domain(APEX).getByRole('button', { name: `Remove ${APEX}` }).click();
   const removeConfirm = win.getByRole('dialog', { name: `Remove ${APEX}?` });
   await removeConfirm.waitFor();
+  assert.match(await removeConfirm.innerText(), /harbour-lane/);
   await removeConfirm.getByRole('button', { name: 'Cancel' }).click();
   await removeConfirm.waitFor({ state: 'hidden' });
   assert.equal(await domain(APEX).count(), 1, 'cancelling leaves the domain attached');
+  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'cancelling sends no remove to the host');
   await domain(APEX).getByRole('button', { name: `Remove ${APEX}` }).click();
   await removeConfirm.waitFor();
   await removeConfirm.getByRole('button', { name: 'Remove domain' }).click();
   await eventually(async () => assert.equal(await domain(APEX).count(), 0), 10000, 100);
   assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX]]);
+
+  // Removing the live Public URL domain warns about visitor access and Public URL, leaves the saved Public URL alone, and refreshes the live address to the host fallback.
+  await domain(WWW).getByRole('button', { name: `Remove ${WWW}` }).click();
+  const liveRemoveConfirm = win.getByRole('dialog', { name: `Remove ${WWW}?` });
+  await liveRemoveConfirm.waitFor();
+  const liveConfirmText = await liveRemoveConfirm.innerText();
+  assert.match(liveConfirmText, /harbour-lane/);
+  assert.match(liveConfirmText, /stop reaching this site/);
+  assert.match(liveConfirmText, /set as the website’s Public URL/);
+  await liveRemoveConfirm.getByRole('button', { name: 'Remove domain' }).click();
+  await eventually(async () => assert.equal(await domain(WWW).count(), 0), 10000, 100);
+  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX], ['remove', WWW]]);
+  assert.equal(await publicUrl(), `https://${WWW}`, 'removing a domain does not overwrite the saved Public URL');
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-url-mismatch').innerText(), /harbour-lane\.netlify\.app/), 10000, 100);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\npublish-domains: ok');

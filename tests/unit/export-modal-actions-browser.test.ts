@@ -472,9 +472,11 @@ const HOSTING_BRIDGE = `
     // window.__addAnswer(request) answers an add in the host's place; window.__makeDomain makes the one it adds.
     : key === 'hostingDomains' ? async (bindingId) => {
         window.__calls.push(['domains', bindingId]);
+        const snapshot = structuredClone(window.__domains);
+        const answer = window.__domainsAnswer;
         if (window.__holdDomains) await new Promise((r) => (window.__domainsHeld ??= []).push(r));
-        if (window.__domainsAnswer) return typeof window.__domainsAnswer === 'function' ? window.__domainsAnswer(bindingId) : window.__domainsAnswer;
-        return { ok: true, domains: structuredClone(window.__domains) };
+        if (answer) return typeof answer === 'function' ? answer(bindingId) : answer;
+        return { ok: true, domains: snapshot };
       }
     : key === 'hostingAddDomain' ? async (request) => {
         window.__calls.push(['addDomain', { ...request }]);
@@ -512,8 +514,10 @@ const HOSTING_BRIDGE = `
   window.__releaseReads = () => ((window.__readHeld = false), (window.__readsHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseScans = () => ((window.__scanHeld = false), (window.__scansHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseDomains = () => ((window.__holdDomains = false), (window.__domainsHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseNextDomains = () => (window.__domainsHeld ?? []).shift()?.();
   window.__releaseChecks = () => ((window.__holdCheck = false), (window.__checksHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseRemoves = () => ((window.__holdRemove = false), (window.__removesHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseNextRemove = () => (window.__removesHeld ?? []).shift()?.();
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
   window.__cf = {
     accounts: [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }],
@@ -4775,12 +4779,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('asks the host nothing while a publish is under way, and reads the domains again once it ends', async () => {
       await open({ setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'verifying', records: [], needsManagedDns: false }];`, clock: true });
       await expect.poll(() => status('www.test-studio.org')).toBe('Confirming HTTPS');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-checked').innerText()).toContain('HTTPS couldn’t be confirmed yet.');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
       await expect.poll(publishes).toBe(1);
       const during = (await domainCalls('domains')).length;
-      expect(await domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' }).getAttribute('aria-disabled')).toBe('true');
-      expect(await domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' }).getAttribute('aria-disabled')).toBe('true');
+      const busyCheck = domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' });
+      const busyRemove = domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' });
+      expect(await busyCheck.getAttribute('aria-disabled')).toBe('true');
+      expect(await busyRemove.getAttribute('aria-disabled')).toBe('true');
+      // Force-clicking disabled actions while publishing sends no IPC and opens no confirmation.
+      await busyCheck.click({ force: true });
+      await busyRemove.click({ force: true });
+      expect(await domainCalls('domains')).toHaveLength(during);
+      expect(await page.getByRole('dialog', { name: 'Remove www.test-studio.org?' }).count()).toBe(0);
       await page.clock.runFor(120_000);
       expect(await domainCalls('domains')).toHaveLength(during);
       await page.evaluate("window.__domains[0].status = 'live'; window.__settlePublish({ ok: false, code: 'failed', message: 'The host refused it.', warnings: [] })");
@@ -4897,13 +4909,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const checked = domain('www.test-studio.org').getByTestId('publish-domain-checked');
       await expect.poll(() => checked.innerText()).toBe('Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
       expect(await checked.locator('time').getAttribute('datetime')).toMatch(/^2026-12-01T15:10:/);
-      // Check now sits right after the records table inside the domain row.
-      const orderOk = await domain('www.test-studio.org').evaluate((el) => {
-        const table = el.querySelector('[data-testid="publish-domain-records"]');
-        const check = el.querySelector('[data-testid="publish-domain-check-row"]');
-        return !!table && !!check && Boolean(table.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING);
-      });
-      expect(orderOk).toBe(true);
+      // Check now sits immediately after the records table and its hint inside the domain row.
+      const adjacentOk = await page.evaluate<boolean>(
+        `(() => {
+          const row = document.querySelector('[data-testid="publish-domain"][data-domain="www.test-studio.org"]');
+          const table = row?.querySelector('[data-testid="publish-domain-records"]');
+          const hint = table?.nextElementSibling;
+          const check = hint?.nextElementSibling;
+          return !!hint?.classList.contains('publish-domain-hint') && check?.getAttribute('data-testid') === 'publish-domain-check-row';
+        })()`
+      );
+      expect(adjacentOk).toBe(true);
       const checkBtn = domain('www.test-studio.org').getByRole('button', { name: 'Check now for www.test-studio.org' });
       const firstSeq = Number(await checked.getAttribute('data-check'));
       await checkBtn.click();
@@ -4911,14 +4927,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await checked.innerText()).toBe('Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
       await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
 
-      // A repeat manual check in the same minute still records a new sequence and re-announces on the next frame.
+      // A repeat manual check in the same minute clears and reinserts the live region so assistive technology announces it again.
+      await page.evaluate(`(() => {
+        window.__announceMutations = [];
+        const el = document.querySelector('[data-testid="publish-domains-announce"]');
+        new MutationObserver(() => window.__announceMutations.push(el.textContent ?? '')).observe(el, { childList: true, characterData: true, subtree: true });
+      })()`);
       await checkBtn.click();
       await expect.poll(async () => Number(await checked.getAttribute('data-check'))).toBe(firstSeq + 2);
       await page.clock.runFor(50);
-      await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toBe('www.test-studio.org: Checked at 3:10 PM: Netlify hasn’t seen the record yet.');
+      await expect.poll(() => page.evaluate<string[]>('window.__announceMutations')).toEqual(['', 'www.test-studio.org: Checked at 3:10 PM: Netlify hasn’t seen the record yet.']);
 
-      // An automatic check after the backoff crosses the minute boundary updates the displayed clock time even when the record still isn't there.
-      await page.clock.runFor(75_000);
+      // Backoff fires at 10s, +20s, and +40s (crossing into 3:11 PM) and updates the displayed clock time.
+      const beforeBackoff = (await domainCalls('domains')).length;
+      await page.clock.runFor(10_000);
+      await expect.poll(async () => (await domainCalls('domains')).length).toBe(beforeBackoff + 1);
+      await page.clock.runFor(15_000);
+      expect(await domainCalls('domains')).toHaveLength(beforeBackoff + 1);
+      await page.clock.runFor(5_000);
+      await expect.poll(async () => (await domainCalls('domains')).length).toBe(beforeBackoff + 2);
+      await page.clock.runFor(40_000);
+      await expect.poll(async () => (await domainCalls('domains')).length).toBe(beforeBackoff + 3);
       await expect.poll(() => checked.innerText()).toBe('Checked at 3:11 PM: Netlify hasn’t seen the record yet.');
 
       // A host read failure preserves the last known status and shows a timed failure on the checked row.
@@ -4933,6 +4962,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await checkBtn.click();
       await expect.poll(() => section().getByTestId('publish-domains-missing-check').innerText()).toBe('Checked at 3:11 PM: Netlify no longer lists www.test-studio.org on this site.');
       expect(await domain('www.test-studio.org').count()).toBe(0);
+
+      // A TXT check crossing a minute boundary stamps the completion time after hostingCheckDomain settles.
+      await page.context().close();
+      await open({
+        setup: `${DOMAINS} window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [{ type: 'TXT', name: '_netlify-challenge.shop.test-studio.org', value: 'abc123' }], needsManagedDns: false }]; window.__holdCheck = true;`,
+        clockTime: '2026-12-01T15:10:30Z',
+        locale: 'en-US',
+        timezoneId: 'UTC'
+      });
+      await expect.poll(() => domainCalls('checkDomain')).toHaveLength(1);
+      await page.clock.runFor(35_000);
+      await page.evaluate('window.__releaseChecks()');
+      await expect.poll(() => domain('shop.test-studio.org').getByTestId('publish-domain-checked').innerText()).toBe('Checked at 3:11 PM: Netlify still needs the TXT record to verify ownership.');
     });
 
     it('labels Cloudflare verifying as Checking DNS while Netlify verifying is Confirming HTTPS (#2867)', async () => {
@@ -4971,6 +5013,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => cancelDialog.count()).toBe(0);
       expect(await domainCalls('removeDomain')).toEqual([]);
 
+      // Confirm removing a verifying row and a failed row, asserting exact IPC args and disappearance.
+      await domain('check.test-studio.org').getByRole('button', { name: 'Remove check.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove check.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('check.test-studio.org').count()).toBe(0);
+      await domain('bad.test-studio.org').getByRole('button', { name: 'Remove bad.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('bad.test-studio.org').count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toEqual([
+        ['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'check.test-studio.org' }],
+        ['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'bad.test-studio.org' }]
+      ]);
+
       // Netlify refusal during Securing HTTPS keeps the row visible with the error, and retry succeeds.
       await page.evaluate("window.__removeAnswer = () => ({ ok: false, code: 'failed', message: 'Netlify is setting up the site’s certificate and cannot change its domains until that is done. Try again in a few minutes.' })");
       await domain('tls.test-studio.org').getByRole('button', { name: 'Remove tls.test-studio.org' }).click();
@@ -4983,37 +5037,69 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.getByRole('dialog', { name: 'Remove tls.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('tls.test-studio.org').count()).toBe(0);
 
-      // Removing a live domain matching saved Public URL (even with a path) warns about Public URL, refreshes live address, and makes no project edit.
+      // Removing a live domain pauses Publish while in flight, warns about Public URL, refreshes live address, and makes no project edit.
       const readsBefore = await page.evaluate<number>('window.__reads');
+      await page.evaluate("window.__holdRemove = true; window.__live = 'https://test-studio.netlify.app/';");
       await domain('live.test-studio.org').getByRole('button', { name: 'Remove live.test-studio.org' }).click();
       const liveDialog = page.getByRole('dialog', { name: 'Remove live.test-studio.org?' });
       await liveDialog.waitFor();
       expect(await liveDialog.innerText()).toContain('This address is set as the website’s Public URL');
       await liveDialog.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => page.getByTestId('publish-target').getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate('window.__releaseRemoves()');
       await expect.poll(() => domain('live.test-studio.org').count()).toBe(0);
       await expect.poll(() => page.evaluate<number>('window.__reads')).toBeGreaterThan(readsBefore);
+      await expect.poll(() => page.getByTestId('publish-url-mismatch').innerText()).toContain('test-studio.netlify.app');
       expect(await applied()).toEqual([]);
 
-      // Remove works while a manual check is in flight, and the stale held read cannot bring the removed row back.
+      // Remove works while a manual check is in flight, and a stale pre-removal snapshot released while Remove is held cannot restore the row.
       await page.evaluate('window.__holdDomains = true');
       await domain('wait.test-studio.org').getByRole('button', { name: 'Check now for wait.test-studio.org' }).click();
       await expect.poll(() => domain('wait.test-studio.org').getByTestId('publish-domain-check').innerText()).toBe('Checking…');
       expect(await domain('wait.test-studio.org').getByRole('button', { name: 'Remove wait.test-studio.org' }).getAttribute('aria-disabled')).toBeNull();
+      await page.evaluate('window.__holdRemove = true');
       await domain('wait.test-studio.org').getByRole('button', { name: 'Remove wait.test-studio.org' }).click();
       await page.getByRole('dialog', { name: 'Remove wait.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      // Release ONLY the stale pre-removal check (whose snapshot still contains wait.test-studio.org) while Remove is still held.
+      await page.evaluate('window.__holdDomains = false; window.__releaseNextDomains()');
+      await page.evaluate('window.__releaseRemoves()');
       await expect.poll(() => domain('wait.test-studio.org').count()).toBe(0);
-      // Release the stale check (which still had wait.test-studio.org) and confirm wait.test-studio.org never returns.
-      await page.evaluate('window.__releaseDomains()');
       await page.evaluate('new Promise((r) => setTimeout(r, 80))');
       expect(await domain('wait.test-studio.org').count()).toBe(0);
 
-      // Switching project while the Remove confirmation is open withdraws the confirmation and sends no remove IPC.
-      const removesBefore = (await domainCalls('removeDomain')).length;
-      await domain('bad.test-studio.org').getByRole('button', { name: 'Remove bad.test-studio.org' }).click();
-      await page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' }).waitFor();
+      // A disappearing row withdraws an open confirmation dialog and sends zero remove IPC.
+      await page.evaluate("window.__domains = [{ name: 'vanish.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
+      await domain('vanish.test-studio.org').waitFor();
+      const removesBeforeVanish = (await domainCalls('removeDomain')).length;
+      await domain('vanish.test-studio.org').getByRole('button', { name: 'Remove vanish.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove vanish.test-studio.org?' }).waitFor();
+      await page.evaluate("window.__domains = []; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => page.getByRole('dialog', { name: 'Remove vanish.test-studio.org?' }).count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toHaveLength(removesBeforeVanish);
+
+      // A confirmed removal held across a project switch never touches the new scope's row (for both success and refusal).
+      await page.evaluate("window.__domains = [{ name: 'shared.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
+      await domain('shared.test-studio.org').waitFor();
+      await page.evaluate("window.__holdRemove = true; window.__removeAnswer = () => ({ ok: false, code: 'failed', message: 'Old scope refusal.' })");
+      await domain('shared.test-studio.org').getByRole('button', { name: 'Remove shared.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove shared.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('shared.test-studio.org').getByTestId('publish-domain-remove').innerText()).toBe('Removing…');
       await page.evaluate("window.__setOpening('w2')");
-      await expect.poll(() => page.getByRole('dialog', { name: 'Remove bad.test-studio.org?' }).count()).toBe(0);
-      expect(await domainCalls('removeDomain')).toHaveLength(removesBefore);
+      await domain('shared.test-studio.org').waitFor();
+      await page.evaluate('window.__releaseRemoves()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await domain('shared.test-studio.org').count()).toBe(1);
+      expect(await domain('shared.test-studio.org').getByTestId('publish-domain-remove-error').count()).toBe(0);
+      // Same isolation when the old scope's held removal resolves ok.
+      await page.evaluate("window.__holdRemove = true; window.__removeAnswer = () => ({ ok: true })");
+      await domain('shared.test-studio.org').getByRole('button', { name: 'Remove shared.test-studio.org' }).click();
+      await page.getByRole('dialog', { name: 'Remove shared.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('shared.test-studio.org').getByTestId('publish-domain-remove').innerText()).toBe('Removing…');
+      await page.evaluate("window.__setOpening('w3')");
+      await domain('shared.test-studio.org').waitFor();
+      await page.evaluate('window.__releaseRemoves()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await domain('shared.test-studio.org').count()).toBe(1);
     });
 
     it('clears a TXT refusal note on remove, restores managed DNS choices when www is removed, and uses host-specific Cloudflare copy (#2867)', async () => {
@@ -5026,22 +5112,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         setup: `${DOMAINS} window.__domains = ${JSON.stringify(TXT_AND_APEX)}; window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is on another site.' });`
       });
       await expect.poll(() => domain('shop.test-studio.org').getByTestId('publish-domain-note').innerText()).toContain('on another site');
-      // Removing the TXT row clears its refusal note too (no orphan note left behind).
+      // Removing the TXT row shows conditional warnings and clears its refusal note (no orphan note left behind).
       await domain('shop.test-studio.org').getByRole('button', { name: 'Remove shop.test-studio.org' }).click();
       const txtConfirm = page.getByRole('dialog', { name: 'Remove shop.test-studio.org?' });
       await txtConfirm.waitFor();
       expect(await txtConfirm.innerText()).toContain('stops setup for shop.test-studio.org');
+      expect(await txtConfirm.innerText()).toContain('Netlify makes one of them primary');
       await txtConfirm.getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
       expect(await section().getByTestId('publish-domain-note').count()).toBe(0);
 
-      // Removing www restores the managed DNS choices on the bare domain.
+      // Removing www restores the managed DNS choices on the bare domain and combines the announcement.
       expect(await status('test-studio.org')).toBe('Not used');
       await domain('www.test-studio.org').getByRole('button', { name: 'Remove www.test-studio.org' }).click();
       await page.getByRole('dialog', { name: 'Remove www.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('www.test-studio.org').count()).toBe(0);
       await expect.poll(() => status('test-studio.org')).toBe('Waiting for Netlify to manage DNS');
       expect(await domain('test-studio.org').getByTestId('publish-domain-managed').count()).toBe(1);
+      expect(await section().getByTestId('publish-domains-announce').innerText()).toContain('www.test-studio.org removed.');
 
       // Cloudflare Pages confirmation names the Pages project and DNS records.
       await page.context().close();
@@ -5056,9 +5144,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await cfConfirm.getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('www.test-studio.org').count()).toBe(0);
       // After removing the only row, focus recovers to the domain input instead of falling to document.body.
-      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('yourbusiness.com');
+      await expect.poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('placeholder') ?? null`)).toBe('yourbusiness.com');
 
-      // Cloudflare Worker confirmation names the Worker.
+      // Cloudflare Worker confirmation names the Worker and removes it on confirm.
       await page.context().close();
       const workerState = blank();
       workerState.site.deployTarget = 'node';
@@ -5070,9 +5158,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const workerConfirm = page.getByRole('dialog', { name: 'Remove api.test-studio.org?' });
       await workerConfirm.waitFor();
       expect(await workerConfirm.innerText()).toContain('studio-api Worker');
+      await workerConfirm.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('api.test-studio.org').count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toEqual([['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'api.test-studio.org' }]]);
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {
+      const boxHeight = async (loc: ReturnType<Page['locator']>) => {
+        const box = await loc.boundingBox();
+        expect(box).not.toBeNull();
+        return box!.height;
+      };
       const state = blank();
       state.site.deployTarget = 'node';
       await open({
@@ -5080,28 +5176,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: false }];`
       });
       // Add domain matches its input height.
-      const domainInputH = await section().getByRole('textbox', { name: 'Your domain' }).evaluate((el) => el.getBoundingClientRect().height);
-      const addDomainH = await section().getByRole('button', { name: 'Add domain' }).evaluate((el) => el.getBoundingClientRect().height);
-      expect(addDomainH).toBe(domainInputH);
+      expect(await boxHeight(section().getByRole('button', { name: 'Add domain' }))).toBe(await boxHeight(section().getByRole('textbox', { name: 'Your domain' })));
 
-      // PublishEnv secret value Save and Cancel buttons match their password input height.
+      // PublishEnv secret value Save and Cancel buttons match their password input height and share one row.
       await page.getByTestId('publish-env').getByRole('button', { name: 'Set the value of API_SECRET' }).click();
-      const envInputH = await page.getByTestId('publish-env').locator('input[type="password"]').evaluate((el) => el.getBoundingClientRect().height);
-      const envSaveH = await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).evaluate((el) => el.getBoundingClientRect().height);
-      const envCancelH = await page.getByTestId('publish-env').getByRole('button', { name: 'Cancel' }).evaluate((el) => el.getBoundingClientRect().height);
-      expect(envSaveH).toBe(envInputH);
-      expect(envCancelH).toBe(envInputH);
+      const envInputH = await boxHeight(page.getByTestId('publish-env').locator('input[type="password"]'));
+      const envSaveBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).boundingBox())!;
+      const envCancelBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Cancel' }).boundingBox())!;
+      expect(envSaveBox.height).toBe(envInputH);
+      expect(envCancelBox.height).toBe(envInputH);
+      expect(envSaveBox.y).toBe(envCancelBox.y);
 
-      // Host card Create and use and Test and connect already match their adjacent input heights.
+      // Host card Create and use and Test and connect match their adjacent input heights.
       await page.getByTestId('publish-target').getByRole('button', { name: 'Change' }).click();
-      const createInputH = await page.getByRole('textbox', { name: 'New site' }).evaluate((el) => el.getBoundingClientRect().height);
-      const createBtnH = await page.getByRole('button', { name: 'Create and use' }).evaluate((el) => el.getBoundingClientRect().height);
-      expect(createBtnH).toBe(createInputH);
+      expect(await boxHeight(page.getByRole('button', { name: 'Create and use' }))).toBe(await boxHeight(page.getByRole('textbox', { name: 'New site' })));
       await page.getByRole('radio', { name: /Vercel/ }).click();
       const vercelPanel = page.locator('.publish-host:not([hidden])');
-      const tokenInputH = await vercelPanel.getByLabel('Access token').evaluate((el) => el.getBoundingClientRect().height);
-      const testBtnH = await vercelPanel.getByRole('button', { name: 'Test and connect' }).evaluate((el) => el.getBoundingClientRect().height);
-      expect(testBtnH).toBe(tokenInputH);
+      expect(await boxHeight(vercelPanel.getByRole('button', { name: 'Test and connect' }))).toBe(await boxHeight(vercelPanel.getByLabel('Access token')));
+
+      // Static Web server card Folder input and Browse… button match heights too.
+      await page.context().close();
+      await open({ setup: `${DOMAINS} window.__binding = null;` });
+      await page.getByRole('radio', { name: /Web server/ }).click();
+      const webServerPanel = page.locator('.publish-host:not([hidden])');
+      expect(await boxHeight(webServerPanel.getByRole('button', { name: 'Browse…' }))).toBe(await boxHeight(webServerPanel.getByLabel('Folder')));
     });
   });
 });

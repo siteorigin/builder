@@ -92,6 +92,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
   const [ask, setAsk] = useState<Ask | null>(null);
   const [told, setTold] = useState<{ key: string | null; url: string } | null>(null);
   const going = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
+  const latest = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   // The target whose address has been read and shown since it was last asked about.
   const answered = useRef<string | null>(null);
 
@@ -102,14 +103,15 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     if (going.current?.key === at) return going.current.answer;
     const asked: { key: string; answer: Promise<Answer> } = { key: at, answer: undefined as never };
     going.current = asked;
+    latest.current = asked;
     asked.answer = Promise.resolve()
       // Of the target shown here and no other: one changed meanwhile is not answered for.
       .then(() => api.project.hostingProductionUrl(at.slice(at.indexOf('\n') + 1)))
       .catch(() => null)
       .then((r) => {
         const answer = answerOf(r);
-        // Overtaken by a later read of the same target: its answer is the one acted on, never this one.
-        if (going.current !== asked) return current.current === at ? readNow() : answer;
+        // Overtaken by a later read of the same target: return that later read's answer without starting another.
+        if (going.current !== asked) return latest.current?.key === at && latest.current !== asked ? latest.current.answer : answer;
         going.current = null;
         if (current.current === at) {
           // Only an address can have been seen against the Public URL.
@@ -124,6 +126,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
   const refresh = useCallback(() => {
     // What was read before this change, or for another target, is no longer acted on: asked again.
     going.current = null;
+    latest.current = null;
     answered.current = null;
     setRead(null);
     void readNow();

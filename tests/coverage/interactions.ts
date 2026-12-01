@@ -2203,6 +2203,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'www is added at the host, its CNAME record shown to copy' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'Check now reports a timed result beside the record even when nothing changed' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'waiting, the section checks again on its own, and Check now asks at once' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'live, it is offered as the Public URL, asked first, then the website is published with it' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a domain can be removed from the dialog after confirmation' },

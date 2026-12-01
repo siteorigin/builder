@@ -308,12 +308,14 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
             {`Value for ${variable.name} on ${env.host}`}
           </label>
           <input ref={field} id={`${ids}-value`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder={`Value for ${variable.name}`} readOnly={off} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.stopPropagation(), close())} />
-          <button type="submit" className="btn btn-primary" aria-disabled={off || !value || undefined}>
-            {saving ? 'Saving…' : `Save on ${env.host}`}
-          </button>
-          <button type="button" className="btn btn-ghost" aria-disabled={saving || undefined} onClick={() => !saving && close()}>
-            Cancel
-          </button>
+          <span className="publish-env-form-actions">
+            <button type="submit" className="btn btn-primary" aria-disabled={off || !value || undefined}>
+              {saving ? 'Saving…' : `Save on ${env.host}`}
+            </button>
+            <button type="button" className="btn btn-ghost" aria-disabled={saving || undefined} onClick={() => !saving && close()}>
+              Cancel
+            </button>
+          </span>
         </form>
       )}
       {failure && (

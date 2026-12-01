@@ -1254,11 +1254,18 @@ export function ExportModal() {
    * already in a web server folder, backed up first (#2659). `resume`: from the Public URL asked for (#2641), for the
    * target it was asked about and no other, the way Publish was pressed then.
    */
+  // A domain removal is in flight: pause Publish until it finishes and the live address refresh starts.
+  const [domainRemoving, setDomainRemoving] = useState(false);
+  const domainRemovingRef = useRef(false);
+  const setRemovingDomain = useCallback((removing: boolean) => {
+    domainRemovingRef.current = removing;
+    setDomainRemoving(removing);
+  }, []);
   const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
     // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
     if (confirmed && confirmed.key !== publicAddress.key) return;
-    if (locked || websiteUnavailable || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
+    if (locked || websiteUnavailable || domainRemovingRef.current || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
     if (mode === 'static' && staticRoutes.length) return;
     if (hostPassword && !hostPassword.confirmed) {
       // Unticked while the Public URL was asked about: to the box, so nothing seems to have been published.
@@ -1316,7 +1323,7 @@ export function ExportModal() {
   const domainPublishBlocked = websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
   // And once the question is answered: a publish or a host's controls begun meanwhile stop it too.
   const blockedNow = useRef(false);
-  blockedNow.current = !!domainPublishBlocked || locked || hosting.held;
+  blockedNow.current = !!domainPublishBlocked || locked || hosting.held || domainRemoving;
   /**
    * A domain live at the host made the Public URL (#2645), asked first: then set as an edit like any other, and the
    * website published again, to the target it was asked about and no other.
@@ -1876,7 +1883,7 @@ export function ExportModal() {
             </div>
           )}
           {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || domainRemoving} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
           {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
             <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
               <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
@@ -1944,9 +1951,9 @@ export function ExportModal() {
                     hosting={hosting}
                     env={env}
                     envDisabled={readOnly || modeSaving}
-                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh }}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain }}
                     choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }}
-                    unavailable={websiteUnavailable}
+                    unavailable={websiteUnavailable || domainRemoving}
                     describedBy={websiteBlockedBy}
                     locked={locked}
                     hostPassword={hostPassword}
