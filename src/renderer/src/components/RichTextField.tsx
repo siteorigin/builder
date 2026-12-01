@@ -8,10 +8,10 @@ import { pastedRichText } from '../lib/post-dom';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
+import { Tooltip } from './Tooltip';
 import { DraftInput, SwitchRow, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
-import { api, getState, markDraft, type PendingEdit } from '../store';
-import { shortcutLabel } from '../lib/shortcut-keys';
+import { getState, markDraft, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import './RichTextField.css';
 
@@ -584,14 +584,12 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
             {g.map((t) => {
               const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
               return (
+                <Tooltip key={t.cmd} label={label} keys={t.keys} state={disabled[t.cmd] ? why(t.cmd, at) : undefined}>
                 <button
-                  key={t.cmd}
                   type="button"
                   className="icon-btn sm"
                   data-cmd={t.cmd}
-                  title={(t.keys ? `${label} (${shortcutLabel(t.keys, api.platform)})` : label) + (disabled[t.cmd] ? ` — ${why(t.cmd, at)}` : '')}
                   aria-label={label}
-                  aria-keyshortcuts={t.keys ? (api.platform === 'darwin' ? 'Meta+' : 'Control+') + t.keys.slice(-1) : undefined}
                   // The one Tab stop moves to Bold when the button that held it is no longer offered.
                   tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
                   aria-disabled={disabled[t.cmd] || undefined}
@@ -601,6 +599,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
                 >
                   {t.icon}
                 </button>
+                </Tooltip>
               );
             })}
           </span>

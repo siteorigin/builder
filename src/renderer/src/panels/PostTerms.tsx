@@ -8,6 +8,7 @@ import { archiveRoute, defaultArchiveDescription } from '@shared/archives';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { termFeedUses } from '@engine/terms';
 import { commitOps, confirmDialog, getState, toast, undoAction, useStore } from '../store';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
@@ -424,12 +425,14 @@ function TermChecks({
             <ul className="post-term-chips" aria-label={`Chosen ${plural}`}>
               {picked.map((t, i) => (
                 <li key={t.id} className="post-term-chip">
-                  <span className="ellipsis" title={t.label}>
-                    {t.label}
-                  </span>
-                  <button type="button" className="icon-btn sm" aria-label={`Remove “${t.label}”`} title="Remove" onClick={() => removeChip(i, t)}>
-                    <X />
-                  </button>
+                  <Tooltip label={t.label} skip={untruncated}>
+                    <span className="ellipsis">{t.label}</span>
+                  </Tooltip>
+                  <Tooltip label="Remove">
+                    <button type="button" className="icon-btn sm" aria-label={`Remove “${t.label}”`} onClick={() => removeChip(i, t)}>
+                      <X />
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
@@ -749,28 +752,35 @@ function TermList({
             );
             const actions = open ? (
               <span className="term-actions">
-                <button type="submit" className="icon-btn sm" aria-label="Save name" title="Save (Enter)" disabled={!editing.text.trim() || busy || !!clash}>
-                  <Check />
-                </button>
-                <button type="button" className="icon-btn sm" aria-label="Cancel renaming" title="Cancel (Esc)" onClick={() => stopEditing(t.id)}>
-                  <X />
-                </button>
+                <Tooltip label="Save">
+                  <button type="submit" className="icon-btn sm" aria-label="Save name" disabled={!editing.text.trim() || busy || !!clash}>
+                    <Check />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Cancel">
+                  <button type="button" className="icon-btn sm" aria-label="Cancel renaming" onClick={() => stopEditing(t.id)}>
+                    <X />
+                  </button>
+                </Tooltip>
               </span>
             ) : (
               <span className="term-actions">
-                <button className="icon-btn sm term-rename-btn" aria-label={`Rename “${t.label}”`} title="Rename" onClick={() => void (async () => (!editing || (await rename())) && (setDescribing(null), setEditing({ termId: t.id, text: t.label })))()}>
-                  <Pencil />
-                </button>
-                <button
-                  className="icon-btn sm"
-                  aria-label={`Delete “${t.label}”`}
-                  aria-disabled={uses.length > 0 || undefined}
-                  aria-describedby={uses.length ? `${uid}-${t.id}-blocked` : undefined}
-                  title={uses.length ? 'A list of posts uses it' : 'Delete'}
-                  onClick={() => void remove(t.id)}
-                >
-                  <Trash2 />
-                </button>
+                <Tooltip label="Rename">
+                  <button className="icon-btn sm term-rename-btn" aria-label={`Rename “${t.label}”`} onClick={() => void (async () => (!editing || (await rename())) && (setDescribing(null), setEditing({ termId: t.id, text: t.label })))()}>
+                    <Pencil />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Delete">
+                  <button
+                    className="icon-btn sm"
+                    aria-label={`Delete “${t.label}”`}
+                    aria-disabled={uses.length > 0 || undefined}
+                    aria-describedby={uses.length ? `${uid}-${t.id}-blocked` : undefined}
+                    onClick={() => void remove(t.id)}
+                  >
+                    <Trash2 />
+                  </button>
+                </Tooltip>
               </span>
             );
             return (

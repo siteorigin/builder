@@ -13,6 +13,7 @@ import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { MAX_REFERENCES } from '@engine/collections';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, DraftInput, Field, LockedFields } from '../components/ui';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
@@ -399,13 +400,17 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
             {n && (
               <ol className="post-term-chips entry-ref-chips" aria-label={`${schema.label}, chosen`}>
                 <li className={`post-term-chip${n.gone ? ' gone' : ''}`}>
-                  <span className="ellipsis" title={plain(n)}>
-                    {n.title}
-                    {n.more && <span className="entry-ref-more"> · {n.more}</span>}
-                  </span>
-                  <button type="button" className="icon-btn sm" aria-label="Choose None" title="Choose None" onClick={() => onSet('')}>
-                    <X />
-                  </button>
+                  <Tooltip label={plain(n)} skip={untruncated}>
+                    <span className="ellipsis">
+                      {n.title}
+                      {n.more && <span className="entry-ref-more"> · {n.more}</span>}
+                    </span>
+                  </Tooltip>
+                  <Tooltip label="Choose None">
+                    <button type="button" className="icon-btn sm" aria-label="Choose None" onClick={() => onSet('')}>
+                      <X />
+                    </button>
+                  </Tooltip>
                 </li>
               </ol>
             )}
@@ -503,15 +508,19 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
         const n = named(id);
         return (
           <li key={id} className={`post-term-chip${n.gone ? ' gone' : ''}`}>
-            <span className="ellipsis" title={plain(n)}>
-              {n.title}
-              {n.more && <span className="entry-ref-more"> · {n.more}</span>}
-            </span>
+            <Tooltip label={plain(n)} skip={untruncated}>
+              <span className="ellipsis">
+                {n.title}
+                {n.more && <span className="entry-ref-more"> · {n.more}</span>}
+              </span>
+            </Tooltip>
             {/* A deleted one goes with the error's Remove (any change takes every deleted one out). */}
             {!disabled && !n.gone && (
-              <button type="button" className="icon-btn sm" aria-label={`Remove “${plain(n)}”`} title="Remove" onClick={() => remove(id, i)}>
-                <X />
-              </button>
+              <Tooltip label="Remove">
+                <button type="button" className="icon-btn sm" aria-label={`Remove “${plain(n)}”`} onClick={() => remove(id, i)}>
+                  <X />
+                </button>
+              </Tooltip>
             )}
           </li>
         );

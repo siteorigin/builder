@@ -48,7 +48,7 @@ export function TagField({ state, owner, node, onChange, label = 'Tag', hint }: 
           {groups.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.options.map((o) => (
-                <option key={o.tag} value={o.tag} disabled={!!o.problem} title={o.problem ?? undefined}>
+                <option key={o.tag} value={o.tag} disabled={!!o.problem}>
                   {o.name} ({o.tag}){o.problem ? ' · can’t go here' : ''}
                 </option>
               ))}

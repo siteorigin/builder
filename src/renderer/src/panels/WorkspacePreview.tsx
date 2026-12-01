@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Globe, RefreshCw, TriangleAlert } from 'lucide-react';
 import { api, useStore } from '../store';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { Spinner } from '../components/ui';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
@@ -194,16 +195,17 @@ export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFil
     <section className="cw-preview" aria-label="Preview">
       <div className="cw-preview-head">
         {component ? (
-          <span className="cw-preview-what grow" title={heading}>
-            {heading}
-          </span>
+          <Tooltip label={heading} skip={untruncated}>
+            <span className="cw-preview-what grow">{heading}</span>
+          </Tooltip>
         ) : (
           <form className="cw-preview-address grow" onSubmit={go}>
             <Globe aria-hidden="true" />
             <input
               className="input input-sm mono"
               aria-label="Preview address"
-              title="An address of the site, such as /about. Press Enter to show it."
+              placeholder="/about"
+              aria-description="An address of the site, such as /about. Press Enter to show it."
               value={typed ?? where}
               onFocus={() => setTyped(where)}
               onChange={(e) => setTyped(e.target.value)}
@@ -214,9 +216,11 @@ export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFil
             />
           </form>
         )}
-        <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview" title="Reload the preview">
-          <RefreshCw aria-hidden="true" />
-        </button>
+        <Tooltip label="Reload">
+          <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview">
+            <RefreshCw aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
       <div className="cw-preview-frame">
         {runtime.state !== 'ready' ? (
