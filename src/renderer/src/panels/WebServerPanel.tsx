@@ -36,7 +36,7 @@ export function subfolderOf(folder: string, url: string, name = 'new-site'): { f
   return { folder: base === '/' ? `/${name}` : base ? `${base}/${name}` : name, publicUrl: `${url.replace(/\/+$/, '')}/${name}` };
 }
 
-export function WebServerPanel({ binding, mode, disabled, refresh, hold, subfolder, subfolderTaken }: HostPanelProps) {
+export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWorking, subfolder, subfolderTaken }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteUrl = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
@@ -109,6 +109,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, subfold
       ...(draft.auth === 'password' ? (draft.password ? { password: draft.password } : {}) : draft.privateKey ? { privateKey: draft.privateKey, ...(draft.passphrase ? { passphrase: draft.passphrase } : {}) } : {})
     };
     const release = hold();
+    // Web server stays the host shown until the save lands, so what it comes to (or why it failed) is said.
+    setWorking(true);
     setSaving(true);
     setProblem('');
     setNote('');
@@ -139,6 +141,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, subfold
       if (mounted.current) setProblem((x as Error).message || 'The web server could not be saved.');
     } finally {
       release();
+      setWorking(false);
       if (mounted.current) setSaving(false);
     }
   };
