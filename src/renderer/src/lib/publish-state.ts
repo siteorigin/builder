@@ -23,3 +23,17 @@ export function publishStateDetail(status: PublishStatus, now = new Date()): str
   const day = d && (d.toDateString() === now.toDateString() ? 'today' : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}`);
   return `${PUBLISH_STATE_LABELS[status.state]}. ${where}.${d ? ` Last published ${day} at ${time(d)}.` : ''}`;
 }
+
+/** What the toolbar's main button says (#2898): what it does next, or that nothing is left to send. */
+export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes' | 'Published';
+
+/**
+ * The toolbar's main button: Publishing… while a publish runs; with no host to publish to in one click, Publish (it
+ * opens the dialog); with one, Published once the site is up to date there, else Publish changes, also before the
+ * first publish to it.
+ */
+export function publishButtonLabel(status: Pick<PublishStatus, 'state' | 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
+  if (running) return 'Publishing…';
+  if (!status?.hostTarget) return 'Publish';
+  return status.state === 'live' ? 'Published' : 'Publish changes';
+}
