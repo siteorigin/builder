@@ -695,7 +695,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate('document.fonts.ready');
       for (const route of ['/en/visit/', '/fr/visite/', '/ar/visit/', '/en/contact/', '/il/fill/']) {
         await setRoute(page, 'Journal', route);
-        await expect.poll(async () => (await row(page, 'Journal').locator('.page-route').textContent())?.replace(/‎/g, '')).toBe(route);
+        await expect.poll(async () => (await row(page, 'Journal').locator('.page-route').textContent())?.replace(/\u200e/g, '')).toBe(route);
         const at = await parts('Journal');
         expect(at.dirCut, route).toBe(false);
         expect(at.leafCut, route).toBe(false);
