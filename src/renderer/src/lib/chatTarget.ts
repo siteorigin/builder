@@ -156,25 +156,29 @@ export function editScope(scope: Pick<ComposerScope, 'selection' | 'empty'>, cho
 /**
  * The composer's choice in a conversation where the author has allowed the AI to change the whole site (#1412): an
  * edit on a page with nothing selected starts from the whole site there, instead of asking again on every request
- * that reaches past the page. An element selected, or the page chosen by hand, still narrows it; a post, a layout or a
+ * that reaches past the page. So does one with the selection that stood when it was allowed (`setAside`, #2787).
+ * Another element selected, or the selection or the page chosen by hand, still narrows it; a post, a layout or a
  * component edited everywhere keeps its own target.
  */
-export function grantedScope(scope: Pick<ComposerScope, 'page' | 'selection' | 'component' | 'post' | 'template' | 'empty'>, chosen: ChatEditScope, wholeSite: boolean): ChatEditScope {
+export function grantedScope(scope: Pick<ComposerScope, 'page' | 'selection' | 'component' | 'post' | 'template' | 'empty'>, chosen: ChatEditScope, wholeSite: boolean, setAside = false): ChatEditScope {
   if (!wholeSite || !scope.page || scope.component || scope.post || scope.template || scope.empty) return chosen;
-  return chosen === 'selection' && !scope.selection ? 'site' : chosen;
+  return chosen === 'selection' && (!scope.selection || setAside) ? 'site' : chosen;
 }
 
 /**
  * A request carried on (Continue) in a conversation that has allowed the whole site since it was sent: an edit of its
- * page, with nothing selected, goes on from the whole site, as the composer's next one would (#1412). So does one about
- * a post or a collection layout, which stays what it is about (#1961): the run it carries on may have been allowed to
- * change more. Anything narrower, or a question, goes on as it was.
+ * page, or of the elements selected on it (#2787), goes on from the whole site, as the composer's next one would
+ * (#1412). So does one about a post or a collection layout, which stays what it is about (#1961): the run it carries
+ * on may have been allowed to change more. A component edited everywhere, or a question, goes on as it was.
  */
 export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
-  if (!wholeSite || ctx.mode === 'ask' || ctx.selection || ctx.component || ctx.scope === 'site') return ctx;
-  if ((ctx.post || ctx.template) && ctx.scope === undefined) return { ...ctx, scope: 'site' };
-  if (ctx.scope !== 'page' || ctx.post || ctx.template) return ctx;
-  return { ...ctx, scope: 'site' };
+  if (!wholeSite || ctx.mode === 'ask' || ctx.component || ctx.scope === 'site') return ctx;
+  if (ctx.post || ctx.template) return !ctx.selection && ctx.scope === undefined ? { ...ctx, scope: 'site' } : ctx;
+  if (ctx.scope === 'page' && !ctx.selection) return { ...ctx, scope: 'site' };
+  if (ctx.scope !== 'selection' || !ctx.selection) return ctx;
+  // The whole site goes without a selection: what was selected may be gone, changed by the run being carried on.
+  const { additionalSelections: _layers, ...rest } = ctx;
+  return { ...rest, selection: null, selectionLabel: null, scope: 'site' };
 }
 
 /**

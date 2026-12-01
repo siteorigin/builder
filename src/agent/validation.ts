@@ -12,6 +12,7 @@ import { pageIdFor } from './context';
 import { showsPart } from '@shared/page-shell';
 import type { InspectLayoutOptions } from '@shared/api';
 import { toolError, type ToolOutcome } from './result';
+import { publishedEntryAt } from '@shared/inspect-target';
 
 const ids = (what?: string) => {
   const s = z.array(z.string()).max(20).optional();
@@ -167,7 +168,8 @@ function previewPages(state: ProjectState, n: Narrowing, host: ValidationHost): 
     if (!pages.size) return { error: 'None of the named elements or components shows on a page, so there is no page to measure. Name the pages with pageIds.' };
     return [...state.site.pageOrder.filter((id) => pages.has(id)), ...[...pages].filter((id) => !state.site.pageOrder.includes(id))];
   }
-  const pages = (host.changedPageIds?.() ?? []).filter((id) => Object.hasOwn(state.pages, id));
+  // A published collection entry's page (by its address) stands for its changed entry layout (#2738).
+  const pages = (host.changedPageIds?.() ?? []).filter((id) => Object.hasOwn(state.pages, id) || !!publishedEntryAt(state, id));
   if (!pages.length) return { error: 'This request has not changed any page yet, so there is nothing to measure by default. Name the pages to measure with pageIds.' };
   return pages;
 }

@@ -294,6 +294,17 @@ export function entryNounLower(collection: Pick<Collection, 'settings'> | undefi
 }
 
 /**
+ * What a previewed entry's status line says: a published entry as visitors see it, a draft as a draft only the author
+ * can see, left off the site until it is published.
+ */
+export function previewShowingNote(collection: Pick<Collection, 'settings'> | undefined, draft: boolean): string {
+  const noun = entryNounLower(collection);
+  return draft
+    ? `Previewing a draft ${noun}. Visitors can’t see it until it is published.`
+    : `Showing the ${noun} as visitors see it.`;
+}
+
+/**
  * What the Content workspace says while nothing is open, as the writer and the Inspector both say it: where the list
  * starts (no collection yet), its first entry (an empty collection, with the verb its own button uses), or one to
  * choose. A synced collection's entries are made at its source, so it never offers a new one.

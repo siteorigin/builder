@@ -4,7 +4,10 @@
  * rename (#31).
  */
 import type { ProjectManifest, SiteDoc } from './types';
-import { addressSlug } from './routes';
+import { addressSlug, slugify } from './routes';
+
+/** The npm package name SiteOrigin Builder gives a project for its site's name (#2755): package.json's `name`, and its lockfile's. */
+export const packageNameFor = (siteName: string): string => slugify(siteName) || 'website';
 
 export function projectDisplayName(state: { manifest: Pick<ProjectManifest, 'workingCopyName'>; site: Pick<SiteDoc, 'name'> }): string {
   const own = state.manifest.workingCopyName;

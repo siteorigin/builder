@@ -19,6 +19,8 @@ export interface Frontmatter {
   problems: string[];
   /** Keys given a value that could not be read: a post never takes a guess at what they meant. */
   unreadable: string[];
+  /** Settings passed over without a word said of them: nested ones and TOML's tables, each by its own name. */
+  skipped?: string[];
   body: string;
 }
 
@@ -177,7 +179,7 @@ function flowList(raw: string): string[] | null {
   return out;
 }
 
-type Read = { data: Record<string, FrontValue>; problems: string[]; unreadable: string[] };
+type Read = { data: Record<string, FrontValue>; problems: string[]; unreadable: string[]; skipped?: string[] };
 
 /** A setting's name as written: a double-quoted one with its escapes read (`"\u0064raft"` is draft). */
 const keyName = (k: string) => (k.startsWith('"') ? unquoteDouble(k.slice(1, -1)) : k.replace(/^'|'$/g, '')).toLowerCase();
@@ -198,6 +200,7 @@ function readYaml(raw: string[], first: number): Read {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
+  const skipped = new Set<string>();
   // Settings indented as a whole are read from their own margin.
   const margin = raw.reduce((m, l) => (l.trim() && !/^\s*#/.test(l) ? Math.min(m, /^ */.exec(l)![0].length) : m), 1000);
   const lines = raw.map((l) => (l.slice(0, margin).trim() ? l : l.slice(margin)));
@@ -235,6 +238,8 @@ function readYaml(raw: string[], first: number): Read {
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`line ${at}: ${key} is given twice`);
       unreadable.add(key);
+      // Said of already, so not named again as left out.
+      skipped.delete(key);
       continue;
     }
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
@@ -247,7 +252,7 @@ function readYaml(raw: string[], first: number): Read {
         const items = block.filter((l) => l.trim() && !/^\s*#/.test(l)).map((l) => scalar(l.replace(/^\s*-\s?/, '')));
         if (items.every((x) => typeof x === 'string')) data[key] = (items as string[]).filter(Boolean);
         else (problems.push(`line ${first + i}: ${key} holds a list that could not be read`), unreadable.add(key));
-      } else unreadable.add(key);
+      } else (unreadable.add(key), skipped.add(key));
       // Nested settings: passed over, and named, so a setting the import reads is never taken from beside them.
       continue;
     }
@@ -267,18 +272,27 @@ function readYaml(raw: string[], first: number): Read {
     if (v === null) (problems.push(`line ${first + i}: ${key} holds a value that could not be read`), unreadable.add(key));
     else data[key] = v;
   }
-  return { data, problems, unreadable: [...unreadable] };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}) };
 }
 
 function readToml(lines: string[], first: number): Read {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
+  const skipped = new Set<string>();
+  // Past a table's name, every setting is the table's, not the post's own, and is passed over with it.
+  let table = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line || line.startsWith('#')) continue;
-    // A table: everything after it belongs to it, not to the post's own settings.
-    if (line.startsWith('[')) break;
+    // A table (`[params]`, `[params.social]`, `[[cascade]]`), named once by its first name.
+    if (line.startsWith('[')) {
+      const head = /^\[\[?\s*([\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')/.exec(line);
+      const name = head ? keyName(head[1]) : null;
+      if (name) skipped.add(name);
+      table = true;
+      continue;
+    }
     const at = first + i;
     const m = TOML_SETTING.exec(lines[i].trimStart());
     const name = m && TOML_NAME.test(m[1]) ? keyName(m[1]) : null;
@@ -291,11 +305,13 @@ function readToml(lines: string[], first: number): Read {
     if (kind) {
       span = kind === 'list' || raw.startsWith('{') ? bracketed(lines, i, raw, true) : tripleQuoted(lines, i, raw);
       if (!span) {
-        neverClosed(name ?? namedIn(line) ?? 'a setting', kind, at, problems, unreadable);
+        // Within a table it is the table's own, and nothing after it can be read as the post's.
+        if (!table) neverClosed(name ?? namedIn(line) ?? 'a setting', kind, at, problems, unreadable);
         break;
       }
       i = span.end;
     }
+    if (table) continue;
     if (name === null) {
       problems.push(`line ${at}: “${line.slice(0, 40)}” is not a setting`);
       const k = namedIn(line);
@@ -317,7 +333,7 @@ function readToml(lines: string[], first: number): Read {
     if (v === null) (problems.push(`line ${at}: ${name} holds a value that could not be read`), unreadable.add(name));
     else data[name] = v;
   }
-  return { data, problems, unreadable: [...unreadable] };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}) };
 }
 
 /** Where the JSON object opening `src` closes, brackets inside its text aside; -1 when it never does. */
@@ -349,19 +365,21 @@ function readJson(json: string, body: string): Frontmatter {
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
+  const skipped = new Set<string>();
   for (const [name, v] of Object.entries(parsed)) {
     const key = name.toLowerCase();
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`${key} is given twice`);
       unreadable.add(key);
+      skipped.delete(key);
     } else if (typeof v === 'string' || typeof v === 'boolean') data[key] = v;
     else if (typeof v === 'number') data[key] = String(v);
     else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) data[key] = (v as string[]).filter(Boolean);
     // A null gives nothing; nested settings are passed over, and named.
-    else if (v !== null) unreadable.add(key);
+    else if (v !== null) (unreadable.add(key), skipped.add(key));
   }
   for (const key of unreadable) delete data[key];
-  return { data, problems, unreadable: [...unreadable], body };
+  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}), body };
 }
 
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */

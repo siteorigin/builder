@@ -42,13 +42,20 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ShareControl, { compact: true }), h(Modals))));"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/**
+ * The preload bridge: every call answers nothing, but those the Publish dialog's Git destination makes as it opens,
+ * which answer no repository.
+ */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })
+    : key === 'gitPublicationAuthor' ? async () => ({ ok: true, saved: null, suggested: {} })
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {

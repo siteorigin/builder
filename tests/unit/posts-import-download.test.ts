@@ -84,6 +84,34 @@ describe('the addresses a missing picture may be downloaded from', () => {
     ]);
   });
 
+  it('offers none for a picture on this computer or the local network, and says why upfront (#2783)', async () => {
+    const local = (host: string, offSite = false) =>
+      offSite
+        ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
+        : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
+    const staging = await located(['http://127.0.0.1:49512/media/kiln-band.png', '/wp-content/uploads/2019/03/rooted.jpg', 'https://192.168.1.20/photo.jpg', 'http://localhost/wp-content/uploads/a.jpg', '/media/a%2Fb.jpg'], 'http://127.0.0.1:49512');
+    expect(staging.map(({ download, problem }) => ({ download, problem }))).toEqual([
+      { download: undefined, problem: local('127.0.0.1:49512') },
+      { download: undefined, problem: local('127.0.0.1:49512') },
+      // Another host's picture is never looked for in the folder: only Assets can bring it in.
+      { download: undefined, problem: local('192.168.1.20', true) },
+      { download: undefined, problem: local('localhost') },
+      // A reason of the reference's own is kept, and nothing is offered.
+      { download: undefined, problem: 'its address leads outside the chosen folder' }
+    ]);
+    // One beside the export is found, whatever its old address.
+    const root = temp();
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    mkdirSync(join(root, 'uploads/2019/03'), { recursive: true });
+    writeFileSync(join(root, 'uploads/2019/03/rooted.jpg'), Buffer.from(await jpeg()));
+    const table = new MediaTable(root, root, 'http://127.0.0.1:49512', true);
+    table.key('http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg');
+    await table.resolve();
+    expect(table.items[0]).toEqual({ key: 'm1', ref: 'http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg', path: join(root, 'uploads/2019/03/rooted.jpg') });
+    // A Markdown folder offers no downloads, so its pictures keep their own reasons.
+    expect((await located(['http://127.0.0.1/a.jpg'], undefined, false))[0]).toMatchObject({ problem: 'it is on the web (127.0.0.1), and only pictures in the chosen folder are imported' });
+  });
+
   it('offers none for a picture found in the folder, nor for a Markdown folder’s', async () => {
     const root = temp();
     const { mkdirSync, writeFileSync } = await import('node:fs');

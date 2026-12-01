@@ -19,7 +19,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Modal, Toasts } from ${renderer('components/ui')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
-  `import { applyOps, confirmDialog, markDraft, toast, useStore } from ${renderer('store')};`,
+  `import { applyOps, confirmDialog, markDraft, projectHistory, toast, useStore } from ${renderer('store')};`,
   'function App() {',
   '  const [open, setOpen] = useState(false);',
   '  window.openModal = (on) => flushSync(() => setOpen(on));',
@@ -33,6 +33,8 @@ const ENTRY = [
   '  setState: sync((patch) => useStore.setState(patch)),',
   '  draft: sync((on) => markDraft("field", on)),',
   '  ask: sync(() => void confirmDialog({ title: "Delete it?", body: "It goes.", confirmLabel: "Delete" })),',
+  "  history: (action) => projectHistory(action),",
+  '  stored: () => useStore.getState().toasts.length,',
   '  edit: () => applyOps([{ type: "page.remove", pageId: "p" }], "Delete page")',
   '};'
 ].join('\n');
@@ -43,7 +45,12 @@ const BRIDGE = `
   window.stopped = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => { if (path === 'ai.stop') window.stopped.push(args[0] ?? null); return any(''); }
+    apply: (_, __, args) => {
+      if (path === 'ai.stop') window.stopped.push(args[0] ?? null);
+      // An Undo or Redo of a change on the Contact page.
+      if (path === 'project.undo' || path === 'project.redo') return Promise.resolve({ ok: true, revision: 1, changed: ['siteorigin/pages/contact.json'], label: 'Add Gallery' });
+      return any('');
+    }
   });
   window.builder = any('');
 `;
@@ -377,5 +384,53 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await running('a');
     await stop.click();
     expect(await page.evaluate(`stopped`)).toEqual(['a']);
+  });
+
+  const onHome = async () => {
+    await page.evaluate(`so.setState({ pageId: 'home', leftTab: 'pages', definitionMode: null, templateMode: null, snapshot: { dir: 'd', workspaceKey: 'k', revision: 1, conflicts: [], history: { entries: [] }, state: { site: { pageOrder: [] }, pages: { contact: { title: 'Contact' } }, components: {}, collections: {} } } })`);
+  };
+  const step = (action: 'undo' | 'redo') => page.evaluate(`so.history(${JSON.stringify(action)})`);
+  const UNDID = 'Undid “Add Gallery” on Contact.';
+  const REDID = 'Redid “Add Gallery” on Contact.';
+
+  it('replaces a History notice focus still holds, and moves focus to the newer one (#2742)', async () => {
+    await onHome();
+    await step('undo');
+    await expect.poll(shown).toEqual([UNDID]);
+    await page.getByRole('button', { name: 'Show Contact' }).focus();
+    await wait(10_000);
+    expect(await shown()).toEqual([UNDID]);
+    await step('redo');
+    await expect.poll(shown).toEqual([REDID]);
+    await expect.poll(focus).toBe(REDID);
+    expect(await page.evaluate<string>(`document.activeElement.getAttribute('aria-label')`)).toBe('Dismiss notice');
+  });
+
+  it('never brings back a History notice whose page was shown while a dialog held it (#2742)', async () => {
+    await onHome();
+    await step('undo');
+    await expect.poll(shown).toEqual([UNDID]);
+    await page.evaluate(`openModal(true)`);
+    await wait(10_000);
+    // The store has let it go: only the stack still holds it for the dialog to close.
+    expect(await page.evaluate(`so.stored()`)).toBe(0);
+    await page.evaluate(`so.setState({ pageId: 'contact' })`);
+    await wait(100);
+    await page.evaluate(`so.setState({ pageId: 'home' })`);
+    await page.evaluate(`openModal(false)`);
+    await awayFromNotices();
+    await wait(500);
+    expect(await shown()).toEqual([]);
+  });
+
+  it('returns focus to where it was when the page a focused History notice offers is shown (#2742)', async () => {
+    await onHome();
+    await step('undo');
+    await expect.poll(shown).toEqual([UNDID]);
+    await page.locator('#behind').focus();
+    await page.getByRole('button', { name: 'Show Contact' }).focus();
+    await page.evaluate(`so.setState({ pageId: 'contact' })`);
+    await expect.poll(shown).toEqual([]);
+    await expect.poll(focus).toBe('behind');
   });
 });

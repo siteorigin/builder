@@ -18,6 +18,7 @@ import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
 import { englishLanguageName } from '@shared/shell-languages';
 import { normalizeRoute } from '@shared/routes';
+import { publishedEntryAt } from '@shared/inspect-target';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -918,15 +919,17 @@ export class InspectionLog {
     const unknownRows = new Set<string>();
     const pages = [...this.latest.values()].flatMap((e) => {
       const page = Object.hasOwn(state.pages, e.pageId) ? state.pages[e.pageId] : undefined;
-      // A page the run removed after checking it has nothing left to report on; an unknown page has no title.
-      if (!page && !e.pageId.startsWith('?')) return [];
+      // A published collection entry's page, checked by its address (#2738), is named by the entry's title.
+      const entry = page ? undefined : publishedEntryAt(state, e.pageId)?.entry;
+      // A page or entry the run removed after checking it has nothing left to report on; an unknown page has no title.
+      if (!page && !entry && !e.pageId.startsWith('?')) return [];
       // The card reads the measurement whole; the copy cut to fit the model's result may have dropped some of it.
-      const address = page ? undefined : askedAddress(e.pageId, e.content);
-      const on = page ? page.title : address;
+      const address = page || entry ? undefined : askedAddress(e.pageId, e.content);
+      const on = page ? page.title : entry ? entry.title : address;
       const rows = inspectionChecks(e.ok, e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content, on ? ` on ${on}` : '');
       const said = e.stale ? stale(rows) : rows;
       // Refused targets are keyed by their raw arguments, so several can come to the same words.
-      return page ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
+      return page || entry ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
     });
     const components = [...this.components.values()].flatMap((e) => {
       const windows = [...e.windows].sort((a, b) => a[0] - b[0]).map(([, w]) => w);

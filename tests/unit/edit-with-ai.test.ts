@@ -21,6 +21,8 @@ interface EditorState {
   runStatus: unknown;
   modal: unknown;
   mode: string;
+  remote?: unknown;
+  toasts?: Array<{ text: string; kind: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 let actions: { askAiAbout: (ref: ElementRef | null, together?: boolean) => void; openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean> };
@@ -85,6 +87,41 @@ describe('Edit with AI', () => {
     const s = store.getState();
     expect([s.rightTab, s.dockOpen, s.chatMode, s.pageId, s.selection]).toEqual(['chat', true, 'edit', about, null]);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
+  });
+
+  // A live session's guest whose role has no AI view (#2778): the shortcut, a menu or the chip says why, and nothing
+  // changes, rather than opening a view the dock doesn't have. A collaborator has one, and is taken there.
+  describe('for a guest in another computer’s live session', () => {
+    const admitted = (role: string) => {
+      const remote = { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] };
+      const readOnly = role === 'copy-editor' ? { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } : role === 'viewer' ? { reason: 'Viewing', canUnlock: false } : null;
+      store.setState({ remote, toasts: [], selection: headerRef, snapshot: { state, revision: 1, workspaceKey: 'remote:join-1', readOnly } as unknown as ProjectSnapshot });
+    };
+
+    it.each([
+      ['copy-editor', /copy editor’s role/],
+      ['viewer', /viewer’s role/]
+    ])('says AI isn’t part of a %s’s role, and leaves the dock and selection alone', (role, said) => {
+      admitted(role);
+      actions.askAiAbout(pageRef, true);
+      const s = store.getState();
+      expect([s.rightTab, s.dockOpen, s.selection, s.chatMode]).toEqual(['inspect', false, headerRef, 'ask']);
+      expect(saved).toEqual([]);
+      expect(s.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said)]);
+      // The shortcut with nothing selected (or the selection out of sight) is told the same.
+      actions.askAiAbout(null, true);
+      const after = store.getState();
+      expect([after.rightTab, after.dockOpen, after.selection]).toEqual(['inspect', false, headerRef]);
+      expect(after.toasts?.map((t) => t.text)).toEqual([expect.stringMatching(said), expect.stringMatching(said)]);
+    });
+
+    it('opens a collaborator’s AI view', () => {
+      admitted('collaborator');
+      actions.askAiAbout(pageRef, true);
+      const s = store.getState();
+      expect([s.rightTab, s.dockOpen, s.selection]).toEqual(['chat', true, pageRef]);
+      expect(s.toasts).toEqual([]);
+    });
   });
 
   // Several sections selected together in Layers (#2064): asked from what stands for all of them, the chat is about all

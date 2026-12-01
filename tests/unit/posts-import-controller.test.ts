@@ -384,7 +384,7 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     c.postMediaFetch = fetchImage;
     const key = () => c.snapshot()!.workspaceKey;
     const first = await review(c, join(await exportFolder(), 'export.xml'));
-    expect(first).toMatchObject({ pictures: 3, missing: [{ ref: MISSING, problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
+    expect(first).toMatchObject({ pictures: 3, missing: [{ ref: MISSING, problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
     // Reading the export again for its post types asks nothing either.
     const again = await c.refreshPostImport(first.id, key(), ['post']);
     if (!again.ok) throw new Error(again.message);
@@ -393,7 +393,7 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     const r = await c.refreshPostImport(again.preview.id, key(), ['post'], 'skip');
     if (!r.ok) throw new Error(r.message);
     expect(asked).toEqual([MISSING]);
-    expect(r.preview).toMatchObject({ pictures: 4, missing: [], downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 } });
+    expect(r.preview).toMatchObject({ pictures: 4, missing: [], downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 } });
     expect(kept()).toHaveLength(1);
     // Read again after downloading, the picture is still the one downloaded: it is not asked for again.
     const types = await c.refreshPostImport(r.preview.id, key(), ['post']);
@@ -442,7 +442,7 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     if (!r.ok) throw new Error(r.message);
     expect(asked).toEqual([]);
     // The new one is offered, for the author to choose, and importing without choosing asks for nothing.
-    expect(r.preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
+    expect(r.preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
     expect(r.preview.missing.map((m) => m.ref)).toEqual(['https://riverside.example/wp-content/uploads/2019/05/other.jpg']);
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
     expect(asked).toEqual([]);

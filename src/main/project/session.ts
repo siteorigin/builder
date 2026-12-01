@@ -4727,13 +4727,14 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * What a committed state keeps of the checks of the state it replaced. Its theme updates, while there were none and
-   * the commit changed only pages, collection entries and the site document, naming the same theme: with none, theme
-   * updates read only the installed theme components, the site's theme and the packs, which load once while the app runs.
+   * the commit changed only pages, collection entries, the site document and the manifest (which a site rename keeps
+   * in step, #2755), naming the same theme: with none, theme updates read only the installed theme components, the
+   * site's theme and the packs, which load once while the app runs.
    */
   private carryChecks(from: ProjectState, to: ProjectState, changed: readonly string[]) {
     const updates = this.derived.get(from)?.updates;
     if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
-    if (!changed.every((path) => path === SITE_DOC || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
+    if (!changed.every((path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
     this.checksOf(to).updates ??= updates;
   }
 
@@ -5862,7 +5863,8 @@ export class ProjectSession extends EventEmitter {
     try {
       const read = await readProject(this.dir, { only: stored });
       // The brief stays too: it says what the project is for, whichever version of the site it holds.
-      state = { ...read.state, manifest: this.state.manifest };
+      // Named as the site it holds is called (#2755).
+      state = { ...read.state, manifest: read.state.site.name === this.state.manifest.name ? this.state.manifest : { ...this.state.manifest, name: read.state.site.name } };
       if (this.state.brief) state.brief = this.state.brief;
       else delete state.brief;
       // So does the record of what was exported, which no version of the site takes back.

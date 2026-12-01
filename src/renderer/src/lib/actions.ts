@@ -12,7 +12,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -46,7 +46,7 @@ import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
-import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
+import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1182,6 +1182,8 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
   if (!t || !s.snapshot || !codeTextIn(s.snapshot, t) || selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId })) return false;
+  // A live session's viewer types nothing on the host's page (#2778).
+  if (shellRole(s) === 'viewer') return false;
   // A live session's copy editor types on the page only into the copy the host lets it change (#1318, #2191), and
   // none while editing is paused; the rest is in the Inspector.
   const grant = copyGrant(s.snapshot);
@@ -1214,6 +1216,8 @@ export function canInlineEdit(ref: ElementRef): boolean {
   if (!s.snapshot) return false;
   // Locked content (#2404) is not typed into, by the author or a live session's copy editor.
   if (selectionLock(s.snapshot.state, ref)) return false;
+  // A live session's viewer types nothing on the host's page (#2778).
+  if (shellRole(s) === 'viewer') return false;
   if (copyGrant(s.snapshot)) return !!copyEditing(s.snapshot) && copyEditableText(s.snapshot.state, ref);
   const target = inlineField(resolveRef(s.snapshot.state, ref).node);
   if (!target) return false;
@@ -1351,6 +1355,12 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
   // the toolbar, the Inspector, the group's menu in Layers), it is about all of them, which stay selected (#2064); a
   // menu that names one element is about that element alone.
   const s = getState();
+  // A guest with no AI view (a viewer, a copy editor) is told why, never sent to a view it doesn't have (#2778).
+  const unavailable = aiChatUnavailable(s);
+  if (unavailable) {
+    toast(unavailable, 'info');
+    return;
+  }
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
   setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
@@ -1565,6 +1575,13 @@ export function leaveStudioToEdit() {
 }
 
 /**
+ * What a Yes set aside (#2787), once the editor has put back the selection it let go (`left`) as `restored`: no new
+ * choice of the author's, so each stays set aside, `left` under the name it came back by (layers once selected together
+ * come back as one). One set aside for anything else keeps its name: selecting what was put back anew still narrows it.
+ */
+const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).map(([id, target]) => [id, target === left ? restored : target]));
+
+/**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview
  * selects nothing; back in Edit, what was selected is selected again when the visitor stayed where they were (the
  * page and the place on it the author left; Canvas lets it go when the visitor moves on). It is not scrolled to: the
@@ -1580,7 +1597,7 @@ export function setMode(mode: 'edit' | 'preview') {
   if (mode === 'preview') {
     // What is selected is what Edit returns to: also one made while previewing (in Layers, a change shown from the
     // chat), which choosing Preview again lets go of on the page, as entering it does.
-    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing } : s.mode === 'preview' ? s.previewReturn : null;
+    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing, ...(s.layerSet ? { layers: s.layerSet } : {}) } : s.mode === 'preview' ? s.previewReturn : null;
     endArrival();
     setState({ mode, selection: null, previewReturn: back });
     return;
@@ -1601,7 +1618,7 @@ export function setMode(mode: 'edit' | 'preview') {
         : selectionBack(st, back.pageId, back.ref, back.revision === s.snapshot?.revision)
       : null;
   unscrolled = ref;
-  setState({ mode, previewReturn: null, ...(ref ? { selection: ref } : {}) });
+  setState({ mode, previewReturn: null, ...(ref && back ? { selection: ref, chatSetAside: putBack(s.chatSetAside, canvasTarget(back.ref, back.layers ?? null), canvasTarget(ref, null)) } : {}) });
   // The page Edit returns on (one a visitor's link opened, say) is the page being worked on, and reopens.
   if (s.pageId) saveLocal({ pageId: s.pageId });
 }
@@ -2084,7 +2101,7 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
   if (o.kind === 'sourceSettings') return 'Connect external source';
   if (o.kind === 'postImport') return 'the import of posts';
-  const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
+  const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }
 

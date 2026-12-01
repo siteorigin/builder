@@ -61,7 +61,7 @@ import { pageArticle } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
-import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote, previewShowingNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
 import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
@@ -116,7 +116,7 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { emptyContentNote, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
-import { isRemoteShell } from '../lib/remote-session';
+import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1257,11 +1257,13 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
   const askKeys = useAskAiKeys();
+  // A live session's viewer has no AI, and a collaborator only while the host allows it (#2778).
+  const offered = useStore(editWithAiOffered);
   // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
   const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
   return (
     <>
-      {ask && (
+      {ask && offered && (
         <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
@@ -4141,7 +4143,7 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
               ? `${writerNote(collection)} Nothing here changes a page.`
               : other
                 ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.`
-                : `Showing the ${noun} as visitors see it.${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
+                : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
           </p>
         </div>
       </div>

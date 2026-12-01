@@ -44,8 +44,8 @@ export const LOCK_HEADERS: Readonly<Record<string, string>> = {
 
 const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
 /** What the lock page holds where the gate writes the address the visitor asked for, and where it shows a wrong password. */
-const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
-const ERROR_MARK = 'data-so-lock-error hidden';
+export const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
+export const ERROR_MARK = 'data-so-lock-error hidden';
 
 /** Why Password protected could not be set up in a build: said as the export's stop. */
 export class PasswordBuildError extends Error {}
@@ -257,20 +257,26 @@ export async function protectNodeServer(out: string, base: string, state: Projec
   const notFound = await fs.readFile(join(out, 'prerendered', ...mount, '404.html'), 'utf8').catch(() => null);
   if (notFound === null) throw unexpected();
   const lock = lockPageHtml(state, base, notFound);
-  // The lock page's own files, looked for where adapter-node serves them: what it names itself (its stylesheets, fonts,
-  // icons and logo, and favicon.ico), and the stylesheets and fonts those stylesheets load. Nothing else a stylesheet
-  // names (a section's background picture, say) is let out, and robots.txt stays behind the check.
-  const roots = [join(out, 'client', ...mount), join(out, 'prerendered', ...mount)];
-  const direct = new Set(await holdingPageFiles(roots, base, lock.replace(/<link rel="stylesheet"[^>]*>/g, '')));
-  const files = (await holdingPageFiles(roots, base, lock)).filter((f) => f !== 'robots.txt' && (direct.has(f) || /\.(css|woff2?|ttf|otf|eot)$/i.test(f)));
-  // A lock page that loads a script would be a way past it: it has none, and no script of the site is let through.
-  if (files.some((f) => /\.m?js$/i.test(f)) || loadedAddresses(lock).some((a) => /\.m?js(?:[?#]|$)/i.test(a))) throw unexpected();
+  const files = await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
   const key = randomBytes(32);
   const config = join(out, PASSWORD_CONFIG_FILE);
   await fs.writeFile(config, passwordConfig(password, key), { mode: 0o600 });
   await fs.rename(own, join(out, NODE_SITE_MODULE));
   await fs.writeFile(own, nodePasswordModule(lock, files));
   return { key: b64url(key) };
+}
+
+/**
+ * The lock page's own files, looked for in `roots` (the served folders at the base path): what it names itself (its
+ * stylesheets, fonts, icons and logo, and favicon.ico), and the stylesheets and fonts those stylesheets load. Nothing
+ * else a stylesheet names (a section's background picture, say) is let out, and robots.txt stays behind the check.
+ */
+export async function lockPageFiles(roots: readonly string[], base: string, lock: string, fail: () => Error): Promise<string[]> {
+  const direct = new Set(await holdingPageFiles(roots, base, lock.replace(/<link rel="stylesheet"[^>]*>/g, '')));
+  const files = (await holdingPageFiles(roots, base, lock)).filter((f) => f !== 'robots.txt' && (direct.has(f) || /\.(css|woff2?|ttf|otf|eot)$/i.test(f)));
+  // A lock page that loads a script would be a way past it: it has none, and no script of the site is let through.
+  if (files.some((f) => /\.m?js$/i.test(f)) || loadedAddresses(lock).some((a) => /\.m?js(?:[?#]|$)/i.test(a))) throw fail();
+  return files;
 }
 
 /** The module that takes adapter-node.js's place on a Password protected site (see the top of this file). */

@@ -1599,6 +1599,12 @@ export interface ProjectManifest {
    */
   starterSiteName?: string;
   /**
+   * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
+   * package.json still has it, an editable export renames the package after the site as it is called then; a name of
+   * the developer's own is never changed.
+   */
+  generatedPackageName?: string;
+  /**
    * How this working copy opens for editing (#2403). `content`: Content mode, which protects the site's design (its
    * styles, theme, layout and the arrangement of its sections) while its words, pictures, SEO and posts stay editable
    * (engine/content-mode.ts). A guardrail against accidental changes, never a lock: anyone can unlock it. Absent: full

@@ -229,6 +229,81 @@ describe('reading a folder of Markdown posts', () => {
     expect(text(plain.body)).toEqual(['Café.']);
   });
 
+  it('names the frontmatter settings a post has no place for, and none it reads (#2790)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a-hugo.md': '+++\ntitle = "Hugo gallery sample"\ndate = "2024-04-04"\ndraft = false\ncustom_owner = "ARCHIVE_OWNER_KEEP"\n+++\n{{< gallery >}}\n\nText',
+        'b-jekyll.md': '---\nlayout: post\ntitle: Jekyll\ndate: 2024-04-05\ncustom_owner: ARCHIVE_OWNER_KEEP\nreviewers: [ann, bo]\nmeta:\n  owner: ann\n---\nText',
+        // Every name the import reads a setting from, as one generator or another writes it.
+        'c-mapped.md': [
+          '---',
+          'title: Mapped',
+          'slug: mapped',
+          'pubDate: 2024-04-06',
+          'publishDate: 2024-04-06',
+          'lastmod: 2024-04-07',
+          'draft: false',
+          'summary: A summary.',
+          'heroImage: pic.jpg',
+          'heroImage_alt: A picture',
+          'author: Sam',
+          'canonicalUrl: https://example.com/mapped/',
+          'noindex: false',
+          'category: News',
+          'keywords: [a, b]',
+          'redirect_from: [/old/]',
+          'cover:',
+          '  image: other.jpg',
+          '---',
+          'Text'
+        ].join('\n'),
+        'd-mdx.mdx': '---\ntitle: MDX\ndate: 2024-04-08\nseries: Spring\n---\nText',
+        'e-json.md': '{"title": "JSON", "date": "2024-04-09", "params": {"x": 1}, "weight": 2}\nText'
+      }),
+      {}
+    );
+    const notes = Object.fromEntries(source.posts.map((p) => [p.title, p.notes.filter((n) => n.includes('frontmatter'))]));
+    expect(notes).toEqual({
+      'Hugo gallery sample': ['Left out its frontmatter setting “custom_owner”: a post has no place to keep it.'],
+      Jekyll: ['Left out its frontmatter settings “layout”, “custom_owner”, “reviewers”, “meta”: a post has no place to keep them.'],
+      Mapped: [],
+      MDX: ['Left out its frontmatter setting “series”: a post has no place to keep it.'],
+      JSON: ['Left out its frontmatter settings “weight”, “params”: a post has no place to keep them.']
+    });
+    // The shortcode's own note still stands beside it.
+    expect(source.posts[0].notes.some((n) => n.includes('gallery'))).toBe(true);
+    expect(source.posts.find((p) => p.title === 'Mapped')!.notes).toEqual([]);
+  });
+
+  it('passes over a TOML table and the settings in it, naming the table once (#2790)', async () => {
+    const [post] = (
+      await readMarkdownFolder(
+        mdFolder({
+          'a.md': '+++\ntitle = "Root"\ndate = "2024-04-04"\n[params]\ndraft = true\ntitle = "Not this"\nnote = """\n[fake]\n"""\n[params.social]\nx = 1\n[[credits]]\nname = "A"\n[[credits]]\nname = "B"\n+++\nText'
+        }),
+        {}
+      )
+    ).posts;
+    expect([post.title, post.draft, post.notes]).toEqual(['Root', false, ['Left out its frontmatter settings “params”, “credits”: a post has no place to keep them.']]);
+    // A value never closed inside a table is the table's: the post's own settings still stand.
+    const [open] = (await readMarkdownFolder(mdFolder({ 'b.md': '+++\ntitle = "Open"\ndate = "2024-04-04"\n[params]\nx = [1,\n+++\nText' }), {})).posts;
+    expect([open.title, open.draft, open.notes]).toEqual(['Open', false, ['Left out its frontmatter setting “params”: a post has no place to keep it.']]);
+  });
+
+  it('counts the settings past the first ten, and says no more of one it could not read (#2790)', async () => {
+    const long = 'x'.repeat(70);
+    const custom = [long, ...Array.from({ length: 11 }, (_, n) => `k${n + 2}`)].map((k) => `${k}: v`).join('\n');
+    const [post] = (await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: A\ndate: 2024-04-04\ntwice: 1\nTwice: 2\nparams:\n  x: 1\nParams: other\n${custom}\n---\nText` }), {})).posts;
+    const named = [`“${'x'.repeat(60)}…”`, ...Array.from({ length: 9 }, (_, n) => `“k${n + 2}”`)];
+    expect(post.notes).toEqual([
+      'Some of its settings could not be read (line 5: twice is given twice; line 8: params is given twice).',
+      `Left out its frontmatter settings ${named.join(', ')}, and 2 more: a post has no place to keep them.`
+    ]);
+    // The same in JSON: a nested setting given twice is said once.
+    const [json] = (await readMarkdownFolder(mdFolder({ 'a.md': '{"title": "J", "date": "2024-04-04", "params": {"x": 1}, "Params": "other"}\nText' }), {})).posts;
+    expect(json.notes).toEqual(['Some of its settings could not be read (params is given twice).']);
+  });
+
   it('never reads outside the chosen folder', async () => {
     const dir = markdownFolder();
     const outside = mkdtempSync(join(scratch, 'outside-'));
@@ -270,7 +345,7 @@ describe('reading a folder of Markdown posts', () => {
     expect(twice.problems).toEqual(['line 3: title is given twice']);
     expect([twice.data.title, twice.unreadable]).toEqual(['a', ['title']]);
     expect(readFrontmatter('---\nnote: |\n  one\n  two\n---\n').data.note).toBe('one\ntwo');
-    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({ data: { title: 'T', draft: true }, problems: [], unreadable: [], body: 'B' });
+    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({ data: { title: 'T', draft: true }, problems: [], unreadable: [], skipped: ['params'], body: 'B' });
     expect(readFrontmatter('No settings').body).toBe('No settings');
   });
 
@@ -378,7 +453,7 @@ describe('planning an import', () => {
     expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
-    expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
+    expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
     expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 3, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
     expect(preview.posts[0]).toMatchObject({ title: 'Winter workshop & tasting', route: '/blog/winter-workshop/', redirectFrom: '/2019/03/winter-workshop/', pictures: 2, categories: ['News', 'Workshops'], tags: ['Bread'] });
     expect(preview.posts[2].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
@@ -935,6 +1010,50 @@ const item = (id: number, fields: Record<string, string>, body = '') =>
 const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
 const published = { title: 'Nitrate', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' };
 const sectionLinks = (state: ProjectState) => validateState(state).filter((d) => d.code === 'LINK_SECTION_MISSING');
+
+describe('missing pictures on a local staging site (#2783)', () => {
+  const entry = (id: number, type: string, title: string, img: string) =>
+    `<item><title>${title}</title><link>http://127.0.0.1:49512/${title.toLowerCase()}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="${img}" alt="${title}">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><wp:post_type>${type}</wp:post_type></item>`;
+  async function planOf(items: string[]) {
+    const dir = mkdtempSync(join(scratch, 'wxr-'));
+    writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>http://127.0.0.1:49512</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+    const state = site();
+    const source = await readWordPress(join(dir, 'export.xml'), pages(state), undefined, undefined, true);
+    return selectPlan(planPostImport(state, source, '2026-11-24'), 'skip');
+  }
+  const local = (host: string, offSite = false) =>
+    offSite
+      ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
+      : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
+
+  it('leaves a loopback picture out with why instead of offering it, and says when the pictures offered are a page’s', async () => {
+    const plan = await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]);
+    expect(plan.missing.map(({ post, ref, problem, download }) => ({ post, ref, problem, download }))).toEqual([
+      { post: 'Visit', ref: 'https://cdn.example/shop.jpg', problem: 'it is on the web (cdn.example), and only pictures in the chosen folder are imported', download: 'https://cdn.example/shop.jpg' },
+      { post: 'Kiln', ref: 'http://127.0.0.1:49512/media/kiln-band.png', problem: local('127.0.0.1:49512'), download: undefined },
+      { post: 'Shed', ref: 'http://localhost/wp-content/uploads/shed.jpg', problem: local('localhost'), download: undefined }
+    ]);
+    const preview = postImportPreview('r1', plan);
+    // Only the page’s picture, on the web, is offered; the review says it is a page’s.
+    expect(preview.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'pages', downloaded: 0, failed: 0 });
+    expect(preview.missing.map((m) => [m.post, m.problem])).toEqual([
+      ['Visit', 'it is on the web (cdn.example), and only pictures in the chosen folder are imported'],
+      ['Kiln', local('127.0.0.1:49512')],
+      ['Shed', local('localhost')]
+    ]);
+    expect(preview.posts.find((p) => p.title === 'Kiln')!.notes).toContain(`A picture it shows (http://127.0.0.1:49512/media/kiln-band.png) was left out: ${local('127.0.0.1:49512')}.`);
+  });
+
+  it('offers nothing when every missing picture is local, and says a picture a post and a page share is both’s', async () => {
+    expect(postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(3, 'page', 'Visit', 'http://192.168.1.20/shop.jpg')])).downloads).toBeUndefined();
+    const shared = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/shop.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    expect(shared.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
+    const each = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    expect(each.downloads).toEqual({ offered: 2, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
+    const posts = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'http://localhost/shop.jpg')]));
+    expect(posts.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'posts', downloaded: 0, failed: 0 });
+  });
+});
 
 describe('reading footnotes (#1505)', () => {
   it('brings a block-editor post’s footnotes in from its meta as a numbered list, and its numbers stop linking to anchors it lost', async () => {
@@ -2830,6 +2949,12 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const file = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_meta-robots-noindex', '2')]);
     const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
     expect(applyOperations(s, planOperations(plan, new Map())).state.pages[home].seo.noindex).toBeUndefined();
+    // A reset is no setting of its own, so the review counts none (#2775); a title of its own counts.
+    expect(postImportPreview('r', plan).pageSearchSettings).toBe(0);
+    const titled = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_title', 'Plumbing, fixed')]);
+    const titledPlan = planPostImport(s, await read(titled, s), '2026-11-24', { frontPage: 'home' });
+    expect(titledPlan.pages.map((p) => !!p.intoHome)).toEqual([true]);
+    expect(postImportPreview('r', titledPlan).pageSearchSettings).toBe(1);
 
     const held = applyOperations(blank, [{ type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }]).state;
     expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();

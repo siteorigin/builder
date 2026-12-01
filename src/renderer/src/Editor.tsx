@@ -630,8 +630,9 @@ export function Editor() {
         if (!getState().leaving) stepVisitor(dir);
         return;
       }
-      // Undo and Redo from a control without text history of its own (a select, a checkbox) undo the project.
-      const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && focusedSurface(e.target as HTMLElement) !== 'text';
+      // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo
+      // the project. Never a key an input method is composing with: that text is the field's.
+      const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && !e.isComposing && e.keyCode !== 229 && focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input is no typing: it leaves the SEO view all the same. Held down, it

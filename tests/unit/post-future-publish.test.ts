@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { todayArticleDate } from '@shared/articles';
-import { futureDateWarning, futurePublishChoice, futurePublishQuestion } from '../../src/renderer/src/lib/posts';
+import { futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion } from '../../src/renderer/src/lib/posts';
 
 const today = '2026-11-27';
 const ask = (date: unknown) => futurePublishQuestion(date, 'post', 'en-GB', today);
@@ -84,5 +84,30 @@ describe('a published entry dated ahead (#1317)', () => {
     expect(warn('2099-01-01', true)).toBeNull();
     // An entry that says nothing about being a draft is one.
     expect(warn('2099-01-01', undefined)).toBeNull();
+  });
+});
+
+describe('a draft dated ahead (#2808)', () => {
+  const note = (publishedAt: string, draft?: boolean) => futureDraftNote({ publishedAt, draft: draft as boolean }, 'event', today);
+
+  it('says the date does not publish it and that it stays a draft until published, naming the collection’s noun', () => {
+    expect(note('2026-11-28', true)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
+    // An entry that says nothing about being a draft is one.
+    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
+    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until it is published. A future date doesn’t schedule publishing.');
+  });
+
+  it('says nothing for a date today or earlier, an invalid one, or an entry already published', () => {
+    expect(note(today, true)).toBeNull();
+    expect(note('2026-11-26', true)).toBeNull();
+    expect(note('2099-02-30', true)).toBeNull();
+    expect(note('2099-01-01', false)).toBeNull();
+  });
+
+  it('never overlaps the published entry’s warning', () => {
+    for (const draft of [true, false, undefined]) {
+      const entry = { publishedAt: '2099-01-01', draft: draft as boolean };
+      expect([futureDraftNote(entry, 'post', today), futureDateWarning(entry, 'post', 'en-GB', today)].filter(Boolean)).toHaveLength(1);
+    }
   });
 });

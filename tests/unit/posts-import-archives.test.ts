@@ -296,7 +296,7 @@ describe('JSON front matter edges', () => {
 
   it('reads braces inside its text, and passes over nested settings', async () => {
     const [p] = (await readMarkdownFolder(folder({ 'a.md': '{"title": "A } \\" {", "date": "2024-01-01", "params": {"x": 1}, "weight": 2}\nBody' }), {})).posts;
-    expect([p.title, p.date, p.notes]).toEqual(['A } " {', '2024-01-01', []]);
+    expect([p.title, p.date, p.notes]).toEqual(['A } " {', '2024-01-01', ['Left out its frontmatter settings “weight”, “params”: a post has no place to keep them.']]);
   });
 });
 

@@ -36,6 +36,28 @@ describe('renaming the site', () => {
   });
 });
 
+describe('the project file’s name (#2755)', () => {
+  it('follows every rename, and leaves the state it was renamed from as it was', () => {
+    const s0 = createStarterState('business', 'Amber Joinery', false);
+    expect(s0.manifest.name).toBe('Amber Joinery');
+    const s = apply(s0, { type: 'site.update', name: '  Blue Finch Ceramics ' });
+    expect(s.manifest.name).toBe('Blue Finch Ceramics');
+    expect(s0.manifest.name).toBe('Amber Joinery');
+    // A change to anything else leaves it as it is, and the next rename moves it on again.
+    expect(apply(s, { type: 'site.update', description: 'Pots and cups.' }).manifest.name).toBe('Blue Finch Ceramics');
+    expect(apply(s, { type: 'site.update', name: 'Wren & Kiln' }).manifest.name).toBe('Wren & Kiln');
+    // A copy with no name of its own gets none.
+    expect(s.manifest).not.toHaveProperty('workingCopyName');
+  });
+
+  it('keeps the author’s own name for the working copy', () => {
+    const s0 = createStarterState('blank', 'Amber Joinery', false);
+    s0.manifest.workingCopyName = 'Amber (copy for Blue Finch)';
+    const s = apply(s0, { type: 'site.update', name: 'Blue Finch Ceramics' });
+    expect(s.manifest).toMatchObject({ name: 'Blue Finch Ceramics', workingCopyName: 'Amber (copy for Blue Finch)' });
+  });
+});
+
 describe('what follows a rename and what the author keeps', () => {
   const business = () => createStarterState('business', 'Morning Press', false);
 

@@ -312,9 +312,16 @@ describe('the composer on a page: selection, this page or the whole site (#513)'
     const sel: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
     const picked = composerScope(state, { pageId: home, selection: sel, definitionMode: null });
     expect(grantedScope(picked, 'selection', true)).toBe('selection');
+    // The element that stood when it was allowed is no pointing at it (#2787): the follow-up goes to the whole site,
+    // without it. Not without the grant, nor over This page chosen by hand.
+    const followUp = chatContextFor(state, picked, { enabled: { page: true, scope: grantedScope(picked, 'selection', true, true) }, viewport: 1280 });
+    expect(followUp).toMatchObject({ pageId: home, selection: null, selectionLabel: null, scope: 'site' });
+    expect(grantedScope(picked, 'selection', false, true)).toBe('selection');
+    expect(grantedScope(picked, 'page', true, true)).toBe('page');
     // A component edited everywhere keeps its own target.
     const design = composerScope(state, { pageId: home, selection: null, definitionMode: { definitionId: hero, returnPageId: home } });
     expect(grantedScope(design, 'selection', true)).toBe('selection');
+    expect(grantedScope(design, 'selection', true, true)).toBe('selection');
     const designPart = composerScope(state, { pageId: home, selection: { owner, instancePath: [], nodeId: 'heading' }, definitionMode: { definitionId: hero, returnPageId: home } });
     expect(grantedScope(designPart, 'selection', true)).toBe('selection');
     expect(designPart.selection).not.toBeNull();
@@ -338,10 +345,14 @@ describe('the composer on a page: selection, this page or the whole site (#513)'
     expect(withGrant(unscoped, true)).toBe(unscoped);
     const whole = { ...onPage, scope: 'site' as const };
     expect(withGrant(whole, true)).toBe(whole);
-    // Anything narrower than the page, or a question, goes on as it was.
+    // So is a request about the selection, which goes on without it or the layers selected with it (#2787).
     const sel: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
     const picked = chatContextFor(state, composerScope(state, { pageId: home, selection: sel, definitionMode: null }), { enabled, viewport: 1280 });
-    expect(withGrant(picked, true)).toBe(picked);
+    const widened = withGrant({ ...picked, additionalSelections: [sel] }, true);
+    expect(widened).toEqual({ ...picked, selection: null, selectionLabel: null, scope: 'site' });
+    expect(widened).not.toHaveProperty('additionalSelections');
+    expect(withGrant(picked, false)).toBe(picked);
+    // A question goes on as it was.
     const asked = { ...onPage, mode: 'ask' as const };
     expect(withGrant(asked, true)).toBe(asked);
     for (const extra of [{ component: { id: 'x', name: 'X' } }, { post: { collectionId: 'posts', entryId: 'e', title: 'T' } }, { template: { collectionId: 'posts', name: 'Posts' } }]) {
