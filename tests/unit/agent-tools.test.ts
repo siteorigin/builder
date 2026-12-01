@@ -3657,7 +3657,9 @@ describe('a selected part or placement scopes the run (#132)', () => {
       'business',
       (s) => {
         // A hero of the project's own, placed twice: once with its own heading, once showing the default.
-        defId = designOnHome(s, HERO_DESIGN, 0).definitionId;
+        const own = designOnHome(s, HERO_DESIGN, 0);
+        own.props.heading = 'Our own heading';
+        defId = own.definitionId;
         const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
         const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: about.id }, definitionId: defId, index: 0 }) as { nodeId: string };
         delete (about.nodes[nodeId] as InstanceNode).props.heading;
