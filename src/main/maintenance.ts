@@ -24,13 +24,18 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { MAINTENANCE_RETRY_AFTER } from '@shared/site-visibility';
 import { HOLDING_PAGE_CLASS } from '@generator/holding';
+import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 
-/** The headers every Maintenance answer carries. */
+/** The headers every Maintenance answer carries: the site's baseline security headers too, which no hook adds to it (#2956). */
 export const MAINTENANCE_HEADERS: Readonly<Record<string, string>> = {
   'content-type': 'text/html; charset=utf-8',
   'retry-after': String(MAINTENANCE_RETRY_AFTER),
-  'cache-control': 'no-store'
+  'cache-control': 'no-store',
+  ...Object.fromEntries(BASELINE_SECURITY_HEADERS)
 };
+
+/** MAINTENANCE_HEADERS, with `X-Robots-Tag: noindex` while the holding page is hidden from search engines (holdingNoindex). */
+export const maintenanceHeaders = (noindex: boolean): Readonly<Record<string, string>> => (noindex ? { ...MAINTENANCE_HEADERS, 'x-robots-tag': 'noindex' } : MAINTENANCE_HEADERS);
 
 /** What the adapter's own module is kept as, beside the one that takes its place. */
 export const NODE_SITE_MODULE = 'adapter-node-site.js';
@@ -213,10 +218,11 @@ async function notFoundHolding(pagesRoot: string, what: string): Promise<string>
 
 /**
  * Make the Node.js server built in `out` (adapter-node's folder) answer Maintenance: its `adapter-node.js` is kept as
- * NODE_SITE_MODULE and replaced (see the top of this file). `base` is the site's base path ("" or "/sub"). Throws
- * MaintenanceBuildError when the build is not adapter-node's as expected.
+ * NODE_SITE_MODULE and replaced (see the top of this file). `base` is the site's base path ("" or "/sub"); with
+ * `noindex`, its answers say so (maintenanceHeaders). Throws MaintenanceBuildError when the build is not adapter-node's
+ * as expected.
  */
-export async function answerMaintenanceOnNode(out: string, base: string): Promise<void> {
+export async function answerMaintenanceOnNode(out: string, base: string, noindex = false): Promise<void> {
   const own = join(out, 'adapter-node.js');
   const text = await readText(own);
   // The settings module adapter-node writes once it is built: its server, its base and app paths, and its file tables.
@@ -227,17 +233,17 @@ export async function answerMaintenanceOnNode(out: string, base: string): Promis
   const html = await notFoundHolding(join(out, 'prerendered', ...mount), 'Node.js server');
   const files = await holdingPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, html);
   await fs.rename(own, join(out, NODE_SITE_MODULE));
-  await fs.writeFile(own, nodeMaintenanceModule(html, files));
+  await fs.writeFile(own, nodeMaintenanceModule(html, files, noindex));
 }
 
 /** The module that takes adapter-node.js's place: its settings, with only the holding page's files and its own server. */
-export function nodeMaintenanceModule(html: string, files: readonly string[]): string {
+export function nodeMaintenanceModule(html: string, files: readonly string[], noindex = false): string {
   return `${MAINTENANCE_NOTE}import * as site from './${NODE_SITE_MODULE}';
 
 export * from './${NODE_SITE_MODULE}';
 
 const PAGE = ${JSON.stringify(html)};
-const HEADERS = ${JSON.stringify(MAINTENANCE_HEADERS)};
+const HEADERS = ${JSON.stringify(maintenanceHeaders(noindex))};
 // The files the holding page loads, by the address each is served at, and SvelteKit's own hashed files.
 const FILES = new Set(${JSON.stringify(files)}.map((file) => \`\${site.base}/\${file}\`));
 // The app path carries the base path itself (\`shop/_app\` under /shop).
@@ -286,10 +292,10 @@ export async function builtAppDir(project: string): Promise<string> {
 /**
  * Make the Cloudflare Worker built in `worker` (adapter-cloudflare's `.svelte-kit/cloudflare/worker/`) answer
  * Maintenance, with its assets in `assetsRoot` and the site under `base`: its entry is replaced, and its wrangler.json
- * runs the Worker before its assets. `appDir` is SvelteKit's app folder (`_app`, builtAppDir).
- * Throws MaintenanceBuildError when the build is not adapter-cloudflare's as expected.
+ * runs the Worker before its assets. `appDir` is SvelteKit's app folder (`_app`, builtAppDir). With `noindex`, its
+ * answers say so (maintenanceHeaders). Throws MaintenanceBuildError when the build is not adapter-cloudflare's as expected.
  */
-export async function answerMaintenanceOnWorker(worker: string, assetsRoot: string, base: string, appDir: string): Promise<void> {
+export async function answerMaintenanceOnWorker(worker: string, assetsRoot: string, base: string, appDir: string, noindex = false): Promise<void> {
   const entry = join(worker, 'index.js');
   const settingsFile = join(worker, 'wrangler.json');
   const text = await readText(entry);
@@ -310,16 +316,16 @@ export async function answerMaintenanceOnWorker(worker: string, assetsRoot: stri
   // The holding page's files, and SvelteKit's own as this build has them: no other address reaches the assets, so one
   // this version lacks is never answered by the assets' own not-found handling.
   const files = [...(await holdingPageFiles([pages], base, html)), ...(await filesBelow(join(pages, ...appDir.split('/'), 'immutable'))).map((f) => `${appDir}/immutable/${f}`)];
-  await fs.writeFile(entry, workerMaintenanceModule(html, [...new Set(files)].sort(), base, binding));
+  await fs.writeFile(entry, workerMaintenanceModule(html, [...new Set(files)].sort(), base, binding, noindex));
   const written = `${settingsFile}.siteorigin-${process.pid}`;
   await fs.writeFile(written, `${JSON.stringify({ ...settings, assets: { ...assets, binding, run_worker_first: true } }, null, '\t')}\n`);
   await fs.rename(written, settingsFile);
 }
 
 /** The Worker that takes the site's place: the holding page's own files from its assets, and 503 for the rest. */
-export function workerMaintenanceModule(html: string, files: readonly string[], base: string, binding: string): string {
+export function workerMaintenanceModule(html: string, files: readonly string[], base: string, binding: string, noindex = false): string {
   return `${MAINTENANCE_NOTE}const PAGE = ${JSON.stringify(html)};
-const HEADERS = ${JSON.stringify(MAINTENANCE_HEADERS)};
+const HEADERS = ${JSON.stringify(maintenanceHeaders(noindex))};
 // The files the holding page loads, and SvelteKit's own hashed files, by the address each is served at.
 const FILES = new Set(${JSON.stringify(files.map((f) => `${base}/${f}`))});
 const page = (request) => new Response(request.method === 'HEAD' ? null : PAGE, { status: 503, headers: HEADERS });

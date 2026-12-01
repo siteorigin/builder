@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import { holdingText, LOCK_PAGE_CLASS, PASSWORD_ITERATIONS, type SitePassword } from '@shared/site-visibility';
 import { HOLDING_RULES, holdingLogo } from '@generator/holding';
+import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { holdingPageFiles, loadedAddresses, NODE_SITE_MODULE } from './maintenance';
 
 /** The file beside the server that holds the password's hash and the session key. */
@@ -35,11 +36,12 @@ export const SESSION_COOKIE = 'siteorigin_session';
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 /** Where the lock page's form sends the password, under the site's base path. */
 export const UNLOCK_PATH = '/_siteorigin/unlock';
-/** The headers every lock page answer carries. */
+/** The headers every lock page answer carries: the site's baseline security headers too, which no hook adds to it (#2956). */
 export const LOCK_HEADERS: Readonly<Record<string, string>> = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'no-store',
-  'x-robots-tag': 'noindex'
+  'x-robots-tag': 'noindex',
+  ...Object.fromEntries(BASELINE_SECURITY_HEADERS)
 };
 
 const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';

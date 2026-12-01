@@ -21,7 +21,7 @@ import { findTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { generateProject, publishedState } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
-import { VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { droppedLinksText, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
@@ -73,10 +73,10 @@ const plainPath = (rel: string) => rel.split('/').every((p) => p !== '' && p !==
 
 /**
  * A path the generator writes a website file at: in src/ or static/ (never the library's own folder), or the host's
- * vercel.json beside package.json, by plain names.
+ * vercel.json or a site with a server's _headers beside package.json, by plain names.
  */
 export function isGeneratedPath(rel: string): boolean {
-  if (rel === VERCEL_CONFIG_FILE) return true;
+  if (rel === VERCEL_CONFIG_FILE || rel === SERVER_HEADERS_FILE) return true;
   const parts = rel.split('/');
   if ((parts[0] !== 'src' && parts[0] !== 'static') || parts.length < 2 || (parts[0] === 'static' && parts[1] === 'assets')) return false;
   return plainPath(rel);

@@ -286,6 +286,43 @@ async function probe(read, deadline, attemptMs, backoffMs) {
   }
 }
 
+/**
+ * The headers every page and file of a published site carries (src/generator/host-redirects.ts,
+ * BASELINE_SECURITY_HEADERS, which tests/unit/live-hosts.test.ts keeps this list equal to), and while the site is
+ * hidden from search engines, `X-Robots-Tag: noindex` too.
+ */
+export const BASELINE_HEADERS = [
+  ['X-Content-Type-Options', 'nosniff'],
+  ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+  ['X-Frame-Options', 'SAMEORIGIN'],
+  ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()']
+];
+/** A file every site serves as it is, beside its pages: its web app manifest. */
+export const SERVED_FILE = '/manifest.webmanifest';
+
+/** Commas spaced one way, as hosts and browsers read a header whatever its spacing. */
+const commas = (v) => v.trim().replace(/\s*,\s*/g, ', ');
+/** Whether `got` is `value`, or `value` repeated (a host joins the same header from two of its rules with commas). */
+const says = (got, value) => {
+  const one = commas(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return got !== null && new RegExp(`^${one}(?:, ${one})*$`).test(commas(got));
+};
+
+/**
+ * An answer of HTTP 200 with the baseline headers, and noindex among X-Robots-Tag's values with `noindex`; with
+ * `notPage`, one that is no HTML page (a host may answer a missing file with a page). What is wrong is said by the
+ * headers' names alone, never their values.
+ */
+const headersVerdict = (noindex, notPage = false) => ({ res }) => {
+  if (res.status !== 200) return `HTTP ${res.status}`;
+  if (notPage && html(res)) return 'HTTP 200 with a page';
+  const wrong = BASELINE_HEADERS.filter(([name, value]) => !says(res.headers.get(name), value)).map(([name]) => name);
+  // A host may join the same header from two of its rules: "noindex, noindex" still says it.
+  const robots = (res.headers.get('x-robots-tag') ?? '').split(',').map((v) => v.trim().toLowerCase());
+  if (noindex && !robots.includes('noindex')) wrong.push('X-Robots-Tag');
+  return wrong.length ? `without ${wrong.join(', ')}` : 'ok';
+};
+
 /** A Node.js version as process.versions.node has it, or null: nothing else an endpoint says is kept. */
 const nodeVersion = (v) => (typeof v === 'string' && /^v?\d{1,3}\.\d{1,4}\.\d{1,4}$/.test(v) ? v.replace(/^v/, '') : null);
 
@@ -293,8 +330,10 @@ const nodeVersion = (v) => (typeof v === 'string' && /^v?\d{1,3}\.\d{1,4}\.\d{1,
  * Check the website live at `base` (the address the host serves it at): its home page (with `pageMarker` in it), an
  * address it does not have (its not-found page, with `notFoundMarker`), the old address `redirect.from` (a permanent
  * redirect to `redirect.to`, a page with `redirect.marker`), and with `endpoint`, its JSON carrying `endpoint.value`
- * (and the Node.js version it ran on, kept as `node`). One time budget covers every check, since a new deployment is
- * reachable a moment after the host confirms it.
+ * (and the Node.js version it ran on, kept as `node`). With `headers`, the home page, SERVED_FILE (unless
+ * `headers.served` is false) and the endpoint each carry BASELINE_HEADERS, and `X-Robots-Tag: noindex` with
+ * `headers.noindex` (#2956). One time budget covers every check, since a new deployment is reachable a moment after the
+ * host confirms it.
  */
 export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = PROBE.budgetMs, attemptMs = PROBE.attemptMs, backoffMs = PROBE.backoffMs } = {}) {
   const origin = new URL(base).origin;
@@ -312,6 +351,13 @@ export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = P
     await run('endpoint', expect.endpoint.path, page(expect.endpoint.path, 'application/json', verdicts.endpoint(expect.endpoint.value, (j) => (answer = j))));
     const node = nodeVersion(answer?.node);
     if (node) checks.at(-1).node = node;
+  }
+  // The headers of a page and a file the host serves as they are (unless `served` is false), and of the endpoint's answer.
+  if (expect.headers) {
+    const paths = [...(expect.headers.served === false ? [] : ['/', SERVED_FILE]), ...(expect.endpoint ? [expect.endpoint.path] : [])];
+    // Each asked for as its own check asks for it: the page as HTML, the manifest as itself, the endpoint as JSON.
+    const accept = (path) => (path === '/' ? 'text/html' : path === SERVED_FILE ? 'application/manifest+json, application/json' : 'application/json');
+    for (const path of paths) await run('headers', path, page(path, accept(path), headersVerdict(!!expect.headers.noindex, path !== '/')));
   }
   return checks;
 }

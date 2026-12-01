@@ -64,7 +64,7 @@ import { isAppCodePath } from '@shared/code-workspace';
 import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, sideChanges, stepChanges, type DocVersions } from './turn-review';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
-import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { HOST_REDIRECTS_FILE, HTACCESS_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
 import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } from './run-files';
@@ -187,7 +187,7 @@ const WHOLE_TEXT_RE = /\.(csv|txt)$/;
 const ASSET_GRACE_MS = 10 * 60_000;
 const ASSETS_DOC = `${DOC_DIR}/assets.json`;
 /** The files at a project's top that build its website, besides its documents. */
-const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE]);
+const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE, SERVER_HEADERS_FILE]);
 /**
  * The eight hash characters an imported file is named by. An original and all its responsive copies share them, and
  * any address built from the file's parts still holds them, so a file counts as named wherever they appear.

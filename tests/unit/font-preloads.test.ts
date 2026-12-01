@@ -37,7 +37,7 @@ async function resolveOptions(hookSource: string, routeId: string): Promise<Reso
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'font-preloads-'));
   roots.push(dir);
-  writeFileSync(join(dir, 'env.mjs'), 'export const building = true;\n');
+  writeFileSync(join(dir, 'env.mjs'), 'export const building = true;\nexport const dev = false;\n');
   writeFileSync(join(dir, 'not-found.mjs'), NOT_FOUND_JS);
   const hook = join(dir, 'hooks.server.mjs');
   writeFileSync(hook, hookSource.replace("'$app/env'", JSON.stringify(join(dir, 'env.mjs'))).replace("'./not-found.js'", JSON.stringify(join(dir, 'not-found.mjs'))));
@@ -151,7 +151,7 @@ describe('font preloads', () => {
     expect(preloadFontFiles(s)).toEqual([]);
     const hook = generateSiteHandle(s);
     expect(hook).not.toContain('preload');
-    expect(hook).toContain('return resolve(event);');
+    expect(hook).toContain('return withSiteHeaders(resolve(event));');
     expect(await resolveOptions(hook, '/')).toBeUndefined();
   });
 });

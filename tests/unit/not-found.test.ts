@@ -58,7 +58,7 @@ const HANDLE = `${RUNTIME_DIR}/${SITE_HANDLE_FILE}`;
 /** The site's server hook, run as SvelteKit runs it while building /404.html under `base`. */
 async function runHook(s: ProjectState, html: string, opts: { base?: string; route?: string; building?: boolean } = {}): Promise<string> {
   const dir = scratch('not-found-hook');
-  writeFileSync(join(dir, 'env.mjs'), `export const building = ${opts.building ?? true};\n`);
+  writeFileSync(join(dir, 'env.mjs'), `export const building = ${opts.building ?? true};\nexport const dev = false;\n`);
   writeFileSync(join(dir, 'not-found.js'), NOT_FOUND_JS);
   const hook = join(dir, 'handle.server.mjs');
   writeFileSync(hook, generateSiteHandle(s).replace("'$app/env'", JSON.stringify(join(dir, 'env.mjs'))));
