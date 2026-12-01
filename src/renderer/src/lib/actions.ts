@@ -46,7 +46,7 @@ import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
-import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
+import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1351,6 +1351,12 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
   // the toolbar, the Inspector, the group's menu in Layers), it is about all of them, which stay selected (#2064); a
   // menu that names one element is about that element alone.
   const s = getState();
+  // A guest with no AI view (a viewer, a copy editor) is told why, never sent to a view it doesn't have (#2778).
+  const unavailable = aiChatUnavailable(s);
+  if (unavailable) {
+    toast(unavailable, 'info');
+    return;
+  }
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
   setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
