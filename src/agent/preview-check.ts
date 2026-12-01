@@ -14,7 +14,8 @@ import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared
 import { named } from './completeness';
 import type { Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
-import { POSTS_COLLECTION_ID, hasDetailPages } from '@shared/collections';
+import { POSTS_COLLECTION_ID, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
+import { sampleEntry } from '@shared/inspect-target';
 
 /**
  * The preview check a changed run passes before it may finish (#742). The application, not the model, measures the
@@ -197,8 +198,8 @@ const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitche
 const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
 /**
- * What a page check cannot measure: a collection's entry pages (by its ID), the collection index pages, and the
- * not-found page.
+ * What no page's check measures: a collection's entry pages (by its ID; one published entry's page is measured for
+ * them, see PreviewCheck.plan), the collection index pages, and the not-found page.
  */
 export type Unreachable = `entries:${string}` | 'index' | 'not-found';
 
@@ -290,7 +291,8 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
       case 'owner': {
         const owner = op.type === 'node.copy' || op.type === 'node.paste' ? op.toOwner : 'owner' in op ? op.owner : undefined;
         if (owner?.kind === 'page') reach.pages.add(owner.id);
-        // A collection's entry or index layout shows on no page the preview check measures: it says so, unmeasured.
+        // A collection's entry layout shows on its entries' pages, one of which is measured (#2738); its index layout on
+        // no page the preview check measures: it says so, unmeasured.
         else if (owner?.kind === 'template') reach.unreachable.add(`entries:${owner.id}`);
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
@@ -561,6 +563,17 @@ export interface CheckTarget {
 const keyOf = (pageId: string, viewport: string, scheme?: PaletteScheme) => `${pageId}\n${viewport}\n${scheme ?? 'light'}`;
 
 /**
+ * What a batch's reach outdates of the checks made so far: the pages it reached, and the page of every published entry
+ * of a collection whose entry layout it changed (checked by its address, #2738), in `state`, the project after it.
+ */
+export function checksReached(reach: Reach, state: ProjectState): Set<string> {
+  const out = new Set(reach.pages);
+  const layouts = new Set([...reach.unreachable].flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : [])));
+  if (layouts.size) for (const e of siteEntries(state)) if (layouts.has(e.collection.settings.id) && !isDraftEntry(e.entry)) out.add(e.route);
+  return out;
+}
+
+/**
  * The palettes a page is checked in (#2001): both on a site with a dark palette, which contrast and the rest can
  * differ in; on a site with one, that one, named by no scheme.
  */
@@ -704,22 +717,30 @@ export class PreviewCheck {
     // A change every page shows is checked on a few of them; the rest are said to be unchecked.
     if (this.shared && state.site.pageOrder.some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
-    // order: only the blog's entries are posts (#2695).
+    // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
+    // unchecked; only the blog's entries are posts (#2695). One with no published entry has no page on the website.
     const layouts = [...this.unreachable]
       .flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : []))
       .filter((id) => Object.hasOwn(state.collections, id) && hasDetailPages(state.collections[id].settings))
       .sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
-    for (const id of layouts)
-      unchecked.push({
-        status: 'unverified',
-        text: id === POSTS_COLLECTION_ID ? "Didn't check the posts that show the changed post layout in the preview." : `Didn't check the ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
-      });
+    const entryPages: string[] = [];
+    for (const id of layouts) {
+      const sample = sampleEntry(state, id);
+      if (!sample) continue;
+      entryPages.push(sample.route);
+      const others = siteEntries(state).some((e) => e.collection.settings.id === id && e.route !== sample.route && !isDraftEntry(e.entry));
+      if (others)
+        unchecked.push({
+          status: 'unverified',
+          text: id === POSTS_COLLECTION_ID ? "Didn't check the other posts that show the changed post layout in the preview." : `Didn't check the other ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
+        });
+    }
     if (this.unreachable.has('index')) unchecked.push({ status: 'unverified', text: "Didn't check the collection index pages that show the changed index layout in the preview." });
     if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
     // On a site with a dark palette, every page and width in both palettes.
     const schemes = schemesOf(state);
-    const targets: CheckTarget[] = pages.flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
+    const targets: CheckTarget[] = [...pages, ...entryPages].flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
     // A dark palette since turned off has nothing left to check.
     for (const [key, t] of this.flagged) if (live(t.pageId) && (t.scheme !== 'dark' || schemes.includes('dark')) && !targets.some((x) => keyOf(x.pageId, x.viewport, x.scheme) === key)) targets.push(t);
     return { targets, unchecked };
@@ -736,7 +757,9 @@ export class PreviewCheck {
       if (!m?.ok) continue;
       // A dark palette the run turned on was never measured before it: the page's own problems are those it had in
       // its light colors, which the dark palette is made from.
-      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId) ? (this.baselines.get(key) ?? (scheme === 'dark' ? this.baselines.get(keyOf(pageId, viewport)) : undefined)) : 'empty';
+      // A collection entry's page (checked by its address) has no measurement from before the run: what it shows is
+      // said, never sent back for repair.
+      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId) ? (this.baselines.get(key) ?? (scheme === 'dark' ? this.baselines.get(keyOf(pageId, viewport)) : undefined)) : Object.hasOwn(state.pages, pageId) ? 'empty' : undefined;
       if (!base || base === 'unknown') continue;
       const found = introducedProblems(base === 'empty' ? null : base.findings, findingsOf(m.report));
       if (!found.length) {

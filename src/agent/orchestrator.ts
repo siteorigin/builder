@@ -43,7 +43,7 @@ import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
-import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
+import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
 import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
@@ -3132,7 +3132,7 @@ export class Orchestrator {
       if (r.ok && session.revision !== at) {
         const reach = preview.landed([...(r.ops ?? []), ...placing], before, session.state);
         // The components it brings are new, so no earlier check of one vouched for a page: only its page changed.
-        inspections.invalidate(reach.shared || reach.lists ? 'all' : reach.pages, pagesTouched(placing, session.state));
+        inspections.invalidate(reach.shared || reach.lists ? 'all' : checksReached(reach, session.state), pagesTouched(placing, session.state));
       }
       return r;
     };
@@ -3454,7 +3454,7 @@ export class Orchestrator {
           const reach = preview.landed(operations, before, session.state);
           // A page check made before the change no longer describes a page it changed the look of; a component check
           // stops vouching for any page whose content it sampled.
-          inspections.invalidate(reach.shared || reach.lists ? 'all' : reach.pages, pagesTouched(operations, session.state));
+          inspections.invalidate(reach.shared || reach.lists ? 'all' : checksReached(reach, session.state), pagesTouched(operations, session.state));
         }
         await keepDrafts(operations, res);
         return res;
@@ -3486,7 +3486,7 @@ export class Orchestrator {
         // and what the author changed there is never the run's to repair.
         for (const s of saves) {
           const reach = preview.authorSaved(s.operations, s.before, s.after);
-          inspections.invalidate(reach.shared || reach.lists ? 'all' : reach.pages, pagesTouched(s.operations, s.after));
+          inspections.invalidate(reach.shared || reach.lists ? 'all' : checksReached(reach, s.after), pagesTouched(s.operations, s.after));
         }
         return saves.map((s) => s.summary);
       }

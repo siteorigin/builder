@@ -1,7 +1,9 @@
 /** Whether a measured preview load showed the page as it is now. Pure, so the checks are testable. */
-import type { ProjectState } from '@shared/types';
+import type { GraphNode, ProjectState } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
-import { partsShown } from '@shared/page-shell';
+import { SHELL_PARTS, partsShown, type ShellPart } from '@shared/page-shell';
+import { publishedEntryAt } from '@shared/inspect-target';
+import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import type { InspectionDesc, InspectionIssue, InspectionRef, InspectionRhythmNote } from '@shared/inspection';
 import { inspectionRef } from './model';
 
@@ -24,13 +26,39 @@ const fileOf = (state: ProjectState, assetId: string) => {
   return asset ? '/' + asset.file.replace(/^static\//, '') : null;
 };
 
+/**
+ * What a check of `key` loads and measures: a page, by its ID, or a published collection entry's page, by its address
+ * (#2738). `route`: the address the preview serves it at; `ctx`: how the generator marks the nodes of the tree it
+ * shows (`page:<id>`, or `template:<collection id>` for an entry, whose page is its collection's entry layout made
+ * into that entry's, as the generator writes it); `parts`: the shared header and footer it shows.
+ */
+export interface MeasuredTree {
+  route: string;
+  ctx: string;
+  tree: { rootIds: string[]; nodes: Record<string, GraphNode> };
+  parts: ShellPart[];
+}
+
+export function measuredTree(state: ProjectState | undefined, key: string): MeasuredTree | null {
+  if (!state) return null;
+  if (Object.hasOwn(state.pages, key)) {
+    const page = state.pages[key];
+    return { route: page.route, ctx: `page:${key}`, tree: page, parts: partsShown(page) };
+  }
+  const found = publishedEntryAt(state, key);
+  if (!found) return null;
+  const { collection, entry, route } = found;
+  const id = collection.settings.id;
+  return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
+}
+
 /** Top-level sections of the page that the measured load did not render. */
 export function missingSections(state: ProjectState | undefined, pageId: string, report: unknown): string[] {
   const r = report as Report | null;
-  const page = state?.pages[pageId];
-  if (!r || r.error || !Array.isArray(r.sections) || !page) return [];
+  const shown = measuredTree(state, pageId);
+  if (!r || r.error || !Array.isArray(r.sections) || !shown) return [];
   const rendered = new Set(r.sections);
-  return page.rootIds.filter((id) => !rendered.has(`page:${pageId}|${id}`));
+  return shown.tree.rootIds.filter((id) => !rendered.has(`${shown.ctx}|${id}`));
 }
 
 /** How many images the measured load could not load (see the bridge's image check). */
@@ -44,8 +72,7 @@ export function failedImages(report: unknown): number {
  * slot that a component built in the editor really shows. (A code component, or a slot with no place in its
  * component, may not show what is put in it.)
  */
-function renderedImageNodes(state: ProjectState, pageId: string) {
-  const page = state.pages[pageId];
+function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree']) {
   const out: Array<{ assetId: string }> = [];
   const seen = new Set<string>();
   const visit = (id: string): void => {
@@ -73,9 +100,10 @@ function renderedImageNodes(state: ProjectState, pageId: string) {
 export function missingImages(state: ProjectState | undefined, pageId: string, report: unknown): string[] {
   const r = report as Report | null;
   const sources = sourcesOf(r);
-  if (!sources || !state?.pages[pageId]) return [];
+  const shown = measuredTree(state, pageId);
+  if (!sources || !state || !shown) return [];
   const out: string[] = [];
-  for (const { assetId } of renderedImageNodes(state, pageId)) {
+  for (const { assetId } of renderedImageNodes(state, shown.tree)) {
     const path = fileOf(state, assetId);
     if (path && !sources.includes(path) && !out.includes(path)) out.push(path);
   }
@@ -95,8 +123,8 @@ function usedImageFiles(state: ProjectState): Set<string> {
     if (!v || typeof v !== 'object' || depth > 60) return;
     if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
     const o = v as Record<string, unknown>;
-    for (const id of [o.assetId, o.featuredImage]) {
-      const path = typeof id === 'string' ? fileOf(state, id) : null;
+    if (typeof o.assetId === 'string') {
+      const path = fileOf(state, o.assetId);
       if (path) used.add(path);
     }
     for (const x of Object.values(o)) walk(x, depth + 1);
@@ -105,6 +133,12 @@ function usedImageFiles(state: ProjectState): Set<string> {
   walk(state.site);
   walk(state.components);
   walk(state.collections);
+  // An entry's featured image is held by its bare asset ID.
+  for (const c of Object.values(state.collections ?? {}))
+    for (const e of Object.values(c?.entries ?? {})) {
+      const path = typeof e?.featuredImage === 'string' ? fileOf(state, e.featuredImage) : null;
+      if (path) used.add(path);
+    }
   const all = text.join('\n');
   for (const a of Object.values(state.assets.assets)) {
     const path = '/' + a.file.replace(/^static\//, '');
@@ -117,8 +151,8 @@ function usedImageFiles(state: ProjectState): Set<string> {
  * Whether code written for this project renders on the page (in its sections or the shared header and footer).
  * Theme code components show library images only through their properties, which are read above.
  */
-function showsCode(state: ProjectState, pageId: string): boolean {
-  const trees = [state.pages[pageId], ...partsShown(state.pages[pageId]).map((part) => state.site.shell[part])];
+function showsCode(state: ProjectState, shown: MeasuredTree): boolean {
+  const trees = [shown.tree, ...shown.parts.map((part) => state.site.shell[part])];
   return trees.some((t) =>
     Object.values(t.nodes).some((n) => {
       const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
@@ -136,7 +170,8 @@ function showsCode(state: ProjectState, pageId: string): boolean {
 export function staleImages(state: ProjectState | undefined, pageId: string, report: unknown): string[] {
   const r = report as Report | null;
   const sources = sourcesOf(r);
-  if (!sources || !state?.pages[pageId] || showsCode(state, pageId)) return [];
+  const shown = measuredTree(state, pageId);
+  if (!sources || !state || !shown || showsCode(state, shown)) return [];
   const library = new Set(Object.values(state.assets.assets).map((a) => '/' + a.file.replace(/^static\//, '')));
   const used = usedImageFiles(state);
   const out: string[] = [];

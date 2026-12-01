@@ -5,7 +5,8 @@
  */
 import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
-import { partsShown } from '@shared/page-shell';
+import { SHELL_PARTS, partsShown } from '@shared/page-shell';
+import { publishedEntryAt } from '@shared/inspect-target';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
 
@@ -14,7 +15,8 @@ export const MAX_LAYOUT_TARGETS = 10;
 
 /** A finding's ref as the model sends it back; what it adds to explain a finding (match, definition) is not needed. */
 export const LAYOUT_TARGET = z.object({
-  // The same shape as every other owner, so a grammar can share it; only a page's own or its header or footer resolves.
+  // The same shape as every other owner, so a grammar can share it; only a page's own, an entry's layout (on an entry's
+  // page) or its header or footer resolves.
   owner: z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() }),
   nodeId: z.string(),
   partId: z.string().optional(),
@@ -69,6 +71,9 @@ function placed(tree: { rootIds: string[]; nodes: Record<string, unknown> }, nod
  */
 export function resolveLayoutTargets(state: ProjectState, pageId: string, targets: LayoutTarget[]): { ok: true; targets: ElementRef[] } | { ok: false; message: string } {
   const page = own(state.pages, pageId);
+  // A published collection entry's page (by its address) shows its collection's entry layout, and every shared part.
+  const entry = page ? null : publishedEntryAt(state, pageId);
+  const parts = entry ? SHELL_PARTS : partsShown(page);
   const out: ElementRef[] = [];
   for (const [i, t] of targets.entries()) {
     const fail = (why: string) => ({ ok: false as const, message: `refs[${i}] (${JSON.stringify(targetRef(t))}) ${why}` });
@@ -76,8 +81,12 @@ export function resolveLayoutTargets(state: ProjectState, pageId: string, target
     if (t.owner.kind === 'page') {
       if (t.owner.id !== pageId) return fail(`is on another page, not ${pageId}. Inspect that page instead.`);
       tree = page;
+    } else if (t.owner.kind === 'template' && entry) {
+      const collectionId = entry.collection.settings.id;
+      if (t.owner.id !== collectionId) return fail(`is in another collection's entry layout, not ${collectionId}'s. Inspect one of that collection's entries instead.`);
+      tree = entry.collection.settings.template;
     } else if (t.owner.kind === 'shell') {
-      if ((t.owner.id !== 'header' && t.owner.id !== 'footer') || !partsShown(page).includes(t.owner.id)) return fail(`names a shared ${t.owner.id} this page does not show.`);
+      if ((t.owner.id !== 'header' && t.owner.id !== 'footer') || !parts.includes(t.owner.id)) return fail(`names a shared ${t.owner.id} this page does not show.`);
       tree = state.site.shell[t.owner.id];
     } else return fail(`is not on a page: pass the page placement's ref, not a component design's.`);
     if (!tree || !placed(tree, t.nodeId)) return fail(`names node ${t.nodeId}, which is not on this page.`);

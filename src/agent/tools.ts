@@ -21,6 +21,7 @@ import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/col
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
+import { publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
@@ -183,7 +184,7 @@ export const TOOL_ARGS = {
       .describe('With properties: renamed ones; placements keep their values.')
   }),
   inspect_layout: z.object({
-    pageId: z.string(),
+    pageId: z.string().describe("A page's ID or address, or a published collection entry's address: its page shows the collection's entry layout."),
     viewport: z.enum(['phone', 'tablet', 'desktop']),
     refs: z
       .array(LAYOUT_TARGET)
@@ -2614,7 +2615,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     }
     case 'inspect_layout': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
-      const resolved = pageIdFor(state, a.pageId);
+      // A page, by its ID or address, or a published collection entry's page, by its address (#2738): the check of an
+      // entry's page is how its collection's shared entry layout is measured.
+      const resolved = pageIdFor(state, a.pageId) ?? publishedEntryAt(state, a.pageId)?.route ?? null;
       const dual = hasDarkPalette(state.tokens);
       // No page to file it under: the card names the address asked for, in the palette asked for.
       if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport, ...(a.scheme && dual ? { scheme: a.scheme } : {}) } });

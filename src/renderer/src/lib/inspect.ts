@@ -2,7 +2,7 @@ import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewS
 import { api, getState, shownAt } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type BridgeMessage, type FrameView } from './bridge';
 import type { InspectLayoutOptions } from '@shared/api';
-import { attributeFindings, failedImages, missingImages, missingSections, staleImages } from './inspect-check';
+import { attributeFindings, failedImages, measuredTree, missingImages, missingSections, staleImages } from './inspect-check';
 import { descOf } from './model';
 import { MEASURING_SESSION_PREFIX, measuringFrameStyle, measuringScheme, withMeasuredScheme } from './measuring-frame';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -11,7 +11,10 @@ import { perfMark, perfOn, picturesOf } from './perf';
 /** How long a page check waits for the editor to show the revision it is about (it arrives before the request). */
 const SHOWN_WAIT_MS = 2000;
 
-/** `revision`: the project revision main measures the page at, its files already published to the preview. */
+/**
+ * `pageId`: a page's ID, or a published collection entry's address (see measuredTree). `revision`: the project revision
+ * main measures the page at, its files already published to the preview.
+ */
 type InspectRequest = { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions;
 
 /**
@@ -41,7 +44,7 @@ export async function runInspection(req: InspectRequest) {
     if (absentOnly && (!report || typeof report !== 'object' || (report as { error?: unknown }).error)) report = first;
   }
   const missing = missingSections(state(), req.pageId, report);
-  const page = state()?.pages[req.pageId];
+  const page = measuredTree(state(), req.pageId)?.tree;
   // A load still showing the page from before an image change measured that old page, layout included: it is a
   // check that could not run, not a result.
   if ((page && missing.length && missing.length === page.rootIds.length) || missingImages(state(), req.pageId, report).length || staleImages(state(), req.pageId, report).length)
@@ -65,8 +68,9 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
   if (typeof req.revision === 'number' && opening && !(await shownAt(req.revision, opening, SHOWN_WAIT_MS))) return { error: 'The preview has not caught up with the latest changes to this page.' };
   const s = getState();
   const runtime = s.runtime;
-  const page = s.snapshot?.state.pages[req.pageId];
-  if (runtime.state !== 'ready' || !page) return { error: 'The preview is not running.' };
+  const page = measuredTree(s.snapshot?.state, req.pageId);
+  if (runtime.state !== 'ready') return { error: 'The preview is not running.' };
+  if (!page) return { error: 'There is no such page on the site.' };
   const origin = new URL(runtime.url).origin;
   const sessionId = MEASURING_SESSION_PREFIX + newSessionId();
   // The palette the page is measured in, set on the frame before the page loads (#2001).
@@ -106,7 +110,7 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
         // `focus`: only findings on these elements are listed (validate_project narrowed to them).
         const focus = Array.isArray(req.focus) ? req.focus : undefined;
         // `animations`: an entrance under way is let end, so a box part way in is not measured as overflow.
-        postToFrame(frame, origin, sessionId, 'inspect', { requestId: req.requestId, pageId: req.pageId, rootIds: [...page.rootIds], animations: true, ...(perfOn ? { timing: true } : {}), ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) }, view);
+        postToFrame(frame, origin, sessionId, 'inspect', { requestId: req.requestId, ctx: page.ctx, rootIds: [...page.tree.rootIds], animations: true, ...(perfOn ? { timing: true } : {}), ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) }, view);
       } else if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === req.requestId) done((m.payload as { report: unknown }).report);
     };
     let timer = setTimeout(() => done({ error: 'Timed out loading the page.' }), 12000);
