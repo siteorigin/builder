@@ -2171,6 +2171,24 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'File > Publish… is never chosen by a test (menu.mjs checks its shortcut)', owner: 'export' }]
   },
   {
+    id: 'export.publish-cloudflare',
+    area: 'export',
+    intent: 'Connect Cloudflare, choose or make the Pages project the website goes to, and publish it there',
+    start: 'Business site publishing nowhere yet, Cloudflare not connected',
+    routes: ['dialog:Publish › Publish to web › Cloudflare', 'dialog:Publish › Cloudflare › Create an API token', 'dialog:Publish › Cloudflare › Connect', 'dialog:Publish › Cloudflare › Account', 'dialog:Publish › Cloudflare › Choose', 'dialog:Publish › Cloudflare › Make project', 'dialog:Publish › Cloudflare › Disconnect'],
+    outcome: 'Cloudflare shows its brand mark and the permission a token needs, opens Cloudflare’s token page in the browser, says when a token is refused and connects the one accepted without keeping it in the field; a token reaching several accounts picks one, whose Pages projects are listed, and a project is made there and chosen from the list (a name already taken is said; choosing a project of another account, and Publish held while it is chosen, are proved by the browser test); a publish goes through the shared banner to a live .pages.dev address; disconnecting forgets the token and the project keeps its target for later',
+    scenario: 'Business starter · fake Cloudflare with two accounts (hosting test hook)',
+    proof: [
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'Cloudflare shows its brand mark, named, and asks for a token with the permission it needs' },
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a token Cloudflare refuses says so, and the one it accepts connects' },
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'the second account is picked, and a new Pages project made there and chosen from the list' },
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a publish shows its upload in the shared banner, and goes live at its .pages.dev address' },
+      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later' },
+      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: []
+  },
+  {
     id: 'export.zip',
     area: 'export',
     intent: 'Hand the editable project to someone as a ZIP file, and find it on disk',

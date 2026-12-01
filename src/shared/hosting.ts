@@ -20,6 +20,21 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
   cloudflare: 'Cloudflare'
 };
 
+/** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
+export const PAGES_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;
+
+/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
+export function pagesProjectName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 58)
+    .replace(/-+$/, '');
+}
+
 /** The shortest and longest API token kept: no provider issues one shorter, and a value this long is no token. */
 export const MIN_HOSTING_TOKEN = 16;
 export const MAX_HOSTING_TOKEN = 4096;
@@ -217,8 +232,9 @@ export interface HostingFailure {
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
-export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[] } | HostingFailure;
-export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[] } | HostingFailure;
+/** `user`: who the token belongs to, as the provider names them, where its adapter says. */
+export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
+export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
 export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
 

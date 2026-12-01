@@ -345,6 +345,14 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
   const api = (token: string, path: string, signal?: AbortSignal, extra: Partial<CallOptions> = {}) => call(token, path, { signal, timeoutMs: requestMs, attempts: 3, ...extra });
 
+  /** Who the token belongs to, as the editor names the connection: their name, or their email. */
+  async function owner(token: string, signal?: AbortSignal): Promise<{ user?: string }> {
+    const user = await api(token, '/user', signal);
+    if (!isRecord(user) || !str(user.id)) throw new HostingError('failed', 'Netlify’s answer could not be read. Try again in a few minutes.');
+    const named = str(user.full_name) ?? str(user.email);
+    return named ? { user: named } : {};
+  }
+
   async function accounts(token: string, signal?: AbortSignal): Promise<NetlifyAccount[]> {
     const list = await api(token, '/accounts', signal);
     if (!Array.isArray(list)) throw new HostingError('failed', 'Netlify’s list of teams could not be read. Try again in a few minutes.');
@@ -370,9 +378,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async verifyToken(token, signal) {
       try {
-        const user = await api(token, '/user', signal);
-        if (!isRecord(user) || !str(user.id)) throw new HostingError('failed', 'Netlify’s answer could not be read. Try again in a few minutes.');
-        return { accounts: shown(await accounts(token, signal)) };
+        const who = await owner(token, signal);
+        return { ...who, accounts: shown(await accounts(token, signal)) };
       } catch (e) {
         throw failure(e);
       }
@@ -380,6 +387,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async listSites(token, signal) {
       try {
+        const who = await owner(token, signal);
         const teams = await accounts(token, signal);
         const bySlug = new Map(teams.map((a) => [a.slug, a.id]));
         const ids = new Set(teams.map((a) => a.id));
@@ -398,7 +406,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           }
           if (list.length < PAGE) break;
         }
-        return { accounts: shown(teams), sites };
+        return { ...who, accounts: shown(teams), sites };
       } catch (e) {
         throw failure(e);
       }
@@ -425,7 +433,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
             throw new HostingError('invalid', typed ? `Netlify did not accept ${typed} as a site name. Choose another name.` : 'Netlify did not make the site. Try again with a name of your own.');
           }
           // No answer, or its server's error: the site may be there, and asking again would make another.
-          if (e instanceof NetlifyTransportError || (e instanceof NetlifyHttpError && e.status >= 500)) throw new HostingError('failed', MESSAGES.lostSite);
+          if (e instanceof NetlifyTransportError || (e instanceof NetlifyHttpError && (e.status === 408 || e.status >= 500))) throw new HostingError('failed', MESSAGES.lostSite);
           throw e;
         }
         const site = siteOf(made, () => team.id);
