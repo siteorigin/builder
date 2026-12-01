@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import type { EditOperation, ToolError } from '@shared/ops';
+import { parentFirstOrder } from '@shared/page-tree';
 import { redirectRecords } from '@shared/redirects';
 import { pageIdFor } from './context';
 import { fieldError, type FieldIssue } from './macros';
@@ -63,6 +64,9 @@ export type ManagePagesArgs = z.infer<typeof MANAGE_PAGES_ARGS>;
 export const MANAGE_PAGES_DESCRIPTION =
   'Copy a page beside the original (duplicate), put every page in a new order (reorder), or make a published page Home at "/" (setHome; the previous Home moves to an address of its own, and an old address the website was exported with keeps working unless keepOldAddress is false).';
 export const MANAGE_PAGES_BRIEF = 'duplicate (pageId, title?, draft?), reorder (pageIds: every page once, in its new order), or setHome (pageId of a published page; keepOldAddress?).';
+
+const SUBPAGES_FOLLOW = 'The pages inside a page always follow it straight after, so subpages named apart from their page were moved to follow it, in the order given.';
+const routesOf = (state: { pages: Record<string, { route: string }> }, ids: readonly string[]) => ids.map((id) => state.pages[id]?.route ?? id).join(', ');
 
 const pagesListed = (host: ToolHost) => {
   const state = host.state();
@@ -127,6 +131,8 @@ export async function runManagePages(args: ManagePagesArgs, host: ToolHost, call
   const missing = (field: string, ref: string) => issues.push({ field, message: `there is no page "${ref}". Pages: ${pagesListed(host)}` });
   let op: EditOperation | null = null;
   let label = '';
+  // A reorder that lists subpages apart from their page: the order the engine saves instead.
+  let moved: string[] | null = null;
   if (args.action === 'reorder') {
     if (!args.pageIds) issues.push({ field: 'pageIds', message: 'reorder takes the pages in their new order' });
     else {
@@ -142,7 +148,11 @@ export async function runManagePages(args: ManagePagesArgs, host: ToolHost, call
       if (left.length && issues.length === 0) issues.push({ field: 'pageIds', message: `name every page once, in its new order. Not named: ${left.map((id) => `${id} (${state.pages[id]?.route})`).join(', ')}` });
       op = { type: 'page.reorder', pageIds: named };
       label = 'Reorder pages';
-      if (!issues.length && named.every((id, i) => id === state.site.pageOrder[i])) return { ok: true, content: { ok: true, revision: host.revision(), note: 'The pages are already in that order.' } };
+      // The engine lists each page's subpages straight after it (#2716): the order saved, which the model is told.
+      const saved = parentFirstOrder(named, (id) => state.pages[id]?.route) ?? named;
+      if (saved !== named) moved = saved;
+      if (!issues.length && saved.every((id, i) => id === state.site.pageOrder[i]))
+        return { ok: true, content: { ok: true, revision: host.revision(), note: moved ? `${SUBPAGES_FOLLOW} The pages are already in that order: ${routesOf(state, saved)}.` : 'The pages are already in that order.' } };
     }
   } else {
     const pageId = args.pageId === undefined ? undefined : pageIdFor(state, args.pageId);
@@ -176,5 +186,6 @@ export async function runManagePages(args: ManagePagesArgs, host: ToolHost, call
     const previous = state.site.homePageId;
     return { ...out, content: { ...content, homePageId: op.pageId, ...(after.pages[previous] ? { previousHome: { pageId: previous, route: after.pages[previous].route } } : {}) } };
   }
-  return { ...out, content: { ...content, pages: after.site.pageOrder.map((id) => after.pages[id]?.route ?? id) } };
+  // The note first, so a long list cut short never loses it.
+  return { ...out, content: { ...content, ...(moved ? { note: `${SUBPAGES_FOLLOW} pages lists the order saved.` } : {}), pages: after.site.pageOrder.map((id) => after.pages[id]?.route ?? id) } };
 }

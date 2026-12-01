@@ -80,7 +80,9 @@ export function pageRows(pages: Record<string, PageLike>, order: readonly string
   const children = new Map<string | null, string[]>();
   for (const id of ids) {
     const parent = parents.get(id) ?? null;
-    children.set(parent, [...(children.get(parent) ?? []), id]);
+    const list = children.get(parent);
+    if (list) list.push(id);
+    else children.set(parent, [id]);
   }
   const rows: PageRow[] = [];
   const visit = (parentId: string | null, depth: number) => {
@@ -91,6 +93,27 @@ export function pageRows(pages: Record<string, PageLike>, order: readonly string
   };
   visit(null, 0);
   return rows;
+}
+
+/**
+ * `order` as the Pages list draws it (#2716): each page followed straight away by the pages inside it, at any depth,
+ * siblings keeping their order. An ID with no page (`routeOf` gives nothing) keeps its slot. Null when `order` already
+ * is that, or lists a page twice, which validation reports and no order can mend.
+ */
+export function parentFirstOrder(order: readonly string[], routeOf: (id: string) => string | undefined): string[] | null {
+  if (new Set(order).size !== order.length) return null;
+  const pages: Record<string, PageLike> = Object.create(null);
+  const ids: string[] = [];
+  for (const id of order) {
+    const route = routeOf(id);
+    if (route === undefined) continue;
+    pages[id] = { id, route };
+    ids.push(id);
+  }
+  const rows = pageRows(pages, ids);
+  let k = 0;
+  const out = order.map((id) => (Object.hasOwn(pages, id) ? rows[k++].id : id));
+  return out.every((id, i) => id === order[i]) ? null : out;
 }
 
 /** The pages inside `pageId`, at any depth: every page whose address is in its folder. */

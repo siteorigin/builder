@@ -139,15 +139,17 @@ try {
   assert.equal(after.find((r) => r.target === kitchens.id)?.id, kitchensItem.id, 'it is the same link, still leading to Kitchens');
   assert.deepEqual((await snapshot()).state.site.redirects, [{ from: '/lookbook/kitchens/', pageId: kitchens.id }], 'the old address keeps leading to Kitchens');
 
-  step('a page saved apart from its section, as a project saved that way has it: Pages still lists it in Work');
+  step('a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)');
   const order = (await snapshot()).state.site.pageOrder;
   const lookbookId = (await pageBy('Lookbook')).id;
   // Work moves ahead of Lookbook too, so the list shows when it has the new order.
   const apart = [...order.filter((id) => ![kitchens.id, workId, lookbookId].includes(id)), kitchens.id, workId, lookbookId];
   assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
+  assert.deepEqual((await snapshot()).state.site.pageOrder.slice(-3), [workId, kitchens.id, lookbookId], 'Kitchens is saved straight after Work, the page it is inside');
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Work', '  Kitchens', 'Lookbook']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
+  assert.equal(await pageRow('Kitchens').locator('.page-aside').count(), 0, 'and never says it is listed apart');
   // Back to the order the move left, for the steps that follow.
   assert.equal((await apply([{ type: 'page.reorder', pageIds: order }], 'Put the order back')).ok, true);
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Lookbook', 'Work', '  Kitchens']));

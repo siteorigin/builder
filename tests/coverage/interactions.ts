@@ -477,13 +477,13 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put a page inside another page',
     start: 'Business site open, Pages showing',
     routes: ['item:Pages:Add page inside', 'inspector:Page settings › Parent page', 'item:Inspector:*, as it is', 'item:Inspector:Top level'],
-    outcome: 'Pages lists the child under its parent, its address nests under the parent’s, the header menu groups its link, a page moved in its settings is listed in its new section, and a page saved apart from its section is still listed in it',
+    outcome: 'Pages lists the child under its parent, its address nests under the parent’s, the header menu groups its link, a page moved in its settings is listed in its new section, and a reorder that lists a page apart from its section saves it in that section',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'add Lookbook, then Kitchens inside it from Lookbook’s options' },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'Pages shows Kitchens inside Lookbook, and the header menu groups its link under Lookbook’s' },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'a page saved apart from its section, as a project saved that way has it: Pages still lists it in Work' },
+      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)' },
       { test: 'tests/unit/child-pages.test.ts', kind: 'unit' }
     ]
   },
