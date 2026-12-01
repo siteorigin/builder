@@ -21,12 +21,10 @@ await win.evaluate((t) => window.builder.project.apply({ operations: [{ type: 'p
 await win.locator('.pages-list [data-page]', { hasText: title }).click();
 await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open'));
 
-step('a new project in the default window shows the AI column beside the right panel (#2895); hidden here, so the panels measured below are the sidebar and the right panel');
+step('a new project opens with the Inspector shown and the AI closed (#2964), so the panels measured below are the sidebar and the right panel');
 const aiToggle = win.locator('.toolbar .ai-toggle');
-await eventually(async () => assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'the AI column shows'));
-assert.ok((await win.locator('#editor-dock').isVisible()) && (await win.locator('#editor-ai').isVisible()), 'beside the right panel');
-await aiToggle.click();
-await eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), false, 'the AI column is hidden'));
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'the AI column is closed');
+assert.ok((await win.locator('#editor-dock').isVisible()) && !(await win.locator('#editor-ai').isVisible()), 'the right panel shows alone');
 
 const toolbar = win.locator('.toolbar');
 // Width and mode are radios; everything else in the toolbar is a button.
@@ -288,13 +286,13 @@ if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.c
 
 step('splitters stop before the canvas gets too narrow');
 l = await size(1100, 700);
-assert.deepEqual(await panels(), { side: 260, dock: 340 }, 'the default widths fit the minimum window');
+assert.deepEqual(await panels(), { side: 260, dock: 320 }, 'the default widths fit the minimum window');
 await press(LEFT, 'ArrowLeft');
-assert.deepEqual(await panels(), { side: 244, dock: 340 }, 'an arrow key narrows the sidebar by 16px');
+assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'an arrow key narrows the sidebar by 16px');
 await press(LEFT, 'ArrowRight');
-assert.deepEqual(await panels(), { side: 260, dock: 340 }, 'and widens it by 16px while there is room');
+assert.deepEqual(await panels(), { side: 260, dock: 320 }, 'and widens it by 16px while there is room');
 await drag(LEFT, 400);
-assert.deepEqual(await panels(), { side: 272, dock: 340 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
+assert.deepEqual(await panels(), { side: 292, dock: 320 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
 await drag(RIGHT, -400);
 assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the dock may take the sidebar down to its minimum, and no further');
 l = await layout();
@@ -363,7 +361,7 @@ assert.deepEqual(await panels(), { side: 200, dock: 412 }, 'the step is taken ba
 
 step('a wider window gives the panels their room back, and a narrow one takes it again');
 await size(1440, 900);
-assert.deepEqual(await panels(), { side: 272, dock: 412 }, 'the widths they were given');
+assert.deepEqual(await panels(), { side: 292, dock: 412 }, 'the widths they were given');
 await drag(LEFT, 400);
 await drag(RIGHT, -400);
 const wide = await panels();
@@ -506,7 +504,7 @@ await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 await createProject(win, { name: 'Second Shelf', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 await settled(1440);
-assert.deepEqual(await panels(), { side: 260, dock: 340 });
+assert.deepEqual(await panels(), { side: 260, dock: 320 });
 await eventually(async () => assert.equal(await widthField.inputValue(), '1280', 'the new project previews at the desktop width'));
 assert.equal(await toolbar.locator('.zoom-btn').innerText(), 'Fit', 'and fits the preview to the window');
 

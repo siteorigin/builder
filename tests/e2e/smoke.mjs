@@ -49,17 +49,21 @@ const samples = Object.values((await win.evaluate(() => window.builder.project.s
 assert.ok(samples.length, 'the sample images are in the library');
 assert.deepEqual(samples.filter((a) => 'originalName' in a).map((a) => a.id), [], 'a bundled sample is no file of the author’s, so none has an original name');
 
-step('the right panel opens on the Inspector, the first of its views, and the AI has a column of its own beside it, at its setup with no provider connected (#696, #2895)');
+step('the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964)');
 const dockTabs = win.locator('#editor-dock > .dock-tabs > [role="tab"]');
 assert.deepEqual(await dockTabs.evaluateAll((tabs) => tabs.map((t) => t.id)), ['dock-tab-inspect', 'dock-tab-styles', 'dock-tab-project']);
 assert.deepEqual((await dockTabs.allInnerTexts()).map((t) => t.trim()), ['Inspector', 'Site styles', 'Project']);
 const selectedTab = () => win.locator('#editor-dock > .dock-tabs > [role="tab"][aria-selected="true"]').getAttribute('id');
 assert.equal(await selectedTab(), 'dock-tab-inspect', 'a new window opens on the Inspector');
-// The default window has room for both: a new project shows the AI beside the Inspector.
+// A new project shows the Inspector alone; the default window has no room for the AI beside it, so the AI takes its place.
 const aiToggle = win.locator('.toolbar .ai-toggle');
-assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'a new project in a wide window shows the AI column');
-assert.equal(await win.locator('#editor-dock').isVisible(), true, 'beside the right panel');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
+assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and the right panel showing');
+await aiToggle.click();
 await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
+assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes the right panel’s place in the default window');
+await aiToggle.click();
+await eventually(async () => assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and gives it back when hidden'));
 
 step('the AI toggle’s icon keeps the accent colour, in light and dark, and the dock’s tabs stay plain');
 const icons = () =>
@@ -106,19 +110,17 @@ const h1 = frame.locator('h1').first();
 const chipLabel = () => win.locator('.ov-chip .label').first().innerText();
 await h1.click();
 await eventually(async () => assert.equal(await chipLabel(), 'Split hero', 'the first click selects the hero section'));
-assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'selecting on the canvas keeps the AI open');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'selecting on the canvas leaves the AI closed');
 await win.waitForTimeout(400);
 for (let i = 0; i < 3 && !/heading/i.test(await chipLabel()); i++) await h1.click();
 await eventually(async () => assert.match(await chipLabel(), /heading/i, 'clicking through the code component selects its heading'));
 await win.screenshot({ path: join(OUT, '04-selected-heading.png') });
-assert.equal(await aiToggle.getAttribute('aria-pressed'), 'true', 'and so does selecting inside the selection');
+assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and so does selecting inside the selection');
 
 step('a view chosen in the project is the one it reopens on, and so is the AI column hidden');
 const projectDir = (await win.evaluate(() => window.builder.project.snapshot())).dir;
 await win.locator('#dock-tab-styles').click();
 await eventually(async () => assert.equal(await selectedTab(), 'dock-tab-styles'));
-await aiToggle.click();
-await eventually(async () => assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false'));
 await eventually(() => assert.deepEqual((({ rightTab, aiOpen }) => ({ rightTab, aiOpen }))(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8'))), { rightTab: 'styles', aiOpen: false }, 'the view and the hidden AI are saved with the project'));
 assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
 await win.waitForSelector('.welcome');

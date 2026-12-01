@@ -549,7 +549,7 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; dock: boolean; ai: boolean; kept: 'left' | 'right' } | null>(null);
+  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null; rightTab: RightTab; dock: boolean; yielded: boolean; ai: boolean; kept: 'left' | 'right' } | null>(null);
   // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
   // The dock and the AI column are the right side's one panel. Widening brings the other panel back if the author
   // still has the same view open.
@@ -559,8 +559,10 @@ export function Editor() {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       if (from && from.opening === opening && s.rightTab === from.rightTab) {
-        // Both, where they were both open: without room for them side by side, the AI column takes the dock's place.
-        if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen) layoutChange({ dockOpen: from.dock, aiOpen: from.ai });
+        // Both, where they were both open: without room for them side by side, the AI column takes the dock's place. A dock
+        // put away for the AI stays put away while the AI is back (#2964), and comes back where the author hid the AI meanwhile.
+        if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen && !s.aiOpen)
+          layoutChange(from.yielded && from.ai ? { dockOpen: false, aiOpen: true, dockYielded: true } : { dockOpen: from.dock || from.yielded, aiOpen: from.ai });
         // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
         if (from.kept === 'right' && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       }
@@ -572,7 +574,7 @@ export function Editor() {
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
     const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .ai-column, .seam.right');
-    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, dock: s.dockOpen || s.dockYielded, ai: s.aiOpen, kept: keepRight ? 'right' : 'left' };
+    beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace, rightTab: s.rightTab, dock: s.dockOpen, yielded: s.dockYielded, ai: s.aiOpen, kept: keepRight ? 'right' : 'left' };
     if (keepRight) setState({ leftTab: null });
     else layoutChange({ dockOpen: false, aiOpen: false });
   }, [onePanel, opening]);
