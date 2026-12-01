@@ -133,9 +133,13 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
     };
   }, [open, close]);
 
+  /** Set while the keyboard's focus is opening it: a press earlier keeps away only the pointer's tooltip. */
+  const focusing = useRef(false);
   const change = (next: boolean) => {
+    const byFocus = focusing.current;
+    focusing.current = false;
     // Not over a press, nor while the control's own menu or popover is open.
-    if (next && (pressed.current || trigger.current?.getAttribute('aria-expanded') === 'true')) return;
+    if (next && ((pressed.current && !byFocus) || trigger.current?.getAttribute('aria-expanded') === 'true')) return;
     setOpen(next);
   };
 
@@ -160,7 +164,9 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
         // Focus shows the tooltip only when it is the keyboard's (Radix's own open is skipped when this prevents it).
         onFocus={(e) => {
           if (quiet || !e.currentTarget.matches(':focus-visible')) e.preventDefault();
+          else focusing.current = true;
         }}
+        onBlur={() => (focusing.current = false)}
         onPointerDown={() => (pressed.current = true)}
         onPointerLeave={() => (pressed.current = false)}
         // Radix waits for a pointer move inside the control, and ignores the one that crosses straight from the
@@ -170,18 +176,14 @@ function Shown({ label, shortcut, state, side, offset, children }: { label?: str
           if (e.pointerType === 'touch') return;
           const el = e.currentTarget;
           const { clientX, clientY, pointerId, pointerType } = e;
-          requestAnimationFrame(() => {
-            if (!openRef.current && !pressed.current && el.isConnected && el.matches(':hover'))
-              el.dispatchEvent(
-                new PointerEvent('pointermove', {
-                  bubbles: true,
-                  clientX,
-                  clientY,
-                  pointerId,
-                  pointerType
-                })
-              );
-          });
+          // The first frame's move lets the last tooltip settle that the pointer has gone; the next opens this one.
+          let frames = 3;
+          const nudge = () => {
+            if (openRef.current || pressed.current || !el.isConnected || !el.matches(':hover')) return;
+            el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX, clientY, pointerId, pointerType }));
+            if (--frames) requestAnimationFrame(nudge);
+          };
+          requestAnimationFrame(nudge);
         }}
       >
         <Control control={control} />

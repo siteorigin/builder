@@ -121,8 +121,11 @@
   .info-bubble::after { content: ''; position: absolute; left: 0; right: 0; height: 10px; }
   /* The app's tooltip (components/Tooltip): a control's name and its keys on one line, an optional muted line of state
      under them. Raised like a menu, small and quick to read. */
-  .tip { z-index: var(--z-popover); display: flex; flex-direction: column; gap: 2px; width: max-content; max-width: min(280px, var(--radix-tooltip-content-available-width, 280px)); padding: 5px 8px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.35; color: var(--text); text-wrap: pretty; user-select: none; animation: fade-in 100ms ease-out; }
-  @media (prefers-reduced-motion: reduce) { .tip { animation: none; } }
+  .tip { z-index: var(--z-popover); display: flex; flex-direction: column; gap: 2px; width: max-content; max-width: min(280px, var(--radix-tooltip-content-available-width, 280px)); padding: 5px 8px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.35; color: var(--text); text-wrap: pretty; user-select: none; }
+  /* A fade only after the hover delay: a handoff from the last control is instant, and a closed tooltip has no animation,
+     so it goes at once (Radix keeps an element with an animation until the animation ends). */
+  .tip[data-state='delayed-open'] { animation: fade-in 100ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .tip[data-state='delayed-open'] { animation: none; } }
   .tip-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .tip-name { font-weight: 500; }
   .tip-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
