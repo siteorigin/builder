@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { publishedEntryAt } from '@shared/inspect-target';
-import { measuredTree, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
+import { elsewhere, measuredTree, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
 
 const asset = (id: string, file: string): EditOperation => ({ type: 'asset.add', asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00Z' } }) as EditOperation;
 
@@ -87,6 +87,9 @@ describe("a published collection entry's page", () => {
     const shown = measuredTree(s, ROUTE)!;
     expect(shown).toMatchObject({ route: ROUTE, ctx: 'template:team', parts: ['header', 'footer'] });
     expect(shown.tree.rootIds.length).toBeGreaterThan(0);
+    // The entry layout as Hannah's page shows it, her own words in place of its bindings, not the bare layout.
+    expect(JSON.stringify(shown.tree)).toContain('Hannah Wells');
+    expect(JSON.stringify(s.collections.team.settings.template)).not.toContain('Hannah Wells');
     // A load that rendered the entry layout's sections is current; one that rendered none (a stale or missing route) is behind.
     const rendered = { images: { failed: 0, sources: [] }, sections: shown.tree.rootIds.map((id) => `template:team|${id}`) };
     expect(missingSections(s, ROUTE, rendered)).toEqual([]);
@@ -96,6 +99,12 @@ describe("a published collection entry's page", () => {
     // The entry's portrait is current; a library image nothing uses any more is stale.
     expect(staleImages(s, ROUTE, { images: { failed: 0, sources: ['/assets/hannah-11111111.jpg'] } })).toEqual([]);
     expect(staleImages(s, ROUTE, { images: { failed: 0, sources: ['/assets/old-22222222.jpg'] } })).toEqual(['/assets/old-22222222.jpg']);
+    // A load that ended at another address (a redirect to a sibling entry, which renders the same sections) measured
+    // another page; one at the entry's own address, however the browser spells it, did not. A page is never second-guessed.
+    expect(elsewhere(s, ROUTE, { ...rendered, path: '/about/team/omar-reyes/' })).toBe(true);
+    expect(elsewhere(s, ROUTE, { ...rendered, path: '/About/Team/hannah-wells' })).toBe(false);
+    expect(elsewhere(s, ROUTE, { ...rendered, path: ROUTE })).toBe(false);
+    expect(elsewhere(s, s.site.homePageId, { ...rendered, path: '/somewhere/' })).toBe(false);
     // A draft's or an unknown address has nothing to measure.
     expect(measuredTree(s, '/about/team/omar-reyes/')).toBeNull();
     expect(missingSections(s, '/about/team/omar-reyes/', rendered)).toEqual([]);

@@ -2,7 +2,7 @@ import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewS
 import { api, getState, shownAt } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type BridgeMessage, type FrameView } from './bridge';
 import type { InspectLayoutOptions } from '@shared/api';
-import { attributeFindings, failedImages, measuredTree, missingImages, missingSections, staleImages } from './inspect-check';
+import { attributeFindings, elsewhere, failedImages, measuredTree, missingImages, missingSections, staleImages } from './inspect-check';
 import { descOf } from './model';
 import { MEASURING_SESSION_PREFIX, measuringFrameStyle, measuringScheme, withMeasuredScheme } from './measuring-frame';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -34,10 +34,10 @@ export async function runInspection(req: InspectRequest) {
   // server has not picked up yet fails to load; give it one more chance before reporting.
   // An element asked for that rendered nowhere may be one the server has not shown yet, rather than one this width hides.
   const unfound = (r: unknown) => Array.isArray((r as { targets?: unknown } | null)?.targets) && ((r as { targets: Array<{ elements?: unknown[] } | null> }).targets.some((t) => !t?.elements?.length));
-  const behind = (r: unknown) => missingSections(state(), req.pageId, r).length || missingImages(state(), req.pageId, r).length || staleImages(state(), req.pageId, r).length || unfound(r);
+  const behind = (r: unknown) => elsewhere(state(), req.pageId, r) || missingSections(state(), req.pageId, r).length || missingImages(state(), req.pageId, r).length || staleImages(state(), req.pageId, r).length || unfound(r);
   if (behind(report) || failedImages(report)) {
     const first = report;
-    const absentOnly = !failedImages(report) && missingSections(state(), req.pageId, report).length === 0 && missingImages(state(), req.pageId, report).length === 0 && staleImages(state(), req.pageId, report).length === 0;
+    const absentOnly = !failedImages(report) && !elsewhere(state(), req.pageId, report) && missingSections(state(), req.pageId, report).length === 0 && missingImages(state(), req.pageId, report).length === 0 && staleImages(state(), req.pageId, report).length === 0;
     await new Promise((r) => setTimeout(r, 1500));
     report = await measure(req, 2);
     // Asked again only because an element rendered nowhere: a second load that fails leaves the first one's answer.
@@ -47,7 +47,7 @@ export async function runInspection(req: InspectRequest) {
   const page = measuredTree(state(), req.pageId)?.tree;
   // A load still showing the page from before an image change measured that old page, layout included: it is a
   // check that could not run, not a result.
-  if ((page && missing.length && missing.length === page.rootIds.length) || missingImages(state(), req.pageId, report).length || staleImages(state(), req.pageId, report).length)
+  if ((page && missing.length && missing.length === page.rootIds.length) || elsewhere(state(), req.pageId, report) || missingImages(state(), req.pageId, report).length || staleImages(state(), req.pageId, report).length)
     report = { error: 'The preview has not caught up with the latest changes to this page.' };
   if (report && typeof report === 'object') {
     // The section and image address lists are only for these checks; they are not evidence for the AI.

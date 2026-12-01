@@ -3,12 +3,14 @@ import type { GraphNode, ProjectState } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { SHELL_PARTS, partsShown, type ShellPart } from '@shared/page-shell';
 import { publishedEntryAt } from '@shared/inspect-target';
+import { normalizeRoute } from '@shared/routes';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import type { InspectionDesc, InspectionIssue, InspectionRef, InspectionRhythmNote } from '@shared/inspection';
 import { inspectionRef } from './model';
 
 interface Report {
   error?: unknown;
+  path?: unknown;
   sections?: unknown;
   images?: { failed?: unknown; sources?: unknown };
 }
@@ -52,6 +54,18 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
   return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
 }
 
+/**
+ * Whether the measured load of a collection entry's page ended at another address (a redirect the preview still
+ * served, to a sibling entry that renders the same entry layout's sections): it measured another page. Pages are
+ * told apart by their own sections.
+ */
+export function elsewhere(state: ProjectState | undefined, pageId: string, report: unknown): boolean {
+  const r = report as Report | null;
+  if (!r || r.error || typeof r.path !== 'string' || !state || Object.hasOwn(state.pages, pageId)) return false;
+  const shown = measuredTree(state, pageId);
+  return !!shown && normalizeRoute(r.path).toLowerCase() !== shown.route.toLowerCase();
+}
+
 /** Top-level sections of the page that the measured load did not render. */
 export function missingSections(state: ProjectState | undefined, pageId: string, report: unknown): string[] {
   const r = report as Report | null;
@@ -70,7 +84,8 @@ export function failedImages(report: unknown): number {
 /**
  * The image nodes a page renders for certain: those under its sections' plain elements, and those placed in a
  * slot that a component built in the editor really shows. (A code component, or a slot with no place in its
- * component, may not show what is put in it.)
+ * component, may not show what is put in it; a repeat may have no rows, as a list of other entries on an entry's
+ * page that has none.)
  */
 function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree']) {
   const out: Array<{ assetId: string }> = [];
@@ -81,7 +96,7 @@ function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree']) {
     seen.add(id);
     if (node.kind === 'image') {
       if (!isBinding(node.image) && node.image.assetId) out.push({ assetId: node.image.assetId });
-    } else if (node.kind === 'element' || node.kind === 'repeat') node.children.forEach(visit);
+    } else if (node.kind === 'element') node.children.forEach(visit);
     else if (node.kind === 'instance') {
       const def = state.components[node.definitionId];
       if (def?.kind !== 'managed' || !def.tree) return;

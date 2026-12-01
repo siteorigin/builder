@@ -184,7 +184,7 @@ export const TOOL_ARGS = {
       .describe('With properties: renamed ones; placements keep their values.')
   }),
   inspect_layout: z.object({
-    pageId: z.string().describe("A page's ID or address, or a published collection entry's address: its page shows the collection's entry layout."),
+    pageId: z.string(),
     viewport: z.enum(['phone', 'tablet', 'desktop']),
     refs: z
       .array(LAYOUT_TARGET)
@@ -467,7 +467,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   replace_site_text: REPLACE_TEXT_BRIEF,
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
-  inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
+  inspect_layout: 'Measure a page (or a published entry, by address) in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
   inspect_component: 'Measure a component on its own at phone and desktop width, in every variant option and with long, empty and repeated content: overflow, cut-off text, contrast, overlaps and collapsed spacing, each with where it is in the design. Changes nothing.',
   validate_project: VALIDATE_BRIEF,
   audit_seo: 'SEO and AI-readiness findings, worst first, and each page’s links in and out. pageId (ID or route) or pillar narrows it. More: offset=nextOffset, linkOffset=nextLinkOffset.',

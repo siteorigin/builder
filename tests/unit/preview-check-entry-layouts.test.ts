@@ -88,10 +88,11 @@ describe('a changed entry layout in the preview check', () => {
   it('measures and says nothing for a collection with only drafts, entry pages turned off, or removed', () => {
     const bare = site();
     const s = entries(bare, 'team', 'Hannah Wells');
-    // No published entry (a draft has no page on the website).
+    // No entry at all: nothing shows the layout.
     expect(planned(bare, [restyle(bare, 'team')])).toMatchObject({ pages: [], unchecked: [] });
+    // Only a draft, whose page is not on the website: the layout is said to be unchecked.
     const drafts = run(bare, { type: 'entry.create', collectionId: 'team', entryId: 'en_d', title: 'Draft', publishedAt: '2026-01-02' } as EditOperation);
-    expect(planned(drafts, [restyle(drafts, 'team')])).toMatchObject({ pages: [], unchecked: [] });
+    expect(planned(drafts, [restyle(drafts, 'team')])).toMatchObject({ pages: [], unchecked: ["Didn't check the changed Team entry layout in the preview: no entry is published yet."] });
     expect(planned(s, [restyle(s, 'team')], [{ type: 'collection.update', collectionId: 'team', pages: { detail: false, archive: false } } as EditOperation])).toMatchObject({ pages: [], unchecked: [] });
     expect(planned(s, [restyle(s, 'team')], [{ type: 'collection.remove', collectionId: 'team' } as EditOperation])).toMatchObject({ pages: [], unchecked: [] });
   });

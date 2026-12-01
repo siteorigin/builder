@@ -718,7 +718,8 @@ export class PreviewCheck {
     if (this.shared && state.site.pageOrder.some((id) => live(id) && !pages.includes(id))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
-    // unchecked; only the blog's entries are posts (#2695). One with no published entry has no page on the website.
+    // unchecked; only the blog's entries are posts (#2695). One with only drafts has no entry page on the website to
+    // measure, and says so.
     const layouts = [...this.unreachable]
       .flatMap((u) => (u.startsWith('entries:') ? [u.slice('entries:'.length)] : []))
       .filter((id) => Object.hasOwn(state.collections, id) && hasDetailPages(state.collections[id].settings))
@@ -726,7 +727,14 @@ export class PreviewCheck {
     const entryPages: string[] = [];
     for (const id of layouts) {
       const sample = sampleEntry(state, id);
-      if (!sample) continue;
+      if (!sample) {
+        if (Object.keys(state.collections[id].entries).length)
+          unchecked.push({
+            status: 'unverified',
+            text: id === POSTS_COLLECTION_ID ? "Didn't check the changed post layout in the preview: no post is published yet." : `Didn't check the changed ${state.collections[id].settings.name} entry layout in the preview: no entry is published yet.`
+          });
+        continue;
+      }
       entryPages.push(sample.route);
       const others = siteEntries(state).some((e) => e.collection.settings.id === id && e.route !== sample.route && !isDraftEntry(e.entry));
       if (others)
