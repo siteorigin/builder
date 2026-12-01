@@ -26,7 +26,9 @@ export const TEXT_LIMITS = {
   /** A project task's title (#1927): one line saying what is left to do. */
   taskTitle: 200,
   /** A project task's note. */
-  taskNote: 2000
+  taskNote: 2000,
+  /** A collection list's empty-state message (#2870): one line shown in the list's place while its query finds nothing. */
+  listEmpty: 300
 } as const;
 
 /** Why text over a limit was refused: its length and the limit, for the author and for a model to repair from. */
