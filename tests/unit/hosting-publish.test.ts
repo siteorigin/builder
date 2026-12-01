@@ -2370,6 +2370,29 @@ describe('publishing a full site (#2522, #2524)', () => {
     host.deployElsewhere(binding.siteId, 'elsewhere_2');
     expect(await setSecret('four')).toMatchObject({ ok: true });
     expect(await publish(c, 'p5', 'full')).toMatchObject({ ok: false, code: 'live-changed', live: { deployId: 'secret_4' } });
+
+    // Recorded only on the record it was told about: a receipt kept meanwhile (another publish's) is left as it is.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'full', id: 'p6', replaceLive: 'secret_4' })).toMatchObject({ ok: true });
+    const kept = (await readDeployBinding(dir, owner, 'full'))!;
+    const meanwhile = { ...kept, receipt: { ...kept.receipt!, deployId: 'dpl_meanwhile' } };
+    host.adapter.setEnv = async (token, target, name, value, signal, owned) => {
+      await setEnv(token, target, name, value, signal, owned);
+      await writeDeployBinding(dir, owner, meanwhile);
+      return { redeployed: 'secret_late' };
+    };
+    expect(await setSecret('five')).toMatchObject({ ok: true });
+    expect(await readDeployBinding(dir, owner, 'full')).toEqual(meanwhile);
+    // Nor is a deployment the host names by the value just set, or by the token.
+    await writeDeployBinding(dir, owner, kept);
+    for (const named of ['secret-value-6', TOKEN]) {
+      host.adapter.setEnv = async (token, target, name, value, signal) => {
+        await setEnv(token, target, name, value, signal);
+        return { redeployed: named };
+      };
+      expect(await setSecret('secret-value-6')).toMatchObject({ ok: true });
+      expect(await readDeployBinding(dir, owner, 'full')).toEqual(kept);
+    }
   });
 
   it('counts the deployment a secret set before the first publish makes as what the author agreed to replace (#2868)', async () => {

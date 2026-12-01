@@ -903,19 +903,35 @@ describe('a Worker’s secrets', () => {
     deployElsewhereAt(time, w, 'dash-1', w.versions[w.versions.length - 1].id);
     expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [mine])).toBeUndefined();
 
-    // A rollback at Cloudflare between the secret and the read after it: none is named, the secret's nor the rollback.
+    // A deploy at Cloudflare (a new version) between the secret and the read after it: none is named, the secret's nor
+    // the deploy, though the deploy's version was never deployed before.
     const before = await live();
     let put = false;
     cf.hook = (req) => {
       if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
       else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) {
         put = false;
-        deployElsewhereAt(time, w, 'rollback-1', w.versions[0].id);
+        deployElsewhereAt(time, w, 'wrangler-1', 'a1b2c3d4-0000-4000-8000-00000000abcd');
       }
       return undefined;
     };
     expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [before])).toBeUndefined();
-    expect(await live()).toBe('rollback-1');
+    expect(put).toBe(false);
+    cf.hook = null;
+    expect(await live()).toBe('wrangler-1');
+
+    // The secret's deployment listed at the same moment as the one before it: which came first can't be told.
+    deployElsewhereAt(time, w, 'dash-1b', w.versions[w.versions.length - 1].id);
+    const tied = await live();
+    cf.hook = (req) => {
+      if (req.method === 'PUT' && req.path.endsWith('/secrets')) put = true;
+      else if (put && req.method === 'GET' && req.path.endsWith('/deployments')) {
+        put = false;
+        (w.deployments[0] as { created_on: string }).created_on = (w.deployments[1] as { created_on: string }).created_on;
+      }
+      return undefined;
+    };
+    expect(await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [tied])).toBeUndefined();
     cf.hook = null;
 
     // A deployment after the secret's that runs an earlier version (a rollback the read after it sees alone): not named.
