@@ -811,6 +811,7 @@ export function PagesPanel() {
       // Clears the find, then gives focus back to the list, on the row that is its tab stop once all pages show.
       e.stopPropagation();
       flushSync(() => setQuery(''));
+      typeahead.current = { text: '', at: 0 };
       listRef.current?.querySelector<HTMLElement>('[data-page][tabindex="0"]')?.focus();
     }
   };
@@ -818,7 +819,10 @@ export function PagesPanel() {
   const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
     if (!showFind || e.defaultPrevented || isImeComposing(e)) return;
+    // The key is the panel's alone: the editor's own shortcuts (Edit with AI can be bound to it) never see it.
     e.preventDefault();
+    e.stopPropagation();
+    e.nativeEvent.stopPropagation();
     findInput.current?.focus();
     findInput.current?.select();
   };
