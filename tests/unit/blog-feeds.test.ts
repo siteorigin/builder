@@ -12,10 +12,12 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { validateState } from '@engine/validate';
-import { generateLayout, generateProject, pageFile, publishedState, resolveInstanceProps, routeId } from '@generator/index';
+import { RUNTIME_DIR, generateLayout, generateProject, pageFile, publishedState, resolveInstanceProps, routeId } from '@generator/index';
 import { pageLinks } from '@generator/archive';
+import { browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';
 import { archivePages } from '@shared/archives';
+import { orderedEntries } from '@shared/collections';
 import { entryQuery, entryRows, publishedEntries, termsNamed } from '@shared/entry-feed';
 import { withheldRoutes } from '../../src/main/export';
 import { upsertToolSchema } from '@agent/macros';
@@ -430,7 +432,9 @@ describe('the AI and the editor', () => {
 
   it('describes an entry feed as filled from a collection, chosen by the placement', () => {
     const def = Object.values(onHome(blog(), 'blog.grid').s.components).find((d) => d.componentId === 'blog.grid')!;
-    expect(JSON.stringify(propSchemaSummary(def.properties).items)).toContain("a collection's published entries");
+    const summary = JSON.stringify(propSchemaSummary(def.properties).items);
+    expect(summary).toContain("a collection's published entries");
+    expect(summary).toContain("collection's order when set");
   });
 
   it('gives a feed in a collection’s layout every row any entry’s page can show it with', () => {
@@ -868,7 +872,13 @@ describe('after the last review', () => {
 });
 
 describe('manual entry order (#2835)', () => {
-  /** Six same-day structured objects whose ascending IDs differ from their saved editorial order. */
+  /**
+   * Six published structured objects + one draft:
+   * - insertion order, ascending ID order, and publication-date order all differ from the saved entryOrder;
+   * - `en_60paper` (`paper`) sits before the second `ceramic` entry so category filtering + count cannot pass by slicing first;
+   * - `ceramic` has 4 published entries at pageSize 3 so its term archive spans 2 pages;
+   * - `en_10oak` has a newer publication date so chronological first (`Oak line`) differs from editorial first (`Blue bowl`).
+   */
   function objects(): ProjectState {
     const start = createStarterState('business', 'Studio Objects', false);
     const s = run(
@@ -883,63 +893,97 @@ describe('manual entry order (#2835)', () => {
         taxonomies: { categories: { label: 'Categories', terms: { ceramic: { label: 'Ceramic' }, paper: { label: 'Paper' } } } },
         browse: { search: true, filters: ['terms.categories'], sort: ['title'] }
       } as EditOperation,
-      // Ascending ID order is en_10oak, en_20elan, en_30blue, en_40tall, en_50quiet, en_60paper.
-      { type: 'entry.create', collectionId: 'objects', entryId: 'en_30blue', title: 'Blue bowl', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'objects', entryId: 'en_40tall', title: 'Tall vessel', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      // Insertion order: Quiet frame, Paper moon, Oak line (newest date), Tall vessel, Élan study, Blue bowl.
+      // Ascending ID order: en_10oak, en_20elan, en_30blue, en_40tall, en_50quiet, en_60paper.
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_50quiet', title: 'Quiet frame', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
       { type: 'entry.create', collectionId: 'objects', entryId: 'en_60paper', title: 'Paper moon', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_10oak', title: 'Oak line', publishedAt: '2026-05-05', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_40tall', title: 'Tall vessel', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
       { type: 'entry.create', collectionId: 'objects', entryId: 'en_20elan', title: 'Élan study', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'objects', entryId: 'en_10oak', title: 'Oak line', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'objects', entryId: 'en_50quiet', title: 'Quiet frame', publishedAt: '2026-05-01', draft: false, terms: { categories: ['paper'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'objects', entryId: 'en_00draft', title: 'Hidden draft', publishedAt: '2026-05-02', draft: true, terms: { categories: ['ceramic'] } } as EditOperation
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_30blue', title: 'Blue bowl', publishedAt: '2026-05-01', draft: false, terms: { categories: ['ceramic'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'objects', entryId: 'en_00draft', title: 'Hidden draft', publishedAt: '2026-05-09', draft: true, terms: { categories: ['ceramic'] } } as EditOperation
     );
     return run(s, {
       type: 'entry.reorder',
       collectionId: 'objects',
-      entryIds: ['en_30blue', 'en_40tall', 'en_60paper', 'en_00draft', 'en_20elan', 'en_10oak', 'en_50quiet']
+      entryIds: ['en_30blue', 'en_60paper', 'en_40tall', 'en_00draft', 'en_20elan', 'en_10oak', 'en_50quiet']
     } as EditOperation);
   }
 
   const cardTitles = (source: string) => [...source.matchAll(/class="so-archive__title"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
+  const leadTitles = (source: string) => [...source.matchAll(/<article class="so-archive__card so-archive__card--lead[^"]*">[\s\S]*?<h2 class="so-archive__title"><a [^>]*>\{"([^"]+)"\}<\/a><\/h2>[\s\S]*?<\/article>/g)].map((m) => m[1]);
+  const parseBrowseIds = (source: string) => (JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string }>).map((r) => r.id);
 
-  it('keeps saved entryOrder in publishedEntries, entry feeds, archive pages, and term archives, and falls back to newest first when cleared', () => {
+  it('keeps saved entryOrder in publishedEntries, entry feeds, archive pages, lead card, and multi-page term archives, and falls back to newest first when cleared', () => {
     const s = objects();
-    expect(publishedEntries(s, s.collections.objects).map((e) => e.id)).toEqual(['en_30blue', 'en_40tall', 'en_60paper', 'en_20elan', 'en_10oak', 'en_50quiet']);
+    expect(publishedEntries(s, s.collections.objects).map((e) => e.id)).toEqual(['en_30blue', 'en_60paper', 'en_40tall', 'en_20elan', 'en_10oak', 'en_50quiet']);
 
-    // Entry feeds (and filtered feeds with a count) preserve entryOrder, skipping drafts.
-    expect(titles(entryRows(s, { collection: 'objects', category: '', tag: '' }) as never)).toEqual(['Blue bowl', 'Tall vessel', 'Paper moon', 'Élan study', 'Oak line', 'Quiet frame']);
+    // Entry feeds (and filtered feeds with a count where a non-matching entry sits at index 1) preserve entryOrder, skipping drafts.
+    expect(titles(entryRows(s, { collection: 'objects', category: '', tag: '' }) as never)).toEqual(['Blue bowl', 'Paper moon', 'Tall vessel', 'Élan study', 'Oak line', 'Quiet frame']);
     expect(titles(entryRows(s, { collection: 'objects', category: 'ceramic', tag: '', count: 2 }) as never)).toEqual(['Blue bowl', 'Tall vessel']);
 
-    // Index pages and category archives preserve entryOrder across page boundaries.
+    // Index pages and multi-page category archives preserve entryOrder across page boundaries.
     const indexPages = archivePages(publishedState(s)).filter((p) => p.collectionId === 'objects' && !p.term);
     expect(indexPages.map((p) => [p.route, p.entryIds])).toEqual([
-      ['/objects/', ['en_30blue', 'en_40tall', 'en_60paper']],
+      ['/objects/', ['en_30blue', 'en_60paper', 'en_40tall']],
       ['/objects/page/2/', ['en_20elan', 'en_10oak', 'en_50quiet']]
     ]);
     const ceramicPages = archivePages(publishedState(s)).filter((p) => p.collectionId === 'objects' && p.term?.id === 'ceramic');
-    expect(ceramicPages.map((p) => [p.route, p.entryIds])).toEqual([['/objects/category/ceramic/', ['en_30blue', 'en_40tall', 'en_10oak']]]);
+    expect(ceramicPages.map((p) => [p.route, p.entryIds])).toEqual([
+      ['/objects/category/ceramic/', ['en_30blue', 'en_40tall', 'en_10oak']],
+      ['/objects/category/ceramic/page/2/', ['en_50quiet']]
+    ]);
 
-    // Generated archive markup renders cards in entryOrder.
+    // Generated archive markup renders cards in entryOrder and features the editorial first entry as the sole lead card.
     const files = generateProject(publishedState(s));
-    expect(cardTitles(files.get(route('/objects/'))!)).toEqual(['Blue bowl', 'Tall vessel', 'Paper moon']);
+    const page1 = files.get(route('/objects/'))!;
+    expect(cardTitles(page1)).toEqual(['Blue bowl', 'Paper moon', 'Tall vessel']);
+    expect(leadTitles(page1)).toEqual(['Blue bowl']);
     expect(cardTitles(files.get(route('/objects/page/2/'))!)).toEqual(['Élan study', 'Oak line', 'Quiet frame']);
     expect(cardTitles(files.get(route('/objects/category/ceramic/'))!)).toEqual(['Blue bowl', 'Tall vessel', 'Oak line']);
+    expect(cardTitles(files.get(route('/objects/category/ceramic/page/2/'))!)).toEqual(['Quiet frame']);
 
-    // Clearing entryOrder restores newest-first by publishedAt with ascending ID tie-breaking.
-    const reset = run(
-      s,
-      { type: 'entry.reorder', collectionId: 'objects', entryIds: null } as EditOperation,
-      { type: 'entry.update', collectionId: 'objects', entryId: 'en_50quiet', publishedAt: '2026-05-10' } as EditOperation
-    );
-    expect(publishedEntries(reset, reset.collections.objects).map((e) => e.id)).toEqual(['en_50quiet', 'en_10oak', 'en_20elan', 'en_30blue', 'en_40tall', 'en_60paper']);
-    expect(cardTitles(generateProject(publishedState(reset)).get(route('/objects/'))!)).toEqual(['Quiet frame', 'Oak line', 'Élan study']);
+    // Editor placedFeedRows (on page and in collection layout) and component thumbKey respond to entry.reorder alone.
+    const placed = onHome(s, 'blog.grid', { collection: 'objects', count: 3 });
+    const gridNode = placed.s.pages[placed.home].nodes[placed.nodeId] as InstanceNode;
+    const gridDef = placed.s.components[gridNode.definitionId];
+    expect(placedFeedRows(placed.s, gridDef.properties.items as ListProp, page(placed.home), gridDef.properties, gridNode.props).map((r) => r.id)).toEqual(['en_30blue', 'en_60paper', 'en_40tall']);
+    const beforeThumb = thumbKey(placed.s, gridDef.id);
+    const reorderedPlaced = run(placed.s, {
+      type: 'entry.reorder',
+      collectionId: 'objects',
+      entryIds: ['en_50quiet', 'en_10oak', 'en_30blue', 'en_60paper', 'en_40tall', 'en_20elan', 'en_00draft']
+    } as EditOperation);
+    expect(placedFeedRows(reorderedPlaced, gridDef.properties.items as ListProp, page(placed.home), gridDef.properties, gridNode.props).map((r) => r.id)).toEqual(['en_50quiet', 'en_10oak', 'en_30blue']);
+    expect(thumbKey(reorderedPlaced, gridDef.id)).not.toBe(beforeThumb);
+
+    // Clearing entryOrder restores newest-first by publishedAt (Oak line first) with ascending ID tie-breaking across index, lead card, and term pages.
+    const reset = run(s, { type: 'entry.reorder', collectionId: 'objects', entryIds: null } as EditOperation);
+    expect(publishedEntries(reset, reset.collections.objects).map((e) => e.id)).toEqual(['en_10oak', 'en_20elan', 'en_30blue', 'en_40tall', 'en_50quiet', 'en_60paper']);
+    const resetFiles = generateProject(publishedState(reset));
+    expect(cardTitles(resetFiles.get(route('/objects/'))!)).toEqual(['Oak line', 'Élan study', 'Blue bowl']);
+    expect(leadTitles(resetFiles.get(route('/objects/'))!)).toEqual(['Oak line']);
+    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/'))!)).toEqual(['Oak line', 'Blue bowl', 'Tall vessel']);
+    expect(cardTitles(resetFiles.get(route('/objects/category/ceramic/page/2/'))!)).toEqual(['Quiet frame']);
   });
 
   it('updates cached archive pages, browse index, and feeds when entry.reorder moves entries across pages', () => {
     const cleanCache = new GenerationCache();
     const previewCache = new GenerationCache();
+    const browsePath = `${RUNTIME_DIR}/${browseIndexFile('objects')}`;
+    const feedIds = (source: string) => [...source.matchAll(/"id":"(en_[^"]+)","pageLink":/g)].map((m) => m[1]);
     let { s, home } = onHome(objects(), 'blog.grid', { collection: 'objects', count: 3 });
+
+    const initialClean = generateProject(publishedState(s), {}, cleanCache);
+    const initialPreview = generateProject(s, { instrument: true }, previewCache);
+    expect(parseBrowseIds(initialClean.get(browsePath)!)).toEqual(['en_30blue', 'en_60paper', 'en_40tall', 'en_20elan', 'en_10oak', 'en_50quiet']);
+    expect(feedIds(initialClean.get(pageFile(s.pages[home]))!)).toEqual(['en_30blue', 'en_60paper', 'en_40tall']);
+    expect(parseBrowseIds(initialPreview.get(browsePath)!)).toEqual(['en_30blue', 'en_60paper', 'en_40tall', 'en_20elan', 'en_10oak', 'en_50quiet']);
+    expect(feedIds(initialPreview.get(pageFile(s.pages[home]))!)).toEqual(['en_30blue', 'en_60paper', 'en_40tall']);
+
+    // Repeat run on the same state reuses cached files.
     generateProject(publishedState(s), {}, cleanCache);
-    generateProject(s, { instrument: true }, previewCache);
+    expect(cleanCache.made).toEqual([]);
 
     // Move Quiet frame and Oak line from page 2 to the front of page 1.
     s = run(s, {
@@ -958,13 +1002,12 @@ describe('manual entry order (#2835)', () => {
       for (const [f, content] of cold) expect(warm.get(f), `${label}:${f}`).toBe(content);
       expect(cardTitles(warm.get(route('/objects/'))!), label).toEqual(['Quiet frame', 'Oak line', 'Blue bowl']);
       expect(cardTitles(warm.get(route('/objects/page/2/'))!), label).toEqual(['Tall vessel', 'Paper moon', 'Élan study']);
-      const homeSource = warm.get(pageFile(state.pages[home]))!;
-      expect(homeSource.indexOf('"Quiet frame"'), label).toBeLessThan(homeSource.indexOf('"Oak line"'));
-      expect(homeSource.indexOf('"Oak line"'), label).toBeLessThan(homeSource.indexOf('"Blue bowl"'));
+      expect(parseBrowseIds(warm.get(browsePath)!), label).toEqual(['en_50quiet', 'en_10oak', 'en_30blue', 'en_40tall', 'en_60paper', 'en_20elan']);
+      expect(feedIds(warm.get(pageFile(state.pages[home]))!), label).toEqual(['en_50quiet', 'en_10oak', 'en_30blue']);
     }
   });
 
-  it('handles partial, empty, duplicate, and stale entryOrder alongside missing or non-string publication dates and route conflicts', () => {
+  it('handles partial, empty, duplicate, non-string, and stale entryOrder alongside missing, non-string, and mixed-damaged entries', () => {
     const base = run(
       createStarterState('business', 'Studio Objects', false),
       { type: 'page.create', pageId: 'pg_taken', title: 'Taken', route: '/objects/taken/' } as EditOperation,
@@ -976,21 +1019,39 @@ describe('manual entry order (#2835)', () => {
       { type: 'entry.create', collectionId: 'objects', entryId: 'en_draft', title: 'Draft', publishedAt: '2026-05-01', draft: true } as EditOperation
     );
     const damaged = structuredClone(base);
-    // Simulate hand-edited missing and non-string dates, plus an entry colliding with an existing page route.
     delete (damaged.collections.objects.entries.en_none1 as unknown as Record<string, unknown>).publishedAt;
     (damaged.collections.objects.entries.en_none2 as unknown as Record<string, unknown>).publishedAt = 20260301;
     damaged.collections.objects.entries.en_taken = { ...structuredClone(damaged.collections.objects.entries.en_pin01), id: 'en_taken', slug: 'taken', title: 'Colliding' };
-    // Reinsert keys with damaged dates first to catch non-transitive comparator dependence on insertion order.
+    // Insert tied undated entries in reverse ID order (en_none2 before en_none1) to verify deterministic ID tie-breaking.
     const e = damaged.collections.objects.entries;
-    damaged.collections.objects.entries = { en_none1: e.en_none1, en_none2: e.en_none2, en_pin01: e.en_pin01, en_new01: e.en_new01, en_draft: e.en_draft, en_taken: e.en_taken };
+    damaged.collections.objects.entries = { en_none2: e.en_none2, en_none1: e.en_none1, en_pin01: e.en_pin01, en_new01: e.en_new01, en_draft: e.en_draft, en_taken: e.en_taken };
 
-    damaged.collections.objects.settings.entryOrder = ['en_pin01', 'en_stale', 'en_draft', 'en_taken', 'en_pin01'];
+    // Non-string coercible values and null-prototype-like objects in entryOrder are ignored safely everywhere.
+    damaged.collections.objects.settings.entryOrder = [
+      ['en_new01'],
+      { toString: null },
+      'en_pin01',
+      'en_stale',
+      'en_draft',
+      'en_taken',
+      'en_pin01'
+    ] as unknown as string[];
+    expect(orderedEntries(damaged.collections.objects).map((x) => x.id)).toEqual(['en_pin01', 'en_draft', 'en_taken', 'en_new01', 'en_none1', 'en_none2']);
     expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_pin01', 'en_new01', 'en_none1', 'en_none2']);
+    expect(validateState(damaged).some((d) => d.code === 'ENTRY_ORDER_INVALID')).toBe(true);
+    expect(publishedState(damaged).collections.objects.settings.entryOrder).toEqual(['en_pin01', 'en_taken', 'en_pin01']);
 
     // Empty entryOrder and absent entryOrder both fall back deterministically to date desc, ID asc.
     damaged.collections.objects.settings.entryOrder = [];
     expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none1', 'en_none2']);
     delete damaged.collections.objects.settings.entryOrder;
     expect(publishedEntries(damaged, damaged.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none1', 'en_none2']);
+
+    // Mixed damage: a non-object entry alongside a numeric-date entry does not corrupt surviving entries in publishedEntries.
+    const mixed = structuredClone(damaged);
+    (mixed.collections.objects.entries as Record<string, unknown>).en_prim = 7;
+    const m = mixed.collections.objects.entries as Record<string, unknown>;
+    mixed.collections.objects.entries = { en_pin01: m.en_pin01, en_new01: m.en_new01, en_prim: m.en_prim, en_none2: m.en_none2 } as typeof mixed.collections.objects.entries;
+    expect(publishedEntries(mixed, mixed.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none2']);
   });
 });

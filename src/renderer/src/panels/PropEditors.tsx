@@ -3325,7 +3325,8 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           <ComputedRows label={schema.label} rows={[]} opens="" rule="" empty={{ text: 'Which entries show here depends on the entry the layout is shown for. Choose an entry to preview the layout on, and they are listed here.' }} />
         </div>
       );
-    const ordered = Array.isArray(collection?.settings.entryOrder) && collection.settings.entryOrder.length > 0;
+    const order = collection?.settings.entryOrder;
+    const ordered = Array.isArray(order) && raw.some((r) => typeof r.id === 'string' && order.includes(r.id));
     return (
       <div className="field computed-list" data-list={name}>
         <ComputedRows

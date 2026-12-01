@@ -721,11 +721,12 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   });
 
   it('keeps saved entryOrder on the initial page, under active filters in Default order, and after clearing (#2835)', async () => {
+    // North Coast entries in entryOrder: Dune (Mar), Reef (Jul), Cliff (Jan), Café (Jun) — differs from newest-first, oldest-first, ID, and insertion order.
     const reordered = applyOperations(site(), [
       {
         type: 'entry.reorder',
         collectionId: 'homes',
-        entryIds: ['en_cliff', 'en_dune', 'en_harbour', 'en_cafe', 'en_orchard', 'en_reef', 'en_quay']
+        entryIds: ['en_dune', 'en_harbour', 'en_reef', 'en_cliff', 'en_orchard', 'en_cafe', 'en_quay']
       }
     ]).state;
     const files = generateProject(publishedState(reordered));
@@ -733,21 +734,24 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     const { page, problems, loads } = await open({ built: { ssr: orderedSsr, chunks: orderedChunks } });
     try {
       // Initial first page renders cards in saved entryOrder (not newest-first date or ID order).
-      await expect(titles(page)).resolves.toEqual(['Cliff Cottage', 'Dune House', 'Harbour Loft']);
+      await expect(titles(page)).resolves.toEqual(['Dune House', 'Harbour Loft', 'Reef View']);
       expect(loads()).toBe(0);
 
       // Active filter with Sort left on Default order loads the browse index and preserves entryOrder across pages.
       const search = page.getByRole('search', { name: 'Browse Homes' });
+      expect(await search.getByRole('combobox', { name: 'Sort by' }).inputValue()).toBe('');
       await search.getByRole('group', { name: 'Region' }).getByRole('checkbox', { name: 'North Coast' }).check();
       await expect.poll(() => status(page).innerText()).toBe('4 matches');
-      await expect(titles(page)).resolves.toEqual(['Cliff Cottage', 'Dune House', 'Café Corner']);
+      await expect(titles(page)).resolves.toEqual(['Dune House', 'Reef View', 'Cliff Cottage']);
       await page.getByRole('button', { name: /Show more/ }).click();
-      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage', 'Dune House', 'Café Corner', 'Reef View']);
+      await expect.poll(() => titles(page)).toEqual(['Dune House', 'Reef View', 'Cliff Cottage', 'Café Corner']);
       expect(loads()).toBe(1);
 
-      // Clearing all controls returns to the static first page in entryOrder.
+      // Clearing all controls restores the static first page and pager in entryOrder.
       await page.getByRole('button', { name: 'Clear all' }).click();
-      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage', 'Dune House', 'Harbour Loft']);
+      await expect.poll(() => titles(page)).toEqual(['Dune House', 'Harbour Loft', 'Reef View']);
+      await expect.poll(() => status(page).innerText()).toBe('');
+      expect(await page.locator('.so-archive__pages').count()).toBe(1);
       expect(problems).toEqual([]);
     } finally {
       await page.close();

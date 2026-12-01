@@ -583,28 +583,34 @@ describe('a structured collection with a reference and facts on its cards (#2228
   });
 
   it('orders ready-made and custom archive browse indexes by entryOrder when set, and by date when unset (#2835)', () => {
+    const parseModule = (source: string) => JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string; loops?: unknown[] }>;
+    const chrono = ['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff'];
     const base = homes(FULL);
     // Without entryOrder: newest first by publishedAt.
-    expect(buildBrowseIndex(base, 'homes').map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
+    expect(buildBrowseIndex(base, 'homes').map((r) => r.id)).toEqual(chrono);
 
     const manual = ['en_cliff', 'en_dune', 'en_draft', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
     const ordered = run(base, { type: 'entry.reorder', collectionId: 'homes', entryIds: manual } as EditOperation);
     const expected = ['en_cliff', 'en_dune', 'en_cafe', 'en_harbour', 'en_quay', 'en_orchard'];
     expect(buildBrowseIndex(ordered, 'homes').map((r) => r.id)).toEqual(expected);
 
-    const js = generateBrowseIndex(ordered, 'homes');
-    const serializedIds = [...js.matchAll(/"id":"(en_[^"]+)"/g)].map((m) => m[1]);
-    expect(serializedIds).toEqual(expected);
+    const readyRows = parseModule(generateBrowseIndex(ordered, 'homes'));
+    expect(readyRows.map((r) => r.id)).toEqual(expected);
+    expect(readyRows.every((r) => !('loops' in r))).toBe(true);
 
-    // Custom archive layout browse index follows the same entryOrder.
+    // Custom archive layout browse index follows the same entryOrder with $archive loop payloads and excludes drafts.
     const designed = run(ordered, { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
     expect(buildLayoutBrowseIndex(designed, 'homes').map((r) => r.id)).toEqual(expected);
-    const layoutJs = generateBrowseIndex(designed, 'homes');
-    expect(layoutJs.indexOf('"id":"en_cliff"')).toBeLessThan(layoutJs.indexOf('"id":"en_dune"'));
-    expect(layoutJs.indexOf('"id":"en_dune"')).toBeLessThan(layoutJs.indexOf('"id":"en_cafe"'));
+    const layoutRows = parseModule(generateBrowseIndex(designed, 'homes'));
+    expect(layoutRows.map((r) => r.id)).toEqual(expected);
+    expect(layoutRows.every((r) => Array.isArray(r.loops) && r.loops.length > 0)).toBe(true);
 
-    // Resetting entryOrder goes back to newest first.
+    // Resetting entryOrder goes back to newest first in both ready-made and custom archive browse modules.
     const reset = run(ordered, { type: 'entry.reorder', collectionId: 'homes', entryIds: null } as EditOperation);
-    expect(buildBrowseIndex(reset, 'homes').map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
+    expect(parseModule(generateBrowseIndex(reset, 'homes')).map((r) => r.id)).toEqual(chrono);
+    const resetDesigned = run(designed, { type: 'entry.reorder', collectionId: 'homes', entryIds: null } as EditOperation);
+    const resetLayoutRows = parseModule(generateBrowseIndex(resetDesigned, 'homes'));
+    expect(resetLayoutRows.map((r) => r.id)).toEqual(chrono);
+    expect(resetLayoutRows.every((r) => Array.isArray(r.loops) && r.loops.length > 0)).toBe(true);
   });
 });

@@ -1698,7 +1698,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
       else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${name}: the default of ${f!.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `default|${k}|${a.id}` });
     }
     const order = s.entryOrder;
-    if (order !== undefined && (!Array.isArray(order) || order.length !== Object.keys(c.entries).length || new Set(order).size !== order.length || !order.every((id) => Object.hasOwn(c.entries, id))))
+    if (order !== undefined && (!Array.isArray(order) || order.length !== Object.keys(c.entries).length || new Set(order).size !== order.length || !order.every((id) => typeof id === 'string' && Object.hasOwn(c.entries, id))))
       out.push({ severity: 'warning', code: 'ENTRY_ORDER_INVALID', message: `${name}: its chosen order does not list every entry exactly once, so entries it misses follow it newest first.`, owner });
     const slugs = new Map<string, string>();
     for (const [eid, e] of Object.entries(c.entries)) {

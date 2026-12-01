@@ -331,7 +331,7 @@ export const COLLECTION_CARD_FIELDS = z
 
 /** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
 export const ARCHIVE_PRESET_TEXT =
-  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
 
 /** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_ARCHIVE_PRESET = z

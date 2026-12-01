@@ -17,7 +17,7 @@ const SHOWN_LABEL: Record<ArchiveShown, string> = { excerpt: 'Excerpt', date: 'D
 /** What the layout drawn does that its name alone does not say. */
 function layoutNote(chosen: ArchiveLayoutId, drawn: ArchiveLayoutId): string | undefined {
   if (chosen !== drawn) return 'Entries here have no text of their own, so the index shows Standard.';
-  if (drawn === 'featured') return 'The newest entry leads the first page; later pages and category pages show the grid.';
+  if (drawn === 'featured') return 'The first entry leads the first page; later pages and category pages show the grid.';
   if (drawn === 'full') return 'Each entry’s whole text, one after another.';
   return undefined;
 }

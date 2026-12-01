@@ -443,8 +443,8 @@ export interface ListProp extends PropBase {
 }
 /**
  * What a computed list holds: the site's dated articles, newest first; the page it is placed on; or the published
- * entries of a collection, newest first, chosen by the placement's own `collection`, `category`, `tag` and `count`
- * properties (see shared/entry-feed.ts).
+ * entries of a collection (in collection order when set, otherwise newest first), chosen by the placement's own
+ * `collection`, `category`, `tag` and `count` properties (see shared/entry-feed.ts).
  */
 export type ListFeed = 'articles' | 'currentPage' | 'entries';
 export const LIST_FEEDS: readonly ListFeed[] = ['articles', 'currentPage', 'entries'];

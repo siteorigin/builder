@@ -1348,8 +1348,8 @@ export const REORDER_ENTRIES_ARGS = z
 export type ReorderEntriesArgs = z.infer<typeof REORDER_ENTRIES_ARGS>;
 
 export const REORDER_ENTRIES_DESCRIPTION =
-  "Set the order of a collection's entries (its editorial order: what its index and archive pages, browse Default order, entry feeds, lists sorted by entryOrder and list_collection_entries show), drafts included. entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
-export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Index, archives, feeds and lists sorted by entryOrder follow it. Never a readOnly one.';
+  "Set the editorial order of a collection's entries (drafts included; public views show eligible published entries in this order across the index, archive pages, browse Default order, on-page entry feeds, and lists sorted by entryOrder, while RSS stays chronological). entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
+export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Index, archives, on-page entry feeds and lists sorted by entryOrder follow it (RSS stays chronological). Never a readOnly one.';
 
 export const UPDATE_TERM_ARGS = z
   .object({
