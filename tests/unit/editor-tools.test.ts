@@ -349,17 +349,23 @@ describe('A question about syncing and custom code is grounded in what an export
     expect(system).toMatch(/Sync now on the (synced )?collection in Content/);
     expect(system).toMatch(/Publish to web/);
     expect(system).toMatch(/Export files/);
+    expect(system).toContain('Editable project');
+    expect(system).toContain('Published content only off');
     expect(system).toContain('`npm run sync`');
     expect(system).toContain('scripts/sync-sources.mjs');
     expect(system).toContain('`npm run sync && npm run build`');
     for (const file of [/index and archive pages|pages, archives/, /sitemap/, /rss/i, /llms\.txt/, /Markdown copies/]) expect(system).toMatch(file);
     expect(system).toContain('(`${secret:contentful-token}` is `CONTENTFUL_TOKEN`)');
     expect(system).toMatch(/full size until (the project is next opened in Builder|Builder next opens the project)/);
+    // A project with a source still hears where code goes, and a small model hears only the short copy.
+    expect(system).toContain('`src/lib/siteorigin/custom/`');
+    if (capabilities === constrained) expect(system).not.toContain('Never say that a sync only refreshes');
   });
 
   it('tells a larger model that a sync writes every file or none and never to say it only refreshes data', async () => {
     const system = await systemFor('Summarize which steps were autonomous commands and what would block a fully unattended CMS pipeline.', native, true);
-    expect(system).toContain('A sync writes every file or none');
+    expect(system).toContain('stops with nothing written when a generated one was changed by hand');
+    expect(system).toContain('run an interrupted one again to finish it');
     expect(system).toContain('Never say that a sync only refreshes the data or that pages can be regenerated only in Builder.');
   });
 
@@ -368,7 +374,7 @@ describe('A question about syncing and custom code is grounded in what an export
     ['a question to a constrained local model', constrained]
   ] as const)('leaves npm run sync out of %s on a project with no source', async (_name, capabilities) => {
     const system = await systemFor('How do I publish my site?', capabilities, false);
-    expect(system).not.toContain('npm run sync');
+    for (const text of ['npm run sync', 'sync-sources.mjs', 'CONTENTFUL_TOKEN', 'Sync now']) expect(system).not.toContain(text);
   });
 
   it.each([
@@ -380,12 +386,14 @@ describe('A question about syncing and custom code is grounded in what an export
     expect(system).toMatch(/generated comment|start with a comment/);
     expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
     expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site styles|`src\/routes\/api\/`, made in Site styles under API endpoints/);
-    expect(system).toMatch(/`src\/hooks\.server\.ts`[^.]*`siteoriginHandle`[^.]*`sequence\(\)`/);
+    expect(system).toMatch(/`src\/hooks\.server\.ts`[^;]*`(handle = )?sequence\(siteoriginHandle, \w+\)`/);
+    expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
+    expect(system).toMatch(/Edit code/);
     expect(system).toMatch(/Custom code in Site styles for head code and CSS|head code and CSS in Site styles under Custom code/);
     expect(system).toMatch(/Full site/);
     expect(system).toMatch(/Developer mode/);
     expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
-    expect(system).toMatch(/Component Studio[^.]*(is not where code goes|not code)/);
+    expect(system).toMatch(/Component Studio[^.]*is not where code files go/);
     expect(system).not.toMatch(/(code|Svelte) (goes|belongs) in Component Studio/);
   });
 });
