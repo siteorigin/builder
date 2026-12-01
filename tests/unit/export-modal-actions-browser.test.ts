@@ -2208,9 +2208,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ state: unset('https://www.test-studio.org') });
     const note = page.getByTestId('publish-url-mismatch');
     await note.waitFor();
-    const netlify = page.getByTestId('publish-netlify');
-    await netlify.getByLabel('Site', { exact: true }).selectOption('site-2');
-    await netlify.getByRole('button', { name: 'Use this site' }).click();
+    await changeTarget();
+    await useSite('other-site').click();
     await expect.poll(() => note.getByRole('button', { name: 'Use the live address' }).isDisabled()).toBe(true);
     await page.evaluate('window.__settleBind()');
   });
@@ -2296,9 +2295,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate('window.__applyHeld = true');
     await asked.getByRole('button', { name: 'Save and publish' }).click();
     await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
-    const netlify = page.getByTestId('publish-netlify');
-    await netlify.getByLabel('Site', { exact: true }).selectOption('site-2');
-    await netlify.getByRole('button', { name: 'Use this site' }).click();
+    await changeTarget();
+    await useSite('other-site').click();
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('other-site');
     await page.evaluate('window.__applyHeld = false; window.__releaseApply()');
@@ -2840,8 +2838,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-target').count()).toBe(0);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     // A Netlify site chosen from Full site is the full site's target: the static site's is kept as it was.
-    await page.getByTestId('publish-netlify').getByLabel('Site', { exact: true }).selectOption('site-2');
-    await page.getByTestId('publish-netlify').getByRole('button', { name: 'Use this site' }).click();
+    await useSite('other-site').click();
     await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full', accountName: 'Test team' }]]);
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
