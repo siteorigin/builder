@@ -178,6 +178,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
   request_clarification: () => 'Waiting for your answer',
+  request_tools: () => 'Getting the tools for your request',
   locate_field: () => 'Finding it in the editor',
   open_page: (a, { state }) => `Opening ${openedPageTitle(state, a.page) ?? 'a page'}`,
   open_in_editor: (a, ctx) => {

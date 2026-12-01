@@ -39,6 +39,7 @@ import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
+import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
@@ -584,6 +585,32 @@ export function snapshotReadKey(name: string, args: string, asked: number, live:
 }
 /** Snapshot reads that also read beside the site (the personal library, Developer mode): run again, and answered as a repeat only when they say the same (#2858). */
 const RERUN_READS = new Set(['search_components']);
+/**
+ * The app's own answers when the author is asked to allow a write the model opened itself (#2342, CONFIRMED_GROUPS): only
+ * the first allows exactly what the question names.
+ */
+const VERSION_YES = 'Save version';
+const REVIEW_YES = 'Capture';
+const LIBRARY_YES = 'Save to library';
+const WRITE_NO = 'Cancel';
+const sentence = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+/**
+ * An open_in_editor call for a view the step's tool did not offer (#2342): the import of posts and a collection's source
+ * settings only once asked for, whatever a model sends beside the request that opens them.
+ */
+function viewOutside(tool: ToolDefinition | undefined, args: string): string | null {
+  const offered = (tool?.parameters.properties as { view?: { enum?: unknown[] } } | undefined)?.view?.enum;
+  let view: unknown;
+  try {
+    view = (JSON.parse(args || '{}') as { view?: unknown } | null)?.view;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(offered) || typeof view !== 'string' || offered.includes(view)) return null;
+  return `open_in_editor here does not open "${view}": nothing was opened. If the author asked for it, get its tools with request_tools first, then open it in your next step.`;
+}
+/** The tools of those writes, held back after one the author declined in the same response. */
+const CONFIRMED_TOOLS = new Set([...CONFIRMED_GROUPS].flatMap((g) => GROUP_TOOLS[g]));
 /** JSON with object keys in order, so two arguments that differ only in key order are the same call. */
 const sortedJson = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -2698,8 +2725,6 @@ export class Orchestrator {
     const blockAsked = asksForBlocks(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForBlocks(requestGate, session.state));
     /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
     const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
-    /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
-    const pageAsked = !run.delegation && asksToOpenPage(gateText, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
     // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the
     // author lets it change more than the layout (withBriefTool).
@@ -2710,32 +2735,67 @@ export class Orchestrator {
     const taskAllowance = !ask && !run.delegation ? taskWriteIntent(maskMentions(gateText)) : null;
     /** The author's request is about the to-do list: a run without read_project is given the list's own read. */
     const tasksAsked = !run.delegation && asksAboutTasks(maskMentions(gateText));
-    /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
-    const openAsked = !run.delegation && asksToOpenInEditor(gateText, session.state);
-    const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(gateText));
-    /** The author asks about saved versions (#1947): only their own requests read them, a question's too. */
-    const versionReadAsked = !run.delegation && !!session.versionsInfo && !!session.reviewVersion && asksAboutVersions(maskMentions(gateText));
-    /** And to restore one: only their own request that may change the site, and only while it may change the whole site. */
-    const restoreAsked = versionReadAsked && !ask && !!session.restoreVersionForRun && asksToRestoreVersion(maskMentions(gateText), session.versionsInfo!().list.flatMap((v) => [v.name, v.id]));
-    /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
-    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(gateText));
-    /** And to capture one: asking which there are lists them, and captures nothing. */
-    const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(gateText));
     /**
-     * The author asks for a file to save (#1926): a question's request too, as making one changes nothing on the site.
-     * Never a guest's, whose turn has nowhere to offer it, nor one in a project open read-only, whose conversations are
-     * never written.
+     * Tools offered only when the request needs them (#2342, tool-groups.ts): going to a page or an editor view (#1357,
+     * #1406), saved versions (#1947), client review editions (#1984), a file to save (#1926) and the personal library
+     * (#1970). A group is open from the first step when the app recognises the author's own words for it (`groupAsked`),
+     * and from the step after the model asks for it with request_tools otherwise, whatever language the request is in.
+     * Each is only ever offered where the run could be given it at all (`groupPossible`): never to a collaborator's
+     * request, which never moves the host's editor; a question only reads, goes somewhere or makes a file; and a project
+     * open read-only, whose conversations are never written, makes no file and imports nothing.
      */
-    const downloadAsked =
-      !run.delegation &&
-      !session.readOnly &&
-      (asksForDownload(maskMentions(gateText)) ||
+    const groupPossible = (g: ToolGroup): boolean => {
+      if (run.delegation) return false;
+      switch (g) {
+        case 'open_page':
+        case 'editor_views':
+          return true;
+        case 'import_posts':
+          return !session.readOnly;
+        case 'versions':
+          return !!session.versionsInfo && !!session.reviewVersion;
+        case 'restore_version':
+          return !ask && !!session.versionsInfo && !!session.reviewVersion && !!session.restoreVersionForRun;
+        case 'save_version':
+          return !ask && !!session.saveVersionForRun;
+        case 'review_editions':
+        case 'capture_review_edition':
+          return !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition;
+        case 'download':
+          return !session.readOnly;
+        case 'save_to_library':
+        case 'use_library':
+          return !ask && !!library;
+      }
+    };
+    /** The request as the gates read it: an item the message names with `@` (#1999) is read as its kind alone. */
+    const masked = maskMentions(gateText);
+    /** The author's words for the library asked for in a "continue" too: the request it carries on is theirs. */
+    const libraryAsked = (asks: (text: string) => boolean) => asks(masked) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate)));
+    const groupAsked: Record<ToolGroup, boolean> = {
+      open_page: asksToOpenPage(gateText, session.state),
+      editor_views: asksToOpenInEditor(gateText, session.state),
+      import_posts: asksToOpenInEditor(gateText, session.state) && asksToImportPosts(gateText),
+      versions: asksAboutVersions(masked),
+      // Restoring one names it: a version of the site, or one of the project's saved versions by name.
+      restore_version: asksAboutVersions(masked) && asksToRestoreVersion(masked, session.versionsInfo ? session.versionsInfo().list.flatMap((v) => [v.name, v.id]) : []),
+      save_version: asksToSaveVersion(masked),
+      review_editions: asksForReviewEdition(masked),
+      // Asking which there are lists them, and captures nothing.
+      capture_review_edition: asksForReviewEdition(masked) && asksToCaptureReviewEdition(masked),
+      download:
+        asksForDownload(masked) ||
         (CONTINUE.test(gateText) && !!requestGate && asksForDownload(maskMentions(requestGate))) ||
         // A conversation that has made one goes on offering it: "make another for the French pages".
-        earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0));
-    /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
-    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(gateText)) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate))));
-    const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
+        earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0),
+      save_to_library: libraryAsked(asksToSaveToLibrary),
+      use_library: libraryAsked(asksToUseLibrary)
+    };
+    /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
+    const requested = new Set<ToolGroup>();
+    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (groupAsked[g] || requested.has(g));
+    /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
+    const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
      * The author asks about pinned notes (#2000): only their own request reads them, never a guest's, and pins or
      * resolves them only as it asks. A request that names notes by ID resolves those alone.
@@ -2853,6 +2913,8 @@ export class Orchestrator {
      * The run lets go of the project for it, so it can change nothing more.
      */
     let restored: { name: string } | null = null;
+    /** The author declined, in this response, a write the model opened itself (#2342): set by confirmWrite, cleared per response. */
+    let declinedWrite = false;
     /**
      * The editor's own controls (#1405), for the author's own requests: a guest's request never moves the host's view
      * or History. Undo and Redo only for a request that may change the site, from a session that can run them.
@@ -2888,15 +2950,17 @@ export class Orchestrator {
      * from it, which a run limited to less than the site asks to widen for. Never a question's, a guest's, or a run
      * limited to one post or layout.
      */
-    const offersLibrary = !ask && !!library && (libraryWanted.save || libraryWanted.use);
-    const withLibraryTools = (t: RunTools): RunTools => (offersLibrary && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(libraryWanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t);
-    /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through. */
+    const withLibraryTools = (t: RunTools, open: (g: ToolGroup) => boolean): RunTools => {
+      const wanted = { save: open('save_to_library'), use: open('use_library') };
+      return (wanted.save || wanted.use) && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(wanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t;
+    };
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
     const stopAsked = asksAboutStopping(gateText);
     const importAsked = asksAboutImportingPosts(gateText);
-    const runTools = (): RunTools => contentModeRun(withLibraryTools(withBriefTool({
+    /** The run's tools with each tool group open as `open` says. */
+    const buildTools = (open: (g: ToolGroup) => boolean): RunTools => contentModeRun(withLibraryTools(withBriefTool({
       ...(stopAsked ? { stopAsked } : {}),
-      ...(importAsked ? { importAsked } : {}),
+      ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
       ...toolsForRun({
         editor,
         state: session.state,
@@ -2929,15 +2993,16 @@ export class Orchestrator {
         ...(endpointHost ? { endpoints: true } : {}),
         ...(endpointAsked ? { endpointRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
-        ...(pageAsked ? { pageRequest: true } : {}),
-        ...(openAsked ? { openRequest: true } : {}),
-        ...(openAsked && asksToImportPosts(gateText) ? { importRequest: true } : {}),
-        ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
-        ...(versionReadAsked ? { versionReadRequest: true } : {}),
-        ...(restoreAsked && authority.kind === 'site' ? { restoreRequest: true } : {}),
-        ...(reviewAsked ? { reviewRequest: true } : {}),
-        ...(captureAsked ? { captureRequest: true } : {}),
-        ...(downloadAsked ? { downloadRequest: true } : {}),
+        ...(open('open_page') ? { pageRequest: true } : {}),
+        ...(open('editor_views') ? { openRequest: true } : {}),
+        ...(open('import_posts') ? { importRequest: true } : {}),
+        ...(open('save_version') ? { versionRequest: true } : {}),
+        ...(open('versions') ? { versionReadRequest: true } : {}),
+        // Only while it may change the whole site.
+        ...(open('restore_version') && authority.kind === 'site' ? { restoreRequest: true } : {}),
+        ...(open('review_editions') ? { reviewRequest: true } : {}),
+        ...(open('capture_review_edition') ? { captureRequest: true } : {}),
+        ...(open('download') ? { downloadRequest: true } : {}),
         ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
         attachedImages: !!userMsg.images?.length,
         attachedFiles: attachedFiles.size > 0,
@@ -2946,7 +3011,24 @@ export class Orchestrator {
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
         entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
         layout: authority.kind === 'template' ? { owner: authority.owner } : null
-      }) })), session.state);
+      }) }), open), session.state);
+    /**
+     * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group
+     * it may be given open, and does not have now. import_posts is open_in_editor's import and source views.
+     */
+    const groupMenu = (actual: RunTools): ToolGroup[] => {
+      const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
+      if (!closed.length) return [];
+      const probe = buildTools(groupPossible);
+      const has = (r: RunTools, name: string) => r.tools.some((t) => t.name === name);
+      return closed.filter((g) => (g === 'import_posts' ? opensSourceViews(probe) && !opensSourceViews(actual) : GROUP_TOOLS[g].some((name) => has(probe, name) && !has(actual, name))));
+    };
+    /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
+    const runTools = (): RunTools => {
+      const actual = buildTools(groupOpen);
+      const menu = groupMenu(actual);
+      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu)] } : actual;
+    };
     let current = runTools();
     const macros = newMacroMemory();
     /** Pages this request tried to create in a change that never landed. */
@@ -3478,10 +3560,33 @@ export class Orchestrator {
       if (!r.ok || !r.family || !r.stack) return refused('CONFLICT', r.message ?? 'The font could not be added.', false);
       return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
     };
+    /**
+     * Whether the author allows a write the model opened by its own reading of the request (#2342, CONFIRMED_GROUPS): the
+     * app's own question, naming exactly what would be kept. Null when it may go ahead (or the author's own words opened
+     * it); otherwise what the model is told, and the rest of the response waits until it has heard it.
+     */
+    const confirmWrite = async (g: ToolGroup, question: string, yes: string, what: string): Promise<string | null> => {
+      if (!confirmsWrite(g)) return null;
+      const answer = await askUser(question, [yes, WRITE_NO], false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, {});
+      if (answer === yes && !signal.aborted) return null;
+      declinedWrite = true;
+      const typed = answer !== WRITE_NO && answer !== STOPPED_ANSWER && answer.trim() ? ` They answered: "${answer.trim()}".` : '';
+      return `the author did not confirm ${what}, so nothing was done.${typed} Act on their answer, and never do it without their "${yes}".`;
+    };
     /** What the request may do with the library besides reading it: save to it, or insert from it, as its message asked. */
     const libraryWrites: Pick<ToolHost, 'saveToLibrary' | 'insertSaved'> = {
-      ...(offersLibrary && libraryWanted.save ? { saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)) } : {}),
-      ...(offersLibrary && libraryWanted.use ? { insertSaved } : {})
+      ...(groupPossible('save_to_library')
+        ? {
+            saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => {
+              if (signal.aborted) return { ok: false, message: 'Canceled' };
+              const name = (Object.hasOwn(session.state.components, definitionId) ? session.state.components[definitionId]?.name : undefined) ?? definitionId;
+              const refused = await confirmWrite('save_to_library', `Save the component “${name}” to your personal library, for your other projects? If you saved it before, this replaces that copy.`, LIBRARY_YES, `saving "${name}" to the library`);
+              if (refused) return { ok: false, message: sentence(refused) };
+              return signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted);
+            }
+          }
+        : {}),
+      ...(groupPossible('use_library') ? { insertSaved } : {})
     };
     /** Set when the author kept a library file whose uses this run had already removed (#2838): the run ends, rolled back. */
     let keptAsset: string | null = null;
@@ -3528,13 +3633,24 @@ export class Orchestrator {
       // A question reads the problems the project had as it was asked about.
       diagnostics: () => (ask ? startDiagnostics : projectDiagnostics()),
       ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => this.deps.controlPreview!(settings, signal) } : {}),
+      // More tools, for what the author asked in whatever words and language (#2342): only groups this step offered.
+      requestTools: (asked: string[]) => {
+        const offered = offeredGroups(current.tools.find((t) => t.name === 'request_tools'));
+        const unknown = [...new Set(asked)].filter((g) => !offered.includes(g as ToolGroup));
+        if (unknown.length) return { ok: false, message: `${unknown.map((g) => `"${g}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not offered to this request.${offered.length ? ` It can ask for: ${offered.join(', ')}.` : ''}` };
+        const groups = [...new Set(asked as ToolGroup[])];
+        for (const g of groups) for (const opened of [g, ...(GROUP_IMPLIES[g] ?? [])]) requested.add(opened);
+        const next = runTools();
+        const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) => next.tools.some((t) => t.name === name));
+        return { ok: true, opened: groups, tools };
+      },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
       onlyShownPage: () => asksForThisPage(userMsg.text),
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
       // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
       developerMode: () => codeEnabled,
       delegated: () => !!delegation,
-      ...(versionAsked && !delegation && !ask && session.saveVersionForRun
+      ...(groupPossible('save_version')
         ? {
             saveVersion: async (name: string, when: 'now' | 'after_changes') => {
               if (signal.aborted) return { ok: false, message: 'Canceled' };
@@ -3548,18 +3664,26 @@ export class Orchestrator {
                 if (!clean) return { ok: false, message: 'Give the version a name.' };
                 if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
                 // The same version asked for again is queued once, under the name it was first given.
-                if (!versionsQueued.has(key)) versionsQueued.set(key, clean);
+                if (!versionsQueued.has(key)) {
+                  const refused = await confirmWrite('save_version', `Save a version of the site called “${clean}” once this request’s changes are kept?`, VERSION_YES, `saving the version "${clean}"`);
+                  if (refused) return { ok: false, message: refused };
+                  if (signal.aborted) return { ok: false, message: 'Canceled' };
+                  versionsQueued.set(key, clean);
+                }
                 return { ok: true, queued: true, name: versionsQueued.get(key)! };
               }
               const earlier = savedVersions.get(key);
               if (earlier) return { ...earlier };
+              const refused = await confirmWrite('save_version', `Save a version of the site as it is now, called “${clean}”?`, VERSION_YES, `saving the version "${clean}"`);
+              if (refused) return { ok: false, message: refused };
+              if (signal.aborted) return { ok: false, message: 'Canceled' };
               const r = await session.saveVersionForRun!(runId, name, () => signal.aborted);
               if (r.ok) savedVersions.set(key, r);
               return r;
             }
           }
         : {}),
-      ...(versionReadAsked && !delegation
+      ...(groupPossible('versions')
         ? {
             versions: () => session.versionsInfo!(),
             reviewVersion: async (id: string) => {
@@ -3568,7 +3692,7 @@ export class Orchestrator {
             }
           }
         : {}),
-      ...(restoreAsked && !delegation && !ask
+      ...(groupPossible('restore_version')
         ? {
             restoreVersion: async (id: string, name: string, review: VersionReview): Promise<RestoreVersionResult> => {
               if (signal.aborted) return { ok: false, message: 'Canceled' };
@@ -3587,7 +3711,7 @@ export class Orchestrator {
             }
           }
         : {}),
-      ...(reviewAsked && !delegation && !ask
+      ...(groupPossible('review_editions')
         ? {
             reviewEditions: () => this.deps.reviewEditions!()
           }
@@ -3612,13 +3736,22 @@ export class Orchestrator {
             })
           }
         : {}),
-      ...(captureAsked && !delegation && !ask
+      ...(groupPossible('capture_review_edition')
         ? {
-            queueReviewEdition: (pages: ReviewPage[], widths: ReviewWidth[]) => {
+            queueReviewEdition: async (pages: ReviewPage[], widths: ReviewWidth[]) => {
               const asked = { pages, widths };
-              if (!reviewQueued) reviewQueued = asked;
-              else if (JSON.stringify(reviewQueued) !== JSON.stringify(asked))
+              if (reviewQueued && JSON.stringify(reviewQueued) !== JSON.stringify(asked))
                 return { ok: false as const, message: `This request already queued a client review edition of ${reviewQueued.pages.map((p) => p.route).join(', ')}: one edition per request. Tell the author they can ask for another once it is captured.` };
+              if (!reviewQueued) {
+                const what = `${pages.map((p) => p.title || p.route).join(', ')} at ${widths.map((w) => `${w.label} (${w.width}px)`).join(' and ')}`;
+                const refused = await confirmWrite('capture_review_edition', `Capture a client review edition of ${what} once this request’s changes are kept?`, REVIEW_YES, 'capturing a client review edition');
+                if (refused) return { ok: false as const, message: sentence(refused) };
+                if (signal.aborted) return { ok: false as const, message: 'Canceled' };
+                // Another call of the same response may have queued one while the author was asked.
+                const queued = reviewQueued as typeof asked | null;
+                if (queued && JSON.stringify(queued) !== JSON.stringify(asked)) return { ok: false as const, message: `This request already queued a client review edition of ${queued.pages.map((p) => p.route).join(', ')}: one edition per request.` };
+                reviewQueued = asked;
+              }
               return { ok: true as const, ...reviewQueued };
             }
           }
@@ -3795,7 +3928,7 @@ export class Orchestrator {
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
-      ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
+      ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
       // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
@@ -4673,6 +4806,7 @@ export class Orchestrator {
         // An answer that says the author saved edits of their own while it waited (#1281): every change after it in this
         // response was planned before the model knew of them.
         let authorEdited = false;
+        declinedWrite = false;
         const endTurn = perf ? perf.span('ai.turnTools', { turn: turns, calls: done.toolCalls.length, reads: done.toolCalls.filter((c) => !MUTATING_TOOLS.has(c.name as never)).length }) : NO_SPAN;
         const runCall = async (call: ToolCall) => {
           const endTool = perf ? perf.span('ai.tool', { tool: call.name, turn: turns }) : NO_SPAN;
@@ -4740,6 +4874,16 @@ export class Orchestrator {
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) owe({ ...p, reason: 'skipped' });
             continue;
           }
+          // The author declined a write earlier in this response that the model opened itself (#2342): what comes after it
+          // here was planned as if it had been kept ("save a version first, then …"), so it waits for the model to hear it.
+          if (declinedWrite && (mutating || CONFIRMED_TOOLS.has(call.name)) && tools.some((t) => t.name === call.name)) {
+            const skipped = stamp(toolError('CONFLICT', 'Skipped, not applied: the author did not confirm an earlier step in this response, and this was planned as if they had. Act on their answer first; send it again in your next step only if it still fits what they want.'), readRevision());
+            learnResult(call, skipped);
+            items.push(resultItem(call, skipped));
+            if (!NOTE_WRITES.has(call.name)) changeRefused = true;
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) owe({ ...p, reason: 'skipped' });
+            continue;
+          }
           // After a restore, a change is refused for good, never sent again (see host.apply).
           if (revisionBound && restored && tools.some((t) => t.name === call.name)) {
             // A page it would have made is still owed: the card names it.
@@ -4801,7 +4945,7 @@ export class Orchestrator {
           // Only tools offered for this run can be called.
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
-          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : null;
+          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : offered && call.name === 'open_in_editor' ? viewOutside(tools.find((t) => t.name === call.name), args) : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
