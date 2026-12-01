@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * Every control under `src/renderer/src` is named with the app's tooltip (#2961), never a native `title` attribute
  * (#2967, #2975). A `title` on an HTML element is the browser's own
