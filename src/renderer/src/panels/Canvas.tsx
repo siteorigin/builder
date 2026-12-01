@@ -3639,7 +3639,7 @@ export function Canvas() {
   // The same goes for what the strip says on its left (a page opening, a section moving), which never takes more
   // room than leaves the width itself.
   // The part of the frame in view sideways, from the frame's left, for a frame wider than the canvas (#2741).
-  const frameView = (() => {
+  const chipView = (() => {
     const el = scrollRef.current;
     const wrap = wrapRef.current;
     if (!el || !wrap) return null;
@@ -3647,7 +3647,7 @@ export function Canvas() {
     return { left, right: left + el.clientWidth };
   })();
   void scrollX;
-  const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, frameView) + chipW + 12 : 0;
+  const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
   const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
   const labelMode = resizing || leftEnd + labelW.full <= frameW ? 'full' : scalePct !== 100 && leftEnd + labelW.mid <= frameW ? 'mid' : leftEnd + labelW.short <= frameW ? 'short' : 'gone';
   const stripRoom = Math.max(80, frameW - labelW.short - 12);
@@ -4221,7 +4221,7 @@ export function Canvas() {
                 <SelectionChip
                   box={firstSel}
                   frameWidth={viewport * z}
-                  view={frameView}
+                  view={chipView}
                   name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
                   icon={kindIcon(state, selection)}
                   parent={isPart && !definitionMode ? chromeLabel(state, { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] }) : null}

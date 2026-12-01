@@ -13,7 +13,12 @@ export const CHIP_H = 28;
  * which it may be as wide as, and within the part of it in view (`view`, from the frame's left): the strip is the chip's alone, since a collection layout's band has a row of its own
  * above it (Canvas.tsx, TEMPLATE_BAND_ROOM).
  */
-export function chipLeft(selectionLeft: number, chipWidth: number, frameWidth: number, view?: { left: number; right: number } | null): number {
+export function chipLeft(
+  selectionLeft: number,
+  chipWidth: number,
+  frameWidth: number,
+  view?: { left: number; right: number } | null,
+): number {
   const max = Math.max(0, frameWidth - chipWidth);
   // A frame wider than the canvas scrolls sideways (#2741): the chip stays within the part of the frame in view, so its
   // grip, name and actions are never carried off the canvas's edge.
