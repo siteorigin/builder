@@ -407,7 +407,7 @@ const HOSTING_BRIDGE = `
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__builtWith.push(window.__getProject().site.baseUrl ?? null); window.__settlePublish = resolve; })
     // Who the target is open to (#2815): window.__visitorAccess, until Make it public opens it (or says window.__openAnswer).
-    : key === 'hostingVisitorAccess' ? async (mode, bindingId, open) => (window.__calls.push(['visitorAccess', mode, bindingId, ...(open ? [open] : [])]), open ? (window.__openAnswer ?? ((window.__visitorAccess = 'public'), { ok: true, access: 'public' })) : { ok: true, access: window.__visitorAccess ?? 'unknown' })
+    : key === 'hostingVisitorAccess' ? async (mode, bindingId, open) => ((window.__visitorCalls ??= []).push(['visitorAccess', mode, bindingId, ...(open ? [open] : [])]), open ? (window.__openAnswer ?? ((window.__visitorAccess = 'public'), { ok: true, access: 'public' })) : { ok: true, access: window.__visitorAccess ?? 'unknown' })
     : key === 'hostingProductionUrl' ? async (bindingId) => {
         window.__reads++;
         window.__readFor = bindingId;
@@ -3980,6 +3980,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const netlifyInUse = () => netlifySites().locator('li.is-bound strong').allInnerTexts();
   const useSite = (name: string) => netlify().getByRole('button', { name: `Use ${name}`, exact: true });
   const newSite = () => netlify().getByRole('textbox', { name: 'New site', exact: true });
+  /** What the dialog asked of who can see the target (#2815), kept apart from window.__calls. */
+  const visitorCalls = () => page.evaluate<unknown[][]>('window.__visitorCalls ?? []');
 
   it('connects a Netlify token, which it does not keep, chooses a site and disconnects', async () => {
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
@@ -4094,7 +4096,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => warning.count()).toBe(1);
     expect(await warning.innerText()).toContain('Only members of your Netlify team can see test-studio.');
     expect(await warning.innerText()).toContain('Visitors get Netlify’s sign-in page');
-    expect((await calls('visitorAccess'))[0]).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567']);
+    expect((await visitorCalls())[0]).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567']);
     // Refused: said, and still offered.
     await page.evaluate("window.__openAnswer = { ok: false, code: 'failed', message: 'Netlify did not let this account make the site public.' }");
     await warning.getByRole('button', { name: 'Make it public' }).click();
@@ -4102,12 +4104,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate('window.__openAnswer = undefined');
     await warning.getByRole('button', { name: 'Make it public' }).click();
     await expect.poll(() => warning.count()).toBe(0);
-    expect((await calls('visitorAccess')).at(-1)).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567', true]);
+    expect((await visitorCalls()).at(-1)).toEqual(['visitorAccess', 'static', 'hb_0123456789abcdef01234567', true]);
   });
 
   it('says nothing of who can see a site that is public, or not known', async () => {
     await open({ setup: "window.__visitorAccess = 'public';" });
-    await expect.poll(() => calls('visitorAccess')).toHaveLength(1);
+    await expect.poll(() => visitorCalls()).toHaveLength(1);
     expect(await page.getByTestId('publish-visitor-access').count()).toBe(0);
   });
 
