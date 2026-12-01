@@ -2833,7 +2833,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // A reset is no setting of its own, so the review counts none (#2775); a title of its own counts.
     expect(postImportPreview('r', plan).pageSearchSettings).toBe(0);
     const titled = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_title', 'Plumbing, fixed')]);
-    expect(postImportPreview('r', planPostImport(s, await read(titled, s), '2026-11-24', { frontPage: 'home' })).pageSearchSettings).toBe(1);
+    const titledPlan = planPostImport(s, await read(titled, s), '2026-11-24', { frontPage: 'home' });
+    expect(titledPlan.pages.map((p) => !!p.intoHome)).toEqual([true]);
+    expect(postImportPreview('r', titledPlan).pageSearchSettings).toBe(1);
 
     const held = applyOperations(blank, [{ type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }]).state;
     expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();

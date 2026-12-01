@@ -249,7 +249,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   const aPage = (title: string) => ({ title, from: title, route: `/${title.toLowerCase()}/`, draft: false, notes: [] });
-  const pagesOnly = { ...wordpress, posts: [], pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
+  const pagesOnly = { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, posts: [], pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
   const both = { ...wordpress, pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
   it.each([
     { more: { ...pagesOnly, pageSearchSettings: 3 }, said: '3 pages bring their own from the SEO plugin' },
