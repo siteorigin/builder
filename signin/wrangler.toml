@@ -36,6 +36,13 @@ name = "EXCHANGE_LIMITER"
 namespace_id = "7621"
 simple = { limit = 10, period = 60 }
 
+# Callbacks per client IP address: a browser makes one per sign-in. Each callback for a live attempt can claim a code
+# (CodeClaim), so this bounds the claims one address can make.
+[[ratelimits]]
+name = "CALLBACK_LIMITER"
+namespace_id = "7622"
+simple = { limit = 20, period = 60 }
+
 # Off on purpose: stored request logs would hold callback addresses, and those hold codes and states.
 [observability]
 enabled = false
@@ -86,3 +93,8 @@ simple = { limit = 10, period = 60 }
 name = "EXCHANGE_LIMITER"
 namespace_id = "7621"
 simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "CALLBACK_LIMITER"
+namespace_id = "7622"
+simple = { limit = 20, period = 60 }

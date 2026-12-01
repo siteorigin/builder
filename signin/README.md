@@ -57,7 +57,8 @@ provider that honours PKCE binds the code to it as well. The Worker's own check 
 - **App endpoints refuse browsers.** `POST /v1/start` and `/v1/exchange` refuse any request with an `Origin` or
   `Sec-Fetch-Site` header (`403`), anything but `application/json` (`415`), and bodies over 4 KiB (`413`).
 - **Rate limits.** Starts and exchanges are each limited to about 10 a minute per client IP address
-  (`START_LIMITER`, `EXCHANGE_LIMITER`), counted per Cloudflare location: an abuse guardrail, not a quota.
+  (`START_LIMITER`, `EXCHANGE_LIMITER`), and callbacks to about 20 (`CALLBACK_LIMITER`, which bounds the code claims
+  one address can make), counted per Cloudflare location: an abuse guardrail, not a quota.
 - **Fixed endpoints.** The provider's authorize and token URLs are in code (`src/providers.ts`), never
   configuration, and the token request follows no redirect, so the client secret goes only to the provider.
 
@@ -110,9 +111,9 @@ account to own the OAuth application.
    npm run signin:deploy        # wrangler deploy --config signin/wrangler.toml --env production
    ```
 
-   This creates the Worker `siteorigin-builder-signin`, its two rate limiters and its three SQLite-backed Durable
+   This creates the Worker `siteorigin-builder-signin`, its three rate limiters and its three SQLite-backed Durable
    Object classes, `SignInAttempt`, `CodeClaim` and `OutcomeCounts` (the `v1` migration). There is nothing else to
-   create. If your account already uses the rate limiter `namespace_id`s `7620` or `7621`, choose others: limiters
+   create. If your account already uses the rate limiter `namespace_id`s `7620`, `7621` or `7622`, choose others: limiters
    with the same ID share their counts.
 4. **Set its secrets**, each read from the prompt so it never lands in a file or your shell history:
 

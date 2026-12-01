@@ -86,8 +86,8 @@ class SignIn {
   }
 
   /** The browser arriving at the callback. Over a real connection with redirects not followed, as a browser sees the 302. */
-  async callback(path: string): Promise<Response> {
-    return fetch(new URL(path, await this.worker.url), { redirect: 'manual' });
+  async callback(path: string, address = randomAddress()): Promise<Response> {
+    return fetch(new URL(path, await this.worker.url), { redirect: 'manual', headers: { 'cf-connecting-ip': address } });
   }
 
   async start(port = 49152, verifier = newVerifier(), provider = 'netlify') {
@@ -399,6 +399,15 @@ describe('starting', () => {
     expect(exchanges[10]).toBe(429);
     // The limit is the address's own: another address still gets through.
     expect((await signIn.start()).status).toBe(200);
+    // Callbacks have their own count, by the browser's address.
+    const callbacks: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      const response = await signIn.callback(`/callback/netlify?code=c${i}&state=${randomBytes(32).toString('base64url')}`, address);
+      await response.arrayBuffer();
+      callbacks.push(response.status);
+    }
+    expect(callbacks.slice(0, 20).every((status) => status === 400)).toBe(true);
+    expect(callbacks[20]).toBe(429);
   }, 90_000);
 
   it('refuses plain HTTP anywhere but on this machine', async () => {

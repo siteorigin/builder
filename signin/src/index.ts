@@ -145,6 +145,8 @@ async function start(body: Record<string, unknown>, env: Env, origin: string): P
 async function callback(request: Request, env: Env, url: URL, provider: SignInProvider): Promise<Routed> {
   const page = (status: number, outcome: string, message: string): Routed => ({ response: callbackPage(status, message), outcome: `callback:${outcome}` });
   if (request.method !== 'GET') return page(405, 'invalid_request', 'This address only takes the sign-in redirect.');
+  const { success } = await env.CALLBACK_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
+  if (!success) return page(429, 'rate_limited', 'Too many sign-in attempts from this network. Wait a minute, then start signing in again from SiteOrigin Builder.');
   const params = url.searchParams;
   for (const name of ['state', 'code', 'error']) if (params.getAll(name).length > 1) return page(400, 'invalid_request', 'This sign-in link is malformed.');
   const state = params.get('state');

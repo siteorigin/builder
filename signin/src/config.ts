@@ -9,6 +9,7 @@ export interface Env {
   OUTCOMES: DurableObjectNamespace<OutcomeCounts>;
   START_LIMITER: RateLimit;
   EXCHANGE_LIMITER: RateLimit;
+  CALLBACK_LIMITER: RateLimit;
   /**
    * The Worker's public origin, such as `https://signin.example.com`, set in production. Provider callback URIs are
    * built on it, never on the request's host, and only it is served. Unset (local development, tests), the request's
