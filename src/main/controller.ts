@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
-import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, RedirectHost, SourceDoc } from '@shared/types';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -34,7 +34,7 @@ import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
-import { redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { onHost, redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
@@ -63,6 +63,7 @@ import { DEFAULT_PUBLISH_BRANCH, publishBranchProblem, publishBranchRef, type Gi
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
+import type { HandoverHost } from './handover';
 import { HostingError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
@@ -266,6 +267,11 @@ interface SnapshotOptions {
    * those still there and a review can show as the snapshot is taken (reviewState).
    */
   reviewDrafts?: ReviewDraftRoutes;
+  /**
+   * The host a publish goes straight to (#2642): the copy's redirect and header files are written for it, whatever the
+   * Redirects setting names.
+   */
+  host?: RedirectHost;
 }
 /** The drafts a review build is asked to show: each draft page's and draft entry's address, by its ID. */
 interface ReviewDraftRoutes {
@@ -7455,7 +7461,7 @@ export class Controller {
       const record = clean ? withPublished(undefined, handed, deliveredEntries(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
-      if (clean) await finishExportedSource(folder, handed, starterNotice(), null);
+      if (clean) await finishExportedSource(folder, handed, starterNotice(), null, await this.handoverHost(s));
       // The forms the published site shows that visitors cannot send, each leading to its settings.
       notes.push(...websiteFormNotes(snap.state));
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
@@ -8280,6 +8286,12 @@ export class Controller {
     return { projectId: s.state.manifest.projectId, dir: canonicalDir(s.dir) };
   }
 
+  /** The host the project publishes to, which an editable export's handover names (#2642): none when it has none, or it can't be read. */
+  private async handoverHost(s: ProjectSession): Promise<HandoverHost | null> {
+    const bound = await readDeployBinding(s.dir, this.deployOwner(s)).catch(() => null);
+    return bound && { provider: bound.provider, kind: bound.kind, siteName: bound.siteName };
+  }
+
   /** What went wrong at a provider, said without any of `secrets`. */
   private hostingFailed(e: unknown, secrets: readonly string[]): HostingFailure {
     if (e instanceof HostingError) return { ok: false, code: e.code, message: redactSecrets(e.message, secrets) };
@@ -9017,7 +9029,9 @@ export class Controller {
       const asked = opts.reviewDrafts && { pages: stillAt(opts.reviewDrafts.pages, (id) => s.state.pages[id]?.route), entries: stillAt(opts.reviewDrafts.entries, (id) => entryAddress(s.state, id)) };
       const review = asked ? reviewState(s.state, publishedState(s.state), asked) : null;
       const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, shows && publishedState(shows.state), drafts))();
+      // A publish straight to a host carries that host's own redirect and header files (#2642).
+      const target = opts.host ? onHost(publishedState(shows?.state ?? s.state), opts.host) : shows && publishedState(shows.state);
+      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, target, drafts))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -9026,7 +9040,7 @@ export class Controller {
       await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
       if (opts.forBuild) {
         if (!(await isTrusted(s.dir, await configHash(dest)))) return stop("This project's build settings changed outside SiteOrigin Builder. Reopen the project to review them.");
-      } else await finishExportedSource(dest, s.state, starterNotice(), await syncCliText(s.state));
+      } else await finishExportedSource(dest, s.state, starterNotice(), await syncCliText(s.state), await this.handoverHost(s));
       if (inventoryChanged(before, await timed('export.fingerprint', () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }), () => ({ pass: 'after' }))())) return stop('The project changed on disk while it was being exported. Export again.');
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were
@@ -9067,7 +9081,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.deploy ? { host: opts.deploy.provider } : {}), ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -9086,8 +9100,9 @@ export class Controller {
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
     const draftStop = draftLinksStop(state) ?? publishedChanged(state, shown);
     if (draftStop) return { ok: false, ...draftStop };
-    // What visitors get: the published pages and the old addresses that lead to them.
-    const live = publishedState(state);
+    // What visitors get: the published pages and the old addresses that lead to them, with the rules of the host a
+    // publish goes straight to (#2642), as the snapshot wrote its files.
+    const live = onHost(publishedState(state), opts.deploy?.provider);
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // The build is opened in Builder's hidden windows (its pages checked, a review photographed): none reports a visit

@@ -585,6 +585,17 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
   });
 
+  it('names the bound host in an editable export’s handover, which keeps the rules its setting names', async () => {
+    const { c } = await boundTo('vercel', 'netlify');
+    const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(r).toMatchObject({ ok: true });
+    const readme = readFileSync(join(r.path!, 'README.md'), 'utf8');
+    expect(readme).toContain('- Published to: Vercel, the site `bookshop`, with that host’s own redirect and caching rules\n');
+    expect(readme).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Netlify\n');
+    expect(rules(readFileSync(join(r.path!, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(existsSync(join(r.path!, 'vercel.json'))).toBe(false);
+  });
+
   it('drops the vercel.json the setting asks for when the site is published to another host', async () => {
     const { c, dir, host } = await boundTo('netlify', 'vercel');
     expect(existsSync(join(dir, 'vercel.json'))).toBe(true);
