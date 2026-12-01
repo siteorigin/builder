@@ -123,7 +123,10 @@ const select = (ref: ElementRef) => setState({ selection: ref, layerSet: null })
 /** A text node of a placement's design that shows a text property the placement fills in, as the canvas edits it in place. */
 function shownText(st: ProjectState, inst: GraphNode | undefined): GraphNode | undefined {
   if (inst?.kind !== 'instance') return undefined;
-  return Object.values(st.components[inst.definitionId]?.tree?.nodes ?? {}).find((n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$prop' in n.text && typeof inst.props[(n.text as { $prop: string }).$prop] === 'string');
+  const def = st.components[inst.definitionId];
+  // What the placement shows: its own value, or the default it follows (#2831).
+  const shows = (prop: string) => (Object.hasOwn(inst.props, prop) ? inst.props[prop] : def?.properties[prop]?.default);
+  return Object.values(def?.tree?.nodes ?? {}).find((n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$prop' in n.text && typeof shows((n.text as { $prop: string }).$prop) === 'string');
 }
 /** The first placement on `owner` with such a text, and that text. */
 function boundText(st: ProjectState, owner: OwnerRef): ElementRef {
@@ -271,7 +274,11 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     const footer = { kind: 'shell', id: 'footer' } as const;
     const instanceId = session.state.site.shell.footer.rootIds[0];
     const ref: ElementRef = { owner: footer, instancePath: [instanceId], nodeId: 'copyright' };
-    const copyright = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright;
+    // What the footer shows: its own line, or its design's default, which it follows (#2831).
+    const copyright = () => {
+      const n = session.state.site.shell.footer.nodes[instanceId] as InstanceNode;
+      return Object.hasOwn(n.props, 'copyright') ? n.props.copyright : session.state.components[n.definitionId].properties.copyright?.default;
+    };
     const year = new Date().getFullYear();
     expect(copyright()).toBe('© {year} Studio. All rights reserved.');
     // The page shows the line with the year, which is the text the edit began from, not something else.
@@ -280,14 +287,19 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     expect(actions.showsInlineText(now(), ref, '© {year} Studio. All rights reserved.')).toBe(false);
     // The page shows the year: typing after it changes the words and keeps the year current.
     await actions.commitText(ref, `© ${year} Studio. Photos by Ana Lee.`);
-    expect(copyright()).toBe('© {year} Studio. Photos by Ana Lee.');
+    // The edit is the footer placement's own line; the design's default stays as it was.
+    const own = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright;
+    const designDefault = () => session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright?.default;
+    expect(own()).toBe('© {year} Studio. Photos by Ana Lee.');
+    expect(designDefault()).toBe('© {year} Studio. All rights reserved.');
     // Nothing changed but the shown year read back: no edit is made.
     const entries = session.historyInfo().entries.length;
     expect(await actions.commitText(ref, `© ${year} Studio. Photos by Ana Lee.`)).toBe('restore');
     expect(session.historyInfo().entries.length).toBe(entries);
     // Another year typed in its place is the author's fixed year.
     await actions.commitText(ref, `© ${year - 1} Studio.`);
-    expect(copyright()).toBe(`© ${year - 1} Studio.`);
+    expect(own()).toBe(`© ${year - 1} Studio.`);
+    expect(designDefault()).toBe('© {year} Studio. All rights reserved.');
   });
 
   // Release gap: showsCodeText and commitCodeText (src/renderer/src/lib/actions.ts) skip the footer's copyright year, so typing over it saves a fixed year.

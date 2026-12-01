@@ -12,7 +12,7 @@ import { propertiesHash } from '@shared/ops';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
-import { MAX_PROPERTIES, codePropsSync, declareFromCode, removeProperties, starterUntouched } from '../lib/prop-schema';
+import { MAX_PROPERTIES, codePropsSync, declareFromCode, removeProperties, sourceDefaults, starterUntouched } from '../lib/prop-schema';
 import { CodeWorkspace } from './CodeWorkspace';
 
 /** False once the modal has closed; closing also cancels an automatic code fix still running. */
@@ -534,13 +534,18 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
     try {
       const r = await prepareCodeForSave(code, setStatus, alive, manifest);
       if (!r.ok) return setErrors(r.problems);
+      // A default the code writes, changed in the code alone, moves the property's default with it, so placements that
+      // follow the default show the new one (#2831). What the stored code wrote is read the same way the saved code was,
+      // before the checks below that must come after the last wait.
+      const codeBefore = codeDirty && r.props ? (await api.project.validateSource(src.source, manifest).catch(() => null))?.props : undefined;
       while (discarding.current) if ((await discarding.current) === true) return;
       if (!alive()) return;
       // The file was edited outside the app while the code was checked: the banner says so, and nothing is written.
       if (useStore.getState().snapshot?.diagnostics.some((d) => d.code === EXTERNAL_SOURCE_REFUSED && d.owner?.id === definitionId)) return;
-      const properties = propsDirty ? propertiesFromRows(rows) : undefined;
+      const synced = sourceDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>, codeBefore, r.props);
+      const properties = propsDirty || synced !== rows ? propertiesFromRows(synced) : undefined;
       // A renamed property takes every placement's content with it.
-      const renames = properties ? renamesFromRows(rows) : [];
+      const renames = properties ? renamesFromRows(synced) : [];
       // Edits to properties that changed since the rows were made would undo that change, whatever it was.
       const snap = useStore.getState().snapshot;
       const storedKey = JSON.stringify(snap?.state.components[definitionId]?.properties ?? {});

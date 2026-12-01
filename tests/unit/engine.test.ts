@@ -250,7 +250,9 @@ describe('components', () => {
     const def = r.state.components[r.results[0].definitionId as string];
     expect(Object.keys(def.properties).sort()).toEqual(['buttonLabel', 'buttonLink', 'heading']);
     const inst = home(r.state).nodes[r.results[0].nodeId as string] as InstanceNode;
-    expect(inst.props.heading).toBe('Card title');
+    // The placement shows the default the content became, and follows it (#2831).
+    expect(Object.hasOwn(inst.props, 'heading')).toBe(false);
+    expect(def.properties.heading.default).toBe('Card title');
     expect(generateProject(r.state).get('src/routes/+page.svelte')).toContain('"Card title"');
   });
 
@@ -277,12 +279,12 @@ describe('components', () => {
       const rootId = def.tree!.rootIds[0];
       const root = def.tree!.nodes[rootId] as unknown as Record<string, unknown>;
       // Its content still becomes properties: the design reads them, they default to what it held, and the placement
-      // fills them in with the same.
+      // shows those defaults, following them (#2831).
       expect(Object.keys(def.properties).sort()).toEqual(Object.keys(props).sort());
       for (const [prop, field] of Object.entries(props)) {
         expect(root[field]).toEqual({ $prop: prop });
         expect(def.properties[prop].default).toEqual(source[field]);
-        expect((home(r.state).nodes[placed] as InstanceNode).props[prop]).toEqual(source[field]);
+        expect(Object.hasOwn((home(r.state).nodes[placed] as InstanceNode).props, prop)).toBe(false);
       }
       // The element is the component itself: its root part, and no second part on the same element.
       expect(Object.keys(def.parts)).toEqual(['root']);
@@ -312,7 +314,8 @@ describe('components', () => {
       expect(root.link).toEqual({ $prop: 'buttonLink' });
       expect(def.properties.buttonLink).toEqual({ type: 'link', label: 'Button link', default: link });
       const inst = r.state.components[f.id].tree!.nodes[r.results[0].nodeId as string] as InstanceNode;
-      expect(inst.props).toEqual({ linkLabel: { $item: 'linkLabel' }, buttonLink: link });
+      // What passes through from the list item is the placement's own; the link written in is the new default (#2831).
+      expect(inst.props).toEqual({ linkLabel: { $item: 'linkLabel' } });
       expect(errors(r.state)).toEqual([]);
     });
   });
@@ -909,7 +912,7 @@ describe('create component from a selection (§2.3)', () => {
     const def = r.state.components[r.results[0].definitionId as string];
     const inst = home(r.state).nodes[r.results[0].nodeId as string] as InstanceNode;
     expect(def.properties.icon).toEqual({ type: 'icon', label: 'Icon', default: 'sparkles' });
-    expect(inst.props.icon).toBe('sparkles');
+    expect(Object.hasOwn(inst.props, 'icon')).toBe(false);
     expect(inst.anchor).toBe('offer');
     expect(Object.values(def.tree!.nodes).some((n) => n.anchor)).toBe(false);
     expect(def.dependencies).toEqual([defOf(r.state, 'stats.row').id]);
@@ -1394,7 +1397,7 @@ describe('token properties (issue #96)', () => {
 
   it('offers only tokens of its group, counts each one it holds, refuses removal while used and follows a replacement', () => {
     const { s: base, def, space, color } = tokenDef(fresh());
-    let s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id, props: { cards: [{ title: 'One', accent: color }, { title: 'Two', accent: { token: 'color.brand' } }], frame: { edge: color } } }]).state;
+    let s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id, props: { spacing: { token: space }, cards: [{ title: 'One', accent: color }, { title: 'Two', accent: { token: 'color.brand' } }], frame: { edge: color } } }]).state;
     const inst = () => home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode;
     // The placement's own choice, its default (unchanged, so the same token) and one card's accent are each a use.
     expect(inst().props.spacing).toEqual({ token: space });
@@ -1441,10 +1444,16 @@ describe('token properties (issue #96)', () => {
     let s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id }]).state;
     const inst = () => home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode;
     const toColor = { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'spacing', schema: { type: 'token', label: 'Tint', tokenGroup: 'color', default: 'color.accent' } };
-    expect(applyOperations(s, [toColor]).state.pages[s.site.homePageId].nodes[inst().id]).toMatchObject({ props: { spacing: { token: 'color.accent' } } });
+    // A placement without a value of its own follows the new default (#2831); one that holds the old default as its
+    // own value starts over on the new one, as no value of the old group fits.
+    const regrouped = applyOperations(s, [toColor]).state;
+    expect(Object.hasOwn((regrouped.pages[s.site.homePageId].nodes[inst().id] as InstanceNode).props, 'spacing')).toBe(false);
+    expect((regrouped.components[def.id].properties.spacing as { default: unknown }).default).toEqual({ token: 'color.accent' });
+    const holding = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst().id, prop: 'spacing', value: space }]).state;
+    expect(Object.hasOwn((applyOperations(holding, [toColor]).state.pages[s.site.homePageId].nodes[inst().id] as InstanceNode).props, 'spacing')).toBe(false);
     // Another default in the same group is not a change of type: the placement keeps what it holds.
     const sameGroup = { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'spacing', schema: { type: 'token', label: 'Spacing', tokenGroup: 'space', default: 'space.lg' } };
-    expect(applyOperations(s, [sameGroup]).state.pages[s.site.homePageId].nodes[inst().id]).toMatchObject({ props: { spacing: { token: space } } });
+    expect(applyOperations(holding, [sameGroup]).state.pages[s.site.homePageId].nodes[inst().id]).toMatchObject({ props: { spacing: { token: space } } });
     // A token the placement chose is content a color property cannot keep.
     expect(space).not.toBe('space.lg');
     s = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst().id, prop: 'spacing', value: 'space.lg' }]).state;
@@ -1476,7 +1485,8 @@ describe('token properties (issue #96)', () => {
     const { frame } = base.components[def.id].properties as Record<string, any>;
     // The object's own default for the field is another token than the field starts with, before and after.
     const seeded = applyOperations(base, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'frame', schema: { ...frame, default: { note: '', edge: 'color.accent' } } }]).state;
-    const s = applyOperations(seeded, [{ type: 'node.insert', owner: owner(seeded), parentId: null, definitionId: def.id }]).state;
+    // A placement holding the object's own default as its value (one made unique from a theme's, say).
+    const s = applyOperations(seeded, [{ type: 'node.insert', owner: owner(seeded), parentId: null, definitionId: def.id, props: { frame: { note: '', edge: 'color.accent' } } }]).state;
     const id = home(s).rootIds.at(-1)!;
     const edge = { type: 'token', label: 'Edge', tokenGroup: 'space', default: 'space.md' };
     const after = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'frame', schema: { ...frame, fields: { ...frame.fields, edge }, default: { note: '', edge: 'space.lg' } } }]).state;
@@ -1786,9 +1796,25 @@ describe('schema type changes on placed components', () => {
     const c = applyOperations(s, [{ type: 'component.createCode', name: 'Flag', source: '<p>x</p>\n', properties: { shown: { type: 'string', label: 'Shown', default: 'yes' } } }]);
     s = c.state;
     const id = c.results[0].definitionId as string;
-    const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id }]);
+    // One placement follows the default (#2831); another holds the old default as its own value.
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), definitionId: id },
+      { type: 'node.insert', owner: owner(s), definitionId: id, props: { shown: 'yes' } }
+    ]);
+    expect((home(ins.state).nodes[ins.results[1].nodeId as string] as InstanceNode).props.shown).toBe('yes');
     s = applyOperations(ins.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'shown', schema: { type: 'boolean', label: 'Shown', default: true } }]).state;
-    expect((home(s).nodes[ins.results[0].nodeId as string] as InstanceNode).props.shown).toBe(true);
+    for (const r of ins.results) expect(Object.hasOwn((home(s).nodes[r.nodeId as string] as InstanceNode).props, 'shown')).toBe(false);
+    expect((s.components[id].properties.shown as { default: unknown }).default).toBe(true);
+  });
+
+  it('keeps a value a placement set that equals the old default where the new type can hold it', () => {
+    let s = fresh();
+    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Count', source: '<p>x</p>\n', properties: { count: { type: 'string', label: 'Count', default: '7' } } }]);
+    s = c.state;
+    const id = c.results[0].definitionId as string;
+    const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id, props: { count: '7' } }]);
+    s = applyOperations(ins.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'count', schema: { type: 'number', label: 'Count', default: 9 } }]).state;
+    expect((home(s).nodes[ins.results[0].nodeId as string] as InstanceNode).props.count).toBe(7);
   });
 });
 

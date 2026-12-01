@@ -307,6 +307,8 @@ describe('finding buttons without a destination', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const { hero } = withHero(s);
     hero.props.secondaryLink = { type: 'none', target: '' };
+    // The label is the placement's own, so the design's default changing below leaves it showing (#2831).
+    hero.props.secondaryLabel = 'About the studio';
     expect(unlinkedAt(s, owner, hero.id)).toEqual([{ nodeId: hero.id, label: 'About the studio', defNodeId: 'secondary', link: { prop: 'secondaryLink' }, hide: { prop: 'secondaryLabel' } }]);
     expect(unlinkedAt(s, owner, button.id)).toEqual([{ nodeId: button.id, label: 'Call us today' }]);
     expect(unlinkedNote(unlinkedAt(s, owner, button.id)[0])).not.toContain('hide');

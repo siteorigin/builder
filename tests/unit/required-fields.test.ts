@@ -77,6 +77,9 @@ const home = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageI
  * A "Pricing switch" placed on Home, with a required Monthly label, Plans whose Name is required and an Action whose
  * Label is: the second plan's name and the action's label were left empty before they became required.
  */
+/** What a placement shows for a property: its own value, or the default it follows (#2831). */
+const shownOf = (st: ProjectState, n: InstanceNode, prop: string) => (Object.hasOwn(n.props, prop) ? n.props[prop] : st.components[n.definitionId].properties[prop]?.default);
+
 function pricing() {
   const s0 = createStarterState('blank', 'Required', false);
   const made = applyOperations(s0, [{ type: 'component.create', name: 'Pricing switch' }]);
@@ -149,7 +152,7 @@ describe('a required field in the Inspector', () => {
     // A refused edit of a closed row's field is said on the row.
     const refusedRow = render({ name: 'plans', schema: def.properties.plans, value: items, state, refused: (at: RefusedAt) => (at.itemId === items[0].id && at.field === 'name' ? 'Name can’t be emptied.' : undefined) });
     expect(refusedRow.slice(refusedRow.indexOf(`id="list-head-${items[0].id}"`), refusedRow.indexOf(`id="list-item-${items[0].id}"`))).toContain('Name can’t be emptied.');
-    const action = render({ name: 'action', schema: def.properties.action, value: node(state).props.action, state, refused: (at: RefusedAt) => (at.field === 'label' ? 'Refused here.' : undefined) });
+    const action = render({ name: 'action', schema: def.properties.action, value: shownOf(state, node(state), 'action'), state, refused: (at: RefusedAt) => (at.field === 'label' ? 'Refused here.' : undefined) });
     expect(action).toMatch(/Label.*required/);
     expect(action).toContain('Refused here.');
   });
@@ -174,7 +177,9 @@ describe('an edit that would empty a required value', () => {
     expect(heard).toEqual([{ code: 'INVALID_ARGUMENT', message: 'Pricing switch → Monthly label is required: it needs some text.', details: { required: true } }]);
     expect(store.getState().toasts).toEqual([]);
     expect(session!.revision).toBe(before);
-    expect(node(session!.state).props.monthly).toBe('Monthly');
+    expect(shownOf(session!.state, node(session!.state), 'monthly')).toBe('Monthly');
+    // Nothing was stored for it: the refused edit left it following the default.
+    expect(Object.hasOwn(node(session!.state).props, 'monthly')).toBe(false);
   });
 
   it('is still a toast without a field to claim it, or when the refusal is about something else', async () => {
@@ -196,7 +201,9 @@ describe('an edit that would empty a required value', () => {
     expect(validateState(session!.state).filter((d) => d.code === 'PROP_REQUIRED_EMPTY' && d.site === `page|${home(session!.state).id}|${nodeId}|action|`)).toHaveLength(1);
     const emptied = await session!.apply({ operations: [{ type: 'instance.setProp', owner: home(session!.state), nodeId, prop: 'monthly', value: '' }] }, { label: 'Clear', source: 'user' });
     expect(emptied.ok).toBe(false);
-    expect(node(session!.state).props.monthly).toBe('Monthly');
+    expect(shownOf(session!.state, node(session!.state), 'monthly')).toBe('Monthly');
+    // Nothing was stored for it: the refused edit left it following the default.
+    expect(Object.hasOwn(node(session!.state).props, 'monthly')).toBe(false);
   });
 
   it('refuses emptying one plan’s filled name, while a plan already missing its name can have its price set', async () => {

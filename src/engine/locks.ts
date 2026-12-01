@@ -110,6 +110,7 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
     case 'node.setStateAction':
     case 'node.setRepeatSource':
     case 'instance.setProp':
+    case 'instance.resetProp':
     case 'instance.setListSource':
     case 'instance.listInsert':
     case 'instance.listRemove':

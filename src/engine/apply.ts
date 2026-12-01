@@ -100,7 +100,7 @@ import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
 import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
-import { carryBusinessDetails, detailTexts, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
+import { carryBusinessDetails, detailTexts, dropDetailKeeps, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
@@ -385,6 +385,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return nodeSetStateAction(state, op);
     case 'instance.setProp':
       return keepingFormKeys(state, op, () => instanceSetProp(state, op, ctx));
+    case 'instance.resetProp':
+      return instanceResetProp(state, op);
     case 'instance.setListSource':
       return instanceSetListSource(state, editableTree(state, op.owner), op);
     case 'node.setRepeatSource':
@@ -3668,6 +3670,23 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
 }
 
 /**
+ * Drops a placement's own value for a property, so it shows the component's current default and follows it from then
+ * on (#2831). A list stays the placement's own: its items carry IDs that its styles and edits find them by.
+ */
+function instanceResetProp(state: ProjectState, op: Op<'instance.resetProp'>): OpResult {
+  const { node, def } = instanceTarget(state, op.owner, op.nodeId);
+  const schema = def.properties[op.prop];
+  if (!schema) fail(`"${def.name}" has no property "${op.prop}". Properties: ${Object.keys(def.properties).join(', ')}.`);
+  if (schema.type === 'list') fail(`${schema.label} is a list: a placement keeps its own items. Edit, add or remove them instead.`);
+  refuseBound(state, op.owner, node.props[op.prop], schema.label);
+  if (!Object.hasOwn(node.props, op.prop)) return {};
+  delete node.props[op.prop];
+  releaseKept(node, op.prop);
+  dropDetailKeeps(node, op.prop);
+  return {};
+}
+
+/**
  * Runs an edit of an instance's property and, when it edits a contact form's fields, settles their submission
  * keys so no answer moves to another key as a side effect (see form-keys.ts).
  */
@@ -4715,13 +4734,11 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
       properties[name] = n.rich
         ? { type: 'richtext', label: titleCase(name), default: clone(n.text as RichText) }
         : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading };
-      props[name] = clone(n.text);
       n.text = { $prop: name };
       part(name);
     } else if (n.kind === 'image' && !isBinding(n.image)) {
       const name = propName('image');
       properties[name] = { type: 'image', label: titleCase(name), default: clone(n.image) };
-      props[name] = clone(n.image);
       n.image = { $prop: name };
       part(name);
     } else if (n.kind === 'link' && (!isBinding(n.label) || !isBinding(n.link))) {
@@ -4729,20 +4746,17 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
       if (!isBinding(n.label)) {
         const key = propName(`${name}Label`);
         properties[key] = { type: 'string', label: `${titleCase(name)} label`, default: String(n.label) };
-        props[key] = String(n.label);
         n.label = { $prop: key };
       }
       if (!isBinding(n.link)) {
         const key = propName(`${name}Link`);
         properties[key] = { type: 'link', label: `${titleCase(name)} link`, default: clone(n.link) };
-        props[key] = clone(n.link);
         n.link = { $prop: key };
       }
       part(name);
     } else if (n.kind === 'icon' && !isBinding(n.icon)) {
       const name = propName('icon');
       properties[name] = { type: 'icon', label: titleCase(name), default: String(n.icon) };
-      props[name] = String(n.icon);
       n.icon = { $prop: name };
       part(name);
     }
@@ -4771,7 +4785,8 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   const deps = directDependencies(def);
   if (deps.length) def.dependencies = deps;
   state.components[def.id] = def;
-  // Replace the subtree with an instance.
+  // Replace the subtree with an instance. The content the selection held is the new component's defaults, which the
+  // placement follows as every new one does (#2831); only what passes through from an enclosing design is its own.
   const inst: InstanceNode = { id: newId('n'), kind: 'instance', definitionId: def.id, props };
   if (anchor) inst.anchor = anchor;
   if (language) inst.language = language;
