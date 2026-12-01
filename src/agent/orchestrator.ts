@@ -585,6 +585,10 @@ const SOURCES_GUIDANCE =
 const SOURCES_SHORT =
   "External source changes reach the website two ways, both regenerating the pages: in Builder, Sync now on the collection in Content, then publish again (Publish to web, or Export files); or, without Builder, `npm run sync` (`scripts/sync-sources.mjs`) in an Editable project export (Published content only off) syncs the entries and rewrites their pages, archives, sitemap, RSS, llms.txt and Markdown copies, so `npm run sync && npm run build` runs unattended. Secrets come from environment variables in capitals, hyphens as underscores (`${secret:contentful-token}` is `CONTENTFUL_TOKEN`). New pictures stay full size until Builder next opens the project.";
 
+/** What a question hears about leaving Builder: the sentence at the foot of Publish to web (PublishPanel.tsx, #2788). */
+const LEAVING_GUIDANCE =
+  'If the author asks what happens when they stop using SiteOrigin Builder (answer from this): their published website keeps working if they stop using or uninstall SiteOrigin Builder. An Editable project export can be edited and built as source code with standard developer tools; visual editing needs SiteOrigin Builder.';
+
 /**
  * What a question hears about which of an exported project's files are generated and where the author's own code goes
  * (#2832), as the export's README lays them out (main/export.ts, Project layout and Server hook). Component Studio edits
@@ -697,6 +701,7 @@ function askPrompt(state: ProjectState, constrained = false): string {
 - ${ASK_NO_IMAGE_VISION}${noticeEnd}${blogWhere(state)}${COLLECTION_LIST_ANSWER}
 - ${SHARING_SHORT}${sources ? `\n- ${SOURCES_SHORT}` : ''}
 - ${CODE_FILES_SHORT}
+- ${LEAVING_GUIDANCE}
 Answer in a few plain sentences, without headings.`;
   return `You answer an author's questions about their website inside SiteOrigin Builder, a desktop website editor. This is a read-only question: you can read the site but not change it, and nothing you do changes it. The page the author is viewing, anything they selected and a project summary are in <editor_context>.
 - read_page shows a page's sections with their content and IDs; inspect_element shows one element with its component's property labels; read_project lists the pages, and with sections ["catalogue"] the theme's components; audit_seo says what keeps the site, or one page, from being found and shared (titles, descriptions, sharing images, links between pages); audit_performance says what the last website export measured of how fast each page loads.
@@ -709,6 +714,7 @@ Answer in a few plain sentences, without headings.`;
 - ${ASK_NO_IMAGE_VISION}${noticeEnd}${blogWhere(state)}${COLLECTION_LIST_ANSWER}
 - ${SHARING_GUIDANCE}${sources ? `\n- ${SOURCES_GUIDANCE}` : ''}
 - ${CODE_FILES_GUIDANCE}
+- ${LEAVING_GUIDANCE}
 Answer in a few plain sentences, without headings. The site is ${JSON.stringify(state.site.name)}.`;
 }
 

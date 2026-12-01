@@ -2156,6 +2156,22 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Publish to web');
   });
 
+  it('introduces each tab without repeating the app’s name, and says at the foot of Publish to web that the site stays up without it (#2788)', async () => {
+    await open();
+    const note = page.getByTestId('publish-lock-in');
+    expect(await note.isVisible()).toBe(true);
+    expect(await note.innerText()).toBe('Your published website keeps working if you stop using or uninstall SiteOrigin Builder.');
+    expect(await page.evaluate(`document.querySelector('.publish-panel').lastElementChild.dataset.testid`)).toBe('publish-lock-in');
+    await tab('Export files').click();
+    expect(await note.isVisible()).toBe(false);
+    expect(await page.locator('.export-intro').innerText()).toBe('Save your website files for hosting, or an editable project for backup or handoff.');
+    const card = page.locator('.export-card.secondary');
+    const line = 'Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools.';
+    expect(await card.innerText()).toMatch(new RegExp(`Your site’s editable project, [^.]+\\. ${line.replace(/\./g, '\\.')}`));
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    expect(await card.innerText()).toMatch(new RegExp(`Your site’s published pages and entries as an editable project, [^.]+\\. ${line.replace(/\./g, '\\.')} Drafts, unused library files and the originals of cropped images are left out\\.`));
+  });
+
   it('says how a publish goes, locks the tabs while it runs, and calls it off with Escape', async () => {
     await open();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();

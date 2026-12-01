@@ -474,6 +474,8 @@
   .publish-mode-control .segmented.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .publish-mode-hint { display: flex; flex-direction: column; gap: 4px; margin: 0; text-wrap: pretty; }
   .publish-mode-reason { color: var(--text-2); }
+  /* Help at the foot of the tab (#2788): there for an author who looks, not part of the task. */
+  .publish-lock-in { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
 
   /* Every destination's controls share one layout (HostPanelParts.tsx): its head, then the token form or its sites,
      then a status line. They sit flat in the Where to publish card. */

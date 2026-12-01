@@ -1550,14 +1550,14 @@ export function ExportModal() {
           </span>
           {publishedOnly ? (
             <>
-              <span className="export-card-line">Your site’s published pages and entries as an editable project, {formatWords}. Open it in SiteOrigin Builder for a handover, or keep building it with standard developer tools. Drafts, unused library files and the originals of cropped images are left out.</span>
+              <span className="export-card-line">Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped images are left out.</span>
               <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
                 <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
               </span>
             </>
           ) : (
             <>
-              <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
+              <span className="export-card-line">Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools.</span>
               {extrasText && (
                 <span className="export-card-line" data-testid="export-source-extras">
                   {extrasText}
@@ -1699,7 +1699,7 @@ export function ExportModal() {
         </>
       ) : (
         <>
-          {!shown && !busy && <p className="export-intro">Save the website to upload to any host yourself, or the editable project to hand to a developer. Neither needs SiteOrigin Builder to run.</p>}
+          {!shown && !busy && <p className="export-intro">Save your website files for hosting, or an editable project for backup or handoff.</p>}
           {choice}
           {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
           {history}

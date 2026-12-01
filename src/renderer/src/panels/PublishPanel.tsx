@@ -1193,6 +1193,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <span>The same setting as Deployment in Site settings.</span>
         </div>
       </section>
+      <p className="publish-lock-in" data-testid="publish-lock-in">Your published website keeps working if you stop using or uninstall SiteOrigin Builder.</p>
     </div>
   );
 }
