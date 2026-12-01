@@ -609,8 +609,8 @@ function viewOutside(tool: ToolDefinition | undefined, args: string): string | n
   if (!Array.isArray(offered) || typeof view !== 'string' || offered.includes(view)) return null;
   return `open_in_editor here does not open "${view}": nothing was opened. If the author asked for it, get its tools with request_tools first, then open it in your next step.`;
 }
-/** The tools of those writes, held back after one the author declined in the same response. */
-const CONFIRMED_TOOLS = new Set([...CONFIRMED_GROUPS].flatMap((g) => GROUP_TOOLS[g]));
+/** The tools held back after a write the author declined in the same response: those writes, and a file to save. */
+const HELD_AFTER_DECLINE = new Set([...[...CONFIRMED_GROUPS].flatMap((g) => GROUP_TOOLS[g]), 'create_download']);
 /** JSON with object keys in order, so two arguments that differ only in key order are the same call. */
 const sortedJson = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -2996,6 +2996,7 @@ export class Orchestrator {
         ...(open('open_page') ? { pageRequest: true } : {}),
         ...(open('editor_views') ? { openRequest: true } : {}),
         ...(open('import_posts') ? { importRequest: true } : {}),
+        ...(session.readOnly ? { readOnly: true } : {}),
         ...(open('save_version') ? { versionRequest: true } : {}),
         ...(open('versions') ? { versionReadRequest: true } : {}),
         // Only while it may change the whole site.
@@ -3027,7 +3028,7 @@ export class Orchestrator {
     const runTools = (): RunTools => {
       const actual = buildTools(groupOpen);
       const menu = groupMenu(actual);
-      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused)] } : actual;
+      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)] } : actual;
     };
     let current = runTools();
     const macros = newMacroMemory();
@@ -3743,7 +3744,7 @@ export class Orchestrator {
               if (reviewQueued && JSON.stringify(reviewQueued) !== JSON.stringify(asked))
                 return { ok: false as const, message: `This request already queued a client review edition of ${reviewQueued.pages.map((p) => p.route).join(', ')}: one edition per request. Tell the author they can ask for another once it is captured.` };
               if (!reviewQueued) {
-                const what = `${pages.map((p) => p.title || p.route).join(', ')} at ${widths.map((w) => `${w.label} (${w.width}px)`).join(' and ')}`;
+                const what = `${pages.map((p) => (p.title ? `${p.title} (${p.route})` : p.route)).join(', ')} at ${widths.map((w) => `${w.label} (${w.width}px)`).join(' and ')}`;
                 const refused = await confirmWrite('capture_review_edition', `Capture a client review edition of ${what} once this request’s changes are kept?`, REVIEW_YES, 'capturing a client review edition');
                 if (refused) return { ok: false as const, message: sentence(refused) };
                 if (signal.aborted) return { ok: false as const, message: 'Canceled' };
@@ -4876,7 +4877,7 @@ export class Orchestrator {
           }
           // The author declined a write earlier in this response that the model opened itself (#2342): what comes after it
           // here was planned as if it had been kept ("save a version first, then …"), so it waits for the model to hear it.
-          if (declinedWrite && (mutating || CONFIRMED_TOOLS.has(call.name)) && tools.some((t) => t.name === call.name)) {
+          if (declinedWrite && (mutating || HELD_AFTER_DECLINE.has(call.name)) && tools.some((t) => t.name === call.name)) {
             const skipped = stamp(toolError('CONFLICT', 'Skipped, not applied: the author did not confirm an earlier step in this response, and this was planned as if they had. Act on their answer first; send it again in your next step only if it still fits what they want.'), readRevision());
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));

@@ -10048,18 +10048,37 @@ describe('tools a request asks for in any language (#2342)', () => {
     let session!: ProjectSession;
     const env = await setup([
       () => [call('t', 'request_tools', { groups: ['save_version'] })],
-      () => [calls(['v', 'save_version', { name: 'Avant', when: 'now' }], ['e', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Accueil' }] }])],
+      () => [
+        calls(
+          ['v', 'save_version', { name: 'Avant', when: 'now' }],
+          ['e', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Accueil' }] }],
+          ['d', 'create_download', { filename: 'pages', format: 'csv', content: 'title\nHome\n' }]
+        )
+      ],
+      // A new response is no longer held back: a second version asked for is asked about again.
+      () => [call('v2', 'save_version', { name: 'Avant', when: 'now' })],
       () => finish('Nothing saved.')
     ]);
     session = env.session;
     const revision = session.revision;
-    const r = await env.orch.send('Enregistre d’abord une version nommée Avant, puis renomme la page d’accueil en Accueil', ctxOf(session));
-    await answerWith(env, r.runId!, 'Cancel');
+    const r = await env.orch.send('Enregistre d’abord une version nommée Avant, puis renomme la page d’accueil en Accueil, et fais-moi un CSV des pages', ctxOf(session));
+    // Each question the run asks, in order, answered Cancel.
+    const questions = () => [...new Map(env.events.flatMap((e) => e.message?.questions ?? []).map((q) => [q.id, q])).values()];
+    for (const n of [1, 2]) {
+      for (let i = 0; i < 300 && questions().length < n; i++) await new Promise((res) => setTimeout(res, 10));
+      const q = questions()[n - 1];
+      expect(q?.text).toBe('Save a version of the site as it is now, called “Avant”?');
+      expect(env.orch.answer(r.runId!, q.id!, 'Cancel')).toBe(true);
+    }
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
     const results = (env.adapter.requests[2].items.filter((i) => i.kind === 'tool_result') as Array<{ callId: string; content: string }>).map((i) => ({ id: i.callId, result: JSON.parse(i.content) }));
     expect(results.find((x) => x.id === 'v')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/the author did not confirm saving the version "Avant"/) } });
     expect(results.find((x) => x.id === 'e')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm an earlier step/) } });
+    expect(results.find((x) => x.id === 'd')!.result).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm an earlier step/) } });
     expect(session.versionsInfo().list).toEqual([]);
     expect(session.revision).toBe(revision);
+    const result = env.events.filter((e) => e.message?.result).at(-1)!.message!.result!;
+    expect(result.files ?? []).toEqual([]);
   });
 
   it('makes a file asked for in French, German or Japanese, in a question too', async () => {
@@ -10095,6 +10114,9 @@ describe('tools a request asks for in any language (#2342)', () => {
     const section = (await env.session.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
     definitionId = (await env.session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Estimador' }] }, { label: 'Create' })).results![0].definitionId as string;
     const r = await env.orch.send('Guarda el Estimador en mi biblioteca personal', ctxOf(env.session));
+    for (let i = 0; i < 300 && !env.events.some((e) => e.message?.questions?.length); i++) await new Promise((res) => setTimeout(res, 10));
+    // Nothing is written while the author is asked.
+    expect(saved).toEqual([]);
     const q = await answerWith(env, r.runId!, 'Save to library');
     expect(offered(env.adapter)).not.toContain('save_component_to_library');
     expect(q.text).toMatch(/^Save the component “Estimador” to your personal library/);
@@ -10120,6 +10142,17 @@ describe('tools a request asks for in any language (#2342)', () => {
     await forged.run('Ouvre les styles du site');
     expect(lastResult(forged.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/does not open "import_posts"/) } });
     expect(openings(forged.events)).toEqual([]);
+
+    // A question in a project open read-only imports nothing, even one that names WordPress, nor makes a file.
+    const locked = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import_posts', importKind: 'wordpress' })], () => finish('OK.')]);
+    locked.session.readOnly = { reason: 'Read-only.', canUnlock: true };
+    await locked.run('Ouvre l’import de mon export WordPress', { mode: 'ask' });
+    expect(menu(locked.adapter)).not.toContain('import_posts');
+    expect(menu(locked.adapter)).not.toContain('download');
+    const view = (locked.adapter.requests[1].tools.find((t) => t.name === 'open_in_editor')?.parameters.properties as { view: { enum: string[] } }).view.enum;
+    expect(view).not.toContain('import_posts');
+    expect(lastResult(locked.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(openings(locked.events)).toEqual([]);
   });
 
   it('offers no menu to a request that has every group it could be given, and carries nothing opened to the next request', async () => {

@@ -1116,6 +1116,8 @@ export function toolsForRun(
     pageRequest?: boolean;
     openRequest?: boolean;
     importRequest?: boolean;
+    /** The project is open read-only (#2342): open_in_editor never opens the import of posts or a source's settings. */
+    readOnly?: boolean;
     versionRequest?: boolean;
     versionReadRequest?: boolean;
     restoreRequest?: boolean;
@@ -1132,7 +1134,7 @@ export function toolsForRun(
   }
 ): RunTools {
   const notes = opts.notesRequest;
-  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: !!opts.sourceRequest || !!opts.importRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask, notes: !!notes?.list, resolveNotes: !!notes?.list && !!notes.resolve && !opts.ask, pinNote: !!notes?.list && !!notes.pin && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: (!!opts.sourceRequest || !!opts.importRequest) && !opts.readOnly, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask, notes: !!notes?.list, resolveNotes: !!notes?.list && !!notes.resolve && !opts.ask, pinNote: !!notes?.list && !!notes.pin && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.

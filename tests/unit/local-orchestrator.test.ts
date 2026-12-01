@@ -498,8 +498,8 @@ describe('the loaded context window', () => {
 
   it('fits the reply into a small configured window', async () => {
     // Small enough that the reply must shrink to fit beside a code run's small tools (which outgrew 16,384 with the
-    // site settings, page settings and page arranging #1950 gave them).
-    const window = 17_408;
+    // site settings, page settings and page arranging #1950 gave them, and 17,408 with request_tools, #2342).
+    const window = 17_664;
     const { run } = await setup({ contextWindow: window, toolMode: 'native' });
     server.script(textReply('Hello.'));
     const { result } = await run('Hi');
@@ -567,11 +567,11 @@ describe('the loaded context window', () => {
     expect(chatPosts()[0].body.max_tokens).toBe(DEFAULT_LOCAL_PROFILE.maxOutput);
     server.requests.length = 0;
     // The size set in Settings caps the one the server reports: small enough here that the reply shrinks.
-    const { run } = await setup({ contextWindow: 17_408, toolMode: 'native' }, { context: { windowTokens: 65_536, server: 'lm-studio' } });
+    const { run } = await setup({ contextWindow: 17_664, toolMode: 'native' }, { context: { windowTokens: 65_536, server: 'lm-studio' } });
     server.script(textReply('Hello.'));
     await run('Hi');
     expect(chatPosts()[0].body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
-    expect(estimateOf(chatPosts()[0].body) + chatPosts()[0].body.max_tokens).toBeLessThanOrEqual(17_408);
+    expect(estimateOf(chatPosts()[0].body) + chatPosts()[0].body.max_tokens).toBeLessThanOrEqual(17_664);
   });
 
   it('summarises the earlier messages, rather than refusing, when they are what no longer fit', async () => {
@@ -899,18 +899,23 @@ describe('what a constrained local run sends first (#364)', () => {
    * its schema, 50 bytes measured on the section run.
    */
   const BUTTON_PARTS_BYTES = 50;
+  /**
+   * request_tools (#2342): the groups of tools a request may ask for in any language, in a small model's grammar, its
+   * signature and its brief, 608 bytes measured on the section run.
+   */
+  const REQUEST_TOOLS_BYTES = 620;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
-    site: { code: false, baseline: 42_641, budget: 32_400 + AUDIT_BYTES + PAGE_COPY_BYTES + SEO_BYTES + THEME_BYTES + PALETTE_BYTES + REFS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: SEO_BYTES, background: 0, theme: THEME_BYTES, keep: 0, palette: PALETTE_BYTES, container: 0, refs: REFS_BYTES, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0 },
-    'site (code)': { code: true, baseline: 44_027, budget: 33_700 + AUDIT_BYTES + PAGE_COPY_BYTES + SEO_BYTES + THEME_BYTES + PALETTE_BYTES + REFS_BYTES + SOURCE_BYTES + THEME_CODE_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: SEO_BYTES, background: 0, theme: THEME_BYTES, keep: 0, palette: PALETTE_BYTES, container: 0, refs: REFS_BYTES, source: SOURCE_BYTES, grid: 0, easing: 0, widen: 0, start: 0, themeCode: THEME_CODE_BYTES, uses: 0, choices: 0, parts: 0 },
+    site: { code: false, baseline: 42_641, budget: 32_400 + AUDIT_BYTES + PAGE_COPY_BYTES + SEO_BYTES + THEME_BYTES + PALETTE_BYTES + REFS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: SEO_BYTES, background: 0, theme: THEME_BYTES, keep: 0, palette: PALETTE_BYTES, container: 0, refs: REFS_BYTES, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0 },
+    'site (code)': { code: true, baseline: 44_027, budget: 33_700 + AUDIT_BYTES + PAGE_COPY_BYTES + SEO_BYTES + THEME_BYTES + PALETTE_BYTES + REFS_BYTES + SOURCE_BYTES + THEME_CODE_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: SEO_BYTES, background: 0, theme: THEME_BYTES, keep: 0, palette: PALETTE_BYTES, container: 0, refs: REFS_BYTES, source: SOURCE_BYTES, grid: 0, easing: 0, widen: 0, start: 0, themeCode: THEME_CODE_BYTES, uses: 0, choices: 0, parts: 0, tools: 0 },
     // A page run (#513) is measured against the site run it was before it had a scope of its own. It offers the page
     // tool and the few operations that remove, move or set the page's own settings, but nothing site-wide.
-    page: { code: false, baseline: 42_641, budget: 31_700 + PAGE_AUDIT_BYTES + PAGE_COPY_BYTES + PAGE_SEO_BYTES + KEEP_BYTES + REFS_BYTES + WIDEN_BYTES, audit: PAGE_AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: PAGE_SEO_BYTES, background: 0, theme: 0, keep: KEEP_BYTES, palette: 0, container: 0, refs: REFS_BYTES, source: 0, grid: 0, easing: 0, widen: WIDEN_BYTES, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0 },
-    section: { code: false, baseline: 12_723, budget: 9_700 + ASSET_USES_BYTES + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + BUTTON_PARTS_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: ASSET_USES_BYTES, choices: CHOICES_BYTES, parts: BUTTON_PARTS_BYTES },
-    part: { code: false, baseline: 10_001, budget: 7_550 + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: 0, choices: CHOICES_BYTES, parts: 0 },
-    ask: { code: false, baseline: 13_138, budget: 9_600 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0 },
-    'ask (code)': { code: true, baseline: 13_736, budget: 10_100 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0 }
+    page: { code: false, baseline: 42_641, budget: 31_700 + PAGE_AUDIT_BYTES + PAGE_COPY_BYTES + PAGE_SEO_BYTES + KEEP_BYTES + REFS_BYTES + WIDEN_BYTES, audit: PAGE_AUDIT_BYTES, frosted: 0, copy: PAGE_COPY_BYTES, seo: PAGE_SEO_BYTES, background: 0, theme: 0, keep: KEEP_BYTES, palette: 0, container: 0, refs: REFS_BYTES, source: 0, grid: 0, easing: 0, widen: WIDEN_BYTES, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0 },
+    section: { code: false, baseline: 12_723, budget: 9_700 + ASSET_USES_BYTES + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + BUTTON_PARTS_BYTES + REQUEST_TOOLS_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: ASSET_USES_BYTES, choices: CHOICES_BYTES, parts: BUTTON_PARTS_BYTES, tools: REQUEST_TOOLS_BYTES },
+    part: { code: false, baseline: 10_001, budget: 7_550 + CHOICES_BYTES + FROSTED_BYTES + COPY_BYTES + BACKGROUND_BYTES + CONTAINER_BYTES + GRID_BYTES + EASING_BYTES + START_BYTES + REQUEST_TOOLS_BYTES, audit: 0, frosted: FROSTED_BYTES, copy: COPY_BYTES, seo: 0, background: BACKGROUND_BYTES, theme: 0, keep: 0, palette: 0, container: CONTAINER_BYTES, refs: 0, source: 0, grid: GRID_BYTES, easing: EASING_BYTES, widen: 0, start: START_BYTES, themeCode: 0, uses: 0, choices: CHOICES_BYTES, parts: 0, tools: REQUEST_TOOLS_BYTES },
+    ask: { code: false, baseline: 13_138, budget: 9_600 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0 },
+    'ask (code)': { code: true, baseline: 13_736, budget: 10_100 + AUDIT_BYTES + ASK_CHECKS_BYTES, audit: AUDIT_BYTES, frosted: 0, copy: 0, seo: 0, background: 0, theme: 0, keep: 0, palette: 0, container: 0, refs: 0, source: 0, grid: 0, easing: 0, widen: 0, start: 0, themeCode: 0, uses: 0, choices: 0, parts: 0, tools: 0 }
   } as const;
   const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');
 
@@ -928,12 +933,12 @@ describe('what a constrained local run sends first (#364)', () => {
     return { body, home, selection };
   };
 
-  const keepsWithinBudget = async (label: string, { code, baseline, budget, audit, frosted, copy, seo, background, theme, keep, palette, container, refs, source, grid, easing, widen, start, themeCode, uses, choices, parts }: (typeof BUDGETS)[keyof typeof BUDGETS]) => {
+  const keepsWithinBudget = async (label: string, { code, baseline, budget, audit, frosted, copy, seo, background, theme, keep, palette, container, refs, source, grid, easing, widen, start, themeCode, uses, choices, parts, tools }: (typeof BUDGETS)[keyof typeof BUDGETS]) => {
     const { body } = await firstRequest(label, code);
     const sent = { messages: bytes(body.messages), response_format: bytes(body.response_format) };
     const total = sent.messages + sent.response_format;
     expect(total, JSON.stringify(sent)).toBeLessThanOrEqual(budget);
-    expect(1 - (total - audit - frosted - copy - seo - background - theme - keep - palette - container - refs - source - grid - easing - widen - start - themeCode - uses - choices - parts) / baseline, JSON.stringify(sent)).toBeGreaterThan(0.24);
+    expect(1 - (total - audit - frosted - copy - seo - background - theme - keep - palette - container - refs - source - grid - easing - widen - start - themeCode - uses - choices - parts - tools) / baseline, JSON.stringify(sent)).toBeGreaterThan(0.24);
   };
   const sendsWhatItNeeds = async (label: string, { code, audit, seo, background, theme, keep, palette, container, source, grid, start }: (typeof BUDGETS)[keyof typeof BUDGETS]) => {
     const { body, home, selection } = await firstRequest(label, code);
