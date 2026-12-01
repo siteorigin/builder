@@ -2261,7 +2261,7 @@ function shownNotices<T extends { id: number }>(ordered: T[], held: (id: number)
  * any notice, or focus is in it, it is held too, and goes LINGER_MS after both have left. The store's timer is
  * left alone: a notice it removes early is kept here, in the same place on the page, until its time is up.
  */
-function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: number) {
+function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: number, historyRetired: number) {
   // Every action notice still in play, and any other the author has pointed at or been in, and when each may go
   // (Infinity while held).
   const known = useRef(new Map<number, ToastItem>());
@@ -2275,8 +2275,8 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   const round = useRef(new Map<number, number>());
   // Notices waiting for one of the visible slots: their time starts when they get one.
   const waiting = useRef(new Set<number>());
-  // The text of an error that was said again while focus was in it: focus goes on to the one that replaced it.
-  const refocus = useRef<string | null>(null);
+  // Which notice replaced the one focus was in (an error said again, a newer History notice): focus goes on to it.
+  const refocus = useRef<((t: ToastItem) => boolean) | null>(null);
   const wasOpen = useRef(dialogOpen);
   const [, setTick] = useState(0);
   const refresh = () => setTick((n) => n + 1);
@@ -2293,11 +2293,15 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   wasOpen.current = dialogOpen;
   for (const t of toasts) if (t.action) known.current.set(t.id, t);
   // The store takes an error away only for good (dismissed, or said again), and so does a new draft a "saved"
-  // notice: however they are held, neither is kept.
+  // notice, and a newer Undo or Redo, or its page being shown, a History notice: however they are held, none is kept.
   for (const t of [...known.current.values()]) {
     const saved = !t.action && t.kind === 'success' && t.id <= savedRetired;
-    if (live(t.id) || !(t.kind === 'error' || saved)) continue;
-    if (t.kind === 'error' && focused.current.has(t.id)) refocus.current = t.text;
+    const history = !!t.history && t.id <= historyRetired;
+    if (live(t.id) || !(t.kind === 'error' || saved || history)) continue;
+    if (focused.current.has(t.id)) {
+      if (t.kind === 'error') refocus.current = (n) => n.kind === 'error' && n.text === t.text;
+      else if (history) refocus.current = (n) => !!n.history;
+    }
     forget(t.id);
   }
   // Worked out while rendering, so a held notice never leaves the page between the store dropping it and this
@@ -2402,7 +2406,8 @@ export function Toasts() {
   const dialogOpen = useDialogOpen();
   const previewing = useStore((s) => s.mode === 'preview');
   const savedRetired = useStore((s) => s.savedRetired);
-  const times = useActionTimes(toasts, dialogOpen, savedRetired);
+  const historyRetired = useStore((s) => s.historyRetired);
+  const times = useActionTimes(toasts, dialogOpen, savedRetired, historyRetired);
   // Crowded and scrolled to its foot: how many notices are out of sight above, and whether one is an error.
   const [aboveCount, setAboveCount] = useState(0);
   const [aboveError, setAboveError] = useState(false);
@@ -2423,10 +2428,10 @@ export function Toasts() {
     if (!dialogOpen) times.slots(ordered, new Set(shownToasts.filter((t) => !above.has(t.id)).map((t) => t.id)));
   });
   useLayoutEffect(() => {
-    const text = times.refocus.current;
-    if (text === null) return;
+    const replaces = times.refocus.current;
+    if (!replaces) return;
     times.refocus.current = null;
-    const again = [...shownToasts].reverse().find((t) => t.kind === 'error' && t.text === text);
+    const again = [...shownToasts].reverse().find(replaces);
     if (again) document.getElementById(`toast-text-${again.id}`)?.closest('.toast')?.querySelector<HTMLElement>('.toast-dismiss')?.focus();
   });
   // The notices' band at the bottom of the window (from their top edge, plus clearance), which dialogs stop short of.
