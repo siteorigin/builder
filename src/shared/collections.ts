@@ -170,26 +170,67 @@ export function findEntry(state: ProjectState, entryId: string): { collection: C
   return undefined;
 }
 
+let titleCollator: Intl.Collator | undefined;
+/**
+ * An entry's title as same-day entries are ordered by: its first 240 characters (the editor allows 200), or none for
+ * one without text.
+ */
+export const entryTitleKey = (entry: EntryDoc): string => (typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 240) : '');
+
+/**
+ * How two entries of the same publication day (or of none) order: by title, naturally and ignoring case (Study 2,
+ * Study 10), so entries made in sequence read in sequence; titles the collator counts as equal by their characters, and
+ * the same title by ID, so they never trade places on their own. An untitled entry comes after every titled one.
+ */
+export function compareSameDayEntries(at: string, aId: string, bt: string, bId: string): number {
+  if (at !== bt) {
+    if (!at || !bt) return at ? -1 : 1;
+    const o = (titleCollator ??= new Intl.Collator('en', { numeric: true, sensitivity: 'base' })).compare(at, bt);
+    if (o) return o;
+    return at < bt ? -1 : 1;
+  }
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
+/**
+ * Valid entry objects newest first by publication date (normalised to text: an entry without one goes after every
+ * dated one), entries of the same day by title (`compareSameDayEntries`). Each entry's date, title and ID are read
+ * once: a sort compares each entry many times over.
+ */
+function sortEntriesByDate(entries: EntryDoc[]): EntryDoc[] {
+  return entries
+    .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', title: entryTitleKey(entry), id: typeof entry.id === 'string' ? entry.id : '' }))
+    .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : compareSameDayEntries(a.title, a.id, b.title, b.id)))
+    .map((k) => k.entry);
+}
+
+/** Place entries named in `entryOrder` first (each once), followed by the rest in fallback order. */
+function applyEntryOrder(collection: Collection, byDate: EntryDoc[], onlyObjects = false): EntryDoc[] {
+  const order = collection.settings.entryOrder;
+  if (!Array.isArray(order)) return byDate;
+  // Each entry once, where the order first lists it (a hand-edited order may repeat or drop entries).
+  const listed: EntryDoc[] = [];
+  for (const id of new Set(order)) {
+    if (typeof id !== 'string' || !Object.hasOwn(collection.entries, id)) continue;
+    const entry = collection.entries[id];
+    if (onlyObjects && (!entry || typeof entry !== 'object')) continue;
+    listed.push(entry);
+  }
+  const seen = new Set(listed);
+  return [...listed, ...byDate.filter((e) => !seen.has(e))];
+}
+
 /**
  * A collection's entries in order: the editorial order when one is chosen (anything it misses after it), otherwise
- * newest first by publication date, entries of the same day by ID so they never trade places on their own.
+ * newest first by publication date, entries of the same day by title (`compareSameDayEntries`).
  */
 export function orderedEntries(collection: Collection): EntryDoc[] {
   const all = Object.values(collection.entries);
-  // Each entry's date and ID read once, and compared as they are: a sort compares each entry many times over. A
-  // damaged entry (written by hand) is compared as it always was.
+  // A damaged non-object entry (written by hand) is compared as it always was.
   const byDate = all.every((e) => e && typeof e === 'object')
-    ? all
-        .map((entry) => ({ entry, at: entry.publishedAt, id: entry.id }))
-        .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-        .map((k) => k.entry)
+    ? sortEntriesByDate(all)
     : all.sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const order = collection.settings.entryOrder;
-  if (!Array.isArray(order)) return byDate;
-  // Each entry once, where the order first lists it (a hand-edited order may repeat one).
-  const listed = [...new Set(order)].filter((id) => Object.hasOwn(collection.entries, id)).map((id) => collection.entries[id]);
-  const seen = new Set(listed);
-  return [...listed, ...byDate.filter((e) => !seen.has(e))];
+  return applyEntryOrder(collection, byDate);
 }
 
 /**
@@ -228,8 +269,9 @@ export function siteEntries(state: ProjectState): SiteEntry[] {
   for (const id of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[id];
     if (!collection?.entries || typeof collection.entries !== 'object' || collection.settings?.id !== id) continue;
-    for (const entry of orderedEntries(collection)) {
-      if (!entry || typeof entry !== 'object' || !isEntryPath(collection, entry)) continue;
+    const valid = Object.values(collection.entries).filter((e): e is EntryDoc => !!e && typeof e === 'object');
+    for (const entry of applyEntryOrder(collection, sortEntriesByDate(valid), true)) {
+      if (!isEntryPath(collection, entry)) continue;
       const route = entryRoute(collection, entry)!;
       if (used.has(route.toLowerCase())) continue;
       used.add(route.toLowerCase());

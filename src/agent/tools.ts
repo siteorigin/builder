@@ -86,6 +86,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
+import { confirmAssetRemovals, type AssetRemovalChoice } from './asset-removal';
 import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
 import { DEFAULT_FILE_PAGE, MAX_FILE_PAGE } from './attached-files';
@@ -1835,6 +1836,12 @@ export interface ToolHost {
    * shown whole beneath it. Their held edits are not saved while it waits. Without it an endpoint tool asks with `ask`.
    */
   confirm?(question: string, choices: string[], detail?: string): Promise<string>;
+  /** The project as this run started (#2838): where a library file it deletes was used before the run changed anything. */
+  runStart?(): ProjectState;
+  /** The author's answer about deleting each library file in use, asked in this run (#2838), kept for the rest of it. */
+  assetRemovals?: Map<string, AssetRemovalChoice>;
+  /** End the run once this call is answered, putting back everything it changed (#2838): `summary` says why. */
+  revertRun?(summary: string): void;
   /**
    * What the author saved of their own while the question just answered waited (#1281), in their words, each once:
    * taken by the answer that tells the model.
@@ -2580,6 +2587,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const unread = siteCodeUnread(state, ops);
       if (unread) return toolError('INVALID_ARGUMENT', unread);
       // A font of the font library the batch chooses is added first (#2284), as the font picker adds it.
+      // A library file in use is deleted only once the author has seen where and chosen to (#2838): asked before anything lands.
+      const deleting = await confirmAssetRemovals(ops, state, host, a.expectedRevision, a.scope);
+      if (deleting) return deleting;
       const fonts = await addLibraryFontsFor(ops, a.expectedRevision, host);
       if (!fonts.ok) return fonts.outcome;
       const before = host.diagnostics();

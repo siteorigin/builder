@@ -1,5 +1,6 @@
 /**
- * Collection archives: the pages that list a collection's published entries, newest first, a page size at a time.
+ * Collection archives: the pages that list a collection's published entries in the collection's order (`entryOrder`
+ * when set, otherwise newest first), a page size at a time.
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
  * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
  * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
@@ -43,7 +44,7 @@ export interface ArchivePage {
   /** The addresses of the pages before and after it in its series. */
   prev?: string;
   next?: string;
-  /** The entries it lists, newest first, by ID. */
+  /** The entries it lists, in the collection's order, by ID. */
   entryIds: string[];
 }
 

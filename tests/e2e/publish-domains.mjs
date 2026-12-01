@@ -92,7 +92,7 @@ try {
   await section.getByRole('button', { name: 'Add domain' }).click();
   const choices = domain(APEX).getByTestId('publish-domain-managed');
   await choices.waitFor({ timeout: 30000 });
-  assert.equal(await status(APEX), 'Waiting for DNS');
+  assert.equal(await status(APEX), 'Waiting for Netlify to manage DNS');
   assert.match(await choices.innerText(), /never changes your nameservers/);
   assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding there from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
   assert.match(await choices.getByTestId('publish-domain-email-warning').innerText(), /MX, SPF, DKIM and DMARC/);
@@ -100,7 +100,7 @@ try {
 
   step('www is added at the host, its CNAME record shown to copy');
   await choices.getByRole('button', { name: `Use ${WWW}` }).click();
-  await eventually(async () => assert.equal(await status(WWW), 'Waiting for DNS'), 30000);
+  await eventually(async () => assert.equal(await status(WWW), 'Waiting for Netlify to see the record'), 30000);
   assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'add'), [['add', APEX], ['add', WWW]]);
   assert.equal(await status(APEX), 'Not used');
   assert.match(await domain(APEX).getByTestId('publish-domain-text').innerText(), new RegExp(`Forward ${APEX.replace('.', '\\.')}`));
@@ -113,6 +113,17 @@ try {
   await record.getByRole('button', { name: 'Copy the value of the CNAME record' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), ['harbour-lane.netlify.app']));
   assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), /up to 48 hours/);
+  assert.match(await section.getByTestId('publish-domains-auto').innerText(), /checks again automatically/);
+
+  step('Check now reports a timed result beside the record even when nothing changed');
+  const beforeManual = Number(await domain(WWW).getByTestId('publish-domain-checked').getAttribute('data-check'));
+  await domain(WWW).getByRole('button', { name: `Check now for ${WWW}` }).click();
+  await eventually(async () => {
+    const seq = Number(await domain(WWW).getByTestId('publish-domain-checked').getAttribute('data-check'));
+    assert.ok(seq > beforeManual, 'Check now recorded a new check');
+    assert.match(await section.getByTestId('publish-domains-announce').innerText(), new RegExp(`${WWW.replace(/\./g, '\\.')}: Checked at .+: Netlify hasn’t seen the record yet\\.`));
+  }, 4000, 100);
+  assert.match(await domain(WWW).getByTestId('publish-domain-checked').innerText(), /Checked at .+: Netlify hasn’t seen the record yet\./);
 
   step('waiting, the section checks again on its own, and Check now asks at once');
   await app.evaluate((_electron, name) => globalThis.__fakeDomains.progress(name, 'issuing-certificate'), WWW);
@@ -121,7 +132,7 @@ try {
   await app.evaluate((_electron, name) => globalThis.__fakeDomains.progress(name, 'live'), WWW);
   // The next check of its own is ten seconds after the one that saw it move on: Check now answers well before.
   const asked = (await fake()).calls.length;
-  await section.getByRole('button', { name: 'Check now' }).click();
+  await domain(WWW).getByRole('button', { name: `Check now for ${WWW}` }).click();
   await eventually(async () => assert.equal(await status(WWW), 'Live'), 4000, 100);
   assert.ok((await fake()).calls.length > asked, 'Check now asked the host');
   assert.equal(await domain(WWW).getByTestId('publish-domain-text').innerText(), `Your website is live at https://${WWW}.`);
@@ -147,6 +158,35 @@ try {
   assert.match(html, new RegExp(`<link[^>]+rel="canonical"[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"|<link[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"[^>]+rel="canonical"`), 'the home page’s canonical link is the new address');
   await eventually(async () => assert.equal(await domain(WWW).getByTestId('publish-domain-is-public-url').count(), 1));
   assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'nothing was taken off the host');
+
+  step('a domain can be removed from the dialog after confirmation');
+  await domain(APEX).getByRole('button', { name: `Remove ${APEX}` }).click();
+  const removeConfirm = win.getByRole('dialog', { name: `Remove ${APEX}?` });
+  await removeConfirm.waitFor();
+  assert.match(await removeConfirm.innerText(), /harbour-lane/);
+  await removeConfirm.getByRole('button', { name: 'Cancel' }).click();
+  await removeConfirm.waitFor({ state: 'hidden' });
+  assert.equal(await domain(APEX).count(), 1, 'cancelling leaves the domain attached');
+  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'cancelling sends no remove to the host');
+  await domain(APEX).getByRole('button', { name: `Remove ${APEX}` }).click();
+  await removeConfirm.waitFor();
+  await removeConfirm.getByRole('button', { name: 'Remove domain' }).click();
+  await eventually(async () => assert.equal(await domain(APEX).count(), 0), 10000, 100);
+  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX]]);
+
+  // Removing the live Public URL domain warns about visitor access and Public URL, leaves the saved Public URL alone, and refreshes the live address to the host fallback.
+  await domain(WWW).getByRole('button', { name: `Remove ${WWW}` }).click();
+  const liveRemoveConfirm = win.getByRole('dialog', { name: `Remove ${WWW}?` });
+  await liveRemoveConfirm.waitFor();
+  const liveConfirmText = await liveRemoveConfirm.innerText();
+  assert.match(liveConfirmText, /harbour-lane/);
+  assert.match(liveConfirmText, /stop reaching this site/);
+  assert.match(liveConfirmText, /set as the website’s Public URL/);
+  await liveRemoveConfirm.getByRole('button', { name: 'Remove domain' }).click();
+  await eventually(async () => assert.equal(await domain(WWW).count(), 0), 10000, 100);
+  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX], ['remove', WWW]]);
+  assert.equal(await publicUrl(), `https://${WWW}`, 'removing a domain does not overwrite the saved Public URL');
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-url-mismatch').innerText(), /harbour-lane\.netlify\.app/), 10000, 100);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\npublish-domains: ok');

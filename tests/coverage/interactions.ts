@@ -2197,14 +2197,16 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Put the website at my own domain',
     start: 'Business site, a host that takes domains connected and the site it publishes to chosen',
-    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'dialog:Publish › Your own domain › Use as Public URL and publish'],
-    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as registrars name them (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for DNS, securing HTTPS, live), checked again on its own and on demand; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, and no nameserver is changed; a live domain is offered as the Public URL, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
+    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'dialog:Publish › Your own domain › Remove', 'dialog:Publish › Your own domain › Use as Public URL and publish'],
+    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as registrars name them (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for the host to see the record, securing HTTPS, live), checked again on its own and on demand beside each domain with a timed result; any domain row can be removed at the host after confirmation; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, and no nameserver is changed; a live domain is offered as the Public URL, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
     scenario: 'Business starter · fake Netlify that takes domains (hosting test hook)',
     proof: [
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'www is added at the host, its CNAME record shown to copy' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'Check now reports a timed result beside the record even when nothing changed' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'waiting, the section checks again on its own, and Check now asks at once' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'live, it is offered as the Public URL, asked first, then the website is published with it' },
+      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a domain can be removed from the dialog after confirmation' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ]
@@ -2247,6 +2249,28 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told' },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Cancel calls the sign-in off and leaves nothing listening' },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: every loopback port busy, so the card says so and a token connects instead' },
+      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: []
+  },
+  {
+    id: 'export.publish-web-server',
+    area: 'export',
+    intent: 'Publish the website to a folder on hosting the author already has (cPanel and the like), reached over SFTP or FTPS',
+    start: 'Blank site publishing nowhere yet; an account on a local SFTP server whose public_html holds an old website, and a local FTPS server',
+    routes: ['dialog:Publish › Publish to web › Web server', 'dialog:Publish › Web server › Browse…', 'dialog:Publish › Web server › Trust this server', 'dialog:Publish › Web server › Use this server', 'dialog:Publish › Back up and replace the site'],
+    outcome: 'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
+    scenario: 'Blank starter · local SFTP and FTPS servers (tests/unit/sftp-test-server.ts, ftps-test-server.ts)',
+    proof: [
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the card is Your own web server, offering FTPS first as cPanel hosting does' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Browse connects over SFTP, and asks to accept the host key before the password is sent' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'accepted, the account’s home is listed with public_html suggested, which is chosen' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'saved with the site’s address: the target keeps the host key accepted, and the password stays in the main process' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the first publish stops at the website already in public_html, before anything is written there' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'replaced at the author’s word, the old files backed up first, and live at the address given' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'after one edit, publishing again sends only the files that changed' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it' },
+      { test: 'tests/unit/web-server-publish.test.ts', kind: 'unit' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
     ],
     gaps: []

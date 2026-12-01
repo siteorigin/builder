@@ -549,8 +549,10 @@ describe('the project’s deployment target', () => {
   it('keeps a Cloudflare Worker for a full site and a Pages project for a static one at once, each changed alone (#2530)', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
-    const worker: HostingBinding = { ...binding, id: 'hb_aaaaaaaaaaaaaaaaaaaaaaaa', provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full' }) as HostingBinding['receipt'] };
+    const worker: HostingBinding = { ...binding, id: 'hb_aaaaaaaaaaaaaaaaaaaaaaaa', provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full', envDeployId: 'dpl_secret' }) as HostingBinding['receipt'] };
     await writeDeployBinding(dir, owner, worker);
+    // With the deployment Cloudflare made of it as a secret was set (#2868), read back as written.
+    expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).bindings.full.receipt.envDeployId).toBe('dpl_secret');
     expect(await readDeployBinding(dir, owner, 'full')).toEqual(worker);
     const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static' };
     await writeDeployBinding(dir, owner, pages);

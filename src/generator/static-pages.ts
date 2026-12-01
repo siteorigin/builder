@@ -90,7 +90,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.block.testimonial': ['500f03c3f161abc3f4d7bc53a4d8de41557a491c26d93aff67175a46c268d606', '424569ff60f9acc3ab226bf02009f586dfd3f7e8803e3f11d535865b419e8ef4'],
   'foundation.block.callout': ['d3fa64ead5107696e802520114b8340ba9402d6bb950bc62b07e11a621dd72a9', 'f87223fe9a661e51787e25366a496a8ad55d7cfaf7d090874467d27087a98578'],
   'foundation.block.download': ['50c7679a218a74bb8f8fefebc0946d0c067844aa01ed5d21c1de7cbfb6ff29bb', '740c4ab97aa016ac5740f58e72d1e478c8dacf47ad9a6b6c0bf7c55e70ae11a8'],
-  'foundation.block.facts': ['058227e4cc1f92d06f65e7acec3fbfe5de146bdf87a4e96332a6842bde1bd320', '143fb46282d5a14bae33c7311673a704dd7182c85bf416028187df6887e800d0'],
+  'foundation.block.facts': ['a5ff9bbc0de154c475296110b9ef710d773e9ed58430f38779f7e38642dce3dc', '1b1eb34c8c8a9e3d678dddf375fa6b86d6284199027812747ac7e0b87d6e3857'],
   // The browser's own audio player and transcript disclosure (#1945) need no script.
   'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
   'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],

@@ -2331,6 +2331,97 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await c.hostingBinding('full')).toEqual({ ok: true, binding: null });
   });
 
+  it('counts the deployment a Worker makes as a secret is set as its own, and still asks about one made at Cloudflare since (#2868)', async () => {
+    const { c, dir, host, binding } = await boundAt('cloudflare');
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY']));
+    // As Cloudflare does: the live version deployed again with each secret set, which the adapter names only when the
+    // Worker served one of the project's own just before.
+    const setEnv = host.adapter.setEnv!;
+    let made = 0;
+    host.adapter.setEnv = async (token, target, name, value, signal, owned) => {
+      const was = host.live.get(host.targetKey(target))?.deployId;
+      await setEnv(token, target, name, value, signal);
+      const redeployed = host.deployElsewhere(target.siteId, `secret_${++made}`, new Date().toISOString());
+      return was && owned?.includes(was) ? { redeployed } : undefined;
+    };
+    const setSecret = (value: string) => c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value });
+
+    const first = await publish(c, 'p1', 'full');
+    if (!first.ok) throw new Error(first.message);
+    expect(await setSecret('one')).toMatchObject({ ok: true });
+    // Kept with the publish's receipt, which still names the publish.
+    expect(await readDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, 'full')).toMatchObject({ receipt: { deployId: first.receipt.deployId, envDeployId: 'secret_1' } });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged', live: { deployId: 'secret_1' } });
+    // A second secret is the Worker deployed again from the first's.
+    expect(await setSecret('two')).toMatchObject({ ok: true });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged', live: { deployId: 'secret_2' } });
+    const second = await publish(c, 'p2', 'full');
+    expect(second).toMatchObject({ ok: true });
+    if (!second.ok) throw new Error(second.message);
+    expect(second.receipt.envDeployId).toBeUndefined();
+
+    // A rollback at Cloudflare after the secret is set is still asked about, by Check what's live and the next publish.
+    expect(await setSecret('three')).toMatchObject({ ok: true });
+    const rollback = host.deployElsewhere(binding.siteId, 'rollback_1');
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'other', live: { deployId: rollback } });
+    expect(await publish(c, 'p3', 'full')).toMatchObject({ ok: false, code: 'live-changed', live: { deployId: rollback } });
+    // So is one the adapter could not name as the secret's own: the Worker served something else just before.
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'full', id: 'p4', replaceLive: rollback })).toMatchObject({ ok: true });
+    host.deployElsewhere(binding.siteId, 'elsewhere_2');
+    expect(await setSecret('four')).toMatchObject({ ok: true });
+    expect(await publish(c, 'p5', 'full')).toMatchObject({ ok: false, code: 'live-changed', live: { deployId: 'secret_4' } });
+
+    // Recorded only on the record it was told about: a receipt kept meanwhile (another publish's) is left as it is.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir };
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'full', id: 'p6', replaceLive: 'secret_4' })).toMatchObject({ ok: true });
+    const kept = (await readDeployBinding(dir, owner, 'full'))!;
+    const meanwhile = { ...kept, receipt: { ...kept.receipt!, deployId: 'dpl_meanwhile' } };
+    host.adapter.setEnv = async (token, target, name, value, signal, owned) => {
+      await setEnv(token, target, name, value, signal, owned);
+      await writeDeployBinding(dir, owner, meanwhile);
+      return { redeployed: 'secret_late' };
+    };
+    expect(await setSecret('five')).toMatchObject({ ok: true });
+    expect(await readDeployBinding(dir, owner, 'full')).toEqual(meanwhile);
+    // Nor is a deployment the host names by the value just set, or by the token.
+    await writeDeployBinding(dir, owner, kept);
+    for (const named of ['secret-value-6', TOKEN]) {
+      host.adapter.setEnv = async (token, target, name, value, signal) => {
+        await setEnv(token, target, name, value, signal);
+        return { redeployed: named };
+      };
+      expect(await setSecret('secret-value-6')).toMatchObject({ ok: true });
+      expect(await readDeployBinding(dir, owner, 'full')).toEqual(kept);
+    }
+  });
+
+  it('counts the deployment a secret set before the first publish makes as what the author agreed to replace (#2868)', async () => {
+    const at = await site({ node: true });
+    const host = fakeHost({ provider: 'cloudflare' });
+    at.c.hostingProviders = { cloudflare: host.adapter };
+    at.c.hostingSmoke = { fetch: at.live.fetch, budgetMs: 0, backoffMs: [0] };
+    expect(await at.c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    const worker = await at.c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', 'worker');
+    if (!worker.ok) throw new Error(worker.message);
+    // The Worker runs its placeholder, which the author agrees to replace as they choose it.
+    const placeholder = host.deployElsewhere(worker.site.id, 'placeholder');
+    const target = { provider: 'cloudflare' as const, accountId: 'team_books', kind: 'worker' as const, siteId: worker.site.id, siteName: 'bookshop', mode: 'full' as const };
+    const set = await at.c.hostingSetBinding(target, { replaceLive: placeholder });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    writeFileSync(join(at.dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY']));
+    const setEnv = host.adapter.setEnv!;
+    host.adapter.setEnv = async (token, envTarget, name, value, signal, owned) => {
+      const was = host.live.get(host.targetKey(envTarget))?.deployId;
+      await setEnv(token, envTarget, name, value, signal);
+      const redeployed = host.deployElsewhere(envTarget.siteId, 'secret_1', new Date().toISOString());
+      return was && owned?.includes(was) ? { redeployed } : undefined;
+    };
+    expect(await at.c.hostingSetEnv({ bindingId: set.binding.id, name: 'SEARCH_KEY', source: 'entered', value: 'one' })).toMatchObject({ ok: true });
+    expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { replaces: 'secret_1', receipt: null } });
+    expect(await at.c.hostingCheckLive(set.binding.id)).toMatchObject({ ok: true, status: 'unchanged' });
+    expect(await publish(at.c, 'p1', 'full')).toMatchObject({ ok: true, receipt: { mode: 'full' } });
+  });
+
   it('is called off while the server is built, and during its upload', async () => {
     const { c, host, binding } = await bound({ node: true });
     let reached!: () => void;
@@ -3180,12 +3271,15 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     };
     const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
     await atHost;
+    host.adapter.readProductionUrl = async () => 'https://bookshop.netlify.app/';
     expect(await publish(c, 'domains-2')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingProductionUrl(undefined, binding.id)).toMatchObject({ ok: false, code: 'busy' });
     const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-two');
     if (!other.ok) throw new Error(other.message);
     expect(await c.hostingSetBinding(netlifySite(other.site.id, other.site.name))).toMatchObject({ ok: false, code: 'busy' });
     answer();
     expect(await adding).toMatchObject({ ok: true, domain: { name: 'www.books.example' } });
+    expect(await c.hostingProductionUrl(undefined, binding.id)).toEqual({ ok: true, url: 'https://bookshop.netlify.app/' });
     host.adapter.addDomain = add;
 
     // A check of a domain the target has holds nothing up: another target can be chosen meanwhile.

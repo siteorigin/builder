@@ -443,8 +443,8 @@ export interface ListProp extends PropBase {
 }
 /**
  * What a computed list holds: the site's dated articles, newest first; the page it is placed on; or the published
- * entries of a collection, newest first, chosen by the placement's own `collection`, `category`, `tag` and `count`
- * properties (see shared/entry-feed.ts).
+ * entries of a collection (in collection order when set, otherwise newest first), chosen by the placement's own
+ * `collection`, `category`, `tag` and `count` properties (see shared/entry-feed.ts).
  */
 export type ListFeed = 'articles' | 'currentPage' | 'entries';
 export const LIST_FEEDS: readonly ListFeed[] = ['articles', 'currentPage', 'entries'];
@@ -1997,7 +1997,7 @@ export interface CollectionDoc {
   entryOrder?: string[];
   /**
    * How many entries each page of the collection's index (its own address, then `page/2/`, `page/3/`...) and of each
-   * category's archive lists, newest first. Absent: 10.
+   * category's archive lists, in the collection's order (`entryOrder` when set, otherwise newest first). Absent: 10.
    */
   pageSize?: number;
   /** Whether each category and tag with a published entry gets an archive at `category/<term ID>/` or `tag/<term ID>/`. Absent: it does. */

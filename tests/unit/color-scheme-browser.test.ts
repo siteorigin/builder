@@ -150,14 +150,14 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
    * switch as the layout does once the page's script runs; without it the page is as it arrives, before any script
    * of the site's own. `stored` is what the browser remembers from an earlier visit.
    */
-  async function open(mode: ColorSchemeMode, options: BrowserContextOptions & { script?: boolean; stored?: string; noStorage?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { script = true, stored, noStorage, ...contextOptions } = options;
+  async function open(mode: ColorSchemeMode, options: BrowserContextOptions & { script?: boolean; stored?: string; noStorage?: boolean; lang?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { script = true, stored, noStorage, lang, ...contextOptions } = options;
     const site = sites[mode];
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, colorScheme: 'light', ...contextOptions });
     if (noStorage) await context.addInitScript(`Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage is turned off', 'SecurityError'); } });`);
     const key = themeStorageKey(site.state);
     if (!noStorage && stored) await context.addInitScript(`try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(stored)}); sessionStorage.setItem('seeded', '1'); } } catch {}`);
-    const run = script && mode === 'toggle' ? `<script type="module">${themeToggleJs(key)}\nconst stopFollowing = followThemeChoice();\nconst stopSwitch = startThemeToggle(() => 'Dark mode');\nwindow.__stop = () => (stopSwitch(), stopFollowing());\nwindow.__ready = true;</script>` : '';
+    const run = script && mode === 'toggle' ? `<script type="module">${themeToggleJs(key)}\nconst stopFollowing = followThemeChoice();\nconst stopSwitch = startThemeToggle(() => 'Dark mode'${lang ? ', () => window.__lang' : ''});\nwindow.__stop = () => (stopSwitch(), stopFollowing());\nwindow.__ready = true;</script>` : '';
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">${site.head}<style>${site.css}</style></head><body>${site.body}${run}</body></html>`;
     await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
     const page = await context.newPage();
@@ -193,6 +193,22 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
       expect(await colors(dark.page)).toMatchObject({ background: site.light.background, text: site.light.text, scheme: 'light' });
     } finally {
       await dark.close();
+    }
+  });
+
+  it('marks its name with the language it is given, and takes the mark off when given none (issue #2841)', async () => {
+    const { page, close } = await open('toggle', { lang: true });
+    try {
+      const mark = () => page.evaluate<string | null>(`document.querySelector('.so-theme-toggle')?.getAttribute('lang') ?? null`);
+      expect(await mark()).toBeNull();
+      await page.evaluate(`window.__lang = 'ar'`);
+      await page.locator('.so-theme-toggle').click();
+      expect(await mark()).toBe('ar');
+      await page.evaluate(`delete window.__lang`);
+      await page.locator('.so-theme-toggle').click();
+      expect(await mark()).toBeNull();
+    } finally {
+      await close();
     }
   });
 

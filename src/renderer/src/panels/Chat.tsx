@@ -72,12 +72,13 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** The spans of a line of model text: bold, italic, struck through, code and links, all as plain React text. */
+/** The spans of a line of model text: bold, italic, struck through, code, line breaks and links, all as plain React elements. */
 function Spans({ spans }: { spans: TextSpan[] }) {
   return (
     <>
       {spans.map((s, i) => {
         if (typeof s === 'string') return s;
+        if (s.kind === 'br') return <br key={i} />;
         if (s.kind === 'code') return <code key={i}>{s.text}</code>;
         if (s.kind === 'link')
           return (
