@@ -312,12 +312,12 @@ describe('required values a placement already leaves empty (#748)', () => {
     const s = project();
     const { state, definitionId, nodeId } = placed(s, { intro: { type: 'string', label: 'Intro', default: 'Hello' }, cards: { type: 'list', label: 'Cards', itemLabel: 'Card', fields: { title: { type: 'string', label: 'Title', default: 'Card' } }, default: [{ title: 'One' }] } });
     const page = home(state);
-    // A ">" alone is a quote with nothing in it once it is rich text.
-    const marked = applyOperations(state, [{ type: 'instance.setProp', owner: page, nodeId, prop: 'intro', value: '>' }]).state;
+    // A quote marker with only a break after it (">\\") is a quote with nothing in it once it is rich text.
+    const marked = applyOperations(state, [{ type: 'instance.setProp', owner: page, nodeId, prop: 'intro', value: '>\\' }]).state;
     expect(() => applyOperations(marked, [{ type: 'component.setPropSchema', definitionId, prop: 'intro', schema: { type: 'richtext', label: 'Intro', default: 'Hello', required: true } }])).toThrow(/Home: Card → Intro is required: it needs some text/);
     // The same field inside list items.
     const item = ((marked.pages[marked.site.homePageId].nodes[nodeId] as InstanceNode).props.cards as Array<{ id: string }>)[0].id;
-    const rows = applyOperations(marked, [{ type: 'instance.setProp', owner: page, nodeId, prop: 'cards', itemId: item, field: 'title', value: '>' }]).state;
+    const rows = applyOperations(marked, [{ type: 'instance.setProp', owner: page, nodeId, prop: 'cards', itemId: item, field: 'title', value: '>\\' }]).state;
     expect(() => applyOperations(rows, [{ type: 'component.setPropSchema', definitionId, prop: 'cards', schema: { type: 'list', label: 'Cards', itemLabel: 'Card', fields: { title: { type: 'richtext', label: 'Title', default: 'Card', required: true } }, default: [{ title: 'One' }] } }])).toThrow(/Card 1 → Title is required/);
     // Retyped without the flag, it empties as before; empty already, it stays and is reported.
     const blank = applyOperations(state, [{ type: 'instance.setProp', owner: page, nodeId, prop: 'intro', value: '' }]).state;

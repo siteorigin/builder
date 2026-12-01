@@ -2,7 +2,8 @@
  * Content mode (#2403): a project-level setting (ProjectManifest.editingMode) that protects a site's design while its
  * content stays editable, for a client handed the project. It lets through the words, pictures and links on the pages
  * and in the shared header and footer, a page's title and search details, a dated article's details, the posts of a
- * collection (written, published, removed, ordered), new pictures in the library and the project's private brief and
+ * collection (written, published, removed, ordered), new pictures in the library (and one used in one place replaced
+ * there) and the project's private brief and
  * to-do list; it refuses everything that shapes
  * the site: clearing words and pictures (which takes away what shows them), its styles and theme, what is on a page and how it is arranged, the header and footer's structure,
  * designs, collections' settings and layouts, addresses, redirects and the site's own settings.
@@ -17,9 +18,13 @@ import { isBinding } from '@shared/types';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { carriesBinding } from '@shared/live/copy-editor';
 import { toRichText } from '@shared/richtext';
+import { sameValue } from '@shared/same';
+import { walkOperations } from './apply';
 import { formDestinationLookup } from './form-destinations';
+import { imageUses } from './image-uses';
 import { placedItemIndex } from './install';
 import { getTree } from './tree';
+import { normalizeRichText } from './values';
 
 export { contentModeOn, CONTENT_MODE_UNLOCK };
 
@@ -82,6 +87,18 @@ function shows(value: unknown): boolean {
 }
 
 /**
+ * Whether rich text shows something as it is saved: its text form is read for line markers there, so text that is only
+ * a marker and a break (">\\") saves as nothing. Text the engine refuses shows what it did before, as nothing changes.
+ */
+function richTextShows(state: ProjectState, value: unknown, plainAs: Extract<PropSchema, { type: 'richtext' }>['plainAs']): boolean {
+  try {
+    return normalizeRichText(value, state, 'Text', plainAs).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * What a placement shows for the value an edit replaces: its own, or its design's default, for the whole property, a
  * list item's field or an object's field.
  */
@@ -141,6 +158,18 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;
       if (!node || node.kind !== 'instance' || !def || !schema) return STRUCTURE;
+      // A list item's fields sent together (a row patch, as Find and Replace sends it): each field is checked as it would
+      // be sent alone, and one sent back as the item shows it (a link carried along with its words) changes nothing.
+      if (op.itemId !== undefined && op.field === undefined && schema.type === 'list' && op.value && typeof op.value === 'object' && !Array.isArray(op.value) && !isBinding(op.value)) {
+        const fields = Object.entries(op.value);
+        for (const [field, value] of fields) {
+          const one = { ...op, field, value };
+          if (value !== undefined && !isBinding(own(node.props, op.prop)) && sameValue(value, shownValue(node, schema, one))) continue;
+          const problem = operationProblem(state, one, formDestination);
+          if (problem) return problem;
+        }
+        if (fields.length) return null;
+      }
       // One field of a list's item or of an object, or the whole value of a plain property: never a whole list or object.
       const target: PropSchema | undefined =
         op.itemId !== undefined
@@ -154,7 +183,8 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
             : schema;
       if (!target || !CONTENT_PROP_TYPES.has(target.type)) return `“${(schema.label || op.prop).slice(0, 60)}” is part of the design.`;
       if (isBinding(own(node.props, op.prop)) || carriesBinding(op.value)) return 'That content comes from elsewhere.';
-      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !shows(op.value)) return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
+      const showsNow = target.type === 'richtext' ? richTextShows(state, op.value, target.plainAs) : shows(op.value);
+      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !showsNow) return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
       if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
       // A list filled from a collection chooses its entries by these.
       if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;
@@ -181,22 +211,60 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined ? 'Fonts are part of the site’s design.' : null;
     case 'asset.update':
       return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
+    case 'asset.replace':
+      return replaceProblem(state, op, formDestination);
     default:
       return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' ? DESIGN : STRUCTURE;
   }
 }
 
 /**
+ * Why Content mode refuses replacing a library image everywhere it is used (Assets › Replace), or null when it is the
+ * one change the Inspector allows: an image used in one place only, a picture of a page or the shared header and footer
+ * a client may change there. A picture used more than once, or one of a design, a style or the site's own settings, is
+ * the site's design; each place a client may change is changed there.
+ */
+function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 'asset.replace' }>, formDestination: (definitionId: string, prop: string) => boolean): string | null {
+  if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
+  const uses = imageUses(state, op.assetId);
+  if (uses.length > 1) return 'This picture is used in more than one place: choose another picture in each place instead.';
+  const [use] = uses;
+  if (!use) return null;
+  // A post's picture is changed in its writer, and a page's or the site's sharing image in its settings.
+  if (!use.place || !('owner' in use.place) || !use.value || use.background) return DESIGN;
+  // The same change made in the Inspector: the image of a picture element, or a placement's picture property, the field
+  // of one of its objects or the field of one of its list's items.
+  const { owner, nodeId, path } = use.place;
+  const value = { ...use.value, assetId: op.withAssetId };
+  const str = (x: string | number | undefined): x is string => typeof x === 'string';
+  const same: EditOperation | null =
+    path.length === 1 && path[0] === 'image'
+      ? { type: 'node.setContent', owner, nodeId, field: 'image', value }
+      : path[0] !== 'props' || !str(path[1])
+        ? null
+        : path.length === 2
+          ? { type: 'instance.setProp', owner, nodeId, prop: path[1], value }
+          : path.length === 3 && str(path[2])
+            ? { type: 'instance.setProp', owner, nodeId, prop: path[1], field: path[2], value }
+            : path.length === 4 && str(path[2]) && str(path[3])
+              ? { type: 'instance.setProp', owner, nodeId, prop: path[1], itemId: path[2], field: path[3], value }
+              : null;
+  return same ? operationProblem(state, same, formDestination) : DESIGN;
+}
+
+/**
  * Why Content mode refuses a batch, naming the first operation refused, or null when the project is not in Content
- * mode or every operation is content. Pure: checked against the project the batch starts from, since nothing it lets
- * through adds an element or a design another operation of the batch could then reach.
+ * mode or every operation is content. Each operation is checked against the project as the ones before it leave it,
+ * as the engine applies them: an image added to a post earlier in the batch is a second use of it.
  */
 export function contentModeRefusal(state: ProjectState, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
   if (!contentModeOn(state)) return null;
   const formDestination = formDestinationLookup(state);
-  for (const [operationIndex, op] of operations.entries()) {
-    const problem = operationProblem(state, op, formDestination);
-    if (problem) return { message: `${problem} ${CONTENT_MODE_UNLOCK}`, operationIndex };
-  }
+  let operationIndex = -1;
+  const problem = walkOperations(state, [...operations], (now, op) => {
+    operationIndex++;
+    return operationProblem(now, op, formDestination);
+  });
+  if (problem) return { message: `${problem} ${CONTENT_MODE_UNLOCK}`, operationIndex };
   return null;
 }

@@ -44,7 +44,8 @@ const ITEM_MARKERS: Array<{ re: RegExp; kind: ListKind }> = [
   { re: /^[-*+][^\S\n]+/, kind: 'ul' },
   { re: /^\d+[.)][^\S\n]+/, kind: 'ol' }
 ];
-const BLOCK_MARKER = /^(####[^\S\n]+|###[^\S\n]+|>[^\S\n]?|\\\|)/;
+// A ">" alone is text, as the parser reads it.
+const BLOCK_MARKER = /^(####[^\S\n]+|###[^\S\n]+|>(?![^\S\n]*$)[^\S\n]?|\\\|)/;
 
 /**
  * The text's blocks, one per line: a line ending in a backslash goes on in the next, after a line break, so one
