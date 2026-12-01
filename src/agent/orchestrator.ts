@@ -37,7 +37,7 @@ import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
-import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
@@ -1074,7 +1074,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
@@ -1090,6 +1090,14 @@ function projectHasLocks(state: ProjectState): boolean {
 const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site, call search_site_content rather than reading each page.';
 /** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
 const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
+
+/**
+ * What importing a WordPress export or a folder of Markdown posts again does with what an earlier import brought (#2796),
+ * as the import's review offers it, told to a run whose request is about importing posts, so a question is answered
+ * rather than guessed.
+ */
+const IMPORT_AGAIN_GUIDANCE =
+  "\n\nImporting posts again: importing a WordPress export or a folder of Markdown posts into the same collection again recognizes what an earlier import brought there: a WordPress post (or page) by its site and post ID, a Markdown post by its file's place in the same folder. Before anything changes, the import's review lists those as Already here with one choice for all of them: Skip them (the default) leaves them exactly as they are and imports only what is new; Update them from the export (from the folder, for Markdown) puts the source's text and settings over each of them in place, replacing edits made to that text since, while their addresses stay, sections the author added to a page stay, and one whose text could not be read is left as it is. The choice is never item by item, and it never merges the author's edits with the source's. Nothing is imported until the author confirms the review, and one Undo takes the whole import back. Importing into another collection, a renamed Markdown file, or a copy of the folder in another place comes in as new. Asked how importing works, answer it: open the import only when the author asks to import.";
 
 /** Connecting a collection to an external source the author asked for (#1964): the app asks before a new address is read. */
 const CONNECT_SOURCE_GUIDANCE =
@@ -2620,8 +2628,10 @@ export class Orchestrator {
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through. */
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
     const stopAsked = asksAboutStopping(gateText);
+    const importAsked = asksAboutImportingPosts(gateText);
     const runTools = (): RunTools => contentModeRun(withLibraryTools(withBriefTool({
       ...(stopAsked ? { stopAsked } : {}),
+      ...(importAsked ? { importAsked } : {}),
       ...toolsForRun({
         editor,
         state: session.state,
