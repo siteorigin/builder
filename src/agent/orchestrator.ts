@@ -557,10 +557,10 @@ const RESULTS_SHORT = 'If ok is false, fix what error.message names; retry only 
 /**
  * Reads that show only the site a question is about: the same call at the same revision returns the same result, so a
  * question that asks again is answered from what it already has (#2858). Not the live preview (inspect_layout), the
- * last export's measurements (audit_performance), the personal library (search_components), or a validation that
- * measures the preview or reads the project folder, which can change while the site does not.
+ * last export's measurements (audit_performance), or a validation that measures the preview or reads the project
+ * folder, which can change while the site does not.
  */
-const SNAPSHOT_READS = new Set(['read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field', 'validate_project']);
+const SNAPSHOT_READS = new Set(['read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field', 'validate_project']);
 /**
  * The key a question's snapshot read is known by (#2858): its name, its arguments in any key order, and the revision it
  * reads. `asked` is the revision the question is about, which every read shows; `live` is the project's now, which a
@@ -578,15 +578,17 @@ export function snapshotReadKey(name: string, args: string, asked: number, live:
     return null;
   }
 }
+/** Snapshot reads that also read beside the site (the personal library, Developer mode): run again, and answered as a repeat only when they say the same (#2858). */
+const RERUN_READS = new Set(['search_components']);
 /** JSON with object keys in order, so two arguments that differ only in key order are the same call. */
 const sortedJson = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 /** What a question is told when it asks again for a read it already has (#2858). */
 const REPEATED_READ =
-  'Not run again: you already made this exact call, and the site has not changed since, so its result is the one above and would be the same. Do not call it again. Answer the author now from what you have read; where something could not be checked, say so in the answer.';
+  'Not run again: you already made this exact call, and what it reads has not changed since, so its result is the one above and would be the same. Do not call it again. Answer the author now from what you have read; where something could not be checked, say so in the answer.';
 /** Sent once a question has asked for reads it already has more than once (#2858). */
 export const ASK_REPEAT_NUDGE =
-  'You keep asking for reads you already have, and the site has not changed. Stop reading: answer the author now, in plain words, from the results above. Where something could not be checked, say so. Calling the same tool again ends the request without an answer.';
+  'You keep asking for reads you already have, and what they read has not changed. Stop reading: answer the author now, in plain words, from the results above. Where something could not be checked, say so. Calling the same tool again ends the request without an answer.';
 
 const ASK_LOCATE_NUDGE =
   'Your answer points through the editor without having located the places it names, so its labels may not match what the author sees. Where you can, find each place with locate_field and answer again with the paths it returns: the author then gets a button that opens it. Keep the guidance you gave; where a place cannot be found that way, give the same directions in plain words. Answer the author directly, and never mention tools, lookups or what you could not check.';
@@ -4703,7 +4705,10 @@ export class Orchestrator {
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
           // told to answer and asks again.
           const snapshot = offered && !protectedDesign ? readKey(call) : null;
-          const repeat = alreadyRead(snapshot);
+          const seen = alreadyRead(snapshot);
+          // One that also reads beside the site runs again, and is a repeat only when it says the same.
+          const rerun = seen && RERUN_READS.has(call.name) ? await (startReads(index), started.get(call) ?? runCall(call)) : null;
+          const repeat = seen && (!rerun || serializeResult(rerun.content, call.name, false) === seen.content) ? seen : null;
           // Only a read the model has seen the result of: the same new read sent twice in one response is answered from the first.
           if (repeat && repeatNudged && repeat.turn < turns) {
             activity.status = 'error';
@@ -4714,7 +4719,9 @@ export class Orchestrator {
           if (repeat && repeat.turn < turns) repeatedNow++;
           const reached: ResultOutcome = repeat
             ? stamp({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: REPEATED_READ, recoverable: true, author: 'Already read: the same step was asked for again.' } } }, readRevision())
-            : protectedDesign
+            : rerun
+              ? rerun
+              : protectedDesign
             ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: false, details: CONTENT_MODE_DETAILS }), readRevision())
             : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.

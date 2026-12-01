@@ -704,6 +704,31 @@ describe('the personal component library from Chat (#1970)', () => {
     expect(lastResult(adapter, 2).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
   });
 
+  it('answers a question’s repeated search from the first only while the library says the same (#2858)', async () => {
+    const { library, seen } = libraryWith();
+    let dev = false;
+    const search = (id: string) => (): ModelEvent[] => [call(id, 'search_components', { query: 'solar' })];
+    const { run, adapter, orch } = await setup(
+      [
+        search('s1'),
+        search('s2'),
+        () => {
+          // The author turns Developer mode on while the question runs: the same search now finds more.
+          dev = true;
+          return search('s3')();
+        },
+        () => finish('Found them.')
+      ],
+      { library }
+    );
+    (orch as unknown as { deps: { codeEnabled: () => Promise<boolean> } }).deps.codeEnabled = async () => dev;
+    const { result } = await run('Do I have anything for solar savings?', { mode: 'ask' });
+    expect(result?.status).toBe('no-changes');
+    expect(seen.listed).toBe(3);
+    expect((adapter.requests[2].items.at(-1) as { content: string }).content).toMatch(/Not run again/);
+    expect(lastResult(adapter, 3).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
+  });
+
   it('saves only a component of the project’s own', async () => {
     const { library, seen } = libraryWith();
     const { run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: 'foundation.layout.section' })], () => finish('That one is the theme’s.')], { library });
@@ -2557,10 +2582,17 @@ describe('read-only questions (#203)', () => {
     expect(snapshotReadKey('validate_project', '{}', 3, 3)).toBe(snapshotReadKey('validate_project', '{}', 3, 5));
     expect(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 3)).not.toBe(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 5));
     expect(snapshotReadKey('validate_project', '{"profile":"schema"}', 1, 1)).not.toBeNull();
-    for (const name of ['read_project', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field']) expect(snapshotReadKey(name, '{}', 1, 1), name).not.toBeNull();
-    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['search_components', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}'], ['read_page', '{not json']]) expect(snapshotReadKey(name, args, 1, 1), name).toBeNull();
+    for (const name of ['read_project', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field']) expect(snapshotReadKey(name, '{}', 1, 1), name).not.toBeNull();
+    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}'], ['read_page', '{not json']]) expect(snapshotReadKey(name, args, 1, 1), name).toBeNull();
     // Arguments nested too deep to key are left to the tool, never an error of the run.
     expect(snapshotReadKey('read_page', `{"nodeId":${'['.repeat(20000)}${']'.repeat(20000)}}`, 1, 1)).toBeNull();
+  });
+
+  it('counts each repeat of an earlier read, so one response repeating it twice is told to answer (#2858)', async () => {
+    const { run, adapter } = await setup([() => [call('a1', 'read_project', {})], () => [calls(['a2', 'read_project', {}], ['a3', 'read_project', {}])], () => finish('Here it is.')]);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    expect(adapter.requests[2].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
   });
 
   it('runs a fresh read sent twice in one response without counting it as a loop (#2858)', async () => {
