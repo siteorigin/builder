@@ -10,7 +10,7 @@ import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDe
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
-import { goToShellPart, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
+import { contentChoiceCount, goToShellPart, noteContentChoice, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
@@ -505,13 +505,18 @@ function EndedNotices({ notes, disabled, flat = false }: { notes: ExportNote[]; 
  * stops the export: the author may mean to publish the last entries that came through. Each leads to its collection in
  * Content, where the sync can be tried again.
  */
-function FailedSyncs({ syncs, disabled, flat = false }: { syncs: readonly FailedSourceSync[]; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
+function FailedSyncs({ syncs, held, disabled, flat = false }: { syncs: readonly FailedSourceSync[]; /** Coming soon or Maintenance: the website is the holding page alone. */ held: boolean; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
   const baseId = useId();
   if (!syncs.length) return null;
-  const opening = getState().snapshot?.workspaceKey;
+  // As the command menu goes to a collection: the entry open now is saved first, and whatever the author goes to
+  // meanwhile (another page, panel, entry or dialog, or another project) takes its place.
   const open = (collectionId: string) => {
     setState({ modal: null });
-    void openCollectionList(collectionId, () => getState().snapshot?.workspaceKey === opening);
+    noteContentChoice();
+    const choice = contentChoiceCount();
+    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.pageId, s.post?.entryId, s.postView]);
+    const from = view(getState());
+    void openCollectionList(collectionId, () => view(getState()) === from && contentChoiceCount() === choice && !getState().modal);
   };
   return (
     <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-source-sync-review" aria-labelledby={`${baseId}-head`}>
@@ -526,15 +531,13 @@ function FailedSyncs({ syncs, disabled, flat = false }: { syncs: readonly Failed
           <li key={`${f.collectionId}:${f.sourceId}`} data-testid="export-source-sync-note">
             <div className="export-review-row">
               <span className="export-review-what" id={`${baseId}-${i}`}>
-                {f.collectionName}: the {f.attached ? 'last' : 'first'} sync from {f.sourceName} failed on <SyncTime at={f.failedAt} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(f.code)]}{' '}
+                {f.collectionName}: the last sync from {f.sourceName} failed on <SyncTime at={f.failedAt} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(f.code)]}{' '}
                 {!f.attached ? (
-                  'The collection has no entries from the source yet, so none are published.'
-                ) : f.lastSuccessAt ? (
-                  <>
-                    Publishing uses the entries from the last sync that succeeded, on <SyncTime at={f.lastSuccessAt} />.
-                  </>
+                  'No entries from the source have come through yet.'
                 ) : (
-                  'Publishing uses the entries from an earlier sync.'
+                  <>
+                    {held ? 'Exported project files keep' : 'Publishing uses'} the entries from {f.lastSuccessAt ? <>the last sync that succeeded, on <SyncTime at={f.lastSuccessAt} /></> : 'an earlier sync'}.{held ? ' The website shows the holding page alone while it is on.' : ''}
+                  </>
                 )}
               </span>
               <div className="export-review-actions">
@@ -1898,7 +1901,7 @@ export function ExportModal() {
               <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
                 {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
                 <EndedNotices notes={noticeNotes} disabled={locked} flat />
-                <FailedSyncs syncs={sourceSyncs} disabled={locked} flat />
+                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
                     <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>

@@ -9,7 +9,6 @@ import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
 import { todayArticleDate } from '@shared/articles';
-import { sourceOfCollection } from '@shared/sources';
 import { isSyncedCollection } from '@shared/collections';
 import type { ExportNote, ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
@@ -88,8 +87,10 @@ export function failedSourceSyncs(state: ProjectState, status: ProjectSnapshot['
     const failure = s?.lastFailure;
     if (!failure) continue;
     const collection = Object.hasOwn(state.collections, source.collectionId) ? state.collections[source.collectionId] : undefined;
-    // A collection synced from another source now, or one gone from the project, publishes nothing of this one.
-    if (!collection || sourceOfCollection(state, source.collectionId)?.id !== source.id) continue;
+    // A collection gone from the project, or attached to another source (even one no longer in the project), publishes
+    // nothing of this one: only a collection attached to it, or attached to none yet, holds what it brings.
+    const attachedTo = collection?.settings.sourceId;
+    if (!collection || (attachedTo !== undefined && attachedTo !== source.id)) continue;
     out.push({
       sourceId: source.id,
       sourceName: source.name,

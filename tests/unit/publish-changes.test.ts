@@ -165,29 +165,41 @@ describe('the checks Publish changes and the dialog share', () => {
     const { applyOperations } = await load('../../src/engine/apply');
     const made: ProjectState = applyOperations(clean, [
       { type: 'collection.create', collectionId: 'catalog', name: 'Catalog' },
-      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } }
+      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      { type: 'collection.create', collectionId: 'archive', name: 'Archive' },
+      { type: 'collection.create', collectionId: 'events', name: 'Events' }
     ]).state;
+    const attach = (id: string, sourceId: string) => ({ ...made.collections[id], settings: { ...made.collections[id].settings, sourceId } });
     const source = (id: string, name: string, collectionId: string) => ({ schemaVersion: 1, id, name, adapter: 'rest', collectionId, config: { url: 'https://example.com/items' } });
     const s: ProjectState = {
       ...made,
-      collections: { ...made.collections, catalog: { ...made.collections.catalog, settings: { ...made.collections.catalog.settings, sourceId: 'stock' } } },
-      // Team's source is saved but its first sync never landed; the third names a collection gone from the project.
-      sources: { stock: source('stock', 'Stock API', 'catalog'), crew: source('crew', 'Crew API', 'team'), gone: source('gone', 'Gone API', 'nothing') }
+      // Archive is attached to a source gone from the project; Events syncs fine.
+      collections: { ...made.collections, catalog: attach('catalog', 'stock'), archive: attach('archive', 'removed'), events: attach('events', 'feed') },
+      sources: {
+        // Team's source is saved but its first sync never landed; listed first, it still comes after Catalog by name.
+        crew: source('crew', 'Crew API', 'team'),
+        stock: source('stock', 'Stock API', 'catalog'),
+        // Saved for Catalog too, but Catalog is attached to Stock API: what it brings is none of Catalog's.
+        spare: source('spare', 'Spare API', 'catalog'),
+        // Saved for Archive, which is attached to another source: nothing of it is published either.
+        pending: source('pending', 'Pending API', 'archive'),
+        feed: source('feed', 'Feed API', 'events'),
+        gone: source('gone', 'Gone API', 'nothing')
+      }
     } as unknown as ProjectState;
     const OK = '2026-11-28T09:30:00.000Z';
     const FAILED = '2026-11-29T14:05:00.000Z';
-    const failed = { stock: { lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'network' } }, crew: { lastFailure: { at: FAILED, code: 'auth' } }, gone: { lastFailure: { at: FAILED, code: 'network' } } };
+    const failure = (code: string) => ({ at: FAILED, code });
+    const failed = { crew: { lastFailure: failure('auth') }, stock: { lastSuccessAt: OK, lastFailure: failure('network') }, spare: { lastFailure: failure('network') }, pending: { lastFailure: failure('network') }, feed: { lastSuccessAt: OK }, gone: { lastFailure: failure('network') } };
     expect(readiness.failedSourceSyncs(s, failed)).toEqual([
       { sourceId: 'stock', sourceName: 'Stock API', collectionId: 'catalog', collectionName: 'Catalog', failedAt: FAILED, code: 'network', lastSuccessAt: OK, attached: true },
       { sourceId: 'crew', sourceName: 'Crew API', collectionId: 'team', collectionName: 'Team', failedAt: FAILED, code: 'auth', attached: false }
     ]);
     open(s, { sourceSyncStatus: failed });
-    const stops = readiness.publishStopsNow(store.getState(), 'netlify');
-    expect(stops).toEqual([{ at: 'source-sync', kind: 'review' }]);
     // A review, never a blocker: the last entries that came through can still be published.
-    expect(stops.some((x) => x.kind === 'blocker')).toBe(false);
+    expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([{ at: 'source-sync', kind: 'review' }]);
     // A sync that succeeds since clears its failure (controller.ts), and the stop with it.
-    const recovered = { stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }, crew: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }, gone: failed.gone };
+    const recovered = { ...failed, stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }, crew: { lastSuccessAt: '2026-11-30T08:00:00.000Z' } };
     expect(readiness.failedSourceSyncs(s, recovered)).toEqual([]);
     open(s, { sourceSyncStatus: recovered });
     expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([]);
@@ -552,7 +564,7 @@ describe('Publish changes', () => {
     }
     // Public: every item counts.
     const r = readiness.websiteReadiness(business, '2026-12-01');
-    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], sourceSyncs: [{ collectionId: 'catalog' }] }, [])).toMatchObject({ forms: 1, sourceSyncs: 1 });
+    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], sourceSyncs: [{ collectionId: 'catalog' }, { collectionId: 'team' }] }, [])).toMatchObject({ forms: 1, sourceSyncs: 2 });
   });
 
   it('says nothing of a publish for a project closed while it ran', async () => {
