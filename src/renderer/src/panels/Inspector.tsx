@@ -61,7 +61,7 @@ import { pageArticle } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
-import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote, previewShowingNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
 import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
@@ -4141,7 +4141,7 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
               ? `${writerNote(collection)} Nothing here changes a page.`
               : other
                 ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.`
-                : `Showing the ${noun} as visitors see it.${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
+                : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
           </p>
         </div>
       </div>
