@@ -535,6 +535,13 @@ async function bundle(quiet = false): Promise<{ script: string; styles: string }
   return { script: chunk.code, styles };
 }
 
+/** Before you publish starts folded to one line (#2736): opened, as an author reading what it lists would. */
+const openChecks = async (page: Page) => {
+  const toggle = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+};
+
 describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
@@ -706,7 +713,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.locator('.export-review, [data-testid="export-health-summary"], [data-testid="export-samples-kept"]').count()).toBe(0);
     const pages = page.locator('.export-card:not(.secondary) [data-testid="export-pages"]');
     expect(await pages.innerText()).toMatch(/^The website publishes \d+ pages?: /);
-    expect(await page.locator('.modal-body [data-testid="export-pages"]').count()).toBe(0);
+    // The choice sits in the body now (#2736): the pages are said on the website card alone, never again beside it.
+    expect(await page.locator('.modal [data-testid="export-pages"]').count()).toBe(1);
+    expect(await page.locator('[data-testid="export-pages"]:not(.export-card *)').count()).toBe(0);
     // The website card promises what the export takes out of photos, videos and recordings alike (#2197).
     expect(await page.getByTestId('export-photo-privacy').innerText()).toBe('Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and color stay.');
     expect(await inReach()).toEqual([true, true]);
@@ -762,6 +771,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const blank = createStarterState('blank', 'Test Studio', false);
     const state = applyOperations(blank, [{ type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'site.search' }, { type: 'site.update', search: { provider: 'searchsocket' } } as EditOperation]).state;
     await open(1480, 920, { quiet: true, state });
+    // Folded, the one line says what there is to check.
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toBe('Site search doesn’t work yet.');
+    await openChecks(page);
     const box = page.getByTestId('export-visitor-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t search the site yet');
     const row = box.getByTestId('export-search-note');
@@ -777,6 +789,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const set = (prop: string, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop, value });
     const state = applyOperations(blank, [set('notice', 'Closed for the holidays'), set('noticeEndDate', '2020-01-02')]).state;
     await open(1480, 920, { quiet: true, state });
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 expired header notice\b/);
+    await openChecks(page);
     const box = page.getByTestId('export-notice-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
     const row = box.getByTestId('export-notice-note');
@@ -791,6 +805,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const blank = createStarterState('blank', 'Test Studio', false);
     const state: ProjectState = { ...blank, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Replace the quote', done: false }, { id: 'task_bbbb', title: 'Legal page', done: false }, { id: 'task_cccc', title: 'Done one', done: true }] } };
     await open(1480, 920, { quiet: true, state });
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b2 open tasks\b/);
+    await openChecks(page);
     const line = page.getByTestId('export-tasks-summary');
     expect(await line.locator('span').first().innerText()).toBe('2 open tasks are still on your project to-do list.');
     // Nothing stops the export.
@@ -982,15 +998,19 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     const box = page.getByTestId('export-visitor-review');
     expect(await page.locator('.export-review').count()).toBe(1);
-    expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t reach you yet');
     expect(await page.locator('.modal').innerText()).not.toMatch(/won’t stop the export/);
-    // The sample details are one line with one action; their own choices wait behind it.
-    const samples = box.getByTestId('export-sample-contacts');
-    expect(await samples.locator('.export-review-what').first().innerText()).toMatch(/^hello@example\.com.* sample details from the starter\.$/);
-    const review = samples.getByRole('button', { name: 'Review' });
+    // The sample details are one line with one action, Before you publish folded (#2736); their own choices wait
+    // behind it.
+    const checks = page.getByTestId('publish-checks');
+    expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(/^\d+ contact details are still from the starter\.$/);
+    const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
+    expect(await checks.locator('.publish-checks-go').innerText()).toBe('Review');
+    const samples = box.getByTestId('export-sample-contacts');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBe(0);
     await review.click();
+    expect(await box.locator('.export-review-head').innerText()).toBe('Contact details from the starter');
+    expect(await samples.locator('.export-samples-list').innerText()).toContain('hello@example.com');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBeGreaterThan(1);
     expect(await samples.getByRole('button', { name: 'Replace everywhere…' }).count()).toBe(await samples.getByRole('button', { name: 'Keep it' }).count());
     // Search and sharing are counted, and fixed in Project health.
@@ -1020,7 +1040,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {
     await open(1100, 700);
-    await page.getByTestId('export-sample-contacts').getByRole('button', { name: 'Review' }).click();
+    await openChecks(page);
     for (let left = await page.getByRole('button', { name: 'Keep it' }).count(); left > 0; left--) {
       await page.getByRole('button', { name: 'Keep it' }).first().focus();
       await page.keyboard.press('Enter');
@@ -1841,11 +1861,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('false');
     expect(await page.locator('body').innerText()).not.toContain('SiteOrigin Hosting');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
-    // The starter's sample contact details are a readiness check: shown above the tabs, whichever is open.
+    // The starter's sample contact details are a readiness check: shown above the tabs, whichever is open, in Before
+    // you publish (folded to one line until opened, #2736).
+    expect(await page.getByTestId('publish-readiness').getByTestId('publish-checks').isVisible()).toBe(true);
+    await openChecks(page);
     const contacts = page.getByTestId('publish-readiness').getByTestId('export-sample-contacts');
     expect(await contacts.isVisible()).toBe(true);
-    // Neither export card is offered on Publish to web; both are on Export files, unchanged.
-    expect(await page.locator('.export-card').count()).toBe(0);
+    // Neither export card is offered on Publish to web; both are on Export files, unchanged. (Both tabs stay mounted,
+    // #2736, so the cards are there but hidden.)
+    expect(await page.locator('.export-card:visible').count()).toBe(0);
     await tab('Export files').click();
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
     expect(await page.locator('.export-card').count()).toBe(2);
@@ -2449,6 +2473,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('warns of a Netlify form when the site publishes to another host, with the way to its form service (#2657)', async () => {
     await open({ state: netlifyForm(), setup: "window.__binding = { ...window.__binding, provider: 'vercel' };" });
     await expect.poll(formNotes).toEqual([expect.stringContaining('Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on Vercel.')]);
+    // Named on Before you publish's one line, and listed with its way to the form once that is opened (#2736).
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 form visitors can’t send yet\b/);
+    await openChecks(page);
     const note = page.getByTestId('publish-readiness').getByTestId('export-form-note');
     // Under Before you publish, folded to its line until it is opened.
     await page.getByTestId('publish-checks').locator('.publish-checks-toggle').click();
