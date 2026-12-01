@@ -138,7 +138,7 @@ const ENDPOINTS_BRIDGE = `
   window.__settings = [];
   const project = new Proxy({}, { get: (_, key) =>
     key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
-    : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is built as a static website, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
+    : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is set to Static site, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) =>
