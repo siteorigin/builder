@@ -647,6 +647,7 @@ describe('after the review', () => {
         pages: { detail: true, archive: true },
         route: '/blog/',
         inRss: true,
+        rssContent: 'summary',
         entries: 6,
         published: 5,
         // The editorial order blog() sets (#1953).
