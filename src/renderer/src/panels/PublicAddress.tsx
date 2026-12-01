@@ -16,12 +16,14 @@ import { contentMode } from '../lib/content-mode';
 interface Answer {
   url: string | null;
   message: string;
+  /** The project no longer publishes to the target asked about. */
+  moved?: boolean;
 }
 
 const NOT_READ = 'The host didn’t say where the site is served.';
 
 function answerOf(r: HostingProductionUrlResult | null): Answer {
-  if (r?.ok !== true) return { url: null, message: typeof r?.message === 'string' ? r.message : NOT_READ };
+  if (r?.ok !== true) return { url: null, message: typeof r?.message === 'string' ? r.message : NOT_READ, moved: r?.code === 'not-bound' };
   if (r.url === null) return { url: null, message: '' };
   const url = hostPublicUrl(r.url);
   return { url, message: url ? '' : NOT_READ };
@@ -85,7 +87,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
   const answered = useRef<string | null>(null);
 
   // One read at a time for a target; what comes back for another target, or after a later read, is not shown.
-  const readNow = useCallback((): Promise<Answer> => {
+  const readNow = useCallback(function readNow(): Promise<Answer> {
     const at = current.current;
     if (!at) return Promise.resolve({ url: null, message: '' });
     if (going.current?.key === at) return going.current.answer;
@@ -97,12 +99,13 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       .catch(() => null)
       .then((r) => {
         const answer = answerOf(r);
-        if (going.current === asked) {
-          going.current = null;
-          if (current.current === at) {
-            answered.current = at;
-            setRead({ key: at, ...answer });
-          }
+        // Overtaken by a later read of the same target: its answer is the one acted on, never this one.
+        if (going.current !== asked) return current.current === at ? readNow() : answer;
+        going.current = null;
+        if (current.current === at) {
+          // Only an address can have been seen against the Public URL.
+          answered.current = answer.url ? at : null;
+          setRead({ key: at, ...answer });
         }
         return answer;
       });
@@ -145,6 +148,8 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
       // Called off, or the project, the target or the dialog gone while the host answered: nothing is changed.
       if (stopped() || !now || now.workspaceKey !== snap.workspaceKey || getState().modal !== dialog || current.current !== at) return null;
       const latest = now.state.site.baseUrl ?? '';
+      // Published elsewhere now: nothing is asked or set for the target shown, and main refuses the publish, saying so.
+      if (answer.moved) return latest;
       if (!publicUrlUnset(latest)) {
         // Another address, not yet said or kept: it is said first, and the next publish goes.
         const kept = getState().keptPublicUrl;

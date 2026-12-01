@@ -2150,6 +2150,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishes()).toBe(0);
   });
 
+  it('does not count a lookup that gave no address as one the author saw (#2641)', async () => {
+    const own = 'https://www.test-studio.org';
+    await open({ state: unset(own), setup: "window.__liveAnswer = { ok: false, code: 'failed', message: 'The host took too long.' };" });
+    await expect.poll(() => page.evaluate('window.__reads')).toBeGreaterThan(0);
+    await page.evaluate('window.__liveAnswer = undefined');
+    await publishWhenReady();
+    await page.getByTestId('publish-url-mismatch').waitFor();
+    await expect.poll(banner).toBe('');
+    expect(await publishes()).toBe(0);
+  });
+
+  it('asks and sets nothing for a target the project no longer publishes to, leaving main to refuse (#2641)', async () => {
+    await open({ state: unset(), setup: "window.__liveAnswer = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed.' };" });
+    await publishWhenReady();
+    await expect.poll(publishes).toBe(1);
+    expect(await applied()).toEqual([]);
+    expect(await page.getByTestId('publish-ask-url').count()).toBe(0);
+    expect(await lastPublish()).toMatchObject({ bindingId: 'hb_0123456789abcdef01234567', publicUrl: '' });
+  });
+
   it('takes a placeholder out rather than build it into the website, when there is no address (#2641)', async () => {
     await open({ state: unset('https://example.com'), setup: 'window.__liveAnswer = { ok: true, url: null };' });
     await publishWhenReady();
