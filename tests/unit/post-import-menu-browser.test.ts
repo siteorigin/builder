@@ -77,6 +77,7 @@ const preview = (create: boolean, more: Partial<PostImportPreview> = {}): PostIm
   redirects: 0,
   redirectsPending: 0,
   searchSettings: 0,
+  pageSearchSettings: 0,
   archiveRedirects: { kept: 0, pending: 0, lost: [] },
   skipped: [],
   oldSiteLinks: [],
@@ -243,6 +244,23 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     { more: wordpress, said: 'No new post brings its own from the SEO plugin' },
     { more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own from the SEO plugin' }
   ])('counts the posts that bring their SEO plugin’s search settings (#1514): $said', async ({ more, said }) => {
+    await mount(site, preview(true, more));
+    expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);
+  });
+
+  const aPage = (title: string) => ({ title, from: title, route: `/${title.toLowerCase()}/`, draft: false, notes: [] });
+  const pagesOnly = { ...wordpress, posts: [], pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
+  const both = { ...wordpress, pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
+  it.each([
+    { more: { ...pagesOnly, pageSearchSettings: 3 }, said: '3 pages bring their own from the SEO plugin' },
+    { more: { ...pagesOnly, pageSearchSettings: 1 }, said: '1 page brings its own from the SEO plugin' },
+    { more: pagesOnly, said: 'No new page brings its own from the SEO plugin' },
+    { more: { ...both, pageSearchSettings: 3 }, said: '3 pages bring their own from the SEO plugin' },
+    { more: { ...both, searchSettings: 1, pageSearchSettings: 1 }, said: '1 post and 1 page bring their own from the SEO plugin' },
+    { more: { ...both, searchSettings: 2, pageSearchSettings: 3 }, said: '2 posts and 3 pages bring their own from the SEO plugin' },
+    { more: { ...both, searchSettings: 1 }, said: '1 post brings its own from the SEO plugin' },
+    { more: both, said: 'No new post or page brings its own from the SEO plugin' }
+  ])('counts the pages that bring their SEO plugin’s search settings with the posts (#2775): $said', async ({ more, said }) => {
     await mount(site, preview(true, more));
     expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);
   });

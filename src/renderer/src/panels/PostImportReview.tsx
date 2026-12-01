@@ -46,6 +46,17 @@ const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type);
 const NAMES = / \((?:“[^”]*”|\d+ untitled)(?:,? (?:and )?(?:“[^”]*”|\d+ untitled))*\)/;
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/**
+ * What the new posts and pages bring of their SEO plugin's search settings (#1514, #2775): `posts` of `newPosts` and
+ * `pages` of `newPages`.
+ */
+function searchSettingsSaid(posts: number, pages: number, newPosts: number, newPages: number): string {
+  if (posts && pages) return `${plural(posts, 'post', 'posts')} and ${plural(pages, 'page', 'pages')} bring their own from the SEO plugin`;
+  if (posts) return `${plural(posts, 'post brings its', 'posts bring their')} own from the SEO plugin`;
+  if (pages) return `${plural(pages, 'page brings its', 'pages bring their')} own from the SEO plugin`;
+  return `No new ${newPosts && newPages ? 'post or page' : newPosts ? 'post' : 'page'} brings its own from the SEO plugin`;
+}
 /** Routine posts past this many are folded behind a counted disclosure, so the posts to check stay in view. */
 const ROUTINE_SHOWN = 8;
 
@@ -823,8 +834,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             </>
           ],
           newTerms.length > 0 && ['New categories and tags', newTerms.join(' · ')],
-          // A WordPress site's SEO plugin keeps each post's search title and description: the review says whether they came.
-          preview.kind === 'wordpress' && n > 0 && ['Search settings', <span data-testid="post-import-search-settings">{preview.searchSettings ? `${plural(preview.searchSettings, 'post brings its', 'posts bring their')} own from the SEO plugin` : 'No new post brings its own from the SEO plugin'}</span>]
+          // A WordPress site's SEO plugin keeps each post's and page's search title and description: the review says whether they came.
+          preview.kind === 'wordpress' && (n > 0 || newPages.length > 0) && ['Search settings', <span data-testid="post-import-search-settings">{searchSettingsSaid(preview.searchSettings, preview.pageSearchSettings, n, newPages.length)}</span>]
         ]}
       >
         {blocked || nothing ? 'Nothing has been imported.' : 'Nothing changes until you import, and you can undo the import in one step.'}

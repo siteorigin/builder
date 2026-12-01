@@ -67,6 +67,27 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(postImportPreview('r', planPostImport(site(), source, '2026-11-24')).searchSettings).toBe(3);
   });
 
+  it('counts the new pages that bring search settings apart from the posts (#2775)', async () => {
+    const asPage = (item: string) => item.replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>');
+    const pages = [asPage(post(11, 'Our mill', meta('_yoast_wpseo_title', 'The mill'))), asPage(post(12, 'Our ovens', meta('rank_math_description', 'Wood-fired.'))), asPage(post(13, 'Our flour', meta('_seopress_titles_title', 'Stone-ground'))), asPage(post(14, 'Plain page'))];
+    const counts = async (...items: string[]) => {
+      const preview = postImportPreview('r', planPostImport(site(), await readWordPress(wxr(items), {}, undefined, undefined, true), '2026-11-24'));
+      return [preview.searchSettings, preview.pageSearchSettings];
+    };
+    expect(await counts(post(1, 'Fences', meta('_yoast_wpseo_title', 'Fences that last')), post(2, 'Plain'))).toEqual([1, 0]);
+    expect(await counts(...pages)).toEqual([0, 3]);
+    expect(await counts(post(1, 'Plain'), ...pages)).toEqual([0, 3]);
+    expect(await counts(post(1, 'Fences', meta('_yoast_wpseo_title', 'Fences that last')), post(2, 'Hedges', meta('rank_math_title', 'Hedges, trimmed')), ...pages)).toEqual([2, 3]);
+    // Pages imported before take theirs only when they are updated, as posts do.
+    const s = site();
+    const withPages = () => readWordPress(wxr(pages), {}, undefined, undefined, true);
+    const { after } = commit(s, await withPages());
+    expect(await (async () => {
+      const preview = postImportPreview('r', planPostImport(after, await withPages(), '2026-11-24'));
+      return [preview.searchSettings, preview.pageSearchSettings];
+    })()).toEqual([0, 0]);
+  });
+
   it('reads Yoast first, then Rank Math, then SEOPress, field by field', async () => {
     const source = await read(
       post(1, 'Both', meta('_yoast_wpseo_metadesc', 'Yoast says.'), meta('rank_math_title', 'Rank Math title'), meta('rank_math_description', 'Rank Math says.')),
