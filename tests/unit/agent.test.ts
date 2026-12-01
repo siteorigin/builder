@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { claimsEdit, LIMITS, plainFailure, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
+import { claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
@@ -416,6 +416,8 @@ describe('agent orchestrator', () => {
     const { result } = await run('Rename a page');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/failed twice/);
+    // The failed step only carries the generic fallback, so the summary must not send the author to it.
+    expect(result?.summary).not.toMatch(/details are in the steps/);
   });
 });
 
@@ -9473,5 +9475,16 @@ describe('blocks in the page tool (#2033)', () => {
       expect(JSON.stringify(upsert.parameters).includes('"slots"'), ask).toBe(typed);
       expect(adapter.requests[0].system.includes('upsert_page_with_sections places it in a section\'s slots'), ask).toBe(typed);
     }
+  });
+});
+
+describe('repeatedFailureSummary', () => {
+  it('never points to step details that only carry the generic fallback', () => {
+    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).not.toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary(undefined)).not.toMatch(/details are in the steps/);
+  });
+  it('points to the steps when a step says more', () => {
+    expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
   });
 });

@@ -84,6 +84,15 @@ import { shellLanguages } from '@shared/shell-languages';
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
 
+const GENERIC_FAILURE = 'This step did not work.';
+
+/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says more than the fallback. */
+export function repeatedFailureSummary(detail: string | undefined): string {
+  return detail && detail !== GENERIC_FAILURE
+    ? 'Stopped because the same step failed twice. The details are in the steps.'
+    : 'Stopped because the same step failed twice.';
+}
+
 /** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
 export function plainFailure(code: ToolErrorCode): string {
   switch (code) {
@@ -94,7 +103,7 @@ export function plainFailure(code: ToolErrorCode): string {
     case 'CANCELLED':
       return 'This was canceled.';
     default:
-      return 'This step did not work.';
+      return GENERIC_FAILURE;
   }
 }
 
@@ -4720,7 +4729,7 @@ export class Orchestrator {
               }
             }
             if (n >= LIMITS.repeatedFailures) {
-              await revertAndFinish('failed', 'Stopped because the same step failed twice. The details are in the steps.', activity.detail);
+              await revertAndFinish('failed', repeatedFailureSummary(activity.detail), activity.detail);
               return;
             }
           }
