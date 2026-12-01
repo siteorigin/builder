@@ -9,6 +9,8 @@ import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
 import { todayArticleDate } from '@shared/articles';
+import { sourceOfCollection } from '@shared/sources';
+import { isSyncedCollection } from '@shared/collections';
 import type { ExportNote, ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { SampleContactGroup } from './find-content';
@@ -55,6 +57,53 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
   };
 }
 
+/**
+ * A collection whose external source's last sync failed (#2812): its entries are still the ones an earlier sync
+ * brought in (or, before its first sync landed, none from the source), and both exports publish what it holds.
+ */
+export interface FailedSourceSync {
+  sourceId: string;
+  sourceName: string;
+  collectionId: string;
+  collectionName: string;
+  /** When the last sync failed, and why (a SOURCE_SYNC_FAILURES code). */
+  failedAt: string;
+  code: string;
+  /** When a sync last succeeded on this computer, if one has. */
+  lastSuccessAt?: string;
+  /** The collection holds the source's entries: its first sync landed. */
+  attached: boolean;
+}
+
+/**
+ * The sources whose last sync failed, as Content says it under each collection's head (SourceSyncNote), one per
+ * collection still in the project and still synced from that source, in the order of the collections' names. A sync
+ * that succeeds since clears its failure (controller.ts), and with it the note.
+ */
+export function failedSourceSyncs(state: ProjectState, status: ProjectSnapshot['sourceSyncStatus']): FailedSourceSync[] {
+  if (!status) return [];
+  const out: FailedSourceSync[] = [];
+  for (const source of Object.values(state.sources ?? {})) {
+    const s = source && Object.hasOwn(status, source.id) ? status[source.id] : undefined;
+    const failure = s?.lastFailure;
+    if (!failure) continue;
+    const collection = Object.hasOwn(state.collections, source.collectionId) ? state.collections[source.collectionId] : undefined;
+    // A collection synced from another source now, or one gone from the project, publishes nothing of this one.
+    if (!collection || sourceOfCollection(state, source.collectionId)?.id !== source.id) continue;
+    out.push({
+      sourceId: source.id,
+      sourceName: source.name,
+      collectionId: source.collectionId,
+      collectionName: collection.settings.name,
+      failedAt: failure.at,
+      code: failure.code,
+      ...(s.lastSuccessAt ? { lastSuccessAt: s.lastSuccessAt } : {}),
+      attached: isSyncedCollection(collection.settings)
+    });
+  }
+  return out.sort((a, b) => a.collectionName.localeCompare(b.collectionName) || a.sourceId.localeCompare(b.sourceId));
+}
+
 /** A project file changed outside the app, or a code component opened without its file: both exports wait (#1540). */
 export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagnostics'> | null | undefined): boolean => !!snapshot && (snapshot.conflicts.length > 0 || snapshot.diagnostics.some((d) => d.code === 'CODE_SOURCE_MISSING'));
 
@@ -65,7 +114,7 @@ export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagno
  * site's confirmation that the host's own protection is on (#2620); `public-url`: the Public URL is none, or isn't the
  * address the site is served at (#2641); `outcome`: what the last publish came to.
  */
-export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
+export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'source-sync' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
 
 /** One thing in a publish's way: a blocker stops it anywhere; one to review stops only Publish changes, which shows none of them. */
 export interface PublishStop {
@@ -86,6 +135,8 @@ export interface ReadinessFacts {
   /** Sample contact details not kept on purpose. */
   samples: number;
   notices: number;
+  /** Collections whose source's last sync failed (#2812): what they publish is from an earlier sync. */
+  sourceSyncs: number;
 }
 
 /** Everything in a publish's way, in the order the dialog shows it: what stops it first, then what to review. */
@@ -101,6 +152,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.search, 'search', 'review');
   add(f.samples > 0, 'samples', 'review');
   add(f.notices > 0, 'notices', 'review');
+  add(f.sourceSyncs > 0, 'source-sync', 'review');
   return stops;
 }
 
@@ -110,18 +162,18 @@ export function storeFacts(s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' |
   return { readOnly, aiBusy: !!editRunStatus(s) || !!s.snapshot?.aiBusy, heldBack: heldBackOf(s.snapshot), toolsSettingUp: s.runtime.state === 'preparing' && !readOnly };
 }
 
-/** What the content facts are read from. */
-export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes'>;
+/** What the content facts are read from: the website's own readiness, and the sources whose last sync failed. */
+export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes'> & { sourceSyncs: readonly FailedSourceSync[] };
 
 /**
  * The facts of the website's content, with the sample details kept on purpose (`kept`) left out. While Coming soon or
  * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search and notices aren't
  * published: only its contact details, which the holding page can show, are still to review.
  */
-export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'samples' | 'notices'> {
+export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'samples' | 'notices' | 'sourceSyncs'> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
-  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, samples, notices: 0 };
-  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, samples, notices: r.noticeNotes.length };
+  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, samples, notices: 0, sourceSyncs: 0 };
+  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, samples, notices: r.noticeNotes.length, sourceSyncs: r.sourceSyncs.length };
 }
 
 /**
@@ -131,5 +183,5 @@ export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick
 export function publishStopsNow(s: State, host?: HostingProviderId, today = todayArticleDate()): PublishStop[] {
   const state = s.snapshot?.state;
   if (!state) return [];
-  return publishStops({ ...storeFacts(s), ...contentFacts(websiteReadiness(state, today, host), s.keptSamples) });
+  return publishStops({ ...storeFacts(s), ...contentFacts({ ...websiteReadiness(state, today, host), sourceSyncs: failedSourceSyncs(state, s.snapshot?.sourceSyncStatus) }, s.keptSamples) });
 }
