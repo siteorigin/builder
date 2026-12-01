@@ -137,6 +137,48 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     await page.close();
   });
 
+  it('reads a list field’s rows from the list, key and cells typed for it, and shows them in a Test (#2942)', async () => {
+    const s = project();
+    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' }, type: { type: 'string', label: 'Kind', default: '' } }, default: [] } as never;
+    const { page, errors } = await open(s);
+    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
+    const list = page.getByLabel('Crew', { exact: true });
+    expect(await list.isEditable()).toBe(true);
+    await list.fill('acf.crew');
+    const said = async () => page.locator(`[id="${await list.getAttribute('aria-describedby')}"]`).textContent();
+    expect(await said()).toBe('Say where at least one cell is read in a row.');
+    await page.getByLabel('Each Member’s key', { exact: true }).fill('key');
+    await page.getByLabel('Member › Name', { exact: true }).fill('full_name');
+    expect(await said()).toMatch(/^The list in each record its rows are made from/);
+    await page.evaluate(
+      (r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]),
+      { ok: true, raw: [{ id: 1, title: 'Library', acf: { crew: [{ key: 'a', full_name: 'Ada' }, { key: 'b', full_name: 'Grace' }] } }], records: [{ externalId: '1', title: 'Library', values: { crew: [{ id: 'i_a', name: 'Ada', role: '', type: 'image' }, { id: 'i_b', name: 'Grace', role: '', type: '' }] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
+    );
+    await page.getByTestId('source-test').click();
+    const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
+    await expect.poll(() => row.count()).toBe(1);
+    // A row whose cell is called type is still a row, never a block of text.
+    expect(await row.textContent()).toBe('Crewacf.crewAda, image · Grace (2 rows)');
+    const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
+    expect(tested.map((d) => d.mapping)).toEqual([{ values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name' } } } }]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('shows a cell saved for a list that no longer has it, so it can be cleared (#2942)', async () => {
+    const s = project({ externalId: 'id', title: 'title', values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name', nickname: 'nick' } } } });
+    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' } }, default: [] } as never;
+    const { page, errors } = await open(s);
+    expect(await page.getByLabel('Member › Name', { exact: true }).inputValue()).toBe('full_name');
+    const stale = page.getByLabel('Crew › nickname (a cell the list no longer has)', { exact: true });
+    expect(await stale.inputValue()).toBe('nick');
+    expect(await page.locator(`[id="${await stale.getAttribute('aria-describedby')}"]`).textContent()).toBe('Clear it, or add it to the list again.');
+    await stale.fill('');
+    expect(await stale.count()).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it('keeps a path saved for a field that became one a sync never fills, so it can be cleared', async () => {
     // Saved while Client held text; its kind changed since: the box keeps what was saved, and says to clear it.
     const changed = project({ externalId: 'id', title: 'title', values: { client: 'client' } });

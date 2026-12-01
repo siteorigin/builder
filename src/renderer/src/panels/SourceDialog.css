@@ -32,6 +32,8 @@
   .sd-secret-entry .btn { flex: none; }
 
   .sd-map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+  /* A list field's rows: the list, its key and each cell, across the whole row of the map, set in from its edge. */
+  .sd-map-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); }
   /* JSON and queries typed into the form: the app's mono, sized by their rows and never past a screenful. */
   .sd-code { font-family: var(--mono); font-size: 12px; line-height: 1.6; font-variant-ligatures: none; tab-size: 2; max-height: 420px; }
 

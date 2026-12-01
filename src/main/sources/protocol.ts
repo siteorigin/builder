@@ -45,7 +45,7 @@ export interface NormalizedRecord {
   terms?: Record<string, string[]>;
   /** How search engines and link previews show its page. What it leaves out goes back to what the entry's page says. */
   seo?: RecordSeo;
-  /** Custom field values by field name; an image field's is a SourceImageRef. */
+  /** Custom field values by field name; an image field's is a SourceImageRef, and a list field's its rows (ListItem), each picture cell's a SourceImageRef. */
   values?: Record<string, unknown>;
   body?: RichText;
 }
@@ -80,8 +80,21 @@ export const spoolFile = (index: number) => `${index}.picture`;
  */
 export type SyncFailure = 'adapter-unavailable' | 'auth' | 'network' | 'invalid' | 'too-large' | 'image' | 'converter' | 'failed';
 
-/** The kind of value each of a collection's custom fields holds, by field name: what a mapped value is read as. */
-export type FieldKinds = Record<string, string>;
+/** What a list field's rows hold: each cell's kind, by cell name, and the most rows an entry's list takes. */
+export interface ListKind {
+  type: 'list';
+  cells: Record<string, string>;
+  max: number;
+}
+
+/**
+ * The kind of value each of a collection's custom fields holds, by field name: what a mapped value is read as. A list
+ * field's is what its rows hold.
+ */
+export type FieldKinds = Record<string, string | ListKind>;
+
+/** A field's kind by its name alone (`list` for a list's rows). */
+export const kindOf = (k: string | ListKind | undefined): string | undefined => (typeof k === 'string' ? k : k?.type);
 
 /** Each of a collection's groupings' terms, their names by term ID, by grouping ID: what a mapped term is matched to. */
 export type TermNames = Record<string, Record<string, string>>;
@@ -247,13 +260,27 @@ export function textImages(blocks: unknown): SourceImage[] {
   return out;
 }
 
-/** The pictures a record shows: its featured image, its image fields', and those in its text and rich text fields. */
-export function recordImages(r: NormalizedRecord): SourceImage[] {
+/** The pictures the picture cells of a list field's rows show: each row's cells that are picture references. */
+export function rowImages(rows: unknown): SourceImage[] {
+  if (!Array.isArray(rows)) return [];
+  const out: SourceImage[] = [];
+  for (const row of rows) if (row && typeof row === 'object' && !Array.isArray(row)) for (const v of Object.values(row)) if (isImageRef(v)) out.push(v.$image);
+  return out;
+}
+
+/** Whether `field` of the collection, by `fields`, is a list: its value is rows, never blocks of text, whatever its cells are called. */
+const isListField = (fields: FieldKinds, field: string) => Object.hasOwn(fields, field) && kindOf(fields[field]) === 'list';
+
+/**
+ * The pictures a record shows: its featured image, its image fields', its list fields' rows' (`fields` says which are
+ * lists), and those in its text and rich text fields.
+ */
+export function recordImages(r: NormalizedRecord, fields: FieldKinds = {}): SourceImage[] {
   const out: SourceImage[] = [];
   if (isImageRef(r.featuredImage)) out.push(r.featuredImage.$image);
-  for (const v of Object.values(r.values ?? {})) {
+  for (const [k, v] of Object.entries(r.values ?? {})) {
     if (isImageRef(v)) out.push(v.$image);
-    else out.push(...textImages(v));
+    else out.push(...(isListField(fields, k) ? rowImages(v) : textImages(v)));
   }
   out.push(...textImages(r.body));
   return out;
@@ -262,8 +289,8 @@ export function recordImages(r: NormalizedRecord): SourceImage[] {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && v.length <= max);
 
-/** What is wrong with a record as a kind of source read it, or null. Never quotes what it holds. */
-export function recordProblem(r: unknown): string | null {
+/** What is wrong with a record as a kind of source read it, into a collection of `fields`, or null. Never quotes what it holds. */
+export function recordProblem(r: unknown, fields: FieldKinds = {}): string | null {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return 'a record is not an object';
   const o = r as Record<string, unknown>;
   if (typeof o.externalId !== 'string' || !o.externalId.trim() || o.externalId.length > 512) return 'a record has no ID';
@@ -282,7 +309,8 @@ export function recordProblem(r: unknown): string | null {
   if (o.body !== undefined && !Array.isArray(o.body)) return 'a record has text that is damaged';
   // A picture in a record's text is one the source has, at its address: never the project's own library image.
   const ownPicture = (blocks: unknown) => Array.isArray(blocks) && blocks.some((b) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image' && !String((b as { assetId?: unknown }).assetId ?? '').startsWith(TEXT_IMAGE));
-  if (ownPicture(o.body) || (o.values && typeof o.values === 'object' && Object.values(o.values).some(ownPicture))) return 'a record’s text shows a picture by a library ID: give its web address with helpers.image or $image:';
+  // A list's rows are no blocks of text, whatever their cells are called.
+  if (ownPicture(o.body) || (o.values && typeof o.values === 'object' && Object.entries(o.values).some(([k, v]) => !isListField(fields, k) && ownPicture(v)))) return 'a record’s text shows a picture by a library ID: give its web address with helpers.image or $image:';
   for (const k of Object.keys(o)) if (!RECORD_KEYS.has(k)) return 'a record has a detail no entry has';
   return null;
 }
