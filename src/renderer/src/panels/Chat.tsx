@@ -1388,7 +1388,10 @@ export function Chat() {
   /** `context` replaces the editor's own (and its images), for a message that continues an earlier request. True once
    *  the request has started. */
   /** What the composer does with each change to its text: the answer to a waiting question, or the draft. */
+  /** What the composer held after the author's last edit of it (typing, a cut, the field's own Undo), or null before any. */
+  const typedValue = useRef<string | null>(null);
   const typed = (box: HTMLTextAreaElement) => {
+    typedValue.current = box.value;
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
@@ -2417,8 +2420,10 @@ export function Chat() {
           <textarea
             ref={taRef}
             value={composerText}
-            // Empty, it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo undo the project, such as the turn just sent (#2758).
-            data-empty-history="project"
+            // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
+            // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
+            // with the text, so Redo after undoing a draft away brings the draft back rather than a project step.
+            data-empty-history={composerText === '' && typedValue.current !== '' ? 'project' : undefined}
             placeholder={
               asking
                 ? 'Type your answer…'
