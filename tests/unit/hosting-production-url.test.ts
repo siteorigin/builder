@@ -173,11 +173,9 @@ describe('Netlify', () => {
     expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(['books.example']) }, [])).toBe('https://bookshop.netlify.app/');
   });
 
-  it('answers with an alias that serves while the primary domain does not, but not its www counterpart', async () => {
-    const routes = (aliases: string[]) => ({ '/sites/site_1': { ...site('books.example'), domain_aliases: aliases }, '/sites/site_1/ssl': certificate(['books.example', 'www.books.example', 'shop.example']) });
-    expect(await read(routes(['shop.example']), ['shop.example'])).toBe('https://shop.example/');
-    expect(await read(routes(['shop.example']), ['books.example', 'shop.example'])).toBe('https://books.example/');
-    expect(await read(routes(['www.books.example']), ['www.books.example'])).toBe('https://bookshop.netlify.app/');
+  it('reports no alias in place of a primary domain that does not serve, since an alias may only redirect', async () => {
+    const routes = { '/sites/site_1': { ...site('books.example'), domain_aliases: ['shop.example'] }, '/sites/site_1/ssl': certificate(['books.example', 'shop.example']) };
+    expect(await read(routes, ['shop.example'])).toBe('https://bookshop.netlify.app/');
   });
 
   it('takes the site’s own address as Netlify names it', async () => {
@@ -255,6 +253,11 @@ describe('the HTTPS check', () => {
     expect(await first).toBe('first.example');
     await expect(firstServing(['slow.example', 'pending.example'], probe)).rejects.toThrow('no answer');
     expect(await firstServing(['pending.example'], probe)).toBeNull();
+  });
+
+  it('waits for no name further down once an earlier one serves', async () => {
+    const probe = (name: string) => (name === 'first.example' ? Promise.resolve(true) : new Promise<boolean>(() => {}));
+    expect(await firstServing(['first.example', 'stalled.example'], probe)).toBe('first.example');
   });
 
   it('takes any answer as serving, following no redirect and sending nothing of the author’s', async () => {
